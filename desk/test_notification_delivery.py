@@ -3,7 +3,10 @@ from unittest.mock import patch
 from django.core import mail
 from django.test import TestCase, override_settings
 from .tests import Fixtures
-from .models import (Ticket, AuditEvent, Notification, NotificationChannel, NotificationDelivery,
+from unittest import skipUnless
+from django.db import connection
+from django.test import TransactionTestCase
+from .models import (Membership, Ticket, AuditEvent, Notification, NotificationChannel, NotificationDelivery,
                      IntegrationNetworkPolicy, IdempotencyRecord, UserProfile)
 from .integrations.transport import seal, unseal, TransportError
 from . import notification_delivery as nd
@@ -17,7 +20,7 @@ class NotificationDeliveryTests(Fixtures, TestCase):
         IntegrationNetworkPolicy.objects.create(organization=cls.org, allowed_hosts=['hooks.slack.com', 'api.kakaowork.com', 'hooks.example.com'], updated_by=cls.admin)
         UserProfile.objects.filter(person=cls.agent).update(email='agent@example.com')
         cls.ticket = Ticket.objects.create(organization=cls.org, number='SR-0001', title='급여 시스템 접근 권한 요청', description='x',
-                                           requested_by=cls.employee, group=cls.group)
+                                           requested_by=cls.employee, group=cls.group, status='ASSIGNED')
 
     def channel(self, kind, config=None, **kwargs):
         return NotificationChannel.objects.create(organization=self.org, kind=kind, name=kind + uuid.uuid4().hex[:4],
@@ -45,9 +48,15 @@ class NotificationDeliveryTests(Fixtures, TestCase):
 
     def test_missing_email_is_skipped_not_retried(self):
         self.channel('EMAIL')
-        n = self.notify(self.peer)
+        n = self.notify(self.employee)  # requester: visible, but no profile e-mail
         nd.drain(); delivery = NotificationDelivery.objects.get(notification=n)
         self.assertEqual((delivery.status, delivery.last_error), ('SKIPPED', 'NO_EMAIL')); self.assertEqual(len(mail.outbox), 0)
+
+    def test_personal_delivery_rechecks_current_visibility(self):
+        self.channel('EMAIL'); n = self.notify(self.agent)
+        Membership.objects.filter(person=self.agent, group=self.group).delete()
+        nd.drain(); delivery = NotificationDelivery.objects.get(notification=n)
+        self.assertEqual((delivery.status, delivery.last_error), ('SKIPPED', 'NOT_VISIBLE')); self.assertEqual(len(mail.outbox), 0)
 
     def test_shared_channel_posts_once_per_event_without_title(self):
         self.channel('SLACK', {'url': 'https://hooks.slack.com/services/T/B/X'})
@@ -126,3 +135,18 @@ class NotificationDeliveryTests(Fixtures, TestCase):
         channel = self.channel('EMAIL'); UserProfile.objects.filter(person=self.admin).update(email='admin@example.com')
         response = self.post('test', {'reason': '시험'}, channel.id); self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()['status'], 'SENT'); self.assertEqual(mail.outbox[-1].to, ['admin@example.com'])
+
+
+@skipUnless(connection.vendor == 'postgresql', 'PostgreSQL row locking')
+@override_settings(SECURE_SSL_REDIRECT=False)
+class NotificationDeliveryLockTests(Fixtures, TransactionTestCase):
+    """FOR UPDATE must not touch the nullable alert join on PostgreSQL."""
+    def test_sla_notification_delivery_locks_on_postgresql(self):
+        self.build_fixtures()
+        UserProfile.objects.filter(person=self.agent).update(email='agent@example.com')
+        ticket = Ticket.objects.create(organization=self.org, number='SR-9', title='t', description='x', requested_by=self.employee,
+                                       group=self.group, status='ASSIGNED')
+        NotificationChannel.objects.create(organization=self.org, kind='EMAIL', name='mail', updated_by=self.admin)
+        event = AuditEvent.objects.create(organization=self.org, actor=self.employee, action='X', entity_type='Ticket', entity_id=ticket.id, request_id=uuid.uuid4())
+        Notification.objects.create(organization=self.org, recipient=self.agent, ticket=ticket, event=event, kind='REQUEST_READY')
+        self.assertEqual(nd.drain(), 1)

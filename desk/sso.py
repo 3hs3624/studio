@@ -218,7 +218,12 @@ def resolve_person(request, provider, claims):
         if person is None and provider.auto_provision and email:
             user = get_user_model().objects.create_user(username=username_for(provider, claims, email))
             user.set_unusable_password(); user.save(update_fields=['password'])
-            person = Person.objects.create(user=user, organization=provider.organization)
+            from datetime import timedelta
+            from .security_policy import policy
+            days = policy(provider.organization, 'account')['default_expiry_days']
+            # Same account lifetime as console-created users (identity_management.manage_user_create).
+            person = Person.objects.create(user=user, organization=provider.organization,
+                                           expires_on=timezone.localdate() + timedelta(days=days) if days else None)
             name = claims.get(provider.name_claim)
             UserProfile.objects.create(organization=provider.organization, person=person, email=email,
                                        full_name=(name if isinstance(name, str) else '')[:200] or user.username)

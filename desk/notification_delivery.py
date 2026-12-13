@@ -170,15 +170,21 @@ def deliver(delivery):
         raise DeliveryError('CHANNEL_INACTIVE')
     if not (recipient.active and recipient.user.is_active):
         raise DeliveryError('RECIPIENT_INACTIVE')
+    if personal(channel.kind):
+        # Access may have changed since the alert was queued (group removal, request scope):
+        # re-run the inbox visibility rule before any title leaves the system.
+        from .sla import visible_notifications
+        if not visible_notifications(recipient).filter(id=notification.id).exists():
+            raise DeliveryError('NOT_VISIBLE')
     config = unseal(channel.encrypted_config) if channel.encrypted_config else {}
     ADAPTERS[channel.kind][3](channel, config, recipient if personal(channel.kind) else None, message(notification))
 
 
 def process_one(delivery_id):
     with transaction.atomic():
-        delivery = (NotificationDelivery.objects.select_for_update(skip_locked=True)
-                    .select_related('channel__organization', 'notification__ticket', 'notification__alert',
-                                    'notification__recipient__user').filter(id=delivery_id).first())
+        # Lock only the delivery row: Notification.alert is nullable, and PostgreSQL rejects
+        # FOR UPDATE on the nullable side of an outer join. Related rows are read afterwards.
+        delivery = NotificationDelivery.objects.select_for_update(skip_locked=True, of=('self',)).filter(id=delivery_id).first()
         now = timezone.now()
         if not delivery or delivery.status != 'PENDING' or (delivery.next_attempt_at and delivery.next_attempt_at > now):
             return None
@@ -188,7 +194,7 @@ def process_one(delivery_id):
             delivery.status = 'SENT'; delivery.sent_at = now; delivery.last_error = ''; delivery.next_attempt_at = None
         except DeliveryError as exc:
             delivery.last_error = exc.code[:80]
-            if exc.code in ('NO_EMAIL', 'CHANNEL_INACTIVE', 'RECIPIENT_INACTIVE'):
+            if exc.code in ('NO_EMAIL', 'CHANNEL_INACTIVE', 'RECIPIENT_INACTIVE', 'NOT_VISIBLE'):
                 delivery.status = 'SKIPPED'
             elif exc.retryable and delivery.attempts < MAX_ATTEMPTS:
                 delivery.next_attempt_at = now + timedelta(minutes=min(2 ** delivery.attempts, 60))
