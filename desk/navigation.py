@@ -21,6 +21,7 @@ def navigation(path, c):
     if key=='service':
         group('서비스 이용', [('서비스 현황','/systems/service',True),('서비스 카탈로그','/catalog',True),('전체 서비스 요청' if c.get('is_admin') else '내 서비스 요청','/portal/requests',True),('내 장애 요청','/portal/incidents',True),('서비스 승인함','/approvals',True),('워크플로우 업무·결재','/processes',True)])
         group('서비스 운영',[('장애 처리','/work/incidents',c['can_work']),('서비스 요청 처리','/work/requests',c['can_work'])])
+        group('변경 통제',[('문제 관리','/work/problems',c.get('can_change',False)),('변경 관리','/work/changes',c.get('can_change',False)),('릴리스 관리','/work/releases',c.get('can_change',False))])
         group('구성 관리',[('구성항목 대장','/cis',True)])
     elif key=='asset':
         group('자산 관리',[('자산 현황','/systems/asset',True),('자산 대장','/assets',True),('내 지급 자산','/my-assets',True)])

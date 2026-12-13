@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
 STATUSES = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED']
 REQUEST_STATUSES = ['TRANSFERRED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -1482,3 +1482,150 @@ class ObjectImport(Base):
     errors = models.JSONField(default=list)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(source__in=['CSV','API']),name='object_import_source')]
+
+
+# --- Change control: problem, change, release (roadmap phase B, ADR-006) ---------------------------
+PROBLEM_STATUSES = ['NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
+CHANGE_TYPES = ['STANDARD','NORMAL','EMERGENCY']
+CHANGE_STATUSES = ['DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','REVIEW','CLOSED','REJECTED','CANCELLED']
+CHANGE_RISKS = ['LOW','MEDIUM','HIGH']
+CHANGE_OUTCOMES = ['SUCCESSFUL','FAILED','PARTIAL']
+RELEASE_STATUSES = ['PLANNING','BUILD','DEPLOYMENT','CLOSED','CANCELLED']
+
+
+class Problem(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    number = models.CharField(max_length=40,unique=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    status = models.CharField(max_length=20,default='NEW')
+    priority = models.PositiveSmallIntegerField(default=3)
+    group = models.ForeignKey(Group,on_delete=models.PROTECT)
+    assignee = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='assigned_problems')
+    created_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    root_cause = models.TextField(blank=True)
+    workaround = models.TextField(blank=True)
+    resolution = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=PROBLEM_STATUSES),name='problem_status'),
+                       models.CheckConstraint(condition=Q(priority__range=(1,5)),name='problem_priority'),
+                       models.CheckConstraint(condition=~Q(status='KNOWN_ERROR')|(~Q(root_cause='')&~Q(workaround='')),name='problem_known_error_fields')]
+        indexes = [models.Index(fields=['organization','status','-created_at'])]
+
+
+class ProblemIncident(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    problem = models.ForeignKey(Problem,on_delete=models.PROTECT,related_name='incident_links')
+    ticket = models.ForeignKey(Ticket,on_delete=models.PROTECT,related_name='problem_links')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['problem','ticket'],name='problem_incident_unique')]
+
+
+class Release(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    number = models.CharField(max_length=40,unique=True)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=20,default='PLANNING')
+    planned_start = models.DateTimeField(null=True)
+    planned_end = models.DateTimeField(null=True)
+    owner = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=RELEASE_STATUSES),name='release_status'),
+                       models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='release_window')]
+
+
+class ChangeRequest(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    number = models.CharField(max_length=40,unique=True)
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    type = models.CharField(max_length=20,default='NORMAL')
+    status = models.CharField(max_length=20,default='DRAFT')
+    impact = models.PositiveSmallIntegerField(default=2)
+    likelihood = models.PositiveSmallIntegerField(default=2)
+    risk = models.CharField(max_length=10,default='MEDIUM')
+    requested_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='requested_changes')
+    group = models.ForeignKey(Group,on_delete=models.PROTECT)
+    assignee = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='assigned_changes')
+    problem = models.ForeignKey(Problem,null=True,on_delete=models.PROTECT,related_name='changes')
+    release = models.ForeignKey(Release,null=True,on_delete=models.PROTECT,related_name='changes')
+    implementation_plan = models.TextField(blank=True)
+    backout_plan = models.TextField(blank=True)
+    test_plan = models.TextField(blank=True)
+    planned_start = models.DateTimeField(null=True)
+    planned_end = models.DateTimeField(null=True)
+    actual_start = models.DateTimeField(null=True)
+    actual_end = models.DateTimeField(null=True)
+    outcome = models.CharField(max_length=20,blank=True)
+    backout_performed = models.BooleanField(default=False)
+    outcome_notes = models.TextField(blank=True)
+    review_notes = models.TextField(blank=True)
+    conflict_override = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=CHANGE_STATUSES),name='change_status'),
+                       models.CheckConstraint(condition=Q(type__in=CHANGE_TYPES),name='change_type'),
+                       models.CheckConstraint(condition=Q(risk__in=CHANGE_RISKS),name='change_risk'),
+                       models.CheckConstraint(condition=Q(impact__range=(1,3))&Q(likelihood__range=(1,3)),name='change_risk_inputs'),
+                       models.CheckConstraint(condition=Q(outcome='')|Q(outcome__in=CHANGE_OUTCOMES),name='change_outcome'),
+                       models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='change_window'),
+                       models.CheckConstraint(condition=Q(status__in=['DRAFT','ASSESSMENT','APPROVAL','REJECTED','CANCELLED'])|(Q(planned_start__isnull=False)&Q(planned_end__isnull=False)),name='change_scheduled_window')]
+        indexes = [models.Index(fields=['organization','status','-created_at']),
+                   models.Index(fields=['organization','planned_start','planned_end'])]
+
+
+class ChangeCI(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    change = models.ForeignKey(ChangeRequest,on_delete=models.PROTECT,related_name='ci_links')
+    ci = models.ForeignKey(ConfigurationItem,on_delete=models.PROTECT,related_name='change_links')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['change','ci'],name='change_ci_unique')]
+
+
+class ChangeApproval(Base):
+    """One designated approver per row; the change is approved when every row is APPROVED."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    change = models.ForeignKey(ChangeRequest,on_delete=models.PROTECT,related_name='approvals')
+    approver = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    round = models.PositiveSmallIntegerField(default=1)
+    decision = models.CharField(max_length=10,default='PENDING')
+    reason = models.TextField(blank=True)
+    decided_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['change','round','approver'],name='change_approval_unique'),
+                       models.CheckConstraint(condition=Q(decision__in=['PENDING','APPROVED','REJECTED']),name='change_approval_decision')]
+
+
+class ChangeHistory(Base):
+    """Append-only status history shared by problems, changes and releases."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    actor = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    from_status = models.CharField(max_length=20,blank=True)
+    to_status = models.CharField(max_length=20)
+    reason = models.TextField(blank=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(object_key__in=['PROBLEM','CHANGE','RELEASE']),name='change_history_object')]
+        indexes = [models.Index(fields=['organization','object_key','object_id','created_at'])]
+
+
+class ChangeFreeze(Base):
+    """Change freeze (blackout) window. NORMAL/STANDARD changes cannot be scheduled into an active window."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    name = models.CharField(max_length=200)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+    reason = models.TextField(blank=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='change_freeze_window')]

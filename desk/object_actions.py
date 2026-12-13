@@ -33,8 +33,27 @@ STATUS_ACTIONS = {
         'RELEASE': ('buy_order_action', 'action', ('reason',), ('reason',)),
         'CANCEL': ('buy_order_action', 'action', ('reason',), ('reason',)),
     },
+    'PROBLEM': {
+        'START': ('prb_action', 'action', ('reason',), ()),
+        'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'reason'), ('root_cause', 'workaround')),
+        'RESOLVE': ('prb_action', 'action', ('resolution', 'reason'), ('resolution',)),
+        'REOPEN': ('prb_action', 'action', ('reason',), ('reason',)),
+        'CLOSE': ('prb_action', 'action', ('reason',), ()), 'CANCEL': ('prb_action', 'action', ('reason',), ('reason',)),
+    },
+    'CHANGE': {
+        'SUBMIT': ('chg_action', 'action', ('reason',), ()),
+        'START': ('chg_action', 'action', ('reason',), ()),
+        'CLOSE': ('chg_action', 'action', ('review_notes', 'reason'), ()),
+        'CANCEL': ('chg_action', 'action', ('reason',), ('reason',)),
+        'APPROVE': ('chg_decide', 'decision', ('reason',), ()), 'REJECT': ('chg_decide', 'decision', ('reason',), ('reason',)),
+    },
+    'RELEASE': {
+        'BUILD': ('rel_action', 'action', ('reason',), ()), 'DEPLOY': ('rel_action', 'action', ('reason',), ()),
+        'CLOSE': ('rel_action', 'action', ('reason',), ()), 'CANCEL': ('rel_action', 'action', ('reason',), ('reason',)),
+    },
 }
-INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치'}
+INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치', 'root_cause': '근본 원인',
+                'workaround': '임시 해결책', 'review_notes': '사후 검토 의견'}
 
 # operation -> (object key, payload key that names the action); used to apply signature options to the
 # existing buttons and APIs, not only to no-code actions.

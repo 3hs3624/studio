@@ -18,7 +18,7 @@ from django.db import transaction
 from . import services as s
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -52,6 +52,15 @@ def _ci_get(p, ident):
     if not obj: s.fail('NOT_FOUND', '구성항목을 찾을 수 없습니다.', 404)
     return obj
 def _ci_write(p, obj): return s.has_permission(p, 'asset.manage')
+
+def _cc():
+    from . import change_control
+    return change_control
+def _problem_get(p, ident): return _cc().get_problem(p, ident)
+def _change_get(p, ident): return _cc().get_change(p, ident)
+def _release_get(p, ident): return _cc().get_release(p, ident)
+def _change_write(p, obj): return _cc().can_work(p, obj)
+def _release_write(p, obj): return _cc().change_manager(p)
 
 def _buyer(p, obj):
     from .procurement import buyer
@@ -161,6 +170,35 @@ OBJECTS = {
               ('amount', '금액', 'decimal', lambda c: _decimal(c.amount)), ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         restricted=({'currency', 'amount'}, _buyer_only),  # same rule as procurement.master_data
         people={}),
+    'PROBLEM': dict(label='문제', model=Problem, filter={}, get=_problem_get, write=_change_write,
+        query=lambda p: _cc().problem_query(p), natural='number', search=['number', 'title'],
+        url=lambda o: f'/work/problems/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
+              ('status', '상태', 'text', lambda o: o.status), ('priority', '우선순위', 'integer', lambda o: o.priority),
+              ('group', '담당 그룹', 'text', lambda o: o.group.name), ('assignee', '담당자', 'person', lambda o: _id(o.assignee_id)),
+              ('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)),
+              ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'assignee': 'assignee_id', 'creator': 'created_by_id'}),
+    'CHANGE': dict(label='변경 요청', model=ChangeRequest, filter={}, get=_change_get, write=_change_write,
+        query=lambda p: _cc().change_query(p), natural='number', search=['number', 'title'],
+        url=lambda o: f'/work/changes/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
+              ('type', '변경 유형', 'text', lambda o: o.type), ('status', '상태', 'text', lambda o: o.status),
+              ('risk', '위험도', 'text', lambda o: o.risk), ('impact', '영향도', 'integer', lambda o: o.impact),
+              ('likelihood', '발생 가능성', 'integer', lambda o: o.likelihood), ('outcome', '결과', 'text', lambda o: o.outcome),
+              ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
+              ('group', '담당 그룹', 'text', lambda o: o.group.name), ('assignee', '담당자', 'person', lambda o: _id(o.assignee_id)),
+              ('requested_by', '요청자', 'person', lambda o: _id(o.requested_by_id)),
+              ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
+    'RELEASE': dict(label='릴리스', model=Release, filter={}, get=_release_get, write=_release_write,
+        query=lambda p: _cc().release_query(p), natural='number', search=['number', 'name'],
+        url=lambda o: f'/work/releases/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('name', '이름', 'text', lambda o: o.name),
+              ('status', '상태', 'text', lambda o: o.status), ('owner', '책임자', 'person', lambda o: _id(o.owner_id)),
+              ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
+              ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
+        people={'owner': 'owner_id'}),
 }
 
 

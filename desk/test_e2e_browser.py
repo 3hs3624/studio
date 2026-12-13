@@ -297,3 +297,39 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.assertGreater(len(seen), 3, user)
             context.close()
         self.assert_clean()
+
+    def test_11_change_request_submit_approve_schedule(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        self.login('agent')
+        self.page.goto(self.url('/work/changes'))
+        form = self.page.locator('form[data-url="/api/v1/changes"]')
+        form.locator('[data-field=title]').fill('E2E 방화벽 정책 변경')
+        form.locator('[data-field=description]').fill('신규 서비스 포트 개방')
+        form.locator('[data-field=ci_ids]').select_option(index=0)
+        form.locator('[data-field=implementation_plan]').fill('정책 추가')
+        form.locator('[data-field=backout_plan]').fill('정책 삭제')
+        form.locator('[data-field=test_plan]').fill('포트 점검')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        change_url = self.page.url
+        self.assertIsNotNone(UUID_PATH.search(change_url), change_url)
+        with self.page.expect_navigation():
+            self.page.click('form[data-action=SUBMIT] button[type=submit]')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('평가')
+        self.login('manager')
+        self.page.goto(change_url)
+        approval = self.page.locator('form[data-action=REQUEST_APPROVAL]')
+        approval.locator('[data-field=approver_ids]').select_option(index=0)
+        start = timezone.localtime() - timedelta(hours=1)
+        approval.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
+        approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
+        with self.page.expect_navigation():
+            approval.locator('button[type=submit]').click()
+        expect(self.page.locator('.page-heading .badge')).to_have_text('승인 대기')
+        with self.page.expect_navigation():
+            self.page.click('form[data-form=decision] button[type=submit]')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('일정 확정')
+        self.page.goto(self.url('/work/changes'))
+        expect(self.page.locator('main')).to_contain_text('E2E 방화벽 정책 변경')
+        self.assert_clean()

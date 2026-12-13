@@ -28,7 +28,7 @@ def asset_label(value):
 @register.filter
 def role_label(value):
     return {'SERVICE_MANAGER':'서비스 관리자','AGENT':'처리 담당자','ORG_ADMIN':'시스템 관리자','DEVELOPER':'개발자','SOLUTION_OPERATOR':'솔루션 운영자',
-            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자'}.get(value,value)
+            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자'}.get(value,value)
 
 @register.filter
 def purchase_label(value):
@@ -40,3 +40,11 @@ def tracking_label(value): return {'BULK':'수량 품목','SERIALIZED':'일련�
 
 @register.filter
 def movement_label(value): return {'RECEIPT':'입고','ISSUE':'출고·지급','RETURN':'반납 입고','TRANSFER':'창고 이동','RETIRE':'폐기 출고'}.get(value,value)
+
+
+@register.filter
+def change_label(value):
+    """Labels for problem/change/release statuses, change types and risk levels."""
+    from desk.change_views import STATUS_LABELS, TYPE_LABELS, RISK_LABELS
+    return {**STATUS_LABELS, **TYPE_LABELS, **RISK_LABELS, 'SUCCESSFUL': '성공', 'FAILED': '실패', 'PARTIAL': '부분 성공',
+            'PENDING': '대기', 'APPROVED': '승인'}.get(value, value)
