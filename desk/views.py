@@ -589,3 +589,31 @@ def condition_library(request,code=None):
         return render(request,'desk/conditions.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def automation_console(request,tab='escalations'):
+    """Communication templates, actions/action groups and escalations (JSON-defined, versioned, audited)."""
+    import json
+    from . import objects
+    from .permissions import require
+    from .models import CommTemplate,ActionDefinition,Escalation,EscalationLog
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        if tab not in ('escalations','actions','templates'):return HttpResponse('탭을 찾을 수 없습니다.',status=404)
+        org=actor.organization;code=request.GET.get('code','')
+        model={'escalations':Escalation,'actions':ActionDefinition,'templates':CommTemplate}[tab]
+        rows=model.objects.filter(organization=org).order_by('code');selected=rows.filter(code=code).first() if code else None
+        samples={'escalations':{'condition':{'field':'status','op':'not_in','value':['RESOLVED','CLOSED']},'interval_minutes':15,'points':[{'key':'overdue_4h','elapsed_attribute':'created_at','elapsed_minutes':240,'repeat_minutes':0,'actions':[],'template':'TEMPLATE_CODE'}]},
+                 'actions':{'kind':'SET_ATTRIBUTE','params':{'attribute':'escalated','value':True}},
+                 'templates':{'subject':'[{{number}}] 처리 지연','body':'{{object_label}} {{title}} 건이 기준 시간을 넘었습니다.\n담당자: {{assignee}}','recipients':[{'kind':'OBJECT_ROLE','role':'assignee'}]}}
+        if selected:
+            current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
+                     'actions':lambda r:dict(kind=r.kind,params=r.params),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
+        else:current=samples[tab]
+        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(),
+                 automation_json=json.dumps(current,ensure_ascii=False,indent=2),
+                 escalation_logs=EscalationLog.objects.filter(escalation=selected).order_by('-fired_at')[:50] if tab=='escalations' and selected else [])
+        return render(request,'desk/automation.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)

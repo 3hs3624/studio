@@ -8,7 +8,7 @@ from desk.integrations.service import process_one
 from desk import process_engine as engine
 
 class Command(BaseCommand):
-    help='API 실행 큐·워크플로우 시간 대기 처리. --once는 1회만 실행합니다.'
+    help='API 실행 큐·워크플로우 시간 대기·태스크 기한·에스컬레이션·알림 발송 처리. --once는 1회만 실행합니다.'
     def add_arguments(self,parser):parser.add_argument('--once',action='store_true');parser.add_argument('--interval',type=float,default=2)
     def handle(self,*args,**options):
         stopped=False
@@ -23,6 +23,9 @@ class Command(BaseCommand):
             job=process_one();progress=bool(job)
             from desk.notification_delivery import drain as drain_notifications
             progress=bool(drain_notifications(20)) or progress
+            from desk.automation import run_due as run_escalations
+            progress=bool(run_escalations()) or progress
+            progress=bool(engine.process_timeouts()) or progress
             due=list(ProcessTask.objects.filter(kind='WAIT',status='OPEN',due_at__lte=timezone.now(),run__status__in=['ACTIVE','BLOCKED']).values_list('run_id',flat=True).distinct()[:50])
             for id in due:
                 with transaction.atomic():

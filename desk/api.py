@@ -610,3 +610,15 @@ def condition_evaluate(request):
         values=data.get('values',{})
         if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')
     return {'result':conditions.evaluate(expression,values,fields),'normalized':expression}
+
+
+@endpoint(['POST'])
+def automation_command(request,kind,code=None):
+    operations={'templates':'auto_template','actions':'auto_action','escalations':'auto_escalation'}
+    if kind=='escalations' and code:return command(request,'auto_run',code)
+    if kind not in operations or code:s.fail('NOT_FOUND','자동화 작업을 찾을 수 없습니다.',404)
+    return command(request,operations[kind])
+
+@endpoint(['POST'])
+def delegation_command(request,id=None):
+    return command(request,'dlg_end' if id else 'dlg_save',str(id) if id else None)

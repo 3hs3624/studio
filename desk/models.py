@@ -265,16 +265,25 @@ class SLAAlert(Base):
 class Notification(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     recipient = models.ForeignKey(Person, on_delete=models.PROTECT)
-    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT)
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT)
     alert = models.ForeignKey(SLAAlert, null=True, on_delete=models.PROTECT)
     event = models.ForeignKey(AuditEvent, null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=30, default='SLA')
     read_at = models.DateTimeField(null=True)
+    # TEMPLATE notifications (communication templates) may target any business object, not only tickets.
+    template = models.ForeignKey('CommTemplate', null=True, on_delete=models.PROTECT, related_name='+')
+    subject = models.CharField(max_length=200, blank=True)
+    body = models.TextField(blank=True)
+    link = models.CharField(max_length=300, blank=True)
+    object_key = models.CharField(max_length=40, blank=True, default='')
+    object_id = models.UUIDField(null=True)
+    dispatch_key = models.CharField(max_length=40, blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['recipient','alert'],name='notification_recipient_alert'),
             models.UniqueConstraint(fields=['recipient','event'],condition=Q(event__isnull=False),name='notification_recipient_event'),
-            models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True)|
-                Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False)),name='notification_source')]
+            models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True,ticket__isnull=False)|
+                Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
+                Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)),name='notification_source')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
 class CatalogItem(Base):
@@ -924,6 +933,7 @@ class ProcessTask(Base):
     mode = models.CharField(max_length=3,default='ALL')
     status = models.CharField(max_length=12,default='OPEN')
     due_at = models.DateTimeField(null=True)
+    timed_out_at = models.DateTimeField(null=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints=[models.CheckConstraint(condition=Q(status__in=['OPEN','COMPLETED','REJECTED','CANCELLED']),name='process_task_status'),models.CheckConstraint(condition=Q(kind__in=['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER','API']),name='process_task_kind'),models.CheckConstraint(condition=Q(mode__in=['ALL','ANY']),name='process_task_mode')]
@@ -1280,3 +1290,80 @@ class ConditionDefinition(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization','code'],name='condition_definition_code')]
+
+
+class CommTemplate(Base):
+    """Communication template: subject/body with {{attribute}} placeholders and recipient rules."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    recipients = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='comm_template_code')]
+
+class ActionDefinition(Base):
+    """Action / action group: SET_ATTRIBUTE, NOTIFY, START_WORKFLOW, GROUP."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    kind = models.CharField(max_length=20)
+    params = models.JSONField(default=dict)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='action_definition_code'),
+                       models.CheckConstraint(condition=Q(kind__in=['SET_ATTRIBUTE','NOTIFY','START_WORKFLOW','GROUP']),name='action_definition_kind')]
+
+class Escalation(Base):
+    """Scheduled escalation over one object type; definition = {condition, points[]}."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    definition = models.JSONField(default=dict)
+    interval_minutes = models.PositiveIntegerField(default=60)
+    active = models.BooleanField(default=True)
+    last_run_at = models.DateTimeField(null=True)
+    next_run_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=200,blank=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='escalation_code')]
+        indexes = [models.Index(fields=['active','next_run_at'])]
+
+class EscalationLog(Base):
+    """One firing of an escalation point for one object; sequence > 0 only for repeating points."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    escalation = models.ForeignKey(Escalation,on_delete=models.PROTECT,related_name='logs')
+    point_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    sequence = models.PositiveIntegerField(default=0)
+    fired_at = models.DateTimeField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['escalation','point_key','object_id','sequence'],name='escalation_fire_once')]
+
+class Delegation(Base):
+    """Workflow delegation: during the period the delegate receives the person's new and open tasks too."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegations')
+    delegate = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegated_to_me')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    created_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='delegation_period'),
+                       models.CheckConstraint(condition=~Q(person=models.F('delegate')),name='delegation_not_self')]

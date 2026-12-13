@@ -219,6 +219,12 @@ def authorize_command(p, operation, target):
     if operation.startswith('cond_'):
         from .conditions import authorize
         authorize(p,operation,target);return
+    if operation.startswith('auto_'):
+        from .automation import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('dlg_'):
+        from .automation import delegation_authorize
+        delegation_authorize(p,operation,target);return
     if operation.startswith('manage_'):
         from .identity_management import authorize
         authorize(p,operation,target)
@@ -370,6 +376,12 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('cond_'):
         from .conditions import mutate as condition_mutate
         return condition_mutate(p,op,data,request_id,target)
+    if op.startswith('auto_'):
+        from .automation import mutate as automation_mutate
+        return automation_mutate(p,op,data,request_id,target)
+    if op.startswith('dlg_'):
+        from .automation import delegation_mutate
+        return delegation_mutate(p,op,data,request_id,target)
     if op.startswith('manage_'):
         from .identity_management import mutate as manage_mutate
         return manage_mutate(p,op,data,request_id,target)

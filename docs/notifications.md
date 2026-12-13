@@ -51,3 +51,7 @@ Teams는 2024년 공지된 Office 365 커넥터 퇴역에 따라 Workflows(Power
 ## 한계
 
 사용자별 수신 끄기·채널 선택, 다이제스트, 메신저 내 승인 버튼, 조직별 SMTP는 아직 없습니다. 실제 SMTP·Slack·Teams·카카오워크 계정과의 연동 시험은 고객 환경에서 별도로 해야 합니다(자동 테스트는 전송부를 모의 처리).
+
+## 템플릿 알림 (2026-12-13, 노코드 3단계)
+
+커뮤니케이션 템플릿이 만든 알림은 `kind='TEMPLATE'`입니다. 티켓이 없는 객체(자산·구매 등)도 대상이므로 `ticket`은 비어 있을 수 있고, 제목·본문·링크·대상 객체를 알림 행에 보관합니다. 개인 채널은 제목·본문·링크를, 공유 채널은 템플릿 이름과 링크만 1회 발송당 1건 받습니다(`dedupe_key = S:TEMPLATE:<dispatch_key>`). 상세는 [노코드 명세](no-code-platform.md#3-자동화-escalations--actions--communication-templates--위임--태스크-기한).

@@ -89,3 +89,51 @@ API
 - 워크플로우 `CONDITION` 노드의 `condition`에 복합식 사용.
 - 화면 항목(SCREEN·워크플로우 항목)에 `visible_when`, `readonly_when`, `required_when`. 같은 화면에 선언된 항목만 참조합니다(객체 기본 속성도 화면에 넣으면 참조 가능).
 - 서버 강제: 숨김 항목은 표시·입력 거부, 조건부 읽기전용 항목 입력 거부, 조건부 필수는 태스크 완료·객체 값 저장 시 검사. 화면은 저장 후 새로고침 때 조건을 다시 적용합니다(입력 중 실시간 전환은 후속).
+
+## 3. 자동화 (Escalations · Actions · Communication Templates · 위임 · 태스크 기한)
+
+콘솔: `/console/automation/<escalations|actions|templates>` (권한 `config.manage`). 구현: `desk/automation.py`. 실행: `run_platform_worker`.
+
+### 커뮤니케이션 템플릿
+
+- 제목(200자)·본문(4,000자)에 `{{속성키}}`, `{{object_label}}`, `{{object_url}}` 치환만 허용. 알 수 없는 키는 저장 시 거부. 사용자 속성은 표시 이름으로 치환합니다.
+- 수신자 규칙(1~20개): `USER`·`ROLE`·`GROUP`·`DEPARTMENT`(워크플로우 할당 규칙과 같은 형식), `OBJECT_ROLE`(장애·요청 `requester`/`assignee`, 자산 `custodian`, 구매요청 `requester`/`approver`, 발주 `requester`), `ATTRIBUTE`(사용자 자료형 속성).
+- 발송: 수신자마다 앱 알림(`Notification.kind='TEMPLATE'`)을 만들고, PR #4 알림 채널이 워커에서 이메일·메신저로 보냅니다. 개인 채널(이메일·카카오워크)은 제목·본문을 받고, 공유 채널(Slack·Teams·웹훅)은 **템플릿 이름과 링크만** 받습니다(1회 발송당 1건). 채널의 알림 종류 필터에 `TEMPLATE`을 쓸 수 있습니다.
+
+### 액션 · 액션 그룹
+
+| 유형 | params | 동작 |
+|---|---|---|
+| SET_ATTRIBUTE | `{attribute, value}` | 확장 속성 값 설정(정의로 검증) |
+| NOTIFY | `{template}` | 같은 객체의 템플릿 발송 |
+| START_WORKFLOW | `{}` | 객체에 연결된 워크플로우 시작(진행 중이면 건너뜀) |
+| GROUP | `{actions:[코드]}` | 같은 객체의 단일 액션 1~20개를 순서대로(중첩 그룹 불가) |
+
+업무 상태 변경 액션은 제공하지 않습니다(ADR-004, 4단계 후속).
+
+### 에스컬레이션
+
+- 정의: 대상 객체, 공통 조건식(선택), 실행 주기(5분~7일), 지점 1~10개.
+- 지점: `elapsed_attribute`(날짜·시각 속성, 기본·확장 모두 가능), `elapsed_minutes`(기준 시각 + 분, 음수는 기준 이전), `repeat_minutes`(0=1회, 5분~30일 반복), 지점 조건식, 액션 코드 목록, 템플릿.
+- 지점·객체별 실행은 `EscalationLog`(고유 키: 에스컬레이션·지점·객체·회차)로 한 번만 기록됩니다. 지점 하나가 실패하면 그 지점만 롤백되고 오류 코드가 `last_error`에 남습니다.
+- 실행 계정: 마지막으로 저장한 사람. 계정이 비활성이면 실행하지 않고 `RUN_AS_INACTIVE`를 남깁니다.
+- 한 번에 객체 2,000건까지 평가합니다 [추정: 대량 데이터에서는 조건을 DB 질의로 바꾸는 후속 최적화 필요].
+- 콘솔 "지금 1회 실행"(`POST /api/v1/automation/escalations/<코드>/run`)으로 즉시 점검할 수 있습니다.
+
+### 워크플로우 위임
+
+- `/processes` 하단 "업무 위임" 또는 `POST /api/v1/delegations {delegate_id, starts_at, ends_at, reason, person_id?}`. 다른 사람의 위임 등록은 `workflow.manage`.
+- 기간 동안 새로 만들어지는 업무·결재에 원 담당자와 대리인이 함께 배정됩니다(둘 다 처리 가능). 결재 시작자 본인 결재 금지는 대리인에게도 적용됩니다.
+- 종료: `POST /api/v1/delegations/<id>/end`.
+
+### 태스크 기한
+
+업무·결재 노드에 `timeout_minutes`(1분~30일)와 `timeout_action`을 지정합니다.
+
+| timeout_action | 추가 설정 | 동작(기한 경과 시 1회) |
+|---|---|---|
+| NOTIFY | `timeout_template` | 대상 객체 템플릿을 현재 담당자와 템플릿 수신자에게 발송(대상 객체가 있는 워크플로우만) |
+| REASSIGN | `timeout_selector` | 지정 대상으로 재할당(이미 결정한 사람이 있으면 건너뜀) |
+| ROUTE | `timeout`(노드 키) | 현재 업무를 취소하고 기한 경로로 진행 |
+
+결재선(APPROVAL) 노드의 기한은 단계마다 적용됩니다. 처리 시 `TASK_TIMEOUT` 이벤트가 남습니다.

@@ -1,6 +1,6 @@
 // JSON command forms for no-code configuration consoles and object extension panels.
 // [data-field] scalar (checkbox -> bool, [data-number] -> int, [data-null-empty] -> null when blank),
-// [data-json=name] textarea parsed as JSON, [data-value=key][data-type] -> payload.values[key].
+// [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
   const raw=el.value,type=el.dataset.type;
@@ -25,6 +25,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
         else payload[name]=el.value;
       });
       form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
+      form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
       const inputs=form.querySelectorAll('[data-value]');
       if(inputs.length){payload.values={};inputs.forEach(el=>{payload.values[el.dataset.value]=typed(el);});}
     }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}

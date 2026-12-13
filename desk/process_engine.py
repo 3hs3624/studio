@@ -59,6 +59,16 @@ def selector(actor,value):
 
 
 def recipients(actor,spec,run=None):
+    """Selector people plus the delegates of anyone currently away (Delegation period covers now)."""
+    result=_selector_people(actor,spec,run)
+    if not result:return result
+    from .models import Delegation
+    now=timezone.now()
+    extra=Delegation.objects.filter(organization=actor.organization,person_id__in=result,active=True,starts_at__lte=now,ends_at__gt=now,delegate__active=True,delegate__user__is_active=True).values_list('delegate_id',flat=True)
+    return result+[d for d in dict.fromkeys(extra) if d not in result]
+
+
+def _selector_people(actor,spec,run=None):
     people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True)
     values=set(spec['ids']);kind=spec['kind']
     if kind=='STARTER':return list(people.filter(id=run.started_by_id).values_list('id',flat=True)) if run else []
@@ -158,7 +168,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -167,6 +177,18 @@ def validate(actor,kind,raw):
         if value.get('reject'):
             if type_ not in ('APPROVAL','TASK'):s.fail('INVALID_NODE','결재 노드만 반려 경로를 지정할 수 있습니다.')
             node['reject']=s.text(value,'reject',40)
+        if value.get('timeout_minutes') is not None:
+            # Task deadline (Maximo workflow escalation): notify, reassign or take the timeout route.
+            minutes=value['timeout_minutes'];action=value.get('timeout_action')
+            if type_ not in ('TASK','APPROVAL') or type(minutes) is not int or not 1<=minutes<=43200 or action not in ('NOTIFY','REASSIGN','ROUTE'):s.fail('INVALID_TIMEOUT','업무·결재 노드에 1분~30일 기한과 처리 방식(NOTIFY·REASSIGN·ROUTE)을 지정하십시오.')
+            node.update(timeout_minutes=minutes,timeout_action=action)
+            if action=='NOTIFY':
+                from .models import CommTemplate
+                code=value.get('timeout_template')
+                if not object_key or not CommTemplate.objects.filter(organization=actor.organization,code=code,object_key=object_key,active=True).exists():s.fail('INVALID_TIMEOUT','기한 알림은 대상 객체가 있는 워크플로우에서 같은 객체의 템플릿으로 지정하십시오.')
+                node['timeout_template']=code
+            if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'))
+            if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if type_=='PARALLEL':
             branches=value.get('branches')
             if not isinstance(branches,list) or not 2<=len(branches)<=10 or any(not isinstance(b,str) for b in branches) or len(set(branches))!=len(branches):s.fail('INVALID_FORK','병렬 분기는 중복 없이 2~10개입니다.')
@@ -281,7 +303,7 @@ def validate(actor,kind,raw):
                 node.update(field=field['key'],attribute=target.key)
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
-    def edges(node):return [node[e] for e in ('next','true','false','reject') if e in node]+node.get('branches',[])
+    def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])
     for node in result.values():
         if any(target not in result or result[target]['type']=='START' for target in edges(node)):s.fail('INVALID_EDGE','연결 대상이 없거나 시작 노드로 돌아갈 수 없습니다.')
         if node['type']=='PARALLEL' and (node['join'] not in result or result[node['join']]['type']!='JOIN'):s.fail('INVALID_JOIN','병렬 분기에 합류 노드를 지정하십시오.')
@@ -343,12 +365,12 @@ def compile_graph(actor,version_,depth=0):
             before=node['approval_timing']=='BEFORE'
             work['next']=node['next'] if before else prefix+stages[0]['key']
             output.extend([dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key'] if before else work['key']),work])
-            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         elif type_=='APPROVAL':
             ref=version(actor,node['version_id'],'APPROVAL',True);stages=ref.graph['stages'];prefix=node['key']+'__'
             output.append(dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key']))
             for index,stage in enumerate(stages):
-                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         else:
             if type_ in ('SUBPROCESS','TRANSFER'):
                 ref=version(actor,node['version_id'],'WORKFLOW',True);node['child_graph']=compile_graph(actor,ref,depth+1);total+=len(node['child_graph']['nodes'])
@@ -389,7 +411,8 @@ def advance(actor,run,tokens,notify=True):
             if children_complete(actor,run,task,node):tokens.append((node['next'],frames))
         elif kind in ('TASK','APPROVAL','WAIT'):
             people=[] if kind=='WAIT' else [str(id) for id in recipients(actor,node['selector'],run) if kind!='APPROVAL' or id!=run.started_by_id]
-            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,frames=frames,mode=node.get('mode','ALL'),due_at=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else None)
+            due=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else timezone.now()+timedelta(minutes=node['timeout_minutes']) if node.get('timeout_minutes') else None
+            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,frames=frames,mode=node.get('mode','ALL'),due_at=due)
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
         elif kind=='END':
             if frames:s.fail('OPEN_FORK','병렬 경로가 합류 전에 종료되었습니다.',409)
@@ -703,3 +726,48 @@ def resume_api(actor,job,mapped):
     task.status='COMPLETED';task.save(update_fields=['status'])
     if run.block_reason=='API:'+str(task.id):run.block_reason='';run.save(update_fields=['block_reason'])
     run.row_version+=1;event(actor,run,'API_COMPLETED',task.node_key,{'job_id':str(job.id),'fields':list(updates)});advance(actor,run,[(node['next'],task.frames)])
+
+
+
+def timeout_task(actor,run,task,now):
+    """Apply a TASK/APPROVAL deadline once (timed_out_at). Caller holds the organization and run locks."""
+    node=next((n for n in run.graph['nodes'] if n['key']==task.node_key),None)
+    task.timed_out_at=now;task.save(update_fields=['timed_out_at'])
+    if not node or not node.get('timeout_action'):return
+    action=node['timeout_action'];event(actor,run,'TASK_TIMEOUT',task.node_key,{'task_id':str(task.id),'action':action,'worker':True})
+    if action=='NOTIFY':
+        from .models import CommTemplate
+        from .objects import system_get
+        from .automation import send
+        template=CommTemplate.objects.filter(organization=run.organization,code=node.get('timeout_template'),active=True).first()
+        if template and run.object_key and run.object_id:
+            send(actor,template,run.object_key,system_get(run.organization,run.object_key,run.object_id),Person.objects.filter(id__in=task.person_ids))
+        return
+    if action=='REASSIGN':
+        if ProcessVote.objects.filter(task=task).exists():event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'VOTED'});return
+        people=[str(id) for id in recipients(actor,node['timeout_selector'],run) if task.kind!='APPROVAL' or id!=run.started_by_id]
+        if not people:event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'NO_RECIPIENT'});return
+        before=task.person_ids;task.selector=node['timeout_selector'];task.person_ids=people;task.row_version+=1;task.save()
+        ProcessAssignment.objects.filter(task=task).exclude(person_id__in=people).delete()
+        for person_id in people:ProcessAssignment.objects.get_or_create(organization=run.organization,task=task,person_id=person_id)
+        run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save()
+        event(actor,run,'REASSIGNED',task.node_key,{'before':before,'after':people,'reason':'기한 초과 자동 재할당'});return
+    task.status='CANCELLED';task.save(update_fields=['status']);run.row_version+=1
+    advance(actor,run,[(node['timeout'],task.frames)])
+
+
+def process_timeouts(now=None,limit=50):
+    """Worker entry point for workflow task deadlines."""
+    from .models import Organization
+    now=now or timezone.now();count=0
+    ids=list(ProcessTask.objects.filter(kind__in=['TASK','APPROVAL'],status='OPEN',timed_out_at__isnull=True,due_at__lte=now,run__status__in=['ACTIVE','BLOCKED']).values_list('id',flat=True)[:limit])
+    for ident in ids:
+        with transaction.atomic():
+            task=ProcessTask.objects.select_related('run').get(id=ident)
+            Organization.objects.select_for_update().get(pk=task.organization_id)
+            run=ProcessRun.objects.select_for_update().get(pk=task.run_id);task=ProcessTask.objects.select_for_update().get(pk=ident)
+            if task.status!='OPEN' or task.timed_out_at or run.status not in ('ACTIVE','BLOCKED'):continue
+            actor=run.started_by
+            if not actor.active or not actor.user.is_active or not actor.organization.active:continue
+            timeout_task(actor,run,task,now);count+=1
+    return count
