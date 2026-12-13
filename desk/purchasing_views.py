@@ -27,6 +27,8 @@ def requisitions(request):
 def requisition(request,id):
     def build(c,actor):
         r=p.get_request(actor,id);c['purchase_request']=p.requisition_data(r,actor)
+        from .objects import panel
+        c['object_panel']=panel(actor,'PURCHASE_REQUISITION',r)
         c['can_cancel_request']=r.requester_id==actor.id and r.status in ['PENDING','APPROVED']
         if c['is_buyer']:
             c.update(suppliers=Supplier.objects.filter(organization=c['org']),contracts=Contract.objects.filter(organization=c['org']))
@@ -40,6 +42,8 @@ def orders(request):
 def order(request,id):
     def build(c,actor):
         obj=p.get_order(actor,id);c['order']=p.order_data(obj,actor)
+        from .objects import panel
+        c['object_panel']=panel(actor,'PURCHASE_ORDER',obj)
         c.update(receipts=[p.receipt_data(r) for r in obj.goodsreceipt_set.select_related('stockroom').order_by('-created_at')])
         if c['is_stock_manager']: c['stockrooms']=Stockroom.objects.filter(organization=c['org'])
     return render_page(request,'purchase-order-detail.html',build)

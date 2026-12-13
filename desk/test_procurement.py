@@ -206,6 +206,16 @@ class ProcurementTests(SupplyFixtures,TestCase):
         self.assertFalse(p.request_query(self.buyer).filter(id=r['id']).exists())
         with self.assertRaises(s.BusinessError): self.approve(r)
 
+    def test_no_code_object_reads_keep_financial_redaction(self):
+        o=self.ready_order();self.client.force_login(self.stock.user)
+        values=self.client.get(f"/api/v1/objects/PURCHASE_ORDER/{o['id']}/values").json()['values']
+        self.assertEqual(values['quantity'],5)
+        for key in ('unit_price','total','currency'):self.assertNotIn(key,values)
+        contract=self.client.get(f'/api/v1/objects/CONTRACT/{self.contract.id}/values').json()['values']  # stock user is also ASSET_MANAGER
+        self.assertEqual(contract['code'],'C1');self.assertNotIn('amount',contract);self.assertNotIn('currency',contract)
+        self.client.force_login(self.buyer.user)
+        self.assertEqual(self.client.get(f"/api/v1/objects/PURCHASE_ORDER/{o['id']}/values").json()['values']['total'],'5000.00')
+
     def test_ordinary_users_cannot_read_inventory_or_other_purchase_requests(self):
         r=self.request_purchase();self.client.force_login(self.employee.user)
         for path in ['/api/v1/inventory/balances','/api/v1/inventory/movements','/api/v1/procurement/contracts']:

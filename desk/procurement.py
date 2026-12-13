@@ -197,6 +197,8 @@ def create_request(p,data,request_id):
     r=PurchaseRequisition.objects.create(organization=p.organization,item=item,quantity=qty,currency=unit,max_unit_price=price,
         requester=p,approver=approver,source_request=source,reason=s.text(data,'reason'))
     s.record(p,r,'PURCHASE_REQUESTED',request_id,after={'quantity':qty,'max_unit_price':str(price),'currency':unit})
+    from .objects import created
+    created(p,'PURCHASE_REQUISITION',r)
     return requisition_data(r,p),201
 
 def decide_request(p,op,data,request_id,target):
@@ -227,6 +229,8 @@ def create_order(p,data,request_id):
         number='PO-'+uuid.uuid4().hex.upper(),quantity=r.quantity,currency=r.currency,unit_price=price,total=price*r.quantity)
     r.status='ORDERED';s.bump(r)
     s.record(p,order,'PURCHASE_ORDER_DRAFTED',request_id,after={'total':str(order.total),'currency':order.currency})
+    from .objects import created
+    created(p,'PURCHASE_ORDER',order)
     return order_data(order,p),201
 
 def order_action(p,data,request_id,target):

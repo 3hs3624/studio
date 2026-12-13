@@ -265,16 +265,25 @@ class SLAAlert(Base):
 class Notification(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     recipient = models.ForeignKey(Person, on_delete=models.PROTECT)
-    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT)
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT)
     alert = models.ForeignKey(SLAAlert, null=True, on_delete=models.PROTECT)
     event = models.ForeignKey(AuditEvent, null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=30, default='SLA')
     read_at = models.DateTimeField(null=True)
+    # TEMPLATE notifications (communication templates) may target any business object, not only tickets.
+    template = models.ForeignKey('CommTemplate', null=True, on_delete=models.PROTECT, related_name='+')
+    subject = models.CharField(max_length=200, blank=True)
+    body = models.TextField(blank=True)
+    link = models.CharField(max_length=300, blank=True)
+    object_key = models.CharField(max_length=40, blank=True, default='')
+    object_id = models.UUIDField(null=True)
+    dispatch_key = models.CharField(max_length=40, blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['recipient','alert'],name='notification_recipient_alert'),
             models.UniqueConstraint(fields=['recipient','event'],condition=Q(event__isnull=False),name='notification_recipient_event'),
-            models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True)|
-                Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False)),name='notification_source')]
+            models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True,ticket__isnull=False)|
+                Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
+                Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)),name='notification_source')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
 class CatalogItem(Base):
@@ -904,8 +913,11 @@ class ProcessRun(Base):
     graph = models.JSONField()
     status = models.CharField(max_length=12,default='ACTIVE')
     row_version = models.PositiveIntegerField(default=1)
+    object_key = models.CharField(max_length=40,blank=True,default='')
+    object_id = models.UUIDField(null=True)
     class Meta:
         constraints=[models.CheckConstraint(condition=Q(status__in=['ACTIVE','BLOCKED','COMPLETED','REJECTED','CANCELLED','TRANSFERRED']),name='process_run_status')]
+        indexes=[models.Index(fields=['organization','object_key','object_id'],name='process_run_object')]
 
 
 class ProcessTask(Base):
@@ -921,6 +933,9 @@ class ProcessTask(Base):
     mode = models.CharField(max_length=3,default='ALL')
     status = models.CharField(max_length=12,default='OPEN')
     due_at = models.DateTimeField(null=True)
+    timed_out_at = models.DateTimeField(null=True)
+    required_ids = models.JSONField(default=list)  # voter slots for ALL mode; empty on legacy rows = person_ids
+    represents = models.JSONField(default=dict)    # delegate person id -> represented required person ids
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints=[models.CheckConstraint(condition=Q(status__in=['OPEN','COMPLETED','REJECTED','CANCELLED']),name='process_task_status'),models.CheckConstraint(condition=Q(kind__in=['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER','API']),name='process_task_kind'),models.CheckConstraint(condition=Q(mode__in=['ALL','ANY']),name='process_task_mode')]
@@ -1207,3 +1222,263 @@ class ExternalIdentity(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['provider','subject'],name='external_identity_subject'),
                        models.UniqueConstraint(fields=['provider','person'],name='external_identity_person')]
+
+
+class ObjectAttribute(Base):
+    """Database Configuration: an operator-added attribute on a fixed business object (no runtime DDL)."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    type = models.CharField(max_length=20)
+    required = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    options = models.JSONField(default=dict,blank=True)
+    position = models.PositiveIntegerField(default=0)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','key'],name='object_attribute_key')]
+        ordering = ['position','key']
+
+class ObjectExtension(Base):
+    """Extension attribute values of one business object row, validated against ObjectAttribute."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    values = models.JSONField(default=dict)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','object_id'],name='object_extension_row')]
+
+class ObjectScreen(Base):
+    """Application Designer binding: the published SCREEN shown on an object's detail page."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    version = models.ForeignKey('ProcessVersion',on_delete=models.PROTECT,related_name='+')
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    reason = models.CharField(max_length=500)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key'],name='object_screen_binding')]
+
+class ObjectProcessBinding(Base):
+    """Workflow on any object: published workflow started manually or on object creation."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    version = models.ForeignKey('ProcessVersion',on_delete=models.PROTECT,related_name='+')
+    auto_start = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    reason = models.CharField(max_length=500)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key'],name='object_process_binding')]
+
+class ConditionDefinition(Base):
+    """Reusable conditional expression (JSON tree, no code). Optional object_key validates attribute keys."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.CharField(max_length=1000,blank=True)
+    object_key = models.CharField(max_length=40,blank=True,default='')
+    expression = models.JSONField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='condition_definition_code')]
+
+
+class CommTemplate(Base):
+    """Communication template: subject/body with {{attribute}} placeholders and recipient rules."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    recipients = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='comm_template_code')]
+
+class ActionDefinition(Base):
+    """Action / action group: SET_ATTRIBUTE, NOTIFY, START_WORKFLOW, CHANGE_STATUS, GROUP.
+
+    invocable actions appear as buttons on the object's detail panel; dialog holds the input fields
+    (designed like screen fields) that the user fills before the action runs.
+    """
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    kind = models.CharField(max_length=20)
+    params = models.JSONField(default=dict)
+    invocable = models.BooleanField(default=False)
+    dialog = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='action_definition_code'),
+                       models.CheckConstraint(condition=Q(kind__in=['SET_ATTRIBUTE','NOTIFY','START_WORKFLOW','CHANGE_STATUS','GROUP']),name='action_definition_kind')]
+
+class Escalation(Base):
+    """Scheduled escalation over one object type; definition = {condition, points[]}."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    definition = models.JSONField(default=dict)
+    interval_minutes = models.PositiveIntegerField(default=60)
+    active = models.BooleanField(default=True)
+    last_run_at = models.DateTimeField(null=True)
+    next_run_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=200,blank=True)
+    scan_cursor = models.JSONField(default=dict)  # {created_at, id} of the last object scanned; empty = start over
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='escalation_code')]
+        indexes = [models.Index(fields=['active','next_run_at'])]
+
+class EscalationLog(Base):
+    """One firing of an escalation point for one object; sequence > 0 only for repeating points."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    escalation = models.ForeignKey(Escalation,on_delete=models.PROTECT,related_name='logs')
+    point_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    sequence = models.PositiveIntegerField(default=0)
+    fired_at = models.DateTimeField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['escalation','point_key','object_id','sequence'],name='escalation_fire_once')]
+
+class Delegation(Base):
+    """Workflow delegation: during the period the delegate receives the person's new and open tasks too."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegations')
+    delegate = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegated_to_me')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    created_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='delegation_period'),
+                       models.CheckConstraint(condition=~Q(person=models.F('delegate')),name='delegation_not_self')]
+
+
+class ObjectSignature(Base):
+    """Signature option: who may run one object operation (status action, attribute edit, workflow start, invocable action).
+
+    Narrows the existing business permission, never widens it. Empty roles means any role; the optional
+    condition (expression on object values) must also hold.
+    """
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    option = models.CharField(max_length=60)
+    roles = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','option'],name='object_signature_option')]
+
+
+class DataRestriction(Base):
+    """Conditional data restriction: hide or lock an attribute, or hide whole objects (ROW), for people holding given roles."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    object_key = models.CharField(max_length=40)
+    kind = models.CharField(max_length=10)
+    attribute = models.CharField(max_length=40,blank=True,default='')
+    roles = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='data_restriction_code'),
+                       models.CheckConstraint(condition=Q(kind__in=['HIDDEN','READONLY','ROW']),name='data_restriction_kind')]
+        indexes = [models.Index(fields=['organization','object_key','active'],name='data_restriction_object')]
+
+
+class ObjectList(Base):
+    """List designer: columns, filter expression and sort for one object's list view."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    columns = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    sort_key = models.CharField(max_length=81)
+    sort_desc = models.BooleanField(default=True)
+    page_size = models.PositiveIntegerField(default=25)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='object_list_code')]
+
+
+class ObjectRelationship(Base):
+    """Named relationship from one object to another, used as `key.attribute` in conditions, lists and templates."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    key = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    target_key = models.CharField(max_length=40)
+    source = models.CharField(max_length=10)
+    source_name = models.CharField(max_length=40)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','key'],name='object_relationship_key'),
+                       models.CheckConstraint(condition=Q(source__in=['BUILTIN','ATTRIBUTE']),name='object_relationship_source')]
+
+
+class ObjectAttributeIndex(Base):
+    """Search index of extension values (one row per object attribute) so lists can filter in the database."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    key = models.CharField(max_length=40)
+    text_value = models.CharField(max_length=200,blank=True,default='')
+    number_value = models.DecimalField(max_digits=30,decimal_places=10,null=True)
+    date_value = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','object_id','key'],name='object_attribute_index_row')]
+        indexes = [models.Index(fields=['organization','object_key','key','text_value'],name='object_index_text'),
+                   models.Index(fields=['organization','object_key','key','number_value'],name='object_index_number'),
+                   models.Index(fields=['organization','object_key','key','date_value'],name='object_index_date')]
+
+
+class ObjectImport(Base):
+    """One inbound batch (CSV file or API message) that updated extension attributes of existing objects."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    source = models.CharField(max_length=10)
+    actor = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    dry_run = models.BooleanField(default=False)
+    counts = models.JSONField(default=dict)
+    errors = models.JSONField(default=list)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(source__in=['CSV','API']),name='object_import_source')]

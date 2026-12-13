@@ -53,6 +53,8 @@ def detail(request,id):
             c.update(stock_record=row,stockrooms=Stockroom.objects.filter(organization=p.organization))
         if assets.full_reader(p):
             c['contract_links']=AssetContractLink.objects.filter(asset=a).select_related('contract__supplier')
+        from .objects import panel
+        c['object_panel']=panel(p,'ASSET',a)
         return render(request,'desk/asset-detail.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)

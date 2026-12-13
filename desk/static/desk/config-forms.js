@@ -1,0 +1,43 @@
+// JSON command forms for no-code configuration consoles and object extension panels.
+// [data-field] scalar (checkbox -> bool, [data-number] -> int, [data-null-empty] -> null when blank),
+// [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
+(()=>{'use strict';
+const typed=(el)=>{
+  const raw=el.value,type=el.dataset.type;
+  if(raw==='')return null;
+  if(['integer','number'].includes(type))return Number(raw);
+  if(type==='boolean')return raw==='true';
+  if(type==='json')return JSON.parse(raw);
+  return raw;
+};
+document.querySelectorAll('form[data-config-form]').forEach(form=>{
+  if(form.dataset.bound)return;form.dataset.bound='1';
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const error=form.querySelector('.form-error'),button=event.submitter||form.querySelector('button');
+    const payload={};
+    try{
+      form.querySelectorAll('[data-field]').forEach(el=>{
+        const name=el.dataset.field;
+        if(el.type==='checkbox')payload[name]=el.checked;
+        else if('number' in el.dataset)payload[name]=parseInt(el.value||'0',10);
+        else if('nullEmpty' in el.dataset)payload[name]=el.value||null;
+        else payload[name]=el.value;
+      });
+      form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
+      form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
+      const inputs=form.querySelectorAll('[data-value]');
+      if(inputs.length){payload.values={};inputs.forEach(el=>{payload.values[el.dataset.value]=typed(el);});}
+    }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}
+    const serialized=JSON.stringify(payload);
+    if(form.dataset.payload!==serialized){form.dataset.payload=serialized;form.dataset.key=crypto.randomUUID();}
+    button.disabled=true;error.hidden=true;
+    try{
+      const response=await fetch(form.dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
+      if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}
+      else if(form.dataset.redirect)location.assign(form.dataset.redirect+(result.code||result.id||''));else location.reload();
+    }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
+  });
+});})();

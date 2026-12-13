@@ -144,6 +144,8 @@ def detail(request,id,work=False):
                  activity=StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at'),
                  assets=s.resources_query(p,Asset),cis=s.resources_query(p,ConfigurationItem),work=work)
         c['has_transitions']=any(a!='ASSIGN' for a in c['ticket']['allowed_actions'])
+        from .objects import panel
+        c['object_panel']=panel(p,'INCIDENT',t)
         return render(request,'desk/detail.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)
@@ -158,6 +160,9 @@ def inventory(request,ci=False,id=None):
         if not item:
             return HttpResponse('대상을 찾을 수 없습니다.',status=404)
         c.update(item=s.resource_data(item,c['actor']),ci=ci)
+        if ci:
+            from .objects import panel
+            c['object_panel']=panel(c['actor'],'CI',item)
         return render(request,'desk/resource-detail.html',c)
     q=request.GET.get('q','')[:200]
     if q:
@@ -287,6 +292,8 @@ def request_detail(request,id):
         c=context(request)
         p=c['actor'];t=catalog.get_request(p,id)
         data=catalog.request_data(p,t)
+        from .objects import panel
+        c['object_panel']=panel(p,'SERVICE_REQUEST',t)
         answers=[]
         for field in data['fields']:
             value=data['values'].get(field['key'],'—')
@@ -526,5 +533,115 @@ def common_code_management(request, id=None):
                  code_usage=uses(c['actor'], value) if value else [],
                  code_changes=AuditEvent.objects.filter(organization=c['org'],action='COMMON_CODE_CHANGED',entity_id=id).select_related('actor').order_by('-created_at')[:30] if id else [])
         return render(request, 'desk/codes.html', c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def object_list_page(request,key,code):
+    """A designed list (List designer) rendered for the signed-in reader."""
+    from . import objects
+    from .models import ObjectList
+    from .object_lists import run_list
+    try:
+        c=context(request);actor=c['actor'];spec=objects.spec(key)
+        definition=ObjectList.objects.filter(organization=actor.organization,object_key=key,code=code,active=True).first()
+        if not definition:s.fail('NOT_FOUND','목록을 찾을 수 없습니다.',404)
+        try:page=int(request.GET.get('page','1'))
+        except ValueError:page=1
+        query=request.GET.get('q','')
+        c.update(definition=definition,object_label=spec['label'],result=run_list(actor,definition,query,page),query=query)
+        return render(request,'desk/object-list.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
+def object_configuration(request,key=None):
+    """Database Configuration console: extension attributes, designer screen and workflow per business object."""
+    from . import objects
+    from .permissions import require,allowed
+    from .models import ObjectAttribute,ObjectScreen,ObjectProcessBinding,ProcessVersion,CommonCodeGroup
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        org=actor.organization
+        screens={row.object_key:row for row in ObjectScreen.objects.filter(organization=org).select_related('version__definition')}
+        bindings={row.object_key:row for row in ObjectProcessBinding.objects.filter(organization=org).select_related('version__definition')}
+        rows=[dict(item,attributes=ObjectAttribute.objects.filter(organization=org,object_key=item['key'],active=True).count(),screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in objects.catalogue()]
+        c.update(object_rows=rows,selected_key=key)
+        if key:
+            spec=objects.spec(key)
+            published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
+            edit=request.GET.get('attribute','')
+            c.update(object_label=spec['label'],base_fields=objects.base_fields(key),
+                attributes=objects.attributes(org,key,False),
+                editing=ObjectAttribute.objects.filter(organization=org,object_key=key,key=edit).first() if edit else None,
+                attribute_types=sorted(objects.extension_types()),code_groups=CommonCodeGroup.objects.filter(organization=org,active=True).order_by('code'),
+                screen_binding=screens.get(key),workflow_binding=bindings.get(key),
+                screen_options=[v for v in published if v.definition.kind=='SCREEN'],
+                workflow_options=[v for v in published if v.definition.kind=='WORKFLOW' and v.graph.get('object_key')==key],
+                can_bind_workflow=allowed(actor,'workflow.manage'))
+            from .models import ObjectSignature,DataRestriction,ObjectList,ObjectRelationship,ObjectImport
+            from .object_security import options as signature_options,KINDS
+            from .object_lists import BUILTIN
+            c.update(signature_options=signature_options(org,key).items(),signatures=ObjectSignature.objects.filter(organization=org,object_key=key).order_by('option'),
+                restriction_kinds=KINDS.items(),restrictions=DataRestriction.objects.filter(organization=org,object_key=key).order_by('code'),
+                object_lists=ObjectList.objects.filter(organization=org,object_key=key).order_by('code'),
+                relationships=ObjectRelationship.objects.filter(organization=org,object_key=key).order_by('key'),
+                builtin_relationships=[dict(name=n,label=v[0],target=v[1],many=v[2]) for n,v in BUILTIN.get(key,{}).items()],
+                object_catalogue=objects.catalogue(),natural_key=spec.get('natural') or 'id',
+                imports=ObjectImport.objects.filter(organization=org,object_key=key).select_related('actor').order_by('-created_at')[:10])
+            if c['editing']:
+                import json
+                c['editing_options']=json.dumps({k:v for k,v in c['editing'].options.items() if k!='code_group_id'},ensure_ascii=False)
+        return render(request,'desk/object-configuration.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def condition_library(request,code=None):
+    """Conditional Expression Manager: reusable JSON expressions with usage listing and preview."""
+    import json
+    from . import conditions,objects
+    from .permissions import require
+    from .models import ConditionDefinition
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        rows=ConditionDefinition.objects.filter(organization=actor.organization).order_by('code')
+        selected=rows.filter(code=code).first() if code else None
+        if code and not selected and code!='new':return HttpResponse('조건식을 찾을 수 없습니다.',status=404)
+        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(),
+                 expression_text=json.dumps(selected.expression,ensure_ascii=False,indent=2) if selected else '{\n  "all": [\n    {"field": "priority", "op": "lte", "value": 2}\n  ]\n}',
+                 usages=conditions.usages(actor.organization,selected.code) if selected else [],
+                 operators=sorted(conditions.OPS))
+        return render(request,'desk/conditions.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def automation_console(request,tab='escalations'):
+    """Communication templates, actions/action groups and escalations (JSON-defined, versioned, audited)."""
+    import json
+    from . import objects
+    from .permissions import require
+    from .models import CommTemplate,ActionDefinition,Escalation,EscalationLog
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        if tab not in ('escalations','actions','templates'):return HttpResponse('탭을 찾을 수 없습니다.',status=404)
+        org=actor.organization;code=request.GET.get('code','')
+        model={'escalations':Escalation,'actions':ActionDefinition,'templates':CommTemplate}[tab]
+        rows=model.objects.filter(organization=org).order_by('code');selected=rows.filter(code=code).first() if code else None
+        samples={'escalations':{'condition':{'field':'status','op':'not_in','value':['RESOLVED','CLOSED']},'interval_minutes':15,'points':[{'key':'overdue_4h','elapsed_attribute':'created_at','elapsed_minutes':240,'repeat_minutes':0,'actions':[],'template':'TEMPLATE_CODE'}]},
+                 'actions':{'kind':'SET_ATTRIBUTE','params':{'attribute':'escalated','value':True}},
+                 'templates':{'subject':'[{{number}}] 처리 지연','body':'{{object_label}} {{title}} 건이 기준 시간을 넘었습니다.\n담당자: {{assignee}}','recipients':[{'kind':'OBJECT_ROLE','role':'assignee'}]}}
+        if selected:
+            current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
+                     'actions':lambda r:dict(kind=r.kind,params=r.params,invocable=r.invocable,dialog=r.dialog),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
+        else:current=samples[tab]
+        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(),
+                 automation_json=json.dumps(current,ensure_ascii=False,indent=2),
+                 escalation_logs=EscalationLog.objects.filter(escalation=selected).order_by('-fired_at')[:50] if tab=='escalations' and selected else [])
+        return render(request,'desk/automation.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)

@@ -129,6 +129,8 @@ def mutate(p,op,payload,request_id,target):
             manufacturer=manufacturer,model=s.text(payload,'model',200,False),serial_number=serial,
             location=s.text(payload,'location',200),portal_visible=payload['portal_visible'],status='STOCK')
         log(p,a,'REGISTER',s.text(payload,'reason'),request_id)
+        from .objects import created
+        created(p,'ASSET',a)
         return data(a,p),201
 
     a=get_asset(p,target,True)

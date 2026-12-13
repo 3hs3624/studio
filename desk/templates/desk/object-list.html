@@ -1,0 +1,9 @@
+{% extends base_template %}{% block content %}
+<div class="page-heading"><div><h1>{{ definition.name }}</h1><p class="muted">{{ object_label }} 목록 · 볼 수 있는 객체만 표시합니다{% if result.truncated %} · 최근 1,000건 안에서 조건을 적용했습니다{% endif %}.</p></div></div>
+<section class="panel"><form method="get" class="form-row"><label>검색<input name="q" value="{{ query }}" maxlength="100" placeholder="번호·이름·확장 속성"></label><div class="form-footer"><button class="secondary" type="submit">검색</button></div></form>
+<div class="table-wrap"><table><thead><tr>{% for col in result.columns %}<th>{{ col.label }}</th>{% endfor %}</tr></thead><tbody>
+{% for row in result.rows %}<tr>{% for value in row.values %}<td>{% if forloop.first %}<a href="{{ row.url }}">{{ value|default_if_none:'—' }}</a>{% else %}{% if value is True %}예{% elif value is False %}아니오{% else %}{{ value|default_if_none:'—' }}{% endif %}{% endif %}</td>{% endfor %}</tr>
+{% empty %}<tr><td colspan="{{ result.columns|length }}" class="muted">조건에 맞는 객체가 없습니다.</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">{{ result.total }}건 · {{ result.page }}/{{ result.pages }} 페이지 {% if result.page > 1 %}<a href="?q={{ query|urlencode }}&page={{ result.page|add:'-1' }}">이전</a>{% endif %} {% if result.page < result.pages %}<a href="?q={{ query|urlencode }}&page={{ result.page|add:'1' }}">다음</a>{% endif %}</p></section>
+{% endblock %}

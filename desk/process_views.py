@@ -63,6 +63,10 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
 def inbox(request,id=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'workflow.use')
+        from .models import Delegation
+        from django.utils import timezone as tz
+        c['my_delegations']=Delegation.objects.filter(organization=actor.organization,person=actor,active=True,ends_at__gt=tz.now()).select_related('delegate').order_by('starts_at')
+        c['delegate_candidates']=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).exclude(id=actor.id).select_related('profile').order_by('profile__full_name')
         c['available_processes']=[d for d in ProcessDefinition.objects.filter(organization=actor.organization,kind='WORKFLOW',active=True,published__isnull=False,published__processretirement__isnull=True).select_related('published') if not d.published.graph.get('catalog_only')]
         if id:
             run=engine.run_for(actor,id)

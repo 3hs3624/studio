@@ -213,6 +213,18 @@ def authorize_command(p, operation, target):
     if operation.startswith('flow_'):
         from .process_engine import authorize
         authorize(p,operation,target);return
+    if operation.startswith('obj_'):
+        from .objects import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('cond_'):
+        from .conditions import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('auto_'):
+        from .automation import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('dlg_'):
+        from .automation import delegation_authorize
+        delegation_authorize(p,operation,target);return
     if operation.startswith('manage_'):
         from .identity_management import authorize
         authorize(p,operation,target)
@@ -301,6 +313,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if not constant_time_compare(session_binding,binding(p)):
                 fail('SESSION_REVOKED','다시 로그인하십시오.',403)
         authorize_command(p,operation,target)
+        from .object_security import command_signature
+        command_signature(p,operation,data,target)
         previous = IdempotencyRecord.objects.filter(organization=p.organization,actor=p,operation=op_key,key=key).first()
         if previous:
             if previous.request_hash != digest:
@@ -358,6 +372,18 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('flow_'):
         from .process_engine import mutate as process_mutate
         return process_mutate(p,op,data,request_id,target)
+    if op.startswith('obj_'):
+        from .objects import mutate as object_mutate
+        return object_mutate(p,op,data,request_id,target)
+    if op.startswith('cond_'):
+        from .conditions import mutate as condition_mutate
+        return condition_mutate(p,op,data,request_id,target)
+    if op.startswith('auto_'):
+        from .automation import mutate as automation_mutate
+        return automation_mutate(p,op,data,request_id,target)
+    if op.startswith('dlg_'):
+        from .automation import delegation_mutate
+        return delegation_mutate(p,op,data,request_id,target)
     if op.startswith('manage_'):
         from .identity_management import mutate as manage_mutate
         return manage_mutate(p,op,data,request_id,target)
@@ -386,7 +412,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         from .sla import visible_notifications
         from django.utils import timezone
         check_fields(data,[])
-        n=visible_notifications(p).select_for_update().get(id=target)
+        n=visible_notifications(p).select_for_update(of=('self',)).get(id=target)
         if n.read_at is None:
             n.read_at=timezone.now()
             n.save(update_fields=['read_at'])
@@ -412,6 +438,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         record(p,t,'INCIDENT_CREATED',request_id,after={'status':t.status,'version':1})
         from .sla import apply_to_new_ticket
         apply_to_new_ticket(t,p)
+        from .objects import created
+        created(p,'INCIDENT',t)
         return ticket_data(p,t),201
 
     if op.startswith('admin_'):

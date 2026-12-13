@@ -58,7 +58,50 @@ def selector(actor,value):
     return dict(kind=kind,ids=ids,include_children=value.get('include_children',False))
 
 
+def _delegations(actor,people):
+    """Active delegations of the given people: [(person_id, delegate_id)] (Delegation period covers now)."""
+    if not people:return []
+    from .models import Delegation
+    now=timezone.now()
+    return list(Delegation.objects.filter(organization=actor.organization,person_id__in=people,active=True,starts_at__lte=now,ends_at__gt=now,delegate__active=True,delegate__user__is_active=True).values_list('person_id','delegate_id'))
+
+
 def recipients(actor,spec,run=None):
+    """Selector people plus the delegates of anyone currently away."""
+    result=_selector_people(actor,spec,run)
+    extra=[d for _,d in _delegations(actor,result)]
+    return result+[d for d in dict.fromkeys(extra) if d not in result]
+
+
+def assignment(actor,spec,run,kind):
+    """(person_ids, required_ids, represents) for a new task.
+
+    required_ids are the selector people (voter slots for ALL mode); a delegate is added to person_ids
+    so the task reaches them, and represents maps the delegate to the absent people whose slot their
+    vote fills. The starter is never an approver, and neither is anyone acting for them.
+    """
+    if kind=='WAIT':return [],[],{}
+    required=[str(i) for i in _selector_people(actor,spec,run) if kind!='APPROVAL' or i!=run.started_by_id]
+    represents={}
+    for person,delegate in _delegations(actor,required):
+        if kind=='APPROVAL' and delegate==run.started_by_id:continue
+        represents.setdefault(str(delegate),[]).append(str(person))
+    return required+[d for d in represents if d not in required],required,represents
+
+
+def _covered(task,voters):
+    """Required slots already filled by the given voter ids (own vote or a delegate's vote)."""
+    required=set(task.required_ids or task.person_ids);voters={str(v) for v in voters}
+    return (required&voters)|{p for v in voters for p in (task.represents or {}).get(v,[])}&required
+
+
+def _slots(task,actor_id):
+    """Required slots that a vote by this person fills."""
+    required=set(task.required_ids or task.person_ids);me=str(actor_id)
+    return ({me}&required)|set((task.represents or {}).get(me,[]))&required
+
+
+def _selector_people(actor,spec,run=None):
     people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True)
     values=set(spec['ids']);kind=spec['kind']
     if kind=='STARTER':return list(people.filter(id=run.started_by_id).values_list('id',flat=True)) if run else []
@@ -88,15 +131,18 @@ def fields_validate(fields,actor=None):
     result=[];keys=set()
     for field in fields:
         if not isinstance(field,dict):s.fail('INVALID_FIELDS','입력 항목을 확인하십시오.')
-        s.check_fields(field,['key','label','type','required','group_id','max_length','precision','scale','minimum','maximum','description','default','default_function'],['key','label','type','required'])
+        s.check_fields(field,['key','label','type','required','group_id','max_length','precision','scale','minimum','maximum','description','default','default_function','visible_when','readonly_when','required_when'],['key','label','type','required'])
         key=s.text(field,'key',40)
         if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',key) or key in keys or not isinstance(field['type'],str) or field['type'] not in SCREEN_TYPES or type(field['required']) is not bool:s.fail('INVALID_FIELDS','항목 식별자·종류·필수 여부를 확인하십시오.')
         item=dict(key=key,label=s.text(field,'label',100),type=field['type'],required=field['required']);item.update(type_metadata(field))
         if field.get('group_id'):
             if field['type']!='person' or not actor or not Group.objects.filter(organization=actor.organization,id=s.identifier(field['group_id']),active=True).exists():s.fail('INVALID_PERSON_GROUP','담당자 선택 범위는 현재 조직의 활성 그룹이어야 합니다.')
             item['group_id']=str(field['group_id'])
+        for name in ('visible_when','readonly_when','required_when'):
+            if name in field:item[name]=field[name]
         keys.add(key);result.append(item)
-    return result
+    from .conditions import validate_ui
+    return validate_ui(result,actor)
 
 
 def values_validate(fields,values,required=True,actor=None,apply_defaults=False):
@@ -141,7 +187,11 @@ def validate(actor,kind,raw):
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in ('ALL','ANY'):s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
             result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
         return {'stages':result}
-    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only'],['nodes','start'])
+    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key'],['nodes','start'])
+    object_key=raw.get('object_key','')
+    if object_key:
+        from .objects import spec as object_spec
+        object_spec(object_key)
     common_screen=version(actor,raw['screen_version_id'],'SCREEN',True) if raw.get('screen_version_id') else None
     fields=fields_validate(raw.get('fields',common_screen.graph['fields'] if common_screen else []),actor);nodes=raw['nodes'];start=raw['start']
     if common_screen:
@@ -151,7 +201,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -160,6 +210,18 @@ def validate(actor,kind,raw):
         if value.get('reject'):
             if type_ not in ('APPROVAL','TASK'):s.fail('INVALID_NODE','결재 노드만 반려 경로를 지정할 수 있습니다.')
             node['reject']=s.text(value,'reject',40)
+        if value.get('timeout_minutes') is not None:
+            # Task deadline (Maximo workflow escalation): notify, reassign or take the timeout route.
+            minutes=value['timeout_minutes'];action=value.get('timeout_action')
+            if type_ not in ('TASK','APPROVAL') or type(minutes) is not int or not 1<=minutes<=43200 or action not in ('NOTIFY','REASSIGN','ROUTE'):s.fail('INVALID_TIMEOUT','업무·결재 노드에 1분~30일 기한과 처리 방식(NOTIFY·REASSIGN·ROUTE)을 지정하십시오.')
+            node.update(timeout_minutes=minutes,timeout_action=action)
+            if action=='NOTIFY':
+                from .models import CommTemplate
+                code=value.get('timeout_template')
+                if not object_key or not CommTemplate.objects.filter(organization=actor.organization,code=code,object_key=object_key,active=True).exists():s.fail('INVALID_TIMEOUT','기한 알림은 대상 객체가 있는 워크플로우에서 같은 객체의 템플릿으로 지정하십시오.')
+                node['timeout_template']=code
+            if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'))
+            if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if type_=='PARALLEL':
             branches=value.get('branches')
             if not isinstance(branches,list) or not 2<=len(branches)<=10 or any(not isinstance(b,str) for b in branches) or len(set(branches))!=len(branches):s.fail('INVALID_FORK','병렬 분기는 중복 없이 2~10개입니다.')
@@ -247,7 +309,12 @@ def validate(actor,kind,raw):
             node['wait_seconds']=seconds
         if type_=='CONDITION':
             condition=value.get('condition')
-            if not isinstance(condition,dict) or set(condition)-{'field','op','value'} or condition.get('field') not in {f['key'] for f in fields} or condition.get('op') not in OPS:s.fail('INVALID_CONDITION','선언된 항목과 허용 연산자로 조건을 구성하십시오.')
+            if isinstance(condition,dict) and (set(condition)-{'field','op','value'} or condition.get('op') not in OPS):
+                # Compound expression (all/any/not/ref, extended operators, field-to-field comparison).
+                from .conditions import validate as validate_condition
+                node['condition']=validate_condition(condition,[{k:v for k,v in f.items() if k not in ('visible_when','readonly_when','required_when')} for f in fields],actor)
+                result[key]=node;continue
+            if not isinstance(condition,dict) or condition.get('field') not in {f['key'] for f in fields}:s.fail('INVALID_CONDITION','선언된 항목과 허용 연산자로 조건을 구성하십시오.')
             if condition['op']!='empty':
                 if condition['op']=='in':
                     values=condition.get('value')
@@ -256,13 +323,36 @@ def validate(actor,kind,raw):
                 else:values_validate([f for f in fields if f['key']==condition['field']],{condition['field']:condition.get('value')},actor=actor)
             node['condition']=condition
         if type_=='ACTION':
-            if value.get('action') not in ('NOOP','SET_FIELD'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
+            if value.get('action') not in ('NOOP','SET_FIELD','SET_OBJECT_FIELD','CHANGE_OBJECT_STATUS'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
             node['action']=value['action']
             if value['action']=='SET_FIELD':
                 field=value.get('field');values_validate(fields,{field:value.get('value')},False,actor=actor);node.update(field=field,value=value.get('value'))
+            if value['action']=='SET_OBJECT_FIELD':
+                # Copies a declared process field into an extension attribute of the bound business object.
+                from .objects import attributes as object_attributes
+                field=next((f for f in fields if f['key']==value.get('field')),None)
+                target=next((a for a in object_attributes(actor.organization,object_key) if a.key==value.get('attribute')),None) if object_key else None
+                if not object_key or not field or not target or target.type!=field['type']:s.fail('INVALID_ACTION','대상 객체의 같은 자료형 확장 속성과 선언된 항목을 연결하십시오.')
+                node.update(field=field['key'],attribute=target.key)
+            if value['action']=='CHANGE_OBJECT_STATUS':
+                # Runs the bound object's business command (e.g. incident RESOLVE) as the person whose step reached this node.
+                from .object_actions import validate_inputs
+                if not object_key:s.fail('INVALID_ACTION','업무 객체에 연결된 워크플로우에서만 상태를 변경할 수 있습니다.')
+                raw=value.get('inputs',{})
+                if not isinstance(raw,dict):s.fail('INVALID_ACTION','상태 변경 입력을 확인하십시오.')
+                converted={}
+                for name,item in raw.items():
+                    if isinstance(item,dict):
+                        # {"field": key} as designed; {"dialog": key} once normalized (re-validation on review/publish)
+                        if len(item)!=1 or not set(item)&{'field','dialog'}:s.fail('INVALID_ACTION','상태 변경 입력은 문자열 또는 {"field": 항목키}입니다.')
+                        ref=item.get('field',item.get('dialog'))
+                        if ref not in {f['key'] for f in fields}:s.fail('INVALID_ACTION','선언된 업무 항목만 연결하십시오.')
+                        converted[name]={'dialog':ref}
+                    else:converted[name]=item
+                node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
-    def edges(node):return [node[e] for e in ('next','true','false','reject') if e in node]+node.get('branches',[])
+    def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])
     for node in result.values():
         if any(target not in result or result[target]['type']=='START' for target in edges(node)):s.fail('INVALID_EDGE','연결 대상이 없거나 시작 노드로 돌아갈 수 없습니다.')
         if node['type']=='PARALLEL' and (node['join'] not in result or result[node['join']]['type']!='JOIN'):s.fail('INVALID_JOIN','병렬 분기에 합류 노드를 지정하십시오.')
@@ -311,7 +401,7 @@ def validate(actor,kind,raw):
         if not isinstance(point,dict) or set(point)!= {'x','y'} or any(type(v) is not int or not 0<=v<=4000 for v in point.values()):s.fail('INVALID_POSITION','캔버스 좌표를 확인하십시오.')
     close=raw.get('close_on_complete',False);assignment=raw.get('ticket_assignee_field','');catalog_only=raw.get('catalog_only',False)
     if type(catalog_only) is not bool or type(close) is not bool or assignment and not any(f['key']==assignment and f['type']=='person' for f in fields):s.fail('INVALID_TICKET_BINDING','종료 정책과 담당자 필드를 확인하십시오.')
-    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}))
+    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}))
 
 
 def compile_graph(actor,version_,depth=0):
@@ -324,40 +414,26 @@ def compile_graph(actor,version_,depth=0):
             before=node['approval_timing']=='BEFORE'
             work['next']=node['next'] if before else prefix+stages[0]['key']
             output.extend([dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key'] if before else work['key']),work])
-            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         elif type_=='APPROVAL':
             ref=version(actor,node['version_id'],'APPROVAL',True);stages=ref.graph['stages'];prefix=node['key']+'__'
             output.append(dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key']))
             for index,stage in enumerate(stages):
-                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         else:
             if type_ in ('SUBPROCESS','TRANSFER'):
                 ref=version(actor,node['version_id'],'WORKFLOW',True);node['child_graph']=compile_graph(actor,ref,depth+1);total+=len(node['child_graph']['nodes'])
             output.append(node)
     if len({n['key'] for n in output})!=len(output):s.fail('DUPLICATE_COMPILED_NODE','확장된 노드 식별자가 중복되었습니다.')
     if len(output)+total>300:s.fail('EXPANSION_LIMIT','확장된 프로세스 크기가 제한을 초과합니다.')
-    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}))
+    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}),**({'object_key':graph['object_key']} if graph.get('object_key') else {}))
 
 
 def event(actor,run,action,key='',details=None):ProcessEvent.objects.create(organization=actor.organization,run=run,actor=actor,action=action,node_key=key,details=details or {})
 
 def condition_match(data,spec,fields=None):
-    value=data.get(spec['field']);target=spec.get('value');op=spec['op']
-    if op=='empty':return value is None or value==''
-    if any(f['key']==spec['field'] and f['type']=='decimal' for f in (fields or [])):
-        from decimal import Decimal,InvalidOperation
-        try:
-            value=Decimal(value) if value is not None else None
-            target=[Decimal(v) for v in target] if op=='in' else Decimal(target)
-            if value is None or not value.is_finite() or (any(not v.is_finite() for v in target) if op=='in' else not target.is_finite()):return False
-            if op=='in':return value in target
-            return {'eq':lambda:value==target,'ne':lambda:value!=target,'gt':lambda:value>target,'gte':lambda:value>=target,'lt':lambda:value<target,'lte':lambda:value<=target}[op]()
-        except (InvalidOperation,ValueError,TypeError):return False
-    if op=='eq':return type(value) is type(target) and value==target
-    if op=='ne':return type(value) is not type(target) or value!=target
-    if op=='in':return value in target
-    if type(value) not in (int,float) or type(target) not in (int,float):return False
-    return {'gt':lambda:value>target,'gte':lambda:value>=target,'lt':lambda:value<target,'lte':lambda:value<=target}[op]()
+    from .conditions import evaluate
+    return evaluate(spec,data,fields)
 
 
 def advance(actor,run,tokens,notify=True):
@@ -383,8 +459,9 @@ def advance(actor,run,tokens,notify=True):
                 return
             if children_complete(actor,run,task,node):tokens.append((node['next'],frames))
         elif kind in ('TASK','APPROVAL','WAIT'):
-            people=[] if kind=='WAIT' else [str(id) for id in recipients(actor,node['selector'],run) if kind!='APPROVAL' or id!=run.started_by_id]
-            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,frames=frames,mode=node.get('mode','ALL'),due_at=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else None)
+            people,required,represents=assignment(actor,node.get('selector'),run,kind)
+            due=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else timezone.now()+timedelta(minutes=node['timeout_minutes']) if node.get('timeout_minutes') else None
+            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,required_ids=required,represents=represents,frames=frames,mode=node.get('mode','ALL'),due_at=due)
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
         elif kind=='END':
             if frames:s.fail('OPEN_FORK','병렬 경로가 합류 전에 종료되었습니다.',409)
@@ -398,6 +475,15 @@ def advance(actor,run,tokens,notify=True):
             if created and ProcessArrival.objects.filter(run=run,fork_id=frame['id']).count()==frame['count']:tokens.append((node['next'],frames[:-1]))
         else:
             if kind=='ACTION' and node['action']=='SET_FIELD':run.data[node['field']]=node['value'];event(actor,run,'FIELD_UPDATED',key,{'field':node['field']})
+            if kind=='ACTION' and node['action']=='SET_OBJECT_FIELD':
+                from .objects import write_from_workflow
+                write_from_workflow(actor,run,node['attribute'],run.data.get(node['field']));event(actor,run,'OBJECT_FIELD_UPDATED',key,{'attribute':node['attribute']})
+            if kind=='ACTION' and node['action']=='CHANGE_OBJECT_STATUS':
+                from .object_actions import change_status,resolve_inputs
+                from .objects import system_get
+                if not run.object_key or not run.object_id:s.fail('OBJECT_REQUIRED','업무 객체에 연결된 실행에서만 상태를 변경할 수 있습니다.',409)
+                change_status(actor,run.object_key,system_get(run.organization,run.object_key,run.object_id),node['status_action'],resolve_inputs(node.get('inputs',{}),run.data))
+                event(actor,run,'OBJECT_STATUS_CHANGED',key,{'action':node['status_action']})
             tokens.append((node['next'],frames))
     tasks=run.tasks.filter(status='OPEN')
     run.status='COMPLETED' if not tasks.exists() else 'BLOCKED' if run.block_reason or any(task.kind in ('TASK','APPROVAL') and not task.person_ids or task.kind=='SUBPROCESS' and any(effective_child(c).status in ('BLOCKED','REJECTED','CANCELLED') for c in ProcessRun.objects.filter(id__in=task.child_ids)) for task in tasks) else 'ACTIVE'
@@ -519,7 +605,7 @@ def mutate(actor,operation,data,request_id,target):
         if task.kind not in ('TASK','APPROVAL'):s.fail('INVALID_TASK','대기 노드는 재할당할 수 없습니다.')
         if task.kind=='APPROVAL' and str(run.started_by_id) in ids:s.fail('SELF_APPROVAL','시작자를 결재자로 지정할 수 없습니다.')
         if ProcessVote.objects.filter(task=task).exists():s.fail('VOTED_TASK','결정 이력이 있는 업무는 재할당할 수 없습니다.',409)
-        previous=task.person_ids;task.selector=spec;task.person_ids=ids;task.row_version+=1;task.save();ProcessAssignment.objects.filter(task=task).exclude(person_id__in=ids).delete()
+        previous=task.person_ids;task.selector=spec;task.person_ids=ids;task.required_ids=ids;task.represents={};task.row_version+=1;task.save();ProcessAssignment.objects.filter(task=task).exclude(person_id__in=ids).delete()
         for person_id in ids:ProcessAssignment.objects.get_or_create(organization=actor.organization,task=task,person_id=person_id)
         run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save();event(actor,run,'REASSIGNED',task.node_key,{'before':previous,'after':ids,'reason':s.text(data,'reason',2000)});settle_parent(actor,run)
     else:
@@ -528,6 +614,8 @@ def mutate(actor,operation,data,request_id,target):
         decision=data.get('decision')
         if decision not in (('APPROVE','REJECT') if task.kind=='APPROVAL' else ('COMPLETE',)):s.fail('INVALID_DECISION','허용된 처리 동작을 선택하십시오.')
         if ProcessVote.objects.filter(task=task,actor=actor).exists():s.fail('ALREADY_DECIDED','이미 결정했습니다.',409)
+        mine=_slots(task,actor.id)
+        if task.mode=='ALL' and mine and mine<=_covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True)):s.fail('ALREADY_DECIDED','본인 또는 대리자가 이미 결정했습니다.',409)
         if decision=='REJECT':reason=s.text(data,'reason',2000)
         ProcessVote.objects.create(organization=actor.organization,task=task,actor=actor,decision=decision,reason=reason)
         node=next(n for n in run.graph['nodes'] if n['key']==task.node_key)
@@ -540,10 +628,12 @@ def mutate(actor,operation,data,request_id,target):
             task.status='REJECTED';task.save(update_fields=['status'])
             if node.get('reject'):advance(actor,run,[(node['reject'],task.frames)])
             else:run.status='REJECTED';run.save();run.tasks.filter(status='OPEN').update(status='CANCELLED');event(actor,run,'REJECTED');cancel_descendants(actor,run);sync_ticket(actor,run);settle_parent(actor,run)
-        elif task.mode=='ANY' or ProcessVote.objects.filter(task=task).count()==len(task.person_ids):
+        elif task.mode=='ANY' or _covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True))>=set(task.required_ids or task.person_ids):
             if task.kind=='TASK':
                 all_fields=node.get('screen',run.graph.get('screen',{})).get('fields',run.graph.get('fields',[]))
-                required=set(node.get('required_fields',[]))|{f['key'] for f in all_fields if f['required'] and f['key'] in node.get('field_keys',[])}
+                from .conditions import visible_flags
+                flags={f['key']:visible_flags(f,run.data,all_fields) for f in all_fields}
+                required={k for k in node.get('required_fields',[]) if flags.get(k,(True,))[0]}|{f['key'] for f in all_fields if flags[f['key']][2] and f['key'] in node.get('field_keys',[])}
                 for field in all_fields:
                     if field['key'] in required:values_validate([{**field,'required':True}],{field['key']:run.data[field['key']]} if field['key'] in run.data else {},actor=actor)
             task.status='COMPLETED';task.save(update_fields=['status']);advance(actor,run,[(node['next'],task.frames)])
@@ -644,6 +734,7 @@ def effective_child(run,seen=None):
 
 def start_run(actor,value,title,values,ticket=None):
     if value.graph.get('catalog_only') and not ticket:s.fail('CATALOG_REQUIRED','이 프로세스는 서비스 카탈로그에서 신청하십시오.')
+    if value.graph.get('object_key'):s.fail('OBJECT_REQUIRED','이 프로세스는 연결된 업무 객체 화면에서 시작하십시오.')
     graph=compile_graph(actor,value)
     run=ProcessRun.objects.create(organization=actor.organization,version=value,started_by=actor,title=title,data=values_validate(graph.get('fields',[]),values,actor=actor,apply_defaults=True),graph=graph,ticket=ticket)
     event(actor,run,'STARTED',details={'version':str(value.id),'digest':value.digest});advance(actor,run,[(graph['start'],[])])
@@ -662,7 +753,10 @@ def task_fields(actor,run,node,task,editing=False):
         rules=node.get('field_roles',{}).get(key,{})
         if mode=='HIDDEN' or (rules.get('read') and not roles&set(rules['read'])):continue
         readonly=group_mode!='EDIT' or bool(group_rules.get('write') and not roles&set(group_rules['write'])) or mode!='EDIT' or task.kind!='TASK' or not editing or key in (screen or {}).get('read_only',[]) or bool(rules.get('write') and not roles&set(rules['write']))
-        item={**field,'read_only':readonly,'required':key in node.get('required_fields',[]) or field['required'],'value':run.data.get(key,'')}
+        from .conditions import visible_flags
+        shown,conditional_read_only,conditional_required=visible_flags(field,run.data,fields)
+        if not shown:continue
+        item={**field,'read_only':readonly or conditional_read_only,'required':key in node.get('required_fields',[]) or conditional_required,'value':run.data.get(key,'')}
         if field['type']=='person':
             people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile')
             item['options']=[dict(id=str(p.id),name=p.display_name+' · '+p.user.username) for p in people if not field.get('group_id') or field['group_id'] in effective_groups(p)]
@@ -689,3 +783,48 @@ def resume_api(actor,job,mapped):
     task.status='COMPLETED';task.save(update_fields=['status'])
     if run.block_reason=='API:'+str(task.id):run.block_reason='';run.save(update_fields=['block_reason'])
     run.row_version+=1;event(actor,run,'API_COMPLETED',task.node_key,{'job_id':str(job.id),'fields':list(updates)});advance(actor,run,[(node['next'],task.frames)])
+
+
+
+def timeout_task(actor,run,task,now):
+    """Apply a TASK/APPROVAL deadline once (timed_out_at). Caller holds the organization and run locks."""
+    node=next((n for n in run.graph['nodes'] if n['key']==task.node_key),None)
+    task.timed_out_at=now;task.save(update_fields=['timed_out_at'])
+    if not node or not node.get('timeout_action'):return
+    action=node['timeout_action'];event(actor,run,'TASK_TIMEOUT',task.node_key,{'task_id':str(task.id),'action':action,'worker':True})
+    if action=='NOTIFY':
+        from .models import CommTemplate
+        from .objects import system_get
+        from .automation import send
+        template=CommTemplate.objects.filter(organization=run.organization,code=node.get('timeout_template'),active=True).first()
+        if template and run.object_key and run.object_id:
+            send(actor,template,run.object_key,system_get(run.organization,run.object_key,run.object_id),Person.objects.filter(id__in=task.person_ids))
+        return
+    if action=='REASSIGN':
+        if ProcessVote.objects.filter(task=task).exists():event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'VOTED'});return
+        people,required,represents=assignment(actor,node['timeout_selector'],run,task.kind)
+        if not required:event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'NO_RECIPIENT'});return
+        before=task.person_ids;task.selector=node['timeout_selector'];task.person_ids=people;task.required_ids=required;task.represents=represents;task.row_version+=1;task.save()
+        ProcessAssignment.objects.filter(task=task).exclude(person_id__in=people).delete()
+        for person_id in people:ProcessAssignment.objects.get_or_create(organization=run.organization,task=task,person_id=person_id)
+        run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save()
+        event(actor,run,'REASSIGNED',task.node_key,{'before':before,'after':people,'reason':'기한 초과 자동 재할당'});return
+    task.status='CANCELLED';task.save(update_fields=['status']);run.row_version+=1
+    advance(actor,run,[(node['timeout'],task.frames)])
+
+
+def process_timeouts(now=None,limit=50):
+    """Worker entry point for workflow task deadlines."""
+    from .models import Organization
+    now=now or timezone.now();count=0
+    ids=list(ProcessTask.objects.filter(kind__in=['TASK','APPROVAL'],status='OPEN',timed_out_at__isnull=True,due_at__lte=now,run__status__in=['ACTIVE','BLOCKED']).values_list('id',flat=True)[:limit])
+    for ident in ids:
+        with transaction.atomic():
+            task=ProcessTask.objects.select_related('run').get(id=ident)
+            Organization.objects.select_for_update().get(pk=task.organization_id)
+            run=ProcessRun.objects.select_for_update().get(pk=task.run_id);task=ProcessTask.objects.select_for_update().get(pk=ident)
+            if task.status!='OPEN' or task.timed_out_at or run.status not in ('ACTIVE','BLOCKED'):continue
+            actor=run.started_by
+            if not actor.active or not actor.user.is_active or not actor.organization.active:continue
+            timeout_task(actor,run,task,now);count+=1
+    return count

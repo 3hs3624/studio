@@ -1,0 +1,105 @@
+"""Status-change adapters and user-invocable actions (with dialogs) for fixed business objects.
+
+A no-code status change never writes the status column. It runs the object's existing business
+command (incident transition, request action, purchase decision ...) as the acting person, so every
+invariant, permission check, history row and audit event of that command still applies.
+"""
+import uuid
+from . import services as s
+
+# object key -> action -> (operation, how the action is passed, inputs the command accepts, required inputs)
+# 'field' names the payload key that carries the action ('action' or 'decision'); None = operation only.
+STATUS_ACTIONS = {
+    'INCIDENT': {
+        'START': ('transition', 'action', (), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
+        'RESUME': ('transition', 'action', ('reason',), ()), 'RESOLVE': ('transition', 'action', ('resolution', 'reason'), ('resolution',)),
+        'CLOSE': ('transition', 'action', ('reason',), ()), 'REOPEN': ('transition', 'action', ('reason',), ('reason',)),
+    },
+    'SERVICE_REQUEST': {
+        'START': ('req_action', 'action', ('reason',), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
+        'CLOSE': ('req_action', 'action', ('reason',), ()), 'CANCEL': ('req_action', 'action', ('reason',), ('reason',)),
+        'APPROVE': ('req_decision', 'decision', ('reason',), ()), 'REJECT': ('req_decision', 'decision', ('reason',), ('reason',)),
+    },
+    'ASSET': {
+        'VERIFY': ('asset_action', 'action', ('location', 'reason'), ('location', 'reason')),
+        'MOVE': ('asset_action', 'action', ('location', 'reason'), ('location', 'reason')),
+        'RETIRE': ('asset_action', 'action', ('reason',), ('reason',)),
+    },
+    'PURCHASE_REQUISITION': {
+        'APPROVE': ('buy_decide', 'decision', ('reason',), ()), 'REJECT': ('buy_decide', 'decision', ('reason',), ('reason',)),
+        'CANCEL': ('buy_cancel_request', None, ('reason',), ('reason',)),
+    },
+    'PURCHASE_ORDER': {
+        'RELEASE': ('buy_order_action', 'action', ('reason',), ('reason',)),
+        'CANCEL': ('buy_order_action', 'action', ('reason',), ('reason',)),
+    },
+}
+INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치'}
+
+# operation -> (object key, payload key that names the action); used to apply signature options to the
+# existing buttons and APIs, not only to no-code actions.
+COMMAND_OPTIONS = {}
+for _key, _actions in STATUS_ACTIONS.items():
+    for _action, (_op, _field, _, _) in _actions.items():
+        COMMAND_OPTIONS.setdefault(_op, (_key, _field))
+
+
+def status_actions(key):
+    return STATUS_ACTIONS.get(key, {})
+
+
+def command_option(operation, data):
+    """(object key, signature option) for an existing business command, or None."""
+    entry = COMMAND_OPTIONS.get(operation)
+    if not entry: return None
+    key, field = entry
+    if field is None:
+        action = next((a for a, spec in STATUS_ACTIONS[key].items() if spec[0] == operation), None)
+    else:
+        action = data.get(field) if isinstance(data, dict) else None
+        if action not in STATUS_ACTIONS[key] or STATUS_ACTIONS[key][action][0] != operation: return None
+    return (key, 'STATUS:' + action) if action else None
+
+
+def validate_inputs(key, action, inputs):
+    """Inputs for a status action: literal text or {"dialog": "<dialog field key>"}."""
+    if action not in status_actions(key): s.fail('INVALID_ACTION', '이 객체에서 지원하는 상태 변경 동작을 선택하십시오.')
+    _, _, accepted, _ = STATUS_ACTIONS[key][action]
+    if not isinstance(inputs, dict) or set(inputs) - set(accepted): s.fail('INVALID_ACTION', '상태 변경 입력은 ' + (', '.join(accepted) or '없음') + '만 지정할 수 있습니다.')
+    result = {}
+    for name, value in inputs.items():
+        if isinstance(value, dict):
+            s.check_fields(value, ['dialog'], ['dialog'])
+            if not isinstance(value['dialog'], str): s.fail('INVALID_ACTION', '대화상자 항목 키를 확인하십시오.')
+            result[name] = {'dialog': value['dialog']}
+        elif isinstance(value, str) and 0 < len(value) <= 2000: result[name] = value
+        else: s.fail('INVALID_ACTION', INPUT_LABELS.get(name, name) + ' 입력을 확인하십시오.')
+    return result
+
+
+def resolve_inputs(inputs, dialog_values):
+    result = {}
+    for name, value in inputs.items():
+        if isinstance(value, dict):
+            raw = (dialog_values or {}).get(value['dialog'])
+            if raw not in (None, ''): result[name] = str(raw)
+        else: result[name] = value
+    return result
+
+
+def change_status(actor, key, obj, action, inputs, request_id=None):
+    """Run the object's business command for `action` as `actor`. Raises BusinessError on any refusal."""
+    from .object_security import require_signature
+    if action not in status_actions(key): s.fail('INVALID_ACTION', '이 객체에서 지원하지 않는 상태 변경입니다.')
+    operation, field, accepted, required = STATUS_ACTIONS[key][action]
+    missing = [INPUT_LABELS.get(n, n) for n in required if not inputs.get(n)]
+    if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 입력이 필요합니다.')
+    require_signature(actor, key, 'STATUS:' + action, obj)
+    obj.refresh_from_db(fields=['row_version'])
+    payload = {k: v for k, v in inputs.items() if k in accepted}
+    payload['expected_version'] = obj.row_version
+    if field: payload[field] = action
+    s.authorize_command(actor, operation, obj.id)
+    result, _ = s.mutate(actor, operation, payload, request_id or uuid.uuid4(), obj.id, None)
+    obj.refresh_from_db()
+    return result
