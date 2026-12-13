@@ -28,6 +28,9 @@ MENUS={
  'assets':('자산 대장',('/assets',),('/api/v1/assets',),''),
  'my-assets':('내 지급 자산',('/my-assets',),('/api/v1/my-assets',),''),
  'procurement':('구매 요청·발주·계약',('/procurement','/contracts'),('/api/v1/procurement','/api/v1/contracts'),'procurement.manage'),
+ 'licenses':('소프트웨어 라이선스',('/work/licenses',),('/api/v1/sam',),'license.manage'),
+ 'reports':('보고서',('/reports',),('/api/v1/reports',),''),
+ 'hr-sync':('콘솔 · 인사 연동',('/console/hr',),('/api/v1/hr',),'users.manage'),
  'inventory':('창고·재고',('/inventory',),('/api/v1/inventory',),'inventory.manage'),
  'resource-home':('IT자원 현황',('/systems/resource',),(),''),
  'source':('소스 변경 목록',('/resources/changes',),(),'delivery.read'),
@@ -42,7 +45,7 @@ MENUS={
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
  'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm'),('/api/v1/sla','/api/v1/timeliness'),'service.manage'),
 }
-PUBLIC={'workflow-inbox','service','catalog','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci'}
+PUBLIC={'workflow-inbox','service','catalog','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports'}
 PROTECTED={'access','users','security','sso'}
 
 

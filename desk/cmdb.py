@@ -285,7 +285,7 @@ def _identify(org, record):
 
 def _clean_record(raw):
     if not isinstance(raw, dict): s.fail('INVALID_RECORD', '레코드는 객체여야 합니다.')
-    unknown = set(raw) - {'ci_no', 'name', 'type', 'serial_number', 'attributes', 'relations'}
+    unknown = set(raw) - {'ci_no', 'name', 'type', 'serial_number', 'attributes', 'relations', 'software'}
     if unknown: s.fail('INVALID_RECORD', '알 수 없는 항목: ' + ', '.join(sorted(unknown)))
     record = {}
     for key, limit in (('ci_no', 80), ('name', 200), ('type', 80), ('serial_number', 200)):
@@ -302,6 +302,9 @@ def _clean_record(raw):
         if not isinstance(rel, dict) or rel.get('type') not in CI_RELATION_TYPES or not isinstance(rel.get('target_ci_no'), str):
             s.fail('INVALID_RECORD', '관계는 {"type", "target_ci_no"} 형식입니다.')
     record['relations'] = [{'type': r['type'], 'target_ci_no': r['target_ci_no']} for r in relations]
+    if 'software' in raw:  # SAM (phase F): installed software reported by the same discovery source
+        if not isinstance(raw['software'], list): s.fail('INVALID_RECORD', 'software는 목록입니다.')
+        record['software'] = raw['software']
     return record
 
 
@@ -361,6 +364,9 @@ def apply_record(run, record, ci=None, counts=None, errors=None, label=''):
         others = list(ConfigurationItem.objects.filter(organization=org, serial_number=ci.serial_number).exclude(status='MERGED').exclude(id=ci.id).values_list('id', flat=True)[:5])
         if others and _conflict(run, ci, 'DUPLICATE', record, 'serial_number', candidates=[str(ci.id), *map(str, others)]):
             counts['conflicts'] = counts.get('conflicts', 0) + 1
+    if 'software' in record:
+        from .sam import record_installs
+        counts['software'] = counts.get('software', 0) + record_installs(org, ci, record['software'], code)
     for rel in record['relations']:
         dest = ConfigurationItem.objects.filter(organization=org, ci_no=rel['target_ci_no']).select_related('merged_into').first()
         dest = _survivor(dest) if dest else None

@@ -384,3 +384,23 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/procurement/costs'))
         expect(self.page.locator('main')).to_contain_text('데모 유지보수 계약')
         self.assert_clean()
+
+    def test_14_license_position_and_report(self):
+        self.login('assetadmin')
+        self.page.goto(self.url('/work/licenses'))
+        expect(self.page.locator('main')).to_contain_text('Demo Soft Server OS')
+        expect(self.page.locator('main')).to_contain_text('부족')
+        self.page.goto(self.url('/reports'))
+        form = self.page.locator('form[data-url="/api/v1/reports"]')
+        form.locator('[data-field=code]').fill('E2E_ASSETS')
+        form.locator('[data-field=name]').fill('E2E 자산 현황')
+        form.locator('[data-field=dataset]').select_option('ASSETS_BY_STATUS')
+        form.locator('[data-field=reason]').fill('E2E 보고서')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        with self.page.expect_navigation():
+            self.page.click('text=E2E 자산 현황')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/run"] button[type=submit]')
+        expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
+        self.assert_clean()

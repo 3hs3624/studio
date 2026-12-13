@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
 STATUSES = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED']
 REQUEST_STATUSES = ['TRANSFERRED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -295,8 +295,8 @@ class Notification(Base):
             models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True,ticket__isnull=False)|
                 Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
                 Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)|
-                Q(kind='CONTRACT_EXPIRY',alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
-            models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind='CONTRACT_EXPIRY'),name='notification_contract_expiry_once')]
+                Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+            models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
 class CatalogItem(Base):
@@ -1779,3 +1779,138 @@ class ContractRenewal(Base):
     reason = models.TextField()
     class Meta:
         constraints = [models.CheckConstraint(condition=~Q(previous=F('contract')), name='contract_renewal_not_self')]
+
+
+# --- SAM, reports and HR sync (roadmap phase F, ADR-010) ---
+LICENSE_METRICS = ['DEVICE', 'USER']
+
+
+class SoftwareProduct(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    publisher = models.CharField(max_length=200)
+    name = models.CharField(max_length=200)
+    version = models.CharField(max_length=80, blank=True)  # blank: any version
+    metric = models.CharField(max_length=10, default='DEVICE')
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'publisher', 'name', 'version'], name='software_product_identity'),
+                       models.CheckConstraint(condition=Q(metric__in=LICENSE_METRICS), name='software_product_metric')]
+
+
+class SoftwareRule(Base):
+    """Normalization: a discovered name containing `pattern` (case-insensitive) maps to `product`."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    pattern = models.CharField(max_length=200)
+    version_prefix = models.CharField(max_length=80, blank=True)
+    product = models.ForeignKey(SoftwareProduct, on_delete=models.PROTECT, related_name='rules')
+    priority = models.PositiveSmallIntegerField(default=100)
+    active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'pattern', 'version_prefix'], name='software_rule_pattern')]
+
+
+class SoftwareInstall(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ci = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='software')
+    raw_name = models.CharField(max_length=300)
+    raw_version = models.CharField(max_length=80, blank=True)
+    product = models.ForeignKey(SoftwareProduct, null=True, on_delete=models.PROTECT, related_name='installs')
+    source = models.CharField(max_length=40, default='MANUAL')
+    last_seen_at = models.DateTimeField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['ci', 'raw_name', 'raw_version'], name='software_install_identity')]
+
+
+class Entitlement(Base):
+    """A purchased right to use a product, optionally backed by a contract."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    product = models.ForeignKey(SoftwareProduct, on_delete=models.PROTECT, related_name='entitlements')
+    contract = models.ForeignKey(Contract, null=True, blank=True, on_delete=models.PROTECT)
+    quantity = models.PositiveIntegerField()
+    starts_on = models.DateField()
+    ends_on = models.DateField(null=True, blank=True)
+    reference = models.CharField(max_length=120, blank=True)
+    active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(quantity__gt=0), name='entitlement_quantity'),
+                       models.CheckConstraint(condition=Q(ends_on__isnull=True) | Q(ends_on__gte=F('starts_on')), name='entitlement_dates')]
+
+
+class LicenseAssignment(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    entitlement = models.ForeignKey(Entitlement, on_delete=models.PROTECT, related_name='assignments')
+    person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='license_assignments')
+    ci = models.ForeignKey(ConfigurationItem, null=True, on_delete=models.PROTECT, related_name='license_assignments')
+    assigned_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    revoked_at = models.DateTimeField(null=True)
+    revoked_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    reason = models.TextField()
+    class Meta:
+        constraints = [models.CheckConstraint(condition=(Q(person__isnull=False, ci__isnull=True) | Q(person__isnull=True, ci__isnull=False)), name='license_assignment_target'),
+                       models.UniqueConstraint(fields=['entitlement', 'person'], condition=Q(revoked_at__isnull=True, person__isnull=False), name='license_assignment_person_once'),
+                       models.UniqueConstraint(fields=['entitlement', 'ci'], condition=Q(revoked_at__isnull=True, ci__isnull=False), name='license_assignment_ci_once')]
+
+
+REPORT_SCHEDULES = ['NONE', 'DAILY', 'WEEKLY']
+
+
+class ReportDefinition(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    dataset = models.CharField(max_length=40)
+    params = models.JSONField(default=dict)
+    owner = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='reports')
+    schedule = models.CharField(max_length=10, default='NONE')
+    hour = models.PositiveSmallIntegerField(default=8)
+    weekday = models.PositiveSmallIntegerField(default=0)
+    recipients = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    next_run_at = models.DateTimeField(null=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='report_code'),
+                       models.CheckConstraint(condition=Q(schedule__in=REPORT_SCHEDULES), name='report_schedule'),
+                       models.CheckConstraint(condition=Q(hour__lte=23, weekday__lte=6), name='report_schedule_time')]
+
+
+class ReportRun(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    definition = models.ForeignKey(ReportDefinition, on_delete=models.PROTECT, related_name='runs')
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT)
+    trigger = models.CharField(max_length=10)
+    status = models.CharField(max_length=10)
+    columns = models.JSONField(default=list)
+    rows = models.JSONField(default=list)
+    row_count = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(trigger__in=['MANUAL', 'SCHEDULE']), name='report_run_trigger'),
+                       models.CheckConstraint(condition=Q(status__in=['OK', 'FAILED']), name='report_run_status')]
+
+
+class HRLink(Base):
+    """Maps an HR employee key (HMAC of the employee id, never the raw id) to a person."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    employee_key = models.CharField(max_length=64)
+    person = models.OneToOneField(Person, on_delete=models.PROTECT, related_name='hr_link')
+    status = models.CharField(max_length=12, default='ACTIVE')
+    deactivated_by_hr = models.BooleanField(default=False)
+    synced_at = models.DateTimeField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'employee_key'], name='hr_link_employee'),
+                       models.CheckConstraint(condition=Q(status__in=['ACTIVE', 'LEAVE', 'TERMINATED']), name='hr_link_status')]
+
+
+class HRSyncRun(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT)
+    source = models.CharField(max_length=10)
+    dry_run = models.BooleanField(default=False)
+    counts = models.JSONField(default=dict)
+    errors = models.JSONField(default=list)
+    warnings = models.JSONField(default=list)

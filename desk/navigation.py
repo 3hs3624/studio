@@ -8,8 +8,9 @@ SYSTEMS = [
 
 def navigation(path, c):
     key = 'portal'
-    if path.startswith(('/systems/service','/portal/','/work/','/catalog','/approvals','/cis')): key='service'
-    elif path.startswith(('/systems/asset','/assets','/my-assets','/procurement','/inventory','/contracts')): key='asset'
+    if path.startswith('/work/licenses'): key='asset'
+    elif path.startswith(('/systems/service','/portal/','/work/','/catalog','/approvals','/cis')): key='service'
+    elif path.startswith(('/systems/asset','/assets','/my-assets','/procurement','/inventory','/contracts','/work/licenses')): key='asset'
     elif path.startswith(('/systems/resource','/resources/')): key='resource'
     elif path.startswith('/admin/'): key='admin'
     elif path.startswith('/processes'): key='service'
@@ -27,6 +28,7 @@ def navigation(path, c):
         group('자산 관리',[('자산 현황','/systems/asset',True),('자산 대장','/assets',True),('내 지급 자산','/my-assets',True)])
         group('구매 · 계약',[('구매 요청 · 승인','/procurement/requisitions',c['can_purchase_request']),('발주 · 입고','/procurement/orders',c['can_stock_read']),('공급업체 · 계약','/contracts',c['can_contract_read']),('비용 현황','/procurement/costs',c.get('is_buyer',False))])
         group('재고 관리',[('창고 · 재고','/inventory',c['can_stock_read']),('재고 이동 이력','/inventory/movements',c['can_stock_read']),('재고 실사','/inventory/counts',c.get('is_stock_manager',False))])
+        group('소프트웨어 자산',[('소프트웨어 라이선스','/work/licenses',c.get('can_license',False))])
     elif key=='resource':
         group('소스 · 배포 관리',[('자원 현황','/systems/resource',True),('소스 변경 목록','/resources/changes',c.get('delivery_can_read',False)),('배포 목록','/resources/deployments',c.get('delivery_can_read',False))])
     else:
@@ -36,7 +38,7 @@ def navigation(path, c):
     if active:
         longest=max(len(link['url']) for link in active)
         for link in active: link['active']=len(link['url'])==longest
-    common=[{'label':'알림함','url':'/notifications','active':key=='notifications'}]
+    common=[{'label':'알림함','url':'/notifications','active':key=='notifications'},{'label':'보고서','url':'/reports','active':path.startswith('/reports')}]
     system=next((s for s in SYSTEMS if s['key']==key),None)
     from .menu_access import path_allowed
     for section in groups:section['links']=[link for link in section['links'] if path_allowed(c['actor'],link['url'])]
@@ -58,7 +60,7 @@ def console_navigation(path, context):
                      ('서비스 카탈로그', '/console/catalog', context['is_service_manager'])]),
         ('플랫폼 운영', [('API · 데이터 연계','/console/integrations',allowed(actor,'integration.manage')),('알림 채널','/console/notification-channels',allowed(actor,'integration.manage')),('플러그인 관리', '/console/plugins', allowed(actor,'plugin.read'))]),
         ('서비스 기준', [('SLA · 업무 달력', '/console/sla', context['is_service_manager']),('SLM · 적기처리율','/console/slm',context['is_service_manager'])]),
-        ('시스템 관리', [('사용자 관리','/console/users',allowed(actor,'users.manage')),
+        ('시스템 관리', [('사용자 관리','/console/users',allowed(actor,'users.manage')),('인사 연동','/console/hr',allowed(actor,'users.manage')),
                      ('조직 · 권한 관리', '/console/access', allowed(actor,'iam.manage')),
                      ('역할 관리','/console/access?tab=roles',allowed(actor,'iam.manage')),
                      ('그룹 관리','/console/access?tab=groups',allowed(actor,'iam.manage')),

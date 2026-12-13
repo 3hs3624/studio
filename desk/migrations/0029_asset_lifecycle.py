@@ -192,7 +192,7 @@ class Migration(migrations.Migration):
                     models.Q(
                         ("alert__isnull", True),
                         ("event__isnull", True),
-                        ("kind", "CONTRACT_EXPIRY"),
+                        ("kind__in", ["CONTRACT_EXPIRY", "REPORT_READY"]),
                         ("object_id__isnull", False),
                         ("template__isnull", True),
                         ("ticket__isnull", True),
@@ -205,9 +205,9 @@ class Migration(migrations.Migration):
         migrations.AddConstraint(
             model_name="notification",
             constraint=models.UniqueConstraint(
-                condition=models.Q(("kind", "CONTRACT_EXPIRY")),
+                condition=models.Q(("kind__in", ["CONTRACT_EXPIRY", "REPORT_READY"])),
                 fields=("recipient", "dispatch_key"),
-                name="notification_contract_expiry_once",
+                name="notification_dispatch_once",
             ),
         ),
         migrations.AddConstraint(

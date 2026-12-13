@@ -28,7 +28,7 @@ def asset_label(value):
 @register.filter
 def role_label(value):
     return {'SERVICE_MANAGER':'서비스 관리자','AGENT':'처리 담당자','ORG_ADMIN':'시스템 관리자','DEVELOPER':'개발자','SOLUTION_OPERATOR':'솔루션 운영자',
-            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자'}.get(value,value)
+            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자','LICENSE_MANAGER':'라이선스 관리자'}.get(value,value)
 
 @register.filter
 def purchase_label(value):
@@ -65,3 +65,8 @@ def contract_label(value):
 @register.filter
 def count_label(value):
     return {'OPEN': '진행 중', 'POSTED': '반영 완료', 'CANCELLED': '취소'}.get(value, value)
+
+
+@register.filter
+def weekday_label(value):
+    return '월화수목금토일'[value] + '요일' if isinstance(value, int) and 0 <= value <= 6 else ''

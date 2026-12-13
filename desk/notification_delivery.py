@@ -24,7 +24,7 @@ from .integrations.transport import request as http_request, seal, unseal, addre
 from . import services as s
 
 MAX_ATTEMPTS = 5
-EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY']
+EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY']
 KAKAOWORK_URL = 'https://api.kakaowork.com/v1/messages.send_by_email'
 
 
@@ -47,10 +47,10 @@ def message(notification):
         return {'kind': 'TEMPLATE', 'label': name, 'number': notification.object_key, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
                 'shared': f'{name}\n{link}'}
-    if notification.kind == 'CONTRACT_EXPIRY':
-        # Recipients are procurement managers; shared rooms get only the subject (contract code) and link.
+    if notification.kind in ('CONTRACT_EXPIRY', 'REPORT_READY'):
+        # Recipients hold the capability; shared rooms get only the subject (contract code / report name) and link.
         link = base_url() + notification.link if base_url() else notification.link
-        return {'kind': 'CONTRACT_EXPIRY', 'label': '계약 만료 예정', 'number': notification.subject, 'url': link,
+        return {'kind': notification.kind, 'label': '계약 만료 예정' if notification.kind == 'CONTRACT_EXPIRY' else '보고서 준비', 'number': notification.subject, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
                 'shared': f'{notification.subject}\n{link}'}
     from .sla import notification_data
@@ -147,7 +147,7 @@ def personal(kind):
 def dedupe_key(channel, notification):
     if personal(channel.kind):
         return 'P:' + str(notification.id)
-    source = notification.dispatch_key if notification.kind in ('TEMPLATE', 'CONTRACT_EXPIRY') else notification.alert_id or notification.event_id
+    source = notification.dispatch_key if notification.kind in ('TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY') else notification.alert_id or notification.event_id
     return f'S:{notification.kind}:{source}'
 
 
