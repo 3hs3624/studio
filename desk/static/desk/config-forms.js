@@ -35,7 +35,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       const response=await fetch(form.dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
-      if(form.dataset.redirect)location.assign(form.dataset.redirect+(result.id||''));else location.reload();
+      if(form.dataset.redirect)location.assign(form.dataset.redirect+(result.code||result.id||''));else location.reload();
     }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
   });
 });})();

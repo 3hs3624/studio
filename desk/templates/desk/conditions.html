@@ -1,0 +1,14 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>조건식</h1><p class="muted">워크플로우 조건 노드, 화면의 조건부 표시·필수·읽기전용, 에스컬레이션에서 재사용하는 조건식입니다. 코드가 아닌 JSON 트리로만 작성하며, 참조하는 곳은 게시 시점의 식을 고정합니다.</p></div><a class="primary" href="/console/conditions/new">새 조건식</a></div>
+<section class="panel"><h2>조건식 목록</h2><div class="table-wrap"><table><thead><tr><th>코드</th><th>이름</th><th>대상 객체</th><th>상태</th><th>버전</th></tr></thead><tbody>{% for item in conditions %}<tr><td><a href="/console/conditions/{{ item.code }}">{{ item.code }}</a></td><td>{{ item.name }}</td><td>{{ item.object_key|default:'공통' }}</td><td>{% if item.active %}사용{% else %}중지{% endif %}</td><td>{{ item.row_version }}</td></tr>{% empty %}<tr><td colspan="5">등록된 조건식이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+{% if condition or request.path == '/console/conditions/new' %}<section class="panel form-panel"><h2>{% if condition %}{{ condition.code }} 수정{% else %}새 조건식{% endif %}</h2>
+<form data-config-form data-url="/api/v1/conditions/save" data-redirect="/console/conditions/">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<div class="form-row"><label>코드<input data-field="code" value="{{ condition.code }}" required pattern="[A-Z][A-Z0-9_]*" maxlength="40" {% if condition %}readonly{% endif %}></label><label>이름<input data-field="name" value="{{ condition.name }}" required maxlength="200"></label>
+<label>대상 객체<select data-field="object_key" {% if condition %}disabled{% endif %}><option value="">공통(항목 키만 검사)</option>{% for o in object_types %}<option value="{{ o.key }}" {% if condition.object_key == o.key %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label></div>
+<label>설명<input data-field="description" value="{{ condition.description }}" maxlength="1000"></label>
+<label>조건식 JSON <small>all / any / not / ref, 연산자: {{ operators|join:', ' }}, 항목 간 비교는 value_field</small><textarea data-json="expression" rows="10" class="code">{{ expression_text }}</textarea></label>
+<label class="check"><input type="checkbox" data-field="active" {% if not condition or condition.active %}checked{% endif %}>사용</label><label>변경 사유<input data-field="reason" required maxlength="500"></label><input type="hidden" data-field="expected_version" data-number value="{{ condition.row_version|default:0 }}">
+{% if condition %}<input type="hidden" data-field="object_key" value="{{ condition.object_key }}">{% endif %}
+<div class="form-footer"><button class="primary" type="submit">저장</button></div></form></section>{% endif %}
+{% if condition %}<section class="panel"><h2>사용처</h2><ul>{% for u in usages %}<li>{{ u.kind }} · {{ u.code }} · {{ u.name }}</li>{% empty %}<li class="muted">참조하는 구성이 없습니다.</li>{% endfor %}</ul><p class="muted">워크플로우·화면은 게시할 때 조건식을 복사해 고정합니다. 이 조건식을 바꾸면 다음 게시부터 반영됩니다.</p></section>{% endif %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

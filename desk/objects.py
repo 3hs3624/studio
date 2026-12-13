@@ -273,7 +273,9 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     for name, field in definitions.items():
         if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field)
     if source == 'USER':
-        missing = [f['label'] for n, f in definitions.items() if f['required'] and n not in merged]
+        context = dict(values(actor.organization, key, obj), **merged)
+        flags = screen_flags(actor.organization, key, context)
+        missing = [f['label'] for n, f in definitions.items() if n not in merged and ((f['required'] and flags.get(n, (True,))[0]) or (n in flags and flags[n][2]))]
         if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 항목을 입력하십시오.')
     if not row: row = ObjectExtension(organization=actor.organization, object_key=key, object_id=obj.id, row_version=0, updated_by=actor)
     row.values = merged; row.updated_by = actor; row.row_version += 1; row.save()
@@ -425,11 +427,20 @@ def screen_for(organization, key):
     return row.version.graph if row else None
 
 
+def screen_flags(organization, key, data):
+    """Conditional UI of the bound screen under `data`: key -> (visible, read_only, required)."""
+    from .conditions import visible_flags
+    screen = screen_for(organization, key)
+    if not screen: return {}
+    return {f['key']: visible_flags(f, data, screen['fields']) for f in screen['fields']}
+
+
 def writable_keys(actor, key, obj, current=None):
     screen = screen_for(actor.organization, key)
     extension_keys = {a.key for a in attributes(actor.organization, key)}
     if not screen: return extension_keys
-    keys = {f['key'] for f in screen['fields']} & extension_keys
+    flags = screen_flags(actor.organization, key, current if current is not None else values(actor.organization, key, obj))
+    keys = {f['key'] for f in screen['fields'] if flags[f['key']][0] and not flags[f['key']][1]} & extension_keys
     return keys - set(screen.get('read_only', []))
 
 
@@ -444,11 +455,14 @@ def panel(actor, key, obj):
     if not chosen and not binding: return None
     current = values(actor.organization, key, obj)
     editable = can_write(actor, key, obj)
-    writable = writable_keys(actor, key, obj) if editable else set()
+    writable = writable_keys(actor, key, obj, current) if editable else set()
+    flags = screen_flags(actor.organization, key, current)
     people = None
     items = []
     for field in chosen:
-        item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable)
+        visible, _, required = flags.get(field['key'], (True, False, field.get('required', False)))
+        if not visible: continue
+        item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable, required=required)
         if item['value'] is None: item['value'] = ''
         if field['type'] == 'person':
             if people is None:

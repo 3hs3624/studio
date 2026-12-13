@@ -587,3 +587,26 @@ def object_values(request,key,id):
 @endpoint(['POST'])
 def object_start(request,key,id):
     return command(request,'obj_start',key+':'+str(id))
+
+
+@endpoint(['POST'])
+def condition_save(request):
+    return command(request,'cond_save')
+
+@endpoint(['POST'])
+def condition_evaluate(request):
+    """Preview: validate an expression and evaluate it against a business object or supplied values. No state change."""
+    from .permissions import require
+    from . import conditions,objects
+    require(request.actor,'config.manage')
+    data=body(request);s.check_fields(data,['expression','object_key','object_id','values'],['expression'])
+    org=request.actor.organization;key=data.get('object_key') or ''
+    fields=objects.fields(org,key) if key else None
+    expression=conditions.validate(data['expression'],fields,request.actor)
+    if data.get('object_id'):
+        if not key:s.fail('INVALID_TARGET','대상 객체를 지정하십시오.')
+        values=objects.values(org,key,objects.visible(request.actor,key,s.identifier(data['object_id'])))
+    else:
+        values=data.get('values',{})
+        if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')
+    return {'result':conditions.evaluate(expression,values,fields),'normalized':expression}

@@ -55,3 +55,37 @@ API
 | `POST /api/v1/objects/<코드>/<id>/workflow` | 연결 워크플로우 수동 시작 |
 
 모든 POST는 `Idempotency-Key`가 필요하며 설정 변경은 최근 재인증이 필요합니다.
+
+## 2. 조건식 (Conditional Expression Manager · 조건부 화면)
+
+콘솔: `/console/conditions` (권한 `config.manage`). 구현: `desk/conditions.py`.
+
+### 형식
+
+조건식은 JSON 트리이며 코드·SQL을 실행하지 않습니다.
+
+| 형식 | 예 |
+|---|---|
+| 단일 조건 | `{"field":"priority","op":"lte","value":2}` |
+| 항목 간 비교 | `{"field":"due_on","op":"lt","value_field":"promised_on"}` (eq~lte만) |
+| 그리고 / 또는 | `{"all":[…]}` / `{"any":[…]}` (각 1~20개) |
+| 부정 | `{"not":{…}}` |
+| 재사용 참조 | `{"ref":"HIGH_RISK"}` |
+
+연산자: `eq ne gt gte lt lte in not_in empty not_empty contains starts_with between`. `contains`·`starts_with`는 문자 항목에서 대소문자 무시, `between`은 숫자·날짜 항목에서 양 끝 포함. 값이 없거나 자료형이 다르면 비교 연산은 거짓입니다(`ne` 제외). 깊이 6단계, 노드 100개, 참조 순환을 거부합니다.
+
+기존 워크플로우의 단일 조건(`eq ne gt gte lt lte in empty`)은 의미가 그대로입니다(형 일치 비교, 고정소수 처리).
+
+### 조건식 라이브러리
+
+- 코드(대문자)·이름·설명·대상 객체(선택)·식·사용 여부. 대상 객체를 지정하면 그 객체 속성 키로 검증합니다.
+- 참조하는 쪽(워크플로우·화면)은 **저장·게시할 때 식을 `snapshot`으로 복사해 고정**합니다. 라이브러리를 고쳐도 게시본·진행 건은 바뀌지 않고, 다음 게시부터 반영됩니다.
+- 사용처 목록: 워크플로우·화면 초안과 게시본, 다른 조건식, 에스컬레이션.
+- 미리보기: `POST /api/v1/conditions/evaluate {expression, object_key?, object_id? | values?}` → `{result, normalized}`. 상태를 바꾸지 않으며 객체는 사용자의 조회 범위 안에서만 읽습니다.
+- 저장: `POST /api/v1/conditions/save {code,name,description?,object_key?,expression,active,expected_version,reason}`.
+
+### 사용처
+
+- 워크플로우 `CONDITION` 노드의 `condition`에 복합식 사용.
+- 화면 항목(SCREEN·워크플로우 항목)에 `visible_when`, `readonly_when`, `required_when`. 같은 화면에 선언된 항목만 참조합니다(객체 기본 속성도 화면에 넣으면 참조 가능).
+- 서버 강제: 숨김 항목은 표시·입력 거부, 조건부 읽기전용 항목 입력 거부, 조건부 필수는 태스크 완료·객체 값 저장 시 검사. 화면은 저장 후 새로고침 때 조건을 다시 적용합니다(입력 중 실시간 전환은 후속).

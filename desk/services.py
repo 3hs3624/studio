@@ -216,6 +216,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('obj_'):
         from .objects import authorize
         authorize(p,operation,target);return
+    if operation.startswith('cond_'):
+        from .conditions import authorize
+        authorize(p,operation,target);return
     if operation.startswith('manage_'):
         from .identity_management import authorize
         authorize(p,operation,target)
@@ -364,6 +367,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('obj_'):
         from .objects import mutate as object_mutate
         return object_mutate(p,op,data,request_id,target)
+    if op.startswith('cond_'):
+        from .conditions import mutate as condition_mutate
+        return condition_mutate(p,op,data,request_id,target)
     if op.startswith('manage_'):
         from .identity_management import mutate as manage_mutate
         return manage_mutate(p,op,data,request_id,target)

@@ -1265,3 +1265,18 @@ class ObjectProcessBinding(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization','object_key'],name='object_process_binding')]
+
+class ConditionDefinition(Base):
+    """Reusable conditional expression (JSON tree, no code). Optional object_key validates attribute keys."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.CharField(max_length=1000,blank=True)
+    object_key = models.CharField(max_length=40,blank=True,default='')
+    expression = models.JSONField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='condition_definition_code')]

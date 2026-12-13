@@ -88,15 +88,18 @@ def fields_validate(fields,actor=None):
     result=[];keys=set()
     for field in fields:
         if not isinstance(field,dict):s.fail('INVALID_FIELDS','입력 항목을 확인하십시오.')
-        s.check_fields(field,['key','label','type','required','group_id','max_length','precision','scale','minimum','maximum','description','default','default_function'],['key','label','type','required'])
+        s.check_fields(field,['key','label','type','required','group_id','max_length','precision','scale','minimum','maximum','description','default','default_function','visible_when','readonly_when','required_when'],['key','label','type','required'])
         key=s.text(field,'key',40)
         if not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',key) or key in keys or not isinstance(field['type'],str) or field['type'] not in SCREEN_TYPES or type(field['required']) is not bool:s.fail('INVALID_FIELDS','항목 식별자·종류·필수 여부를 확인하십시오.')
         item=dict(key=key,label=s.text(field,'label',100),type=field['type'],required=field['required']);item.update(type_metadata(field))
         if field.get('group_id'):
             if field['type']!='person' or not actor or not Group.objects.filter(organization=actor.organization,id=s.identifier(field['group_id']),active=True).exists():s.fail('INVALID_PERSON_GROUP','담당자 선택 범위는 현재 조직의 활성 그룹이어야 합니다.')
             item['group_id']=str(field['group_id'])
+        for name in ('visible_when','readonly_when','required_when'):
+            if name in field:item[name]=field[name]
         keys.add(key);result.append(item)
-    return result
+    from .conditions import validate_ui
+    return validate_ui(result,actor)
 
 
 def values_validate(fields,values,required=True,actor=None,apply_defaults=False):
@@ -251,7 +254,12 @@ def validate(actor,kind,raw):
             node['wait_seconds']=seconds
         if type_=='CONDITION':
             condition=value.get('condition')
-            if not isinstance(condition,dict) or set(condition)-{'field','op','value'} or condition.get('field') not in {f['key'] for f in fields} or condition.get('op') not in OPS:s.fail('INVALID_CONDITION','선언된 항목과 허용 연산자로 조건을 구성하십시오.')
+            if isinstance(condition,dict) and (set(condition)-{'field','op','value'} or condition.get('op') not in OPS):
+                # Compound expression (all/any/not/ref, extended operators, field-to-field comparison).
+                from .conditions import validate as validate_condition
+                node['condition']=validate_condition(condition,[{k:v for k,v in f.items() if k not in ('visible_when','readonly_when','required_when')} for f in fields],actor)
+                result[key]=node;continue
+            if not isinstance(condition,dict) or condition.get('field') not in {f['key'] for f in fields}:s.fail('INVALID_CONDITION','선언된 항목과 허용 연산자로 조건을 구성하십시오.')
             if condition['op']!='empty':
                 if condition['op']=='in':
                     values=condition.get('value')
@@ -353,22 +361,8 @@ def compile_graph(actor,version_,depth=0):
 def event(actor,run,action,key='',details=None):ProcessEvent.objects.create(organization=actor.organization,run=run,actor=actor,action=action,node_key=key,details=details or {})
 
 def condition_match(data,spec,fields=None):
-    value=data.get(spec['field']);target=spec.get('value');op=spec['op']
-    if op=='empty':return value is None or value==''
-    if any(f['key']==spec['field'] and f['type']=='decimal' for f in (fields or [])):
-        from decimal import Decimal,InvalidOperation
-        try:
-            value=Decimal(value) if value is not None else None
-            target=[Decimal(v) for v in target] if op=='in' else Decimal(target)
-            if value is None or not value.is_finite() or (any(not v.is_finite() for v in target) if op=='in' else not target.is_finite()):return False
-            if op=='in':return value in target
-            return {'eq':lambda:value==target,'ne':lambda:value!=target,'gt':lambda:value>target,'gte':lambda:value>=target,'lt':lambda:value<target,'lte':lambda:value<=target}[op]()
-        except (InvalidOperation,ValueError,TypeError):return False
-    if op=='eq':return type(value) is type(target) and value==target
-    if op=='ne':return type(value) is not type(target) or value!=target
-    if op=='in':return value in target
-    if type(value) not in (int,float) or type(target) not in (int,float):return False
-    return {'gt':lambda:value>target,'gte':lambda:value>=target,'lt':lambda:value<target,'lte':lambda:value<=target}[op]()
+    from .conditions import evaluate
+    return evaluate(spec,data,fields)
 
 
 def advance(actor,run,tokens,notify=True):
@@ -557,7 +551,9 @@ def mutate(actor,operation,data,request_id,target):
         elif task.mode=='ANY' or ProcessVote.objects.filter(task=task).count()==len(task.person_ids):
             if task.kind=='TASK':
                 all_fields=node.get('screen',run.graph.get('screen',{})).get('fields',run.graph.get('fields',[]))
-                required=set(node.get('required_fields',[]))|{f['key'] for f in all_fields if f['required'] and f['key'] in node.get('field_keys',[])}
+                from .conditions import visible_flags
+                flags={f['key']:visible_flags(f,run.data,all_fields) for f in all_fields}
+                required={k for k in node.get('required_fields',[]) if flags.get(k,(True,))[0]}|{f['key'] for f in all_fields if flags[f['key']][2] and f['key'] in node.get('field_keys',[])}
                 for field in all_fields:
                     if field['key'] in required:values_validate([{**field,'required':True}],{field['key']:run.data[field['key']]} if field['key'] in run.data else {},actor=actor)
             task.status='COMPLETED';task.save(update_fields=['status']);advance(actor,run,[(node['next'],task.frames)])
@@ -677,7 +673,10 @@ def task_fields(actor,run,node,task,editing=False):
         rules=node.get('field_roles',{}).get(key,{})
         if mode=='HIDDEN' or (rules.get('read') and not roles&set(rules['read'])):continue
         readonly=group_mode!='EDIT' or bool(group_rules.get('write') and not roles&set(group_rules['write'])) or mode!='EDIT' or task.kind!='TASK' or not editing or key in (screen or {}).get('read_only',[]) or bool(rules.get('write') and not roles&set(rules['write']))
-        item={**field,'read_only':readonly,'required':key in node.get('required_fields',[]) or field['required'],'value':run.data.get(key,'')}
+        from .conditions import visible_flags
+        shown,conditional_read_only,conditional_required=visible_flags(field,run.data,fields)
+        if not shown:continue
+        item={**field,'read_only':readonly or conditional_read_only,'required':key in node.get('required_fields',[]) or conditional_required,'value':run.data.get(key,'')}
         if field['type']=='person':
             people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile')
             item['options']=[dict(id=str(p.id),name=p.display_name+' · '+p.user.username) for p in people if not field.get('group_id') or field['group_id'] in effective_groups(p)]

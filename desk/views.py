@@ -568,3 +568,24 @@ def object_configuration(request,key=None):
         return render(request,'desk/object-configuration.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def condition_library(request,code=None):
+    """Conditional Expression Manager: reusable JSON expressions with usage listing and preview."""
+    import json
+    from . import conditions,objects
+    from .permissions import require
+    from .models import ConditionDefinition
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        rows=ConditionDefinition.objects.filter(organization=actor.organization).order_by('code')
+        selected=rows.filter(code=code).first() if code else None
+        if code and not selected and code!='new':return HttpResponse('조건식을 찾을 수 없습니다.',status=404)
+        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(),
+                 expression_text=json.dumps(selected.expression,ensure_ascii=False,indent=2) if selected else '{\n  "all": [\n    {"field": "priority", "op": "lte", "value": 2}\n  ]\n}',
+                 usages=conditions.usages(actor.organization,selected.code) if selected else [],
+                 operators=sorted(conditions.OPS))
+        return render(request,'desk/conditions.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
