@@ -565,7 +565,8 @@ def timeliness_command(request,action,id=None):
 
 @endpoint(['POST'])
 def object_config_command(request,action,key):
-    operations={'attribute':'obj_attribute','screen':'obj_screen','workflow':'obj_workflow'}
+    operations={'attribute':'obj_attribute','screen':'obj_screen','workflow':'obj_workflow','signature':'obj_signature',
+                'restriction':'obj_restriction','list':'obj_list','relationship':'obj_relation','import':'obj_import'}
     if action not in operations:s.fail('NOT_FOUND','객체 구성 작업을 찾을 수 없습니다.',404)
     return command(request,operations[action],key)
 
@@ -588,6 +589,38 @@ def object_values(request,key,id):
 def object_start(request,key,id):
     return command(request,'obj_start',key+':'+str(id))
 
+@endpoint(['POST'])
+def object_action(request,key,id):
+    return command(request,'obj_action',key+':'+str(id))
+
+@endpoint(['GET'])
+def object_list(request,key,code):
+    """Rows of a designed list (List designer) for the signed-in reader."""
+    from .models import ObjectList
+    from .object_lists import run_list
+    from . import objects
+    objects.spec(key)
+    definition=ObjectList.objects.filter(organization=request.actor.organization,object_key=key,code=code,active=True).first()
+    if not definition:s.fail('NOT_FOUND','목록을 찾을 수 없습니다.',404)
+    try:page=int(request.GET.get('page','1'))
+    except ValueError:s.fail('INVALID_PAGE','페이지 번호를 확인하십시오.')
+    return dict(run_list(request.actor,definition,request.GET.get('q',''),page),code=definition.code,name=definition.name)
+
+@endpoint(['GET'])
+def object_search(request,key):
+    """Search extension attributes through the index; returns only objects the reader can see."""
+    from . import objects
+    from .object_lists import index_match,visible_query
+    from .object_security import row_hidden
+    objects.spec(key)
+    attribute=request.GET.get('attribute','');op=request.GET.get('op','contains');value=request.GET.get('value','')
+    if attribute not in {a.key for a in objects.attributes(request.actor.organization,key)} or not value or len(value)>200:s.fail('INVALID_SEARCH','검색할 확장 속성과 값을 지정하십시오.')
+    found=[]
+    for obj in visible_query(request.actor,key).filter(id__in=index_match(request.actor.organization,key,attribute,op,value)).order_by('-created_at')[:200]:
+        if attribute in objects.hidden_keys(request.actor,key,obj) or row_hidden(request.actor,key,obj):continue
+        found.append({'id':str(obj.id),'url':objects.spec(key)['url'](obj)})
+    return {'object_key':key,'results':found[:100]}
+
 
 @endpoint(['POST'])
 def condition_save(request):
@@ -601,11 +634,11 @@ def condition_evaluate(request):
     require(request.actor,'config.manage')
     data=body(request);s.check_fields(data,['expression','object_key','object_id','values'],['expression'])
     org=request.actor.organization;key=data.get('object_key') or ''
-    fields=objects.fields(org,key) if key else None
+    fields=objects.fields(org,key,relations=True) if key else None
     expression=conditions.validate(data['expression'],fields,request.actor)
     if data.get('object_id'):
         if not key:s.fail('INVALID_TARGET','대상 객체를 지정하십시오.')
-        values=objects.readable_values(request.actor,key,objects.visible(request.actor,key,s.identifier(data['object_id'])))
+        values=objects.readable_values(request.actor,key,objects.visible(request.actor,key,s.identifier(data['object_id'])),relations=True)
     else:
         values=data.get('values',{})
         if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')

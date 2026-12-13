@@ -137,3 +137,74 @@ API
 | ROUTE | `timeout`(노드 키) | 현재 업무를 취소하고 기한 경로로 진행 |
 
 결재선(APPROVAL) 노드의 기한은 단계마다 적용됩니다. 처리 시 `TASK_TIMEOUT` 이벤트가 남습니다.
+
+## 4. 통제·화면·연계 (4단계: Signature Options · Data Restrictions · 상태 변경 액션 · 목록/대화상자 · 관계 · 인바운드 · 검색 색인)
+
+설계 결정은 [ADR-005](adr/005-no-code-controls-and-inbound.md). 모든 설정은 `/console/objects/<객체>` 아래 섹션에서 하며 `config.manage` 권한과 최근 재인증이 필요합니다. 저장 API는 `POST /api/v1/object-config/<객체>/<signature|restriction|relationship|list|import>`이고, 모든 저장은 `expected_version`(신규 0)과 `reason`을 받아 감사 기록을 남깁니다.
+
+### 상태 변경 액션 (업무 명령 어댑터)
+
+노코드 계층은 상태 열을 직접 쓰지 않습니다. 상태 변경은 객체의 기존 업무 명령을 **실행자 본인의 권한으로** 호출합니다. 상태 전이 규칙, 권한, 상태 이력, 감사 기록이 사람이 버튼을 누를 때와 같습니다.
+
+| 객체 | 동작 | 호출하는 업무 명령 | 입력 |
+|---|---|---|---|
+| 장애 | START, WAIT, RESUME, RESOLVE, CLOSE, REOPEN | `transition` | reason(WAIT·REOPEN 필수), resolution(RESOLVE 필수) |
+| 서비스 요청 | START, FULFILL, CLOSE, CANCEL / APPROVE, REJECT | `req_action` / `req_decision` | reason(FULFILL·CANCEL·REJECT 필수) |
+| 자산 | VERIFY, MOVE, RETIRE | `asset_action` | location(VERIFY·MOVE), reason(필수) |
+| 구매 요청 | APPROVE, REJECT, CANCEL | `buy_decide` / `buy_cancel_request` | reason |
+| 발주 | RELEASE, CANCEL | `buy_order_action` | reason(필수) |
+| CI·계약 | 없음 | 상태 변경 업무 명령이 없음 | — |
+
+사용처:
+- 액션 `CHANGE_STATUS {action, inputs}` — 에스컬레이션 지점, 액션 그룹, 화면 액션에서 사용. 에스컬레이션은 저장한 사람의 권한으로 실행됩니다.
+- 워크플로우 `ACTION` 노드 `action: CHANGE_OBJECT_STATUS`, `status_action`, `inputs: {"resolution": {"field": "업무항목키"}}`. 해당 단계에 도달시킨 사람(앞 업무 처리자 또는 시작자)의 권한으로 실행되며, 거부되면 그 사람의 처리가 함께 취소됩니다.
+
+### 화면 액션과 대화상자 디자이너
+
+액션에 `"invocable": true`를 주면 객체 상세의 "추가 정보" 패널에 버튼으로 나타납니다. `"dialog"`에는 화면 항목과 같은 형식(key, label, type, required, visible_when·required_when 등, 최대 10개)으로 입력 항목을 둡니다. 입력값은 `{"dialog": "항목키"}`로 SET_ATTRIBUTE 값이나 CHANGE_STATUS 입력에 연결합니다. 실행 API: `POST /api/v1/objects/<객체>/<id>/actions {code, values}`. 객체 변경 권한, 서명 옵션 `ACTION:<코드>`(상태 변경이면 `STATUS:<동작>`도)를 확인한 뒤 실행하고 `OBJECT_ACTION_INVOKED` 감사 기록을 남깁니다.
+
+### 서명 옵션
+
+옵션별로 허용 역할(비우면 모든 역할)과 선택 조건식을 지정합니다. 옵션이 설정되지 않은 작업은 기존 권한대로 동작하고, 설정된 작업은 기존 권한 **그리고** 서명 옵션을 모두 만족해야 합니다(`SIGNATURE_REQUIRED`, 403).
+
+| 옵션 | 적용 지점 |
+|---|---|
+| `STATUS:<동작>` | 노코드 상태 변경과 **기존 화면 버튼·API**(장애 전이, 요청 처리·결재, 자산 동작, 구매 결정, 발주 확정·취소) |
+| `EDIT_ATTRIBUTES` | 추가 정보 저장, CSV·API 가져오기 |
+| `START_WORKFLOW` | 객체 워크플로우 수동 시작 |
+| `ACTION:<코드>` | 화면 액션 실행 |
+
+### 데이터 제한
+
+| 종류 | 효과 | 적용 범위 |
+|---|---|---|
+| HIDDEN | 속성 숨김(기본·확장 속성 모두) | 값 API, 추가 정보 패널, 목록, 조건 미리보기, 알림 본문, 관계 값 |
+| READONLY | 확장 속성 입력 금지 | 추가 정보 저장, CSV·API 가져오기 (운영자가 정의한 액션·워크플로우·에스컬레이션의 SET_ATTRIBUTE는 업무 규칙으로 보고 적용하지 않음) |
+| ROW | 객체 자체를 숨김(404) | 값 API, 추가 정보 패널이 있는 상세 화면(장애·서비스 요청·자산·CI·구매 요청·발주), 목록, 검색, 화면 액션, 가져오기 |
+
+역할 목록(비우면 모든 사용자)에 해당하고 조건식이 참일 때 적용됩니다. 모든 사용자에게서 모든 객체를 숨기는 ROW 제한(역할·조건 모두 없음)은 거부합니다. **한계:** 기존 업무 목록 화면(장애 목록 등)과 기존 상세 화면의 고정 항목은 손으로 만든 화면이라 HIDDEN 기본 속성이 그대로 보이고, ROW 제한은 목록에서 걸러지지 않습니다(상세 진입은 404). 행 단위 범위 제한은 기존 역할별 데이터 범위(`RoleDataPolicy`)를 함께 쓰십시오.
+
+### 관계
+
+| 근거 | 설명 |
+|---|---|
+| BUILTIN | 기존 외래키: 장애→자산·CI(여러 건), 서비스 요청→구매 요청, 자산→계약·장애, CI→장애, 구매 요청→원 서비스 요청·발주, 발주→구매 요청·계약, 계약→발주·자산 |
+| ATTRIBUTE | 문자 확장 속성에 대상 객체의 업무 키(장애·요청·발주 번호, 자산번호, CI 번호, 계약 코드, 구매 요청은 ID)를 담아 연결 |
+
+단건 관계는 `관계키.속성`(대상의 기본·확장 속성 전부), 여러 건 관계는 `관계키.count`로 조건식·목록 열·에스컬레이션 경과 기준·템플릿 치환에 씁니다(예: 자산 에스컬레이션의 `contract.ends_on`). 사람에게 보여 줄 때는 그 사람이 대상 객체를 볼 수 있을 때만 값이 채워지고, 대상 객체의 숨김 속성(예: 비구매 담당자에게 계약 금액)은 빠집니다.
+
+### 목록 디자이너
+
+열(1~15개, 관계 속성 포함), 필터 조건식, 정렬 기준·방향, 페이지 건수(5~100)를 정의합니다. 화면 `/objects/<객체>/lists/<코드>`, API `GET /api/v1/objects/<객체>/lists/<코드>?q=&page=`. 사용자가 볼 수 있는 객체만 대상으로 하고, 숨김 속성은 빈 값으로 표시하며, 조건식도 숨김 속성 없이 평가합니다(숨긴 값으로 거르는 우회를 막음). 검색어는 객체별 기본 텍스트 속성(번호·이름 등)과 확장 속성 색인을 DB에서 찾습니다. 조건식 필터와 정렬은 최근 1,000건 안에서 적용하며 넘으면 화면에 표시합니다 [추정: 대량 데이터는 조건식을 DB 질의로 바꾸는 최적화 필요].
+
+### 확장 속성 검색 색인
+
+확장 속성 저장 시 `ObjectAttributeIndex`(문자 소문자 200자, 숫자, 날짜)를 함께 갱신합니다. `GET /api/v1/objects/<객체>/search?attribute=키&op=contains|eq|gte|lte&value=값`은 볼 수 있고 숨김 대상이 아닌 객체만 돌려줍니다(최대 100건). 기존 데이터는 `python manage.py rebuild_object_index`로 다시 만듭니다.
+
+### 인바운드·파일 연계
+
+인바운드 데이터는 **기존 객체의 확장 속성만** 갱신합니다(객체 생성·상태 변경은 하지 않음). 업무 키로 객체를 찾고, 행마다 객체 조회 범위·데이터 제한·변경 권한·`EDIT_ATTRIBUTES` 서명 옵션·입력 가능 항목·속성 검증을 거칩니다. 실패한 행만 되돌리고 나머지는 저장합니다.
+
+- CSV: 콘솔 "CSV 가져오기" 또는 `POST /api/v1/object-config/<객체>/import {csv, match_column, mapping:{열:속성}, dry_run, reason}`. 최대 1MB·1,000행, "검증만"(dry_run)은 같은 검사를 하고 저장하지 않습니다. 결과는 행 번호별 오류(최대 200개)와 건수(updated·unchanged·not_found·failed).
+- API: 기존 연동 관리의 Webhook(데이터 수신) API 정의에 `object_key`, `external_key_path`(업무 키 경로), `items_path`, `record_mapping`(확장 속성 키 → 원본 경로)을 지정합니다. 호출 인증·호출 키·분당 한도·작업 이력은 기존 연동 수신 규칙을 그대로 따르고, 실행 계정(run_as)의 권한으로 반영합니다.
+- 모든 배치는 `ObjectImport` 이력과 감사 기록(`OBJECT_IMPORTED`, `OBJECT_IMPORT_DRY_RUN`)을 남깁니다.

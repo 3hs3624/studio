@@ -57,7 +57,7 @@ def input_values(settings,raw):
 
 def validate(actor,definition_,raw):
     if not isinstance(raw,dict):s.fail('INVALID_API','API 설정 객체가 필요합니다.')
-    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id']
+    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id','object_key']
     s.check_fields(raw,keys,['input_fields','response_mapping'])
     settings=dict(raw);settings['input_fields']=typed_fields(raw['input_fields'])
     try:
@@ -115,6 +115,9 @@ def validate(actor,definition_,raw):
         settings['schema_version_id']=str(schema.id)
         settings['write_mode']=raw.get('write_mode','SKIP_DUPLICATE')
         if settings['write_mode'] not in ('SKIP_DUPLICATE','APPEND_REVISION'):s.fail('INVALID_DATA_TARGET','중복 건너뛰기 또는 개정 추가를 선택하십시오.')
+    if raw.get('object_key'):
+        from ..object_inbound import validate_api_target
+        settings=validate_api_target(actor,raw,settings)
     return settings,credential
 
 def authorize(actor,operation,target):
@@ -253,6 +256,9 @@ def build_request(job,inputs):
     return method,url,headers,body
 
 def sink(job,data,settings,actor):
+    if settings.get('object_key'):
+        from ..object_inbound import api_sink
+        return api_sink(job,data,settings,actor)
     if not settings.get('entity_id'):return {'inserted':0,'revised':0,'skipped':0}
     from ..entity_service import create_record
     rows=path(data,settings.get('items_path',''))

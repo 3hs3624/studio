@@ -17,9 +17,9 @@ from django.utils import timezone
 from . import services as s
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
-PLACEHOLDER = re.compile(r'\{\{\s*([a-z][a-z0-9_]{0,39})\s*\}\}')
+PLACEHOLDER = re.compile(r'\{\{\s*([a-z][a-z0-9_]{0,39}(?:\.[a-z][a-z0-9_]{0,39})?)\s*\}\}')
 SPECIAL = {'object_label', 'object_url'}
-ACTION_KINDS = ('SET_ATTRIBUTE', 'NOTIFY', 'START_WORKFLOW', 'GROUP')
+ACTION_KINDS = ('SET_ATTRIBUTE', 'NOTIFY', 'START_WORKFLOW', 'CHANGE_STATUS', 'GROUP')
 MAX_OBJECTS_PER_RUN = 2000
 
 
@@ -69,7 +69,7 @@ def validate_recipients(actor, key, raw):
 def validate_template(actor, data, row):
     from .objects import fields
     key = _object_key(data, row)
-    known = {f['key'] for f in fields(actor.organization, key)} | SPECIAL
+    known = {f['key'] for f in fields(actor.organization, key, relations=True)} | SPECIAL
     subject = s.text(data, 'subject', 200); body = s.text(data, 'body', 4000)
     unknown = sorted({m for m in PLACEHOLDER.findall(subject + '\n' + body) if m not in known})
     if unknown: s.fail('INVALID_PLACEHOLDER', '알 수 없는 치환 항목: ' + ', '.join(unknown))
@@ -86,11 +86,14 @@ def _display(organization, field_types, key, value):
     return str(value)[:500]
 
 
-def render(template, organization, key, obj, hidden=()):
-    """Subject, body and link. hidden: attribute keys the reader may not see; they render as empty."""
+def render(template, organization, key, obj, hidden=(), reader=None):
+    """Subject, body and link. hidden: attribute keys the reader may not see; they render as empty.
+    Relationship placeholders ({{contract.amount}}) follow the reader's view of the related object."""
     from .objects import values, fields, spec
+    from .object_lists import relation_values
     data = {k: v for k, v in values(organization, key, obj).items() if k not in hidden}
-    types = {f['key']: f['type'] for f in fields(organization, key)}
+    data.update(relation_values(organization, key, obj, reader))
+    types = {f['key']: f['type'] for f in fields(organization, key, relations=True)}
     data.update(object_label=spec(key)['label'], object_url=spec(key)['url'](obj))
     sub = lambda text: PLACEHOLDER.sub(lambda m: data[m.group(1)] if m.group(1) in SPECIAL else _display(organization, types, m.group(1), data.get(m.group(1))), text)
     return sub(template.subject), sub(template.body), data['object_url']
@@ -124,11 +127,14 @@ def send(actor, template, key, obj, extra_people=()):
     dispatch = uuid.uuid4().hex
     ticket = obj if isinstance(obj, Ticket) else None
     rendered = {}  # one rendering per set of restricted attributes, so prices never reach readers who may not see them
+    uses_relations = any('.' in m for m in PLACEHOLDER.findall(template.subject + template.body))
     created = []
     for person in people.values():
-        hidden = frozenset(hidden_keys(person, key))
-        if hidden not in rendered: rendered[hidden] = render(template, actor.organization, key, obj, hidden)
-        subject, body, link = rendered[hidden]
+        hidden = frozenset(hidden_keys(person, key, obj))
+        if uses_relations: subject, body, link = render(template, actor.organization, key, obj, hidden, person)
+        else:
+            if hidden not in rendered: rendered[hidden] = render(template, actor.organization, key, obj, hidden)
+            subject, body, link = rendered[hidden]
         created.append(Notification.objects.create(organization=actor.organization, recipient=person, ticket=ticket, kind='TEMPLATE', template=template,
                                                    subject=subject, body=body, link=link, object_key=key, object_id=obj.id, dispatch_key=dispatch))
     s.record(actor, obj, 'COMMUNICATION_SENT', uuid.uuid4(), after={'template': template.code, 'object_key': key, 'recipients': len(created)})
@@ -137,48 +143,79 @@ def send(actor, template, key, obj, extra_people=()):
 
 # ---- actions ----
 
+def validate_dialog(actor, raw, invocable):
+    """Dialog designer: input fields shown before an invocable action runs (same rules as screen fields)."""
+    from .process_engine import fields_validate
+    if raw in (None, []): return []
+    if not invocable: s.fail('INVALID_ACTION', '대화상자는 화면에서 실행하는 액션에만 둘 수 있습니다.')
+    if not isinstance(raw, list) or len(raw) > 10: s.fail('INVALID_ACTION', '대화상자 항목은 최대 10개입니다.')
+    return fields_validate(raw, actor)
+
+
 def validate_action(actor, data, row):
     from .models import ActionDefinition, CommTemplate
     from .objects import attributes, validate_value, attribute_field
+    from .object_actions import validate_inputs
     key = _object_key(data, row)
     kind = data.get('kind')
     if kind not in ACTION_KINDS: s.fail('INVALID_ACTION', '지원하는 액션 유형을 선택하십시오.')
     if row and row.kind != kind: s.fail('IMMUTABLE_ACTION', '액션 유형은 변경할 수 없습니다.')
     params = data.get('params', {})
     if not isinstance(params, dict): s.fail('INVALID_ACTION', '액션 설정을 확인하십시오.')
+    invocable = data.get('invocable', False)
+    if type(invocable) is not bool: s.fail('INVALID_ACTION', '화면 실행 여부를 확인하십시오.')
+    dialog = validate_dialog(actor, data.get('dialog'), invocable)
+    dialog_types = {f['key']: f['type'] for f in dialog}
     if kind == 'SET_ATTRIBUTE':
         s.check_fields(params, ['attribute', 'value'], ['attribute', 'value'])
         target = next((a for a in attributes(actor.organization, key) if a.key == params['attribute']), None)
         if not target: s.fail('INVALID_ACTION', '대상 객체의 사용 중인 확장 속성을 선택하십시오.')
-        return key, kind, dict(attribute=target.key, value=validate_value(actor.organization, dict(attribute_field(target), required=False), params['value']))
+        value = params['value']
+        if isinstance(value, dict):
+            s.check_fields(value, ['dialog'], ['dialog'])
+            if dialog_types.get(value['dialog']) != target.type: s.fail('INVALID_ACTION', '같은 자료형의 대화상자 항목을 연결하십시오.')
+            return key, kind, dict(attribute=target.key, value={'dialog': value['dialog']}), invocable, dialog
+        return key, kind, dict(attribute=target.key, value=validate_value(actor.organization, dict(attribute_field(target), required=False), value)), invocable, dialog
     if kind == 'NOTIFY':
         s.check_fields(params, ['template'], ['template'])
         if not CommTemplate.objects.filter(organization=actor.organization, code=params['template'], object_key=key, active=True).exists(): s.fail('INVALID_ACTION', '같은 객체의 사용 중인 커뮤니케이션 템플릿을 선택하십시오.')
-        return key, kind, dict(template=params['template'])
+        return key, kind, dict(template=params['template']), invocable, dialog
     if kind == 'START_WORKFLOW':
         s.check_fields(params, [])
-        return key, kind, {}
+        return key, kind, {}, invocable, dialog
+    if kind == 'CHANGE_STATUS':
+        s.check_fields(params, ['action', 'inputs'], ['action'])
+        inputs = validate_inputs(key, params['action'], params.get('inputs', {}))
+        for value in inputs.values():
+            if isinstance(value, dict) and value['dialog'] not in dialog_types: s.fail('INVALID_ACTION', '대화상자에 있는 항목만 연결하십시오.')
+        return key, kind, dict(action=params['action'], inputs=inputs), invocable, dialog
     s.check_fields(params, ['actions'], ['actions'])
     members = params['actions']
     if not isinstance(members, list) or not 1 <= len(members) <= 20 or len(set(members)) != len(members): s.fail('INVALID_ACTION', '그룹에는 중복 없이 1~20개의 액션이 필요합니다.')
     found = {a.code: a for a in ActionDefinition.objects.filter(organization=actor.organization, code__in=members, active=True)}
     if set(found) != set(members) or any(a.kind == 'GROUP' or a.object_key != key for a in found.values()):
         s.fail('INVALID_ACTION', '같은 객체의 사용 중인 단일 액션만 그룹에 넣을 수 있습니다.')
-    return key, kind, dict(actions=members)
+    return key, kind, dict(actions=members), invocable, dialog
 
 
-def execute(actor, action, key, obj, source='ESCALATION'):
-    """Run one action (or group, in order) against one object. Failures raise BusinessError to roll back."""
+def execute(actor, action, key, obj, source='ESCALATION', dialog=None, request_id=None):
+    """Run one action (or group, in order) against one object. Failures raise BusinessError to roll back.
+    dialog: values entered in the invoking action's dialog (members of a group share them)."""
     from .models import ActionDefinition, CommTemplate, ObjectProcessBinding
     from .objects import store, active_run, start_workflow
     if action.object_key != key: s.fail('OBJECT_MISMATCH', '액션 대상 객체가 다릅니다.')
     if action.kind == 'GROUP':
         members = {a.code: a for a in ActionDefinition.objects.filter(organization=actor.organization, code__in=action.params['actions'], active=True)}
         for code in action.params['actions']:
-            if code in members: execute(actor, members[code], key, obj, source)
+            if code in members: execute(actor, members[code], key, obj, source, dialog, request_id)
         return
     if action.kind == 'SET_ATTRIBUTE':
-        store(actor, key, obj, {action.params['attribute']: action.params['value']}, source=source)
+        value = action.params['value']
+        if isinstance(value, dict): value = (dialog or {}).get(value['dialog'])
+        store(actor, key, obj, {action.params['attribute']: value}, source=source)
+    elif action.kind == 'CHANGE_STATUS':
+        from .object_actions import change_status, resolve_inputs
+        change_status(actor, key, obj, action.params['action'], resolve_inputs(action.params.get('inputs', {}), dialog), request_id)
     elif action.kind == 'NOTIFY':
         template = CommTemplate.objects.filter(organization=actor.organization, code=action.params['template'], active=True).first()
         if template: send(actor, template, key, obj)
@@ -194,7 +231,7 @@ def validate_escalation(actor, data, row):
     from .objects import fields
     from .conditions import validate as validate_condition
     key = _object_key(data, row)
-    object_fields = fields(actor.organization, key)
+    object_fields = fields(actor.organization, key, relations=True)
     condition = data.get('condition')
     normalized = validate_condition(condition, object_fields, actor) if condition else None
     interval = data.get('interval_minutes')
@@ -248,7 +285,7 @@ def process(escalation, now=None, actor=None):
     if not (actor.active and actor.user.is_active and actor.organization.active):
         escalation.last_error = 'RUN_AS_INACTIVE'; escalation.save(update_fields=['last_error']); return 0
     key = escalation.object_key
-    object_fields = fields(escalation.organization, key)
+    object_fields = fields(escalation.organization, key, relations=True)
     definition = escalation.definition
     actions = {a.code: a for a in ActionDefinition.objects.filter(organization=escalation.organization, object_key=key, active=True)}
     templates = {t.code: t for t in CommTemplate.objects.filter(organization=escalation.organization, object_key=key, active=True)}
@@ -262,7 +299,7 @@ def process(escalation, now=None, actor=None):
     batch = list(rows[:MAX_OBJECTS_PER_RUN])
     more = len(batch) == MAX_OBJECTS_PER_RUN
     for obj in batch:
-        data = values(escalation.organization, key, obj)
+        data = values(escalation.organization, key, obj, relations=True)
         if definition.get('condition') and not evaluate(definition['condition'], data, object_fields): continue
         for point in definition['points']:
             base = _moment(data.get(point['elapsed_attribute']))
@@ -327,7 +364,7 @@ def mutate(actor, operation, data, request_id, target):
         return {'id': str(row.id), 'code': row.code, 'fired': fired, 'error': row.last_error}, 200
     common = ['code', 'name', 'object_key', 'active', 'expected_version', 'reason']
     model = {'auto_template': CommTemplate, 'auto_action': ActionDefinition, 'auto_escalation': Escalation}[operation]
-    extra = {'auto_template': ['subject', 'body', 'recipients'], 'auto_action': ['kind', 'params'], 'auto_escalation': ['condition', 'interval_minutes', 'points']}[operation]
+    extra = {'auto_template': ['subject', 'body', 'recipients'], 'auto_action': ['kind', 'params', 'invocable', 'dialog'], 'auto_escalation': ['condition', 'interval_minutes', 'points']}[operation]
     s.check_fields(data, common + extra, common)
     code = _code(data)
     row = model.objects.select_for_update().filter(organization=actor.organization, code=code).first()
@@ -340,10 +377,10 @@ def mutate(actor, operation, data, request_id, target):
         row.subject = subject; row.body = body; row.recipients = rules
         after = dict(subject=subject, recipients=rules)
     elif operation == 'auto_action':
-        key, kind, params = validate_action(actor, data, row)
+        key, kind, params, invocable, dialog = validate_action(actor, data, row)
         row = row or ActionDefinition(organization=actor.organization, code=code, object_key=key, kind=kind, row_version=0, updated_by=actor)
-        row.params = params
-        after = dict(kind=kind, params=params)
+        row.params = params; row.invocable = invocable; row.dialog = dialog
+        after = dict(kind=kind, params=params, invocable=invocable, dialog=[f['key'] for f in dialog])
     else:
         key, definition, interval = validate_escalation(actor, data, row)
         row = row or Escalation(organization=actor.organization, code=code, object_key=key, row_version=0, updated_by=actor)

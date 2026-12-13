@@ -1311,20 +1311,26 @@ class CommTemplate(Base):
         constraints = [models.UniqueConstraint(fields=['organization','code'],name='comm_template_code')]
 
 class ActionDefinition(Base):
-    """Action / action group: SET_ATTRIBUTE, NOTIFY, START_WORKFLOW, GROUP."""
+    """Action / action group: SET_ATTRIBUTE, NOTIFY, START_WORKFLOW, CHANGE_STATUS, GROUP.
+
+    invocable actions appear as buttons on the object's detail panel; dialog holds the input fields
+    (designed like screen fields) that the user fills before the action runs.
+    """
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     code = models.CharField(max_length=40)
     name = models.CharField(max_length=200)
     object_key = models.CharField(max_length=40)
     kind = models.CharField(max_length=20)
     params = models.JSONField(default=dict)
+    invocable = models.BooleanField(default=False)
+    dialog = models.JSONField(default=list)
     active = models.BooleanField(default=True)
     updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization','code'],name='action_definition_code'),
-                       models.CheckConstraint(condition=Q(kind__in=['SET_ATTRIBUTE','NOTIFY','START_WORKFLOW','GROUP']),name='action_definition_kind')]
+                       models.CheckConstraint(condition=Q(kind__in=['SET_ATTRIBUTE','NOTIFY','START_WORKFLOW','CHANGE_STATUS','GROUP']),name='action_definition_kind')]
 
 class Escalation(Base):
     """Scheduled escalation over one object type; definition = {condition, points[]}."""
@@ -1370,3 +1376,109 @@ class Delegation(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='delegation_period'),
                        models.CheckConstraint(condition=~Q(person=models.F('delegate')),name='delegation_not_self')]
+
+
+class ObjectSignature(Base):
+    """Signature option: who may run one object operation (status action, attribute edit, workflow start, invocable action).
+
+    Narrows the existing business permission, never widens it. Empty roles means any role; the optional
+    condition (expression on object values) must also hold.
+    """
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    option = models.CharField(max_length=60)
+    roles = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','option'],name='object_signature_option')]
+
+
+class DataRestriction(Base):
+    """Conditional data restriction: hide or lock an attribute, or hide whole objects (ROW), for people holding given roles."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    object_key = models.CharField(max_length=40)
+    kind = models.CharField(max_length=10)
+    attribute = models.CharField(max_length=40,blank=True,default='')
+    roles = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=True)
+    reason = models.CharField(max_length=500)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='data_restriction_code'),
+                       models.CheckConstraint(condition=Q(kind__in=['HIDDEN','READONLY','ROW']),name='data_restriction_kind')]
+        indexes = [models.Index(fields=['organization','object_key','active'],name='data_restriction_object')]
+
+
+class ObjectList(Base):
+    """List designer: columns, filter expression and sort for one object's list view."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=40)
+    columns = models.JSONField(default=list)
+    condition = models.JSONField(null=True)
+    sort_key = models.CharField(max_length=81)
+    sort_desc = models.BooleanField(default=True)
+    page_size = models.PositiveIntegerField(default=25)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','code'],name='object_list_code')]
+
+
+class ObjectRelationship(Base):
+    """Named relationship from one object to another, used as `key.attribute` in conditions, lists and templates."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    key = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    target_key = models.CharField(max_length=40)
+    source = models.CharField(max_length=10)
+    source_name = models.CharField(max_length=40)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','key'],name='object_relationship_key'),
+                       models.CheckConstraint(condition=Q(source__in=['BUILTIN','ATTRIBUTE']),name='object_relationship_source')]
+
+
+class ObjectAttributeIndex(Base):
+    """Search index of extension values (one row per object attribute) so lists can filter in the database."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    key = models.CharField(max_length=40)
+    text_value = models.CharField(max_length=200,blank=True,default='')
+    number_value = models.DecimalField(max_digits=30,decimal_places=10,null=True)
+    date_value = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','object_id','key'],name='object_attribute_index_row')]
+        indexes = [models.Index(fields=['organization','object_key','key','text_value'],name='object_index_text'),
+                   models.Index(fields=['organization','object_key','key','number_value'],name='object_index_number'),
+                   models.Index(fields=['organization','object_key','key','date_value'],name='object_index_date')]
+
+
+class ObjectImport(Base):
+    """One inbound batch (CSV file or API message) that updated extension attributes of existing objects."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    source = models.CharField(max_length=10)
+    actor = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    dry_run = models.BooleanField(default=False)
+    counts = models.JSONField(default=dict)
+    errors = models.JSONField(default=list)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(source__in=['CSV','API']),name='object_import_source')]

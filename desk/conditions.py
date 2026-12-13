@@ -22,7 +22,7 @@ NUMERIC = {'integer', 'number', 'decimal'}
 TEXTUAL = {'text', 'textarea', 'email', 'phone', 'url', 'uuid', 'date', 'datetime', 'time', 'month', 'year', 'person'}
 MAX_DEPTH = 6
 MAX_NODES = 100
-KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
+KEY = re.compile(r'[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?')  # attribute or relationship.attribute
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 
 
@@ -232,7 +232,7 @@ def mutate(actor, operation, data, request_id, target):
     fields = None
     if object_key:
         from .objects import fields as object_fields
-        fields = object_fields(actor.organization, object_key)
+        fields = object_fields(actor.organization, object_key, relations=True)
     if type(data['active']) is not bool: s.fail('INVALID_CONDITION', '사용 여부를 확인하십시오.')
     expression = validate(data['expression'], fields, actor, _refs=(code,))
     before = dict(expression=row.expression, active=row.active) if row else {}

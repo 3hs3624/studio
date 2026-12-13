@@ -538,6 +538,24 @@ def common_code_management(request, id=None):
 
 
 @login_required
+def object_list_page(request,key,code):
+    """A designed list (List designer) rendered for the signed-in reader."""
+    from . import objects
+    from .models import ObjectList
+    from .object_lists import run_list
+    try:
+        c=context(request);actor=c['actor'];spec=objects.spec(key)
+        definition=ObjectList.objects.filter(organization=actor.organization,object_key=key,code=code,active=True).first()
+        if not definition:s.fail('NOT_FOUND','목록을 찾을 수 없습니다.',404)
+        try:page=int(request.GET.get('page','1'))
+        except ValueError:page=1
+        query=request.GET.get('q','')
+        c.update(definition=definition,object_label=spec['label'],result=run_list(actor,definition,query,page),query=query)
+        return render(request,'desk/object-list.html',c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
 def object_configuration(request,key=None):
     """Database Configuration console: extension attributes, designer screen and workflow per business object."""
     from . import objects
@@ -562,6 +580,16 @@ def object_configuration(request,key=None):
                 screen_options=[v for v in published if v.definition.kind=='SCREEN'],
                 workflow_options=[v for v in published if v.definition.kind=='WORKFLOW' and v.graph.get('object_key')==key],
                 can_bind_workflow=allowed(actor,'workflow.manage'))
+            from .models import ObjectSignature,DataRestriction,ObjectList,ObjectRelationship,ObjectImport
+            from .object_security import options as signature_options,KINDS
+            from .object_lists import BUILTIN
+            c.update(signature_options=signature_options(org,key).items(),signatures=ObjectSignature.objects.filter(organization=org,object_key=key).order_by('option'),
+                restriction_kinds=KINDS.items(),restrictions=DataRestriction.objects.filter(organization=org,object_key=key).order_by('code'),
+                object_lists=ObjectList.objects.filter(organization=org,object_key=key).order_by('code'),
+                relationships=ObjectRelationship.objects.filter(organization=org,object_key=key).order_by('key'),
+                builtin_relationships=[dict(name=n,label=v[0],target=v[1],many=v[2]) for n,v in BUILTIN.get(key,{}).items()],
+                object_catalogue=objects.catalogue(),natural_key=spec.get('natural') or 'id',
+                imports=ObjectImport.objects.filter(organization=org,object_key=key).select_related('actor').order_by('-created_at')[:10])
             if c['editing']:
                 import json
                 c['editing_options']=json.dumps({k:v for k,v in c['editing'].options.items() if k!='code_group_id'},ensure_ascii=False)
@@ -609,7 +637,7 @@ def automation_console(request,tab='escalations'):
                  'templates':{'subject':'[{{number}}] 처리 지연','body':'{{object_label}} {{title}} 건이 기준 시간을 넘었습니다.\n담당자: {{assignee}}','recipients':[{'kind':'OBJECT_ROLE','role':'assignee'}]}}
         if selected:
             current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
-                     'actions':lambda r:dict(kind=r.kind,params=r.params),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
+                     'actions':lambda r:dict(kind=r.kind,params=r.params,invocable=r.invocable,dialog=r.dialog),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
         else:current=samples[tab]
         c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(),
                  automation_json=json.dumps(current,ensure_ascii=False,indent=2),

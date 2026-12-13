@@ -313,6 +313,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if not constant_time_compare(session_binding,binding(p)):
                 fail('SESSION_REVOKED','다시 로그인하십시오.',403)
         authorize_command(p,operation,target)
+        from .object_security import command_signature
+        command_signature(p,operation,data,target)
         previous = IdempotencyRecord.objects.filter(organization=p.organization,actor=p,operation=op_key,key=key).first()
         if previous:
             if previous.request_hash != digest:

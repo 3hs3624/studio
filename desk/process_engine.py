@@ -201,7 +201,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -323,7 +323,7 @@ def validate(actor,kind,raw):
                 else:values_validate([f for f in fields if f['key']==condition['field']],{condition['field']:condition.get('value')},actor=actor)
             node['condition']=condition
         if type_=='ACTION':
-            if value.get('action') not in ('NOOP','SET_FIELD','SET_OBJECT_FIELD'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
+            if value.get('action') not in ('NOOP','SET_FIELD','SET_OBJECT_FIELD','CHANGE_OBJECT_STATUS'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
             node['action']=value['action']
             if value['action']=='SET_FIELD':
                 field=value.get('field');values_validate(fields,{field:value.get('value')},False,actor=actor);node.update(field=field,value=value.get('value'))
@@ -334,6 +334,22 @@ def validate(actor,kind,raw):
                 target=next((a for a in object_attributes(actor.organization,object_key) if a.key==value.get('attribute')),None) if object_key else None
                 if not object_key or not field or not target or target.type!=field['type']:s.fail('INVALID_ACTION','대상 객체의 같은 자료형 확장 속성과 선언된 항목을 연결하십시오.')
                 node.update(field=field['key'],attribute=target.key)
+            if value['action']=='CHANGE_OBJECT_STATUS':
+                # Runs the bound object's business command (e.g. incident RESOLVE) as the person whose step reached this node.
+                from .object_actions import validate_inputs
+                if not object_key:s.fail('INVALID_ACTION','업무 객체에 연결된 워크플로우에서만 상태를 변경할 수 있습니다.')
+                raw=value.get('inputs',{})
+                if not isinstance(raw,dict):s.fail('INVALID_ACTION','상태 변경 입력을 확인하십시오.')
+                converted={}
+                for name,item in raw.items():
+                    if isinstance(item,dict):
+                        # {"field": key} as designed; {"dialog": key} once normalized (re-validation on review/publish)
+                        if len(item)!=1 or not set(item)&{'field','dialog'}:s.fail('INVALID_ACTION','상태 변경 입력은 문자열 또는 {"field": 항목키}입니다.')
+                        ref=item.get('field',item.get('dialog'))
+                        if ref not in {f['key'] for f in fields}:s.fail('INVALID_ACTION','선언된 업무 항목만 연결하십시오.')
+                        converted[name]={'dialog':ref}
+                    else:converted[name]=item
+                node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
     def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])
@@ -462,6 +478,12 @@ def advance(actor,run,tokens,notify=True):
             if kind=='ACTION' and node['action']=='SET_OBJECT_FIELD':
                 from .objects import write_from_workflow
                 write_from_workflow(actor,run,node['attribute'],run.data.get(node['field']));event(actor,run,'OBJECT_FIELD_UPDATED',key,{'attribute':node['attribute']})
+            if kind=='ACTION' and node['action']=='CHANGE_OBJECT_STATUS':
+                from .object_actions import change_status,resolve_inputs
+                from .objects import system_get
+                if not run.object_key or not run.object_id:s.fail('OBJECT_REQUIRED','업무 객체에 연결된 실행에서만 상태를 변경할 수 있습니다.',409)
+                change_status(actor,run.object_key,system_get(run.organization,run.object_key,run.object_id),node['status_action'],resolve_inputs(node.get('inputs',{}),run.data))
+                event(actor,run,'OBJECT_STATUS_CHANGED',key,{'action':node['status_action']})
             tokens.append((node['next'],frames))
     tasks=run.tasks.filter(status='OPEN')
     run.status='COMPLETED' if not tasks.exists() else 'BLOCKED' if run.block_reason or any(task.kind in ('TASK','APPROVAL') and not task.person_ids or task.kind=='SUBPROCESS' and any(effective_child(c).status in ('BLOCKED','REJECTED','CANCELLED') for c in ProcessRun.objects.filter(id__in=task.child_ids)) for task in tasks) else 'ACTIVE'

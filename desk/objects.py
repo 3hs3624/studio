@@ -73,6 +73,27 @@ def _contract_get(p, ident):
     return obj
 
 
+def _incident_query(p): return s.ticket_query(p, True) | s.ticket_query(p, False)
+def _request_query(p):
+    from .catalog import request_query
+    return request_query(p)
+def _asset_query(p):
+    from .assets import query
+    return query(p)
+def _ci_query(p): return s.resources_query(p, ConfigurationItem)
+def _requisition_query(p):
+    from .procurement import request_query
+    return request_query(p)
+def _order_query(p):
+    from .procurement import order_query
+    return order_query(p)
+def _contract_query(p):
+    from .procurement import master_permission
+    try: master_permission(p, 'contracts')
+    except s.BusinessError: return Contract.objects.none()
+    return Contract.objects.filter(organization=p.organization)
+
+
 def _ticket_base(extra=()):
     return [
         ('number', '번호', 'text', lambda t: t.number),
@@ -90,15 +111,18 @@ def _ticket_base(extra=()):
 # key: label, model, model filter, visibility getter, write check, detail URL, base attributes, people roles
 OBJECTS = {
     'INCIDENT': dict(label='장애', model=Ticket, filter={'type': 'INCIDENT'}, get=_incident_get, write=_incident_write,
+        query=_incident_query, natural='number', search=['number', 'title'],
         url=lambda o: f'/work/incidents/{o.id}',
         base=_ticket_base([('priority', '우선순위', 'integer', lambda t: t.incident.priority),
                            ('impact', '영향도', 'integer', lambda t: t.incident.impact),
                            ('urgency', '긴급도', 'integer', lambda t: t.incident.urgency)]),
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'SERVICE_REQUEST': dict(label='서비스 요청', model=Ticket, filter={'type': 'SERVICE_REQUEST'}, get=_request_get, write=_request_write,
+        query=_request_query, natural='number', search=['number', 'title'],
         url=lambda o: f'/portal/requests/{o.id}', base=_ticket_base(),
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'ASSET': dict(label='자산', model=Asset, filter={}, get=_asset_get, write=_asset_write, url=lambda o: f'/assets/{o.id}',
+        query=_asset_query, natural='asset_no', search=['asset_no', 'name', 'serial_number'],
         base=[('asset_no', '자산번호', 'text', lambda a: a.asset_no), ('name', '자산 이름', 'text', lambda a: a.name),
               ('model', '모델', 'text', lambda a: a.model), ('location', '위치', 'text', lambda a: a.location),
               ('manufacturer', '제조사', 'text', lambda a: a.manufacturer), ('serial_number', '일련번호', 'text', lambda a: a.serial_number),
@@ -106,11 +130,13 @@ OBJECTS = {
               ('created_at', '등록 시각', 'datetime', lambda a: _iso(a.created_at)), ('updated_at', '변경 시각', 'datetime', lambda a: _iso(a.updated_at))],
         people={'custodian': 'custodian_id'}),
     'CI': dict(label='구성항목', model=ConfigurationItem, filter={}, get=_ci_get, write=_ci_write, url=lambda o: f'/cis/{o.id}',
+        query=_ci_query, natural='ci_no', search=['ci_no', 'name'],
         base=[('ci_no', 'CI 번호', 'text', lambda c: c.ci_no), ('name', '이름', 'text', lambda c: c.name),
               ('type', '유형', 'text', lambda c: c.type), ('status', '상태', 'text', lambda c: c.status),
               ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         people={}),
     'PURCHASE_REQUISITION': dict(label='구매 요청', model=PurchaseRequisition, filter={}, get=_requisition_get, write=_buyer,
+        query=_requisition_query, natural=None, search=['item__name'],
         url=lambda o: f'/procurement/requisitions/{o.id}',
         base=[('item', '품목', 'text', lambda r: r.item.name), ('quantity', '수량', 'integer', lambda r: r.quantity),
               ('currency', '통화', 'text', lambda r: r.currency), ('max_unit_price', '최대 단가', 'decimal', lambda r: _decimal(r.max_unit_price)),
@@ -118,6 +144,7 @@ OBJECTS = {
               ('approver', '승인자', 'person', lambda r: _id(r.approver_id)), ('created_at', '등록 시각', 'datetime', lambda r: _iso(r.created_at))],
         people={'requester': 'requester_id', 'approver': 'approver_id'}),
     'PURCHASE_ORDER': dict(label='발주', model=PurchaseOrder, filter={}, get=_order_get, write=_buyer,
+        query=_order_query, natural='number', search=['number', 'supplier__name'],
         url=lambda o: f'/procurement/orders/{o.id}',
         base=[('number', '발주번호', 'text', lambda o: o.number), ('supplier', '공급사', 'text', lambda o: o.supplier.name),
               ('currency', '통화', 'text', lambda o: o.currency), ('quantity', '수량', 'integer', lambda o: o.quantity),
@@ -127,6 +154,7 @@ OBJECTS = {
         restricted=({'currency', 'unit_price', 'total'}, _buyer_only),  # same rule as procurement.order_data
         people={'requester': 'requisition__requester_id'}),
     'CONTRACT': dict(label='계약', model=Contract, filter={}, get=_contract_get, write=_buyer, url=lambda o: '/contracts',
+        query=_contract_query, natural='code', search=['code', 'name'],
         base=[('code', '계약 코드', 'text', lambda c: c.code), ('name', '계약명', 'text', lambda c: c.name),
               ('supplier', '공급사', 'text', lambda c: c.supplier.name), ('starts_on', '시작일', 'date', lambda c: _iso(c.starts_on)),
               ('ends_on', '종료일', 'date', lambda c: _iso(c.ends_on)), ('currency', '통화', 'text', lambda c: c.currency),
@@ -158,9 +186,14 @@ def attribute_field(attribute):
     return dict(key=attribute.key, label=attribute.label, type=attribute.type, required=attribute.required, **attribute.options)
 
 
-def fields(organization, key):
-    """Base attributes (read-only) followed by active extension attributes, in data-type catalogue form."""
-    return base_fields(key) + [attribute_field(a) for a in attributes(organization, key)]
+def fields(organization, key, relations=False):
+    """Base attributes (read-only) followed by active extension attributes, in data-type catalogue form.
+    relations=True adds relationship fields (`rel.attr`, `rel.count`) for conditions, lists and templates."""
+    result = base_fields(key) + [attribute_field(a) for a in attributes(organization, key)]
+    if relations:
+        from .object_lists import relation_fields
+        result += relation_fields(organization, key)
+    return result
 
 
 def queryset(organization, key):
@@ -179,27 +212,41 @@ def extension(organization, key, obj_id):
     return ObjectExtension.objects.filter(organization=organization, object_key=key, object_id=obj_id).first()
 
 
-def values(organization, key, obj):
+def values(organization, key, obj, relations=False):
     """Base and extension values keyed by attribute key; used by screens, workflows and conditions."""
     result = {k: getter(obj) for k, _, _, getter in spec(key)['base']}
     row = extension(organization, key, obj.id)
     active = {a.key for a in attributes(organization, key)}
     if row: result.update({k: v for k, v in row.values.items() if k in active})
+    if relations:
+        from .object_lists import relation_values
+        result.update(relation_values(organization, key, obj))
     return result
 
 
-def hidden_keys(person, key):
-    """Base attributes this person may not read even when the object itself is visible (e.g. prices for non-buyers)."""
+def hidden_keys(person, key, obj=None, data=None):
+    """Attributes this person may not read even when the object itself is visible: the business rule of the
+    object (e.g. prices for non-buyers) plus HIDDEN data restrictions whose condition holds for `obj`."""
     restricted = spec(key).get('restricted')
-    if not restricted: return set()
-    keys, allowed = restricted
-    return set() if person is not None and allowed(person) else set(keys)
+    result = set()
+    if restricted:
+        keys, allowed = restricted
+        if person is None or not allowed(person): result |= set(keys)
+    if person is not None and obj is not None:
+        from .object_security import restricted_attributes
+        result |= restricted_attributes(person, key, obj, data)[0]
+    return result
 
 
-def readable_values(person, key, obj):
+def readable_values(person, key, obj, relations=False):
     """values() with field-level restrictions applied for one reader. Use for anything shown or returned to a person."""
-    hidden = hidden_keys(person, key)
-    return {k: v for k, v in values(person.organization, key, obj).items() if k not in hidden}
+    data = values(person.organization, key, obj)
+    hidden = hidden_keys(person, key, obj, data)
+    result = {k: v for k, v in data.items() if k not in hidden}
+    if relations:
+        from .object_lists import relation_values
+        result.update(relation_values(person.organization, key, obj, person))
+    return result
 
 
 def parse_target(target):
@@ -210,7 +257,10 @@ def parse_target(target):
 
 
 def visible(actor, key, ident):
-    return spec(key)['get'](actor, ident)
+    obj = spec(key)['get'](actor, ident)
+    from .object_security import row_hidden
+    if row_hidden(actor, key, obj): s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
+    return obj
 
 
 def can_write(actor, key, obj):
@@ -298,6 +348,8 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
         if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 항목을 입력하십시오.')
     if not row: row = ObjectExtension(organization=actor.organization, object_key=key, object_id=obj.id, row_version=0, updated_by=actor)
     row.values = merged; row.updated_by = actor; row.row_version += 1; row.save()
+    from .object_lists import reindex
+    reindex(actor.organization, key, obj.id, merged)
     changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))
     s.record(actor, obj, 'OBJECT_ATTRIBUTES_CHANGED', request_id or uuid.uuid4(), before={'fields': changed},
              after={'object_key': key, 'fields': changed, 'source': source, 'version': row.row_version})
@@ -350,15 +402,20 @@ def write_from_workflow(actor, run, attribute, value):
 def authorize(actor, operation, target):
     from .permissions import require
     from .security_policy import require_recent
-    if operation in ('obj_attribute', 'obj_screen'):
+    if operation in ('obj_attribute', 'obj_screen', 'obj_signature', 'obj_restriction', 'obj_list', 'obj_relation'):
+        require(actor, 'config.manage'); require_recent(actor); spec(target)
+    elif operation == 'obj_import':
+        # Bulk change: configuration permission, then every row still goes through the object's write permission.
         require(actor, 'config.manage'); require_recent(actor); spec(target)
     elif operation == 'obj_workflow':
         require(actor, 'workflow.manage'); require_recent(actor); spec(target)
-    elif operation in ('obj_values', 'obj_start'):
+    elif operation in ('obj_values', 'obj_start', 'obj_action'):
+        from .object_security import require_signature
         key, ident = parse_target(target)
         obj = visible(actor, key, ident)
         if not can_write(actor, key, obj): s.fail('FORBIDDEN', '이 업무 객체를 변경할 권한이 없습니다.', 403)
-        if operation == 'obj_start': require(actor, 'workflow.use')
+        if operation == 'obj_start': require(actor, 'workflow.use'); require_signature(actor, key, 'START_WORKFLOW', obj)
+        if operation == 'obj_values': require_signature(actor, key, 'EDIT_ATTRIBUTES', obj)
     else:
         s.fail('INVALID_OPERATION', '지원하지 않는 객체 구성 작업입니다.')
 
@@ -378,6 +435,22 @@ def validate_screen(actor, key, version):
 
 def mutate(actor, operation, data, request_id, target):
     from . import process_engine as engine
+    if not isinstance(data, dict): s.fail('INVALID_INPUT', '입력값을 확인하십시오.')
+    if operation == 'obj_signature':
+        from .object_security import save_signature
+        return save_signature(actor, target, data, request_id)
+    if operation == 'obj_restriction':
+        from .object_security import save_restriction
+        return save_restriction(actor, target, data, request_id)
+    if operation == 'obj_list':
+        from .object_lists import save_list
+        return save_list(actor, target, data, request_id)
+    if operation == 'obj_relation':
+        from .object_lists import save_relationship
+        return save_relationship(actor, target, data, request_id)
+    if operation == 'obj_import':
+        from .object_inbound import import_csv
+        return import_csv(actor, target, data, request_id)
     if operation == 'obj_attribute':
         key = target
         code = data.get('key') if isinstance(data, dict) else None
@@ -430,6 +503,8 @@ def mutate(actor, operation, data, request_id, target):
         if set(updates) - writable: s.fail('READ_ONLY_FIELD', '화면에서 입력할 수 없는 항목이 포함되어 있습니다.', 403)
         row = store(actor, key, obj, updates, data['expected_version'], request_id=request_id)
         return {'id': str(obj.id), 'version': row.row_version, 'values': row.values}, 200
+    if operation == 'obj_action':
+        return invoke_action(actor, key, obj, data, request_id)
     if operation == 'obj_start':
         s.check_fields(data, ['reason'], [])
         binding = ObjectProcessBinding.objects.filter(organization=actor.organization, object_key=key, active=True).first()
@@ -455,10 +530,13 @@ def screen_flags(organization, key, data):
 
 
 def writable_keys(actor, key, obj, current=None):
+    from .object_security import restricted_attributes
+    current = current if current is not None else values(actor.organization, key, obj)
+    hidden, locked = restricted_attributes(actor, key, obj, current)
     screen = screen_for(actor.organization, key)
-    extension_keys = {a.key for a in attributes(actor.organization, key)}
+    extension_keys = {a.key for a in attributes(actor.organization, key)} - hidden - locked
     if not screen: return extension_keys
-    flags = screen_flags(actor.organization, key, current if current is not None else values(actor.organization, key, obj))
+    flags = screen_flags(actor.organization, key, current)
     keys = {f['key'] for f in screen['fields'] if flags[f['key']][0] and not flags[f['key']][1]} & extension_keys
     return keys - set(screen.get('read_only', []))
 
@@ -471,14 +549,17 @@ def panel(actor, key, obj):
     if screen: chosen = [all_fields[f['key']] for f in screen['fields'] if f['key'] in all_fields]
     else: chosen = [f for f in all_fields.values() if not f.get('base')]
     binding = ObjectProcessBinding.objects.filter(organization=actor.organization, object_key=key, active=True).select_related('version__definition').first()
-    if not chosen and not binding: return None
+    from .object_security import row_hidden, signature_allows
     current = values(actor.organization, key, obj)
+    if row_hidden(actor, key, obj, current): s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
+    actions = invocable_actions(actor, key, obj, current)
+    if not chosen and not binding and not actions: return None
     editable = can_write(actor, key, obj)
     writable = writable_keys(actor, key, obj, current) if editable else set()
     flags = screen_flags(actor.organization, key, current)
     people = None
     items = []
-    hidden = hidden_keys(actor, key)
+    hidden = hidden_keys(actor, key, obj, current)
     for field in chosen:
         visible, _, required = flags.get(field['key'], (True, False, field.get('required', False)))
         if not visible or field['key'] in hidden: continue
@@ -495,5 +576,47 @@ def panel(actor, key, obj):
     row = extension(actor.organization, key, obj.id)
     runs = ProcessRun.objects.filter(organization=actor.organization, object_key=key, object_id=obj.id).order_by('-created_at')[:10]
     return dict(object_key=key, object_id=str(obj.id), fields=items, groups=visible_groups(screen, items) if screen else [],
-                version=row.row_version if row else 0, can_write=bool(writable), binding=binding,
-                can_start=bool(binding) and editable and not active_run(actor.organization, key, obj.id), runs=runs)
+                version=row.row_version if row else 0, can_write=bool(writable) and signature_allows(actor, key, 'EDIT_ATTRIBUTES', obj, current), binding=binding,
+                can_start=bool(binding) and editable and not active_run(actor.organization, key, obj.id) and signature_allows(actor, key, 'START_WORKFLOW', obj, current),
+                runs=runs, actions=actions)
+
+
+def invoke_action(actor, key, obj, data, request_id):
+    """Run an invocable action from the detail panel with the values entered in its dialog."""
+    from .models import ActionDefinition
+    from .object_security import require_signature
+    from . import process_engine as engine
+    from .automation import execute
+    s.check_fields(data, ['code', 'values'], ['code'])
+    action = ActionDefinition.objects.filter(organization=actor.organization, object_key=key, code=data['code'], invocable=True, active=True).first()
+    if not action: s.fail('NOT_FOUND', '실행할 수 있는 액션을 찾을 수 없습니다.', 404)
+    require_signature(actor, key, 'ACTION:' + action.code, obj)
+    raw = data.get('values', {})
+    if not isinstance(raw, dict): s.fail('INVALID_VALUES', '대화상자 입력을 확인하십시오.')
+    raw = {k: v for k, v in raw.items() if v is not None}  # blank dialog inputs arrive as null
+    entered = engine.values_validate(action.dialog, raw, actor=actor) if action.dialog else {}
+    if not action.dialog and raw: s.fail('INVALID_VALUES', '이 액션은 입력을 받지 않습니다.')
+    execute(actor, action, key, obj, source='USER', dialog=entered, request_id=request_id)
+    s.record(actor, obj, 'OBJECT_ACTION_INVOKED', request_id, after={'object_key': key, 'action': action.code, 'fields': sorted(entered)})
+    return {'id': str(obj.id), 'action': action.code}, 200
+
+
+def invocable_actions(actor, key, obj, current=None):
+    """Invocable actions this person may run here (signature options applied), with their dialog fields."""
+    from .models import ActionDefinition
+    from .object_security import signature_allows
+    rows = list(ActionDefinition.objects.filter(organization=actor.organization, object_key=key, invocable=True, active=True).order_by('name'))
+    if not rows or not can_write(actor, key, obj): return []
+    current = current if current is not None else values(actor.organization, key, obj)
+    result = []
+    for action in rows:
+        if not signature_allows(actor, key, 'ACTION:' + action.code, obj, current): continue
+        if action.kind == 'CHANGE_STATUS' and not signature_allows(actor, key, 'STATUS:' + action.params['action'], obj, current): continue
+        dialog = []
+        for field in action.dialog:
+            item = dict(field, value=field.get('default', ''), read_only=False)
+            if field['type'] == 'person':
+                item['options'] = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(organization=actor.organization, active=True, user__is_active=True)]
+            dialog.append(item)
+        result.append(dict(code=action.code, name=action.name, kind=action.kind, dialog=dialog))
+    return result
