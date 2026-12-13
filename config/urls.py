@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api
+from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api, cmdb_views, cmdb_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -115,6 +115,11 @@ urlpatterns = [
     path('logout/',LogoutView.as_view(),name='logout'),
     path('portal/incidents',views.listing),path('portal/incidents/new',views.new_incident),
     path('portal/incidents/<uuid:id>',views.detail),
+    path('work/cmdb',cmdb_views.home),path('work/cmdb/cis/<uuid:id>',cmdb_views.ci_detail),path('work/cmdb/baselines/<uuid:id>',cmdb_views.baseline),
+    path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
+    path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
+    path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),
+    path('api/v1/cmdb/baselines',cmdb_api.baselines),path('api/v1/cmdb/baselines/<uuid:id>/compare',cmdb_api.baseline_compare),
     path('work/problems',change_views.problems),path('work/problems/<uuid:id>',change_views.problem),
     path('work/changes',change_views.changes),path('work/changes/<uuid:id>',change_views.change),
     path('work/releases',change_views.releases),path('work/releases/<uuid:id>',change_views.release),

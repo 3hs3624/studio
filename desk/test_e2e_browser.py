@@ -333,3 +333,28 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/work/changes'))
         expect(self.page.locator('main')).to_contain_text('E2E 방화벽 정책 변경')
         self.assert_clean()
+
+    def test_12_cmdb_impact_relation_and_baseline(self):
+        self.login('manager')
+        self.page.goto(self.url('/work/cmdb'))
+        with self.page.expect_navigation():
+            self.page.click('a.ticket-title:has-text("가상화 호스트")')
+        impact = self.page.locator('section:has(h2:has-text("영향 분석"))')
+        expect(impact).to_contain_text('메일 서버')
+        expect(impact).to_contain_text('사내 메일 서비스')
+        expect(impact).to_contain_text('사내 네트워크')  # dependency side
+        form = self.page.locator('form[data-form=add-relation]')
+        form.locator('[data-field=type]').select_option('USES')
+        form.locator('[data-field=target_id]').select_option(label='CI-001 · 사내 네트워크')
+        form.locator('[data-field=reason]').fill('E2E 관계')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        expect(self.page.locator('section:has(h2:has-text("관계"))').first).to_contain_text('사용 → CI-001')
+        self.page.goto(self.url('/work/cmdb'))
+        baseline = self.page.locator('form[data-url="/api/v1/cmdb/baselines"]')
+        baseline.locator('[data-field=name]').fill('E2E 기준선')
+        with self.page.expect_navigation():
+            baseline.locator('button[type=submit]').click()
+        expect(self.page.locator('h1')).to_have_text('E2E 기준선')
+        expect(self.page.locator('main')).to_contain_text('추가 0 · 제거 0 · 변경 0')
+        self.assert_clean()

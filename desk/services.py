@@ -205,6 +205,9 @@ def attach(p, t, data):
     return TicketResource.objects.create(organization=p.organization,ticket=t,**kwargs)
 
 def authorize_command(p, operation, target):
+    if operation.startswith('cmdb_'):
+        from .cmdb import authorize as cmdb_authorize
+        cmdb_authorize(p,operation,target);return
     if operation.startswith(('prb_','chg_','rel_')):
         from .change_control import authorize
         authorize(p,operation,target);return
@@ -337,6 +340,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                     fail('FORBIDDEN','현재 상태 변경 권한이 없습니다.',403)
             from .privacy import restore_value
             result = restore_value(dict(previous.response_body),p)
+            if operation.startswith('cmdb_'):
+                from .cmdb import replay as cmdb_replay
+                result=cmdb_replay(p,operation,data,result,target)
             if operation.startswith(('prb_','chg_','rel_')):
                 from .change_control import replay as change_replay
                 result=change_replay(p,operation,data,result,target)
@@ -370,6 +376,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         return result,status
 
 def mutate(p, op, data, request_id, target, subtarget):
+    if op.startswith('cmdb_'):
+        from .cmdb import mutate as cmdb_mutate
+        return cmdb_mutate(p,op,data,request_id,target)
     if op.startswith(('prb_','chg_','rel_')):
         from .change_control import mutate as change_mutate
         return change_mutate(p,op,data,request_id,target)

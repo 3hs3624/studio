@@ -23,6 +23,7 @@ MENUS={
  'changes':('변경 관리',('/work/changes',),('/api/v1/changes','/api/v1/change-freezes'),'service.work'),
  'releases':('릴리스 관리',('/work/releases',),('/api/v1/releases',),'service.work'),
  'ci':('구성항목 대장',('/cis',),('/api/v1/cis',),''),
+ 'cmdb':('CMDB 대사·영향·기준선',('/work/cmdb',),('/api/v1/cmdb',),'resource.read'),
  'asset-home':('IT자산 현황',('/systems/asset',),(),''),
  'assets':('자산 대장',('/assets',),('/api/v1/assets',),''),
  'my-assets':('내 지급 자산',('/my-assets',),('/api/v1/my-assets',),''),
@@ -65,7 +66,7 @@ def role_menus(organization,key):
     if saved:return set(saved.menu_keys),saved.console_button
     if key=='EVERYONE':return set(PUBLIC),False
     caps=role_capabilities(organization,key)
-    return {key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps))},'console.access' in caps
+    return {key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps) or (key=='cmdb' and 'cmdb.manage' in caps))},'console.access' in caps
 
 
 @cached('menu_keys')

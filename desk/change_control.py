@@ -143,15 +143,23 @@ def move(p, key, obj, status, request_id, reason='', event=None, after=None):
 # ---------------------------------------------------------------- risk, window, conflicts
 
 def risk(impact, likelihood, ci_count):
-    """Risk matrix: impact x likelihood (1..9) -> LOW <=2, MEDIUM <=4, HIGH >=6; 5+ linked CIs raise one level."""
+    """Risk matrix: impact x likelihood (1..9) -> LOW <=2, MEDIUM <=4, HIGH >=6; 5+ affected CIs raise one level.
+
+    Affected CIs are the linked CIs plus the CIs that depend on them in the CMDB (3 levels, phase D)."""
     score = impact * likelihood
     level = 0 if score <= 2 else 1 if score <= 4 else 2
     if ci_count >= 5: level = min(level + 1, 2)
     return ['LOW', 'MEDIUM', 'HIGH'][level]
 
 
+def affected_count(change):
+    from .cmdb import impacted_ids
+    linked = list(ChangeCI.objects.filter(change=change).values_list('ci_id', flat=True))
+    return len(linked) + len(impacted_ids(change.organization, linked)) if linked else 0
+
+
 def refresh_risk(change):
-    change.risk = risk(change.impact, change.likelihood, ChangeCI.objects.filter(change=change).count())
+    change.risk = risk(change.impact, change.likelihood, affected_count(change))
 
 
 def freezes(org, start, end):
@@ -262,6 +270,7 @@ def change_data(p, c, detail=False):
                     backout_performed=c.backout_performed, outcome_notes=c.outcome_notes, review_notes=c.review_notes,
                     conflict_override=c.conflict_override,
                     cis=[{'id': str(l.ci_id), 'ci_no': l.ci.ci_no, 'name': l.ci.name} for l in c.ci_links.select_related('ci').order_by('ci__ci_no')],
+                    affected_cis=affected_count(c),
                     approval_round=rnd,
                     approvals=[{'approver': _person_data(a.approver), 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
                     can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals),
