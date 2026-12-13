@@ -56,6 +56,9 @@ def _ci_write(p, obj): return s.has_permission(p, 'asset.manage')
 def _buyer(p, obj):
     from .procurement import buyer
     return buyer(p)
+def _buyer_only(p):
+    from .procurement import buyer
+    return buyer(p)
 def _requisition_get(p, ident):
     from .procurement import get_request
     return get_request(p, ident)
@@ -121,12 +124,14 @@ OBJECTS = {
               ('unit_price', '단가', 'decimal', lambda o: _decimal(o.unit_price)), ('total', '합계', 'decimal', lambda o: _decimal(o.total)),
               ('received_quantity', '입고 수량', 'integer', lambda o: o.received_quantity), ('status', '상태', 'text', lambda o: o.status),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
+        restricted=({'currency', 'unit_price', 'total'}, _buyer_only),  # same rule as procurement.order_data
         people={'requester': 'requisition__requester_id'}),
     'CONTRACT': dict(label='계약', model=Contract, filter={}, get=_contract_get, write=_buyer, url=lambda o: '/contracts',
         base=[('code', '계약 코드', 'text', lambda c: c.code), ('name', '계약명', 'text', lambda c: c.name),
               ('supplier', '공급사', 'text', lambda c: c.supplier.name), ('starts_on', '시작일', 'date', lambda c: _iso(c.starts_on)),
               ('ends_on', '종료일', 'date', lambda c: _iso(c.ends_on)), ('currency', '통화', 'text', lambda c: c.currency),
               ('amount', '금액', 'decimal', lambda c: _decimal(c.amount)), ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
+        restricted=({'currency', 'amount'}, _buyer_only),  # same rule as procurement.master_data
         people={}),
 }
 
@@ -181,6 +186,20 @@ def values(organization, key, obj):
     active = {a.key for a in attributes(organization, key)}
     if row: result.update({k: v for k, v in row.values.items() if k in active})
     return result
+
+
+def hidden_keys(person, key):
+    """Base attributes this person may not read even when the object itself is visible (e.g. prices for non-buyers)."""
+    restricted = spec(key).get('restricted')
+    if not restricted: return set()
+    keys, allowed = restricted
+    return set() if person is not None and allowed(person) else set(keys)
+
+
+def readable_values(person, key, obj):
+    """values() with field-level restrictions applied for one reader. Use for anything shown or returned to a person."""
+    hidden = hidden_keys(person, key)
+    return {k: v for k, v in values(person.organization, key, obj).items() if k not in hidden}
 
 
 def parse_target(target):
@@ -459,9 +478,10 @@ def panel(actor, key, obj):
     flags = screen_flags(actor.organization, key, current)
     people = None
     items = []
+    hidden = hidden_keys(actor, key)
     for field in chosen:
         visible, _, required = flags.get(field['key'], (True, False, field.get('required', False)))
-        if not visible: continue
+        if not visible or field['key'] in hidden: continue
         item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable, required=required)
         if item['value'] is None: item['value'] = ''
         if field['type'] == 'person':

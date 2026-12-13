@@ -58,14 +58,47 @@ def selector(actor,value):
     return dict(kind=kind,ids=ids,include_children=value.get('include_children',False))
 
 
-def recipients(actor,spec,run=None):
-    """Selector people plus the delegates of anyone currently away (Delegation period covers now)."""
-    result=_selector_people(actor,spec,run)
-    if not result:return result
+def _delegations(actor,people):
+    """Active delegations of the given people: [(person_id, delegate_id)] (Delegation period covers now)."""
+    if not people:return []
     from .models import Delegation
     now=timezone.now()
-    extra=Delegation.objects.filter(organization=actor.organization,person_id__in=result,active=True,starts_at__lte=now,ends_at__gt=now,delegate__active=True,delegate__user__is_active=True).values_list('delegate_id',flat=True)
+    return list(Delegation.objects.filter(organization=actor.organization,person_id__in=people,active=True,starts_at__lte=now,ends_at__gt=now,delegate__active=True,delegate__user__is_active=True).values_list('person_id','delegate_id'))
+
+
+def recipients(actor,spec,run=None):
+    """Selector people plus the delegates of anyone currently away."""
+    result=_selector_people(actor,spec,run)
+    extra=[d for _,d in _delegations(actor,result)]
     return result+[d for d in dict.fromkeys(extra) if d not in result]
+
+
+def assignment(actor,spec,run,kind):
+    """(person_ids, required_ids, represents) for a new task.
+
+    required_ids are the selector people (voter slots for ALL mode); a delegate is added to person_ids
+    so the task reaches them, and represents maps the delegate to the absent people whose slot their
+    vote fills. The starter is never an approver, and neither is anyone acting for them.
+    """
+    if kind=='WAIT':return [],[],{}
+    required=[str(i) for i in _selector_people(actor,spec,run) if kind!='APPROVAL' or i!=run.started_by_id]
+    represents={}
+    for person,delegate in _delegations(actor,required):
+        if kind=='APPROVAL' and delegate==run.started_by_id:continue
+        represents.setdefault(str(delegate),[]).append(str(person))
+    return required+[d for d in represents if d not in required],required,represents
+
+
+def _covered(task,voters):
+    """Required slots already filled by the given voter ids (own vote or a delegate's vote)."""
+    required=set(task.required_ids or task.person_ids);voters={str(v) for v in voters}
+    return (required&voters)|{p for v in voters for p in (task.represents or {}).get(v,[])}&required
+
+
+def _slots(task,actor_id):
+    """Required slots that a vote by this person fills."""
+    required=set(task.required_ids or task.person_ids);me=str(actor_id)
+    return ({me}&required)|set((task.represents or {}).get(me,[]))&required
 
 
 def _selector_people(actor,spec,run=None):
@@ -410,9 +443,9 @@ def advance(actor,run,tokens,notify=True):
                 return
             if children_complete(actor,run,task,node):tokens.append((node['next'],frames))
         elif kind in ('TASK','APPROVAL','WAIT'):
-            people=[] if kind=='WAIT' else [str(id) for id in recipients(actor,node['selector'],run) if kind!='APPROVAL' or id!=run.started_by_id]
+            people,required,represents=assignment(actor,node.get('selector'),run,kind)
             due=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else timezone.now()+timedelta(minutes=node['timeout_minutes']) if node.get('timeout_minutes') else None
-            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,frames=frames,mode=node.get('mode','ALL'),due_at=due)
+            created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,required_ids=required,represents=represents,frames=frames,mode=node.get('mode','ALL'),due_at=due)
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
         elif kind=='END':
             if frames:s.fail('OPEN_FORK','병렬 경로가 합류 전에 종료되었습니다.',409)
@@ -550,7 +583,7 @@ def mutate(actor,operation,data,request_id,target):
         if task.kind not in ('TASK','APPROVAL'):s.fail('INVALID_TASK','대기 노드는 재할당할 수 없습니다.')
         if task.kind=='APPROVAL' and str(run.started_by_id) in ids:s.fail('SELF_APPROVAL','시작자를 결재자로 지정할 수 없습니다.')
         if ProcessVote.objects.filter(task=task).exists():s.fail('VOTED_TASK','결정 이력이 있는 업무는 재할당할 수 없습니다.',409)
-        previous=task.person_ids;task.selector=spec;task.person_ids=ids;task.row_version+=1;task.save();ProcessAssignment.objects.filter(task=task).exclude(person_id__in=ids).delete()
+        previous=task.person_ids;task.selector=spec;task.person_ids=ids;task.required_ids=ids;task.represents={};task.row_version+=1;task.save();ProcessAssignment.objects.filter(task=task).exclude(person_id__in=ids).delete()
         for person_id in ids:ProcessAssignment.objects.get_or_create(organization=actor.organization,task=task,person_id=person_id)
         run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save();event(actor,run,'REASSIGNED',task.node_key,{'before':previous,'after':ids,'reason':s.text(data,'reason',2000)});settle_parent(actor,run)
     else:
@@ -559,6 +592,8 @@ def mutate(actor,operation,data,request_id,target):
         decision=data.get('decision')
         if decision not in (('APPROVE','REJECT') if task.kind=='APPROVAL' else ('COMPLETE',)):s.fail('INVALID_DECISION','허용된 처리 동작을 선택하십시오.')
         if ProcessVote.objects.filter(task=task,actor=actor).exists():s.fail('ALREADY_DECIDED','이미 결정했습니다.',409)
+        mine=_slots(task,actor.id)
+        if task.mode=='ALL' and mine and mine<=_covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True)):s.fail('ALREADY_DECIDED','본인 또는 대리자가 이미 결정했습니다.',409)
         if decision=='REJECT':reason=s.text(data,'reason',2000)
         ProcessVote.objects.create(organization=actor.organization,task=task,actor=actor,decision=decision,reason=reason)
         node=next(n for n in run.graph['nodes'] if n['key']==task.node_key)
@@ -571,7 +606,7 @@ def mutate(actor,operation,data,request_id,target):
             task.status='REJECTED';task.save(update_fields=['status'])
             if node.get('reject'):advance(actor,run,[(node['reject'],task.frames)])
             else:run.status='REJECTED';run.save();run.tasks.filter(status='OPEN').update(status='CANCELLED');event(actor,run,'REJECTED');cancel_descendants(actor,run);sync_ticket(actor,run);settle_parent(actor,run)
-        elif task.mode=='ANY' or ProcessVote.objects.filter(task=task).count()==len(task.person_ids):
+        elif task.mode=='ANY' or _covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True))>=set(task.required_ids or task.person_ids):
             if task.kind=='TASK':
                 all_fields=node.get('screen',run.graph.get('screen',{})).get('fields',run.graph.get('fields',[]))
                 from .conditions import visible_flags
@@ -745,9 +780,9 @@ def timeout_task(actor,run,task,now):
         return
     if action=='REASSIGN':
         if ProcessVote.objects.filter(task=task).exists():event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'VOTED'});return
-        people=[str(id) for id in recipients(actor,node['timeout_selector'],run) if task.kind!='APPROVAL' or id!=run.started_by_id]
-        if not people:event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'NO_RECIPIENT'});return
-        before=task.person_ids;task.selector=node['timeout_selector'];task.person_ids=people;task.row_version+=1;task.save()
+        people,required,represents=assignment(actor,node['timeout_selector'],run,task.kind)
+        if not required:event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'NO_RECIPIENT'});return
+        before=task.person_ids;task.selector=node['timeout_selector'];task.person_ids=people;task.required_ids=required;task.represents=represents;task.row_version+=1;task.save()
         ProcessAssignment.objects.filter(task=task).exclude(person_id__in=people).delete()
         for person_id in people:ProcessAssignment.objects.get_or_create(organization=run.organization,task=task,person_id=person_id)
         run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save()

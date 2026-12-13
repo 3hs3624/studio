@@ -124,6 +124,36 @@ class AutomationTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.agent, f'/api/v1/delegations/{delegation.id}/end', dict(reason='복귀')))
         self.assertEqual(engine.recipients(self.agent, dict(kind='USER', ids=[str(self.agent.id)])), [self.agent.id])
 
+    def test_delegate_fills_the_absent_persons_slot_in_all_mode(self):
+        start = timezone.now() - timedelta(minutes=1)
+        Delegation.objects.create(organization=self.org, person=self.agent, delegate=self.other_agent, starts_at=start, ends_at=start + timedelta(days=1), reason='휴가', created_by=self.agent)
+        version = self.publish(dict(start='start', fields=[], nodes=[dict(key='start', label='시작', type='START', next='work'),
+                                    dict(key='work', label='처리', type='TASK', selector=dict(kind='USER', ids=[str(self.agent.id), str(self.peer.id)]), mode='ALL', next='end'), dict(key='end', label='종료', type='END')]))
+        run = ProcessRun.objects.get(id=self.ok(self.post(self.employee, '/api/v1/process-runs/start', dict(version_id=str(version.id), title='위임', values={})), 201)['id'])
+        task = run.tasks.get()
+        self.assertEqual(set(task.person_ids), {str(self.agent.id), str(self.peer.id), str(self.other_agent.id)})
+        self.assertEqual(set(task.required_ids), {str(self.agent.id), str(self.peer.id)})
+        act = lambda who: self.post(who, f'/api/v1/process-runs/act/{run.id}', dict(expected_version=ProcessRun.objects.get(id=run.id).row_version, task_id=str(task.id), decision='COMPLETE', values={}, reason='처리'))
+        self.ok(act(self.other_agent))
+        run.refresh_from_db(); self.assertEqual(run.status, 'ACTIVE')  # the delegate covered the agent, the peer still has to act
+        self.assertEqual(act(self.agent).status_code, 409)  # the agent's slot is already filled by the delegate
+        self.ok(act(self.peer))
+        run.refresh_from_db(); self.assertEqual(run.status, 'COMPLETED')
+
+    def test_escalation_scan_continues_past_one_batch(self):
+        self.template()
+        self.save('escalations', 'ALL', interval_minutes=60, points=[{'key': 'p', 'elapsed_attribute': 'created_at', 'elapsed_minutes': -5, 'template': 'LATE'}])
+        tickets = [self.incident() for _ in range(5)]
+        escalation = Escalation.objects.get(code='ALL')
+        now = timezone.now()
+        with mock.patch.object(automation, 'MAX_OBJECTS_PER_RUN', 2):
+            self.assertEqual(automation.process(escalation, now), 2)
+            escalation.refresh_from_db(); self.assertEqual(escalation.next_run_at, now); self.assertTrue(escalation.scan_cursor)
+            self.assertEqual(automation.process(escalation, now), 2)
+            self.assertEqual(automation.process(escalation, now), 1)  # short batch: end of population
+            escalation.refresh_from_db(); self.assertEqual(escalation.scan_cursor, {}); self.assertEqual(escalation.next_run_at, now + timedelta(minutes=60))
+        self.assertEqual(set(EscalationLog.objects.values_list('object_id', flat=True)), {t.id for t in tickets})
+
     def test_task_timeout_route_and_reassign(self):
         nodes = [dict(key='start', label='시작', type='START', next='work'),
                  dict(key='work', label='처리', type='TASK', selector=dict(kind='USER', ids=[str(self.agent.id)]), mode='ANY', next='end',

@@ -582,7 +582,7 @@ def object_values(request,key,id):
     from . import objects
     if request.method=='POST':return command(request,'obj_values',key+':'+str(id))
     obj=objects.visible(request.actor,key,id);row=objects.extension(request.actor.organization,key,obj.id)
-    return {'object_key':key,'id':str(obj.id),'values':objects.values(request.actor.organization,key,obj),'version':row.row_version if row else 0}
+    return {'object_key':key,'id':str(obj.id),'values':objects.readable_values(request.actor,key,obj),'version':row.row_version if row else 0}
 
 @endpoint(['POST'])
 def object_start(request,key,id):
@@ -605,7 +605,7 @@ def condition_evaluate(request):
     expression=conditions.validate(data['expression'],fields,request.actor)
     if data.get('object_id'):
         if not key:s.fail('INVALID_TARGET','대상 객체를 지정하십시오.')
-        values=objects.values(org,key,objects.visible(request.actor,key,s.identifier(data['object_id'])))
+        values=objects.readable_values(request.actor,key,objects.visible(request.actor,key,s.identifier(data['object_id'])))
     else:
         values=data.get('values',{})
         if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')

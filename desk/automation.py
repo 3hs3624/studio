@@ -12,6 +12,7 @@ import re
 import uuid
 from datetime import date, datetime, timedelta
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from . import services as s
 
@@ -85,9 +86,10 @@ def _display(organization, field_types, key, value):
     return str(value)[:500]
 
 
-def render(template, organization, key, obj):
+def render(template, organization, key, obj, hidden=()):
+    """Subject, body and link. hidden: attribute keys the reader may not see; they render as empty."""
     from .objects import values, fields, spec
-    data = values(organization, key, obj)
+    data = {k: v for k, v in values(organization, key, obj).items() if k not in hidden}
     types = {f['key']: f['type'] for f in fields(organization, key)}
     data.update(object_label=spec(key)['label'], object_url=spec(key)['url'](obj))
     sub = lambda text: PLACEHOLDER.sub(lambda m: data[m.group(1)] if m.group(1) in SPECIAL else _display(organization, types, m.group(1), data.get(m.group(1))), text)
@@ -116,14 +118,19 @@ def recipients(actor, template, key, obj):
 def send(actor, template, key, obj, extra_people=()):
     """Create one TEMPLATE notification per recipient; channels deliver them from the worker."""
     from .models import Notification, Ticket
-    subject, body, link = render(template, actor.organization, key, obj)
+    from .objects import hidden_keys
     people = {p.id: p for p in recipients(actor, template, key, obj)}
     for person in extra_people: people.setdefault(person.id, person)
     dispatch = uuid.uuid4().hex
     ticket = obj if isinstance(obj, Ticket) else None
-    created = [Notification.objects.create(organization=actor.organization, recipient=person, ticket=ticket, kind='TEMPLATE', template=template,
-                                           subject=subject, body=body, link=link, object_key=key, object_id=obj.id, dispatch_key=dispatch)
-               for person in people.values()]
+    rendered = {}  # one rendering per set of restricted attributes, so prices never reach readers who may not see them
+    created = []
+    for person in people.values():
+        hidden = frozenset(hidden_keys(person, key))
+        if hidden not in rendered: rendered[hidden] = render(template, actor.organization, key, obj, hidden)
+        subject, body, link = rendered[hidden]
+        created.append(Notification.objects.create(organization=actor.organization, recipient=person, ticket=ticket, kind='TEMPLATE', template=template,
+                                                   subject=subject, body=body, link=link, object_key=key, object_id=obj.id, dispatch_key=dispatch))
     s.record(actor, obj, 'COMMUNICATION_SENT', uuid.uuid4(), after={'template': template.code, 'object_key': key, 'recipients': len(created)})
     return created
 
@@ -246,7 +253,15 @@ def process(escalation, now=None, actor=None):
     actions = {a.code: a for a in ActionDefinition.objects.filter(organization=escalation.organization, object_key=key, active=True)}
     templates = {t.code: t for t in CommTemplate.objects.filter(organization=escalation.organization, object_key=key, active=True)}
     fired = 0; errors = []
-    for obj in queryset(escalation.organization, key).order_by('created_at')[:MAX_OBJECTS_PER_RUN]:
+    # Walk the whole population in (created_at, id) order across runs; scan_cursor marks where the last batch stopped.
+    rows = queryset(escalation.organization, key).order_by('created_at', 'id')
+    cursor = escalation.scan_cursor or {}
+    if cursor.get('created_at') and cursor.get('id'):
+        moment = _moment(cursor['created_at'])
+        if moment: rows = rows.filter(Q(created_at__gt=moment) | Q(created_at=moment, id__gt=cursor['id']))
+    batch = list(rows[:MAX_OBJECTS_PER_RUN])
+    more = len(batch) == MAX_OBJECTS_PER_RUN
+    for obj in batch:
         data = values(escalation.organization, key, obj)
         if definition.get('condition') and not evaluate(definition['condition'], data, object_fields): continue
         for point in definition['points']:
@@ -266,9 +281,12 @@ def process(escalation, now=None, actor=None):
                 fired += 1
             except s.BusinessError as exc:
                 errors.append(exc.code)
-    escalation.last_run_at = now; escalation.next_run_at = now + timedelta(minutes=escalation.interval_minutes)
+    escalation.last_run_at = now
+    # A full batch means objects remain: continue on the next worker cycle instead of waiting a whole interval.
+    escalation.next_run_at = now if more else now + timedelta(minutes=escalation.interval_minutes)
+    escalation.scan_cursor = dict(created_at=batch[-1].created_at.isoformat(), id=str(batch[-1].id)) if more else {}
     escalation.last_error = ','.join(sorted(set(errors)))[:200]
-    escalation.save(update_fields=['last_run_at', 'next_run_at', 'last_error'])
+    escalation.save(update_fields=['last_run_at', 'next_run_at', 'last_error', 'scan_cursor'])
     return fired
 
 

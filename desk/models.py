@@ -934,6 +934,8 @@ class ProcessTask(Base):
     status = models.CharField(max_length=12,default='OPEN')
     due_at = models.DateTimeField(null=True)
     timed_out_at = models.DateTimeField(null=True)
+    required_ids = models.JSONField(default=list)  # voter slots for ALL mode; empty on legacy rows = person_ids
+    represents = models.JSONField(default=dict)    # delegate person id -> represented required person ids
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints=[models.CheckConstraint(condition=Q(status__in=['OPEN','COMPLETED','REJECTED','CANCELLED']),name='process_task_status'),models.CheckConstraint(condition=Q(kind__in=['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER','API']),name='process_task_kind'),models.CheckConstraint(condition=Q(mode__in=['ALL','ANY']),name='process_task_mode')]
@@ -1336,6 +1338,7 @@ class Escalation(Base):
     last_run_at = models.DateTimeField(null=True)
     next_run_at = models.DateTimeField(null=True)
     last_error = models.CharField(max_length=200,blank=True)
+    scan_cursor = models.JSONField(default=dict)  # {created_at, id} of the last object scanned; empty = start over
     updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
