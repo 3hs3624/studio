@@ -410,7 +410,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         from .sla import visible_notifications
         from django.utils import timezone
         check_fields(data,[])
-        n=visible_notifications(p).select_for_update().get(id=target)
+        n=visible_notifications(p).select_for_update(of=('self',)).get(id=target)
         if n.read_at is None:
             n.read_at=timezone.now()
             n.save(update_fields=['read_at'])
