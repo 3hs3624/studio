@@ -5,6 +5,7 @@ MENUS={
  'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations',),'integration.manage'),
  'notification-channels':('콘솔 · 알림 채널',('/console/notification-channels',),('/api/v1/notification-channels',),'integration.manage'),
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
+ 'objects':('콘솔 · 업무 객체 구성',('/console/objects',),('/api/v1/object-config',),'config.manage'),
  'screens':('콘솔 · 화면 관리',('/console/screens',),(),'workflow.manage'),
  'workflow-admin':('콘솔 · 워크플로우 관리',('/console/workflows',),('/api/v1/processes',),'workflow.manage'),
  'approval-lines':('콘솔 · 결재선 관리',('/console/approval-lines',),(),'workflow.manage'),
@@ -84,7 +85,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy

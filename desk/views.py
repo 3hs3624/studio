@@ -144,6 +144,8 @@ def detail(request,id,work=False):
                  activity=StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at'),
                  assets=s.resources_query(p,Asset),cis=s.resources_query(p,ConfigurationItem),work=work)
         c['has_transitions']=any(a!='ASSIGN' for a in c['ticket']['allowed_actions'])
+        from .objects import panel
+        c['object_panel']=panel(p,'INCIDENT',t)
         return render(request,'desk/detail.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)
@@ -158,6 +160,9 @@ def inventory(request,ci=False,id=None):
         if not item:
             return HttpResponse('대상을 찾을 수 없습니다.',status=404)
         c.update(item=s.resource_data(item,c['actor']),ci=ci)
+        if ci:
+            from .objects import panel
+            c['object_panel']=panel(c['actor'],'CI',item)
         return render(request,'desk/resource-detail.html',c)
     q=request.GET.get('q','')[:200]
     if q:
@@ -287,6 +292,8 @@ def request_detail(request,id):
         c=context(request)
         p=c['actor'];t=catalog.get_request(p,id)
         data=catalog.request_data(p,t)
+        from .objects import panel
+        c['object_panel']=panel(p,'SERVICE_REQUEST',t)
         answers=[]
         for field in data['fields']:
             value=data['values'].get(field['key'],'—')
@@ -526,5 +533,38 @@ def common_code_management(request, id=None):
                  code_usage=uses(c['actor'], value) if value else [],
                  code_changes=AuditEvent.objects.filter(organization=c['org'],action='COMMON_CODE_CHANGED',entity_id=id).select_related('actor').order_by('-created_at')[:30] if id else [])
         return render(request, 'desk/codes.html', c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def object_configuration(request,key=None):
+    """Database Configuration console: extension attributes, designer screen and workflow per business object."""
+    from . import objects
+    from .permissions import require,allowed
+    from .models import ObjectAttribute,ObjectScreen,ObjectProcessBinding,ProcessVersion,CommonCodeGroup
+    try:
+        c=context(request);actor=c['actor'];require(actor,'config.manage')
+        org=actor.organization
+        screens={row.object_key:row for row in ObjectScreen.objects.filter(organization=org).select_related('version__definition')}
+        bindings={row.object_key:row for row in ObjectProcessBinding.objects.filter(organization=org).select_related('version__definition')}
+        rows=[dict(item,attributes=ObjectAttribute.objects.filter(organization=org,object_key=item['key'],active=True).count(),screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in objects.catalogue()]
+        c.update(object_rows=rows,selected_key=key)
+        if key:
+            spec=objects.spec(key)
+            published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
+            edit=request.GET.get('attribute','')
+            c.update(object_label=spec['label'],base_fields=objects.base_fields(key),
+                attributes=objects.attributes(org,key,False),
+                editing=ObjectAttribute.objects.filter(organization=org,object_key=key,key=edit).first() if edit else None,
+                attribute_types=sorted(objects.extension_types()),code_groups=CommonCodeGroup.objects.filter(organization=org,active=True).order_by('code'),
+                screen_binding=screens.get(key),workflow_binding=bindings.get(key),
+                screen_options=[v for v in published if v.definition.kind=='SCREEN'],
+                workflow_options=[v for v in published if v.definition.kind=='WORKFLOW' and v.graph.get('object_key')==key],
+                can_bind_workflow=allowed(actor,'workflow.manage'))
+            if c['editing']:
+                import json
+                c['editing_options']=json.dumps({k:v for k,v in c['editing'].options.items() if k!='code_group_id'},ensure_ascii=False)
+        return render(request,'desk/object-configuration.html',c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)

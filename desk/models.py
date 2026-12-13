@@ -904,8 +904,11 @@ class ProcessRun(Base):
     graph = models.JSONField()
     status = models.CharField(max_length=12,default='ACTIVE')
     row_version = models.PositiveIntegerField(default=1)
+    object_key = models.CharField(max_length=40,blank=True,default='')
+    object_id = models.UUIDField(null=True)
     class Meta:
         constraints=[models.CheckConstraint(condition=Q(status__in=['ACTIVE','BLOCKED','COMPLETED','REJECTED','CANCELLED','TRANSFERRED']),name='process_run_status')]
+        indexes=[models.Index(fields=['organization','object_key','object_id'],name='process_run_object')]
 
 
 class ProcessTask(Base):
@@ -1207,3 +1210,58 @@ class ExternalIdentity(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['provider','subject'],name='external_identity_subject'),
                        models.UniqueConstraint(fields=['provider','person'],name='external_identity_person')]
+
+
+class ObjectAttribute(Base):
+    """Database Configuration: an operator-added attribute on a fixed business object (no runtime DDL)."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    type = models.CharField(max_length=20)
+    required = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    options = models.JSONField(default=dict,blank=True)
+    position = models.PositiveIntegerField(default=0)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','key'],name='object_attribute_key')]
+        ordering = ['position','key']
+
+class ObjectExtension(Base):
+    """Extension attribute values of one business object row, validated against ObjectAttribute."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    values = models.JSONField(default=dict)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key','object_id'],name='object_extension_row')]
+
+class ObjectScreen(Base):
+    """Application Designer binding: the published SCREEN shown on an object's detail page."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    version = models.ForeignKey('ProcessVersion',on_delete=models.PROTECT,related_name='+')
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    reason = models.CharField(max_length=500)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key'],name='object_screen_binding')]
+
+class ObjectProcessBinding(Base):
+    """Workflow on any object: published workflow started manually or on object creation."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    version = models.ForeignKey('ProcessVersion',on_delete=models.PROTECT,related_name='+')
+    auto_start = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    reason = models.CharField(max_length=500)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','object_key'],name='object_process_binding')]

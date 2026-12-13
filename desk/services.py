@@ -213,6 +213,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('flow_'):
         from .process_engine import authorize
         authorize(p,operation,target);return
+    if operation.startswith('obj_'):
+        from .objects import authorize
+        authorize(p,operation,target);return
     if operation.startswith('manage_'):
         from .identity_management import authorize
         authorize(p,operation,target)
@@ -358,6 +361,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('flow_'):
         from .process_engine import mutate as process_mutate
         return process_mutate(p,op,data,request_id,target)
+    if op.startswith('obj_'):
+        from .objects import mutate as object_mutate
+        return object_mutate(p,op,data,request_id,target)
     if op.startswith('manage_'):
         from .identity_management import mutate as manage_mutate
         return manage_mutate(p,op,data,request_id,target)
@@ -412,6 +418,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         record(p,t,'INCIDENT_CREATED',request_id,after={'status':t.status,'version':1})
         from .sla import apply_to_new_ticket
         apply_to_new_ticket(t,p)
+        from .objects import created
+        created(p,'INCIDENT',t)
         return ticket_data(p,t),201
 
     if op.startswith('admin_'):

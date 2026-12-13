@@ -559,3 +559,31 @@ def process_command(request,action,id=None):
 def timeliness_command(request,action,id=None):
     if action not in ('policy','adjust','report'):s.fail('NOT_FOUND','KPI 작업을 찾을 수 없습니다.',404)
     return command(request,'kpi_'+action,id)
+
+
+# ---- no-code object configuration (Database Configuration, designer and workflow bindings) ----
+
+@endpoint(['POST'])
+def object_config_command(request,action,key):
+    operations={'attribute':'obj_attribute','screen':'obj_screen','workflow':'obj_workflow'}
+    if action not in operations:s.fail('NOT_FOUND','객체 구성 작업을 찾을 수 없습니다.',404)
+    return command(request,operations[action],key)
+
+@endpoint(['GET'])
+def object_config(request,key):
+    from .permissions import require
+    from . import objects
+    require(request.actor,'config.manage');objects.spec(key)
+    return {'object_key':key,'fields':objects.fields(request.actor.organization,key),
+            'attributes':[dict(objects.attribute_field(a),active=a.active,version=a.row_version) for a in objects.attributes(request.actor.organization,key,False)]}
+
+@endpoint(['GET','POST'])
+def object_values(request,key,id):
+    from . import objects
+    if request.method=='POST':return command(request,'obj_values',key+':'+str(id))
+    obj=objects.visible(request.actor,key,id);row=objects.extension(request.actor.organization,key,obj.id)
+    return {'object_key':key,'id':str(obj.id),'values':objects.values(request.actor.organization,key,obj),'version':row.row_version if row else 0}
+
+@endpoint(['POST'])
+def object_start(request,key,id):
+    return command(request,'obj_start',key+':'+str(id))

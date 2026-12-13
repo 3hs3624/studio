@@ -141,7 +141,11 @@ def validate(actor,kind,raw):
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in ('ALL','ANY'):s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
             result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
         return {'stages':result}
-    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only'],['nodes','start'])
+    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key'],['nodes','start'])
+    object_key=raw.get('object_key','')
+    if object_key:
+        from .objects import spec as object_spec
+        object_spec(object_key)
     common_screen=version(actor,raw['screen_version_id'],'SCREEN',True) if raw.get('screen_version_id') else None
     fields=fields_validate(raw.get('fields',common_screen.graph['fields'] if common_screen else []),actor);nodes=raw['nodes'];start=raw['start']
     if common_screen:
@@ -151,7 +155,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -256,10 +260,17 @@ def validate(actor,kind,raw):
                 else:values_validate([f for f in fields if f['key']==condition['field']],{condition['field']:condition.get('value')},actor=actor)
             node['condition']=condition
         if type_=='ACTION':
-            if value.get('action') not in ('NOOP','SET_FIELD'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
+            if value.get('action') not in ('NOOP','SET_FIELD','SET_OBJECT_FIELD'):s.fail('INVALID_ACTION','등록된 안전한 동작만 선택하십시오.')
             node['action']=value['action']
             if value['action']=='SET_FIELD':
                 field=value.get('field');values_validate(fields,{field:value.get('value')},False,actor=actor);node.update(field=field,value=value.get('value'))
+            if value['action']=='SET_OBJECT_FIELD':
+                # Copies a declared process field into an extension attribute of the bound business object.
+                from .objects import attributes as object_attributes
+                field=next((f for f in fields if f['key']==value.get('field')),None)
+                target=next((a for a in object_attributes(actor.organization,object_key) if a.key==value.get('attribute')),None) if object_key else None
+                if not object_key or not field or not target or target.type!=field['type']:s.fail('INVALID_ACTION','대상 객체의 같은 자료형 확장 속성과 선언된 항목을 연결하십시오.')
+                node.update(field=field['key'],attribute=target.key)
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
     def edges(node):return [node[e] for e in ('next','true','false','reject') if e in node]+node.get('branches',[])
@@ -311,7 +322,7 @@ def validate(actor,kind,raw):
         if not isinstance(point,dict) or set(point)!= {'x','y'} or any(type(v) is not int or not 0<=v<=4000 for v in point.values()):s.fail('INVALID_POSITION','캔버스 좌표를 확인하십시오.')
     close=raw.get('close_on_complete',False);assignment=raw.get('ticket_assignee_field','');catalog_only=raw.get('catalog_only',False)
     if type(catalog_only) is not bool or type(close) is not bool or assignment and not any(f['key']==assignment and f['type']=='person' for f in fields):s.fail('INVALID_TICKET_BINDING','종료 정책과 담당자 필드를 확인하십시오.')
-    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}))
+    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}))
 
 
 def compile_graph(actor,version_,depth=0):
@@ -336,7 +347,7 @@ def compile_graph(actor,version_,depth=0):
             output.append(node)
     if len({n['key'] for n in output})!=len(output):s.fail('DUPLICATE_COMPILED_NODE','확장된 노드 식별자가 중복되었습니다.')
     if len(output)+total>300:s.fail('EXPANSION_LIMIT','확장된 프로세스 크기가 제한을 초과합니다.')
-    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}))
+    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}),**({'object_key':graph['object_key']} if graph.get('object_key') else {}))
 
 
 def event(actor,run,action,key='',details=None):ProcessEvent.objects.create(organization=actor.organization,run=run,actor=actor,action=action,node_key=key,details=details or {})
@@ -398,6 +409,9 @@ def advance(actor,run,tokens,notify=True):
             if created and ProcessArrival.objects.filter(run=run,fork_id=frame['id']).count()==frame['count']:tokens.append((node['next'],frames[:-1]))
         else:
             if kind=='ACTION' and node['action']=='SET_FIELD':run.data[node['field']]=node['value'];event(actor,run,'FIELD_UPDATED',key,{'field':node['field']})
+            if kind=='ACTION' and node['action']=='SET_OBJECT_FIELD':
+                from .objects import write_from_workflow
+                write_from_workflow(actor,run,node['attribute'],run.data.get(node['field']));event(actor,run,'OBJECT_FIELD_UPDATED',key,{'attribute':node['attribute']})
             tokens.append((node['next'],frames))
     tasks=run.tasks.filter(status='OPEN')
     run.status='COMPLETED' if not tasks.exists() else 'BLOCKED' if run.block_reason or any(task.kind in ('TASK','APPROVAL') and not task.person_ids or task.kind=='SUBPROCESS' and any(effective_child(c).status in ('BLOCKED','REJECTED','CANCELLED') for c in ProcessRun.objects.filter(id__in=task.child_ids)) for task in tasks) else 'ACTIVE'
@@ -644,6 +658,7 @@ def effective_child(run,seen=None):
 
 def start_run(actor,value,title,values,ticket=None):
     if value.graph.get('catalog_only') and not ticket:s.fail('CATALOG_REQUIRED','이 프로세스는 서비스 카탈로그에서 신청하십시오.')
+    if value.graph.get('object_key'):s.fail('OBJECT_REQUIRED','이 프로세스는 연결된 업무 객체 화면에서 시작하십시오.')
     graph=compile_graph(actor,value)
     run=ProcessRun.objects.create(organization=actor.organization,version=value,started_by=actor,title=title,data=values_validate(graph.get('fields',[]),values,actor=actor,apply_defaults=True),graph=graph,ticket=ticket)
     event(actor,run,'STARTED',details={'version':str(value.id),'digest':value.digest});advance(actor,run,[(graph['start'],[])])
