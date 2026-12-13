@@ -77,3 +77,17 @@ class CheckIntegrationsTests(Fixtures, TestCase):
             code, results = self.run_command('--send-test', '--actor', 'employee')
         self.assertEqual(code, 1)
         self.assertEqual(results['운영 채널']['status'], 'FAILED')
+
+    def test_email_channel_without_smtp_backend_is_reported_as_failed(self):
+        NotificationChannel.objects.filter(name='설정 누락').delete()
+        NotificationChannel.objects.create(organization=self.org, kind='EMAIL', name='메일', updated_by=self.admin)
+        with patch('desk.sso.http_request', side_effect=fake_idp), \
+                override_settings(EMAIL_BACKEND='django.core.mail.backends.console.EmailBackend'):
+            code, results = self.run_command('--send-test', '--actor', 'orgadmin')
+        self.assertEqual(code, 1)
+        self.assertEqual(results['메일']['status'], 'FAILED')
+        self.assertIn('SMTP', results['메일']['detail'])
+        with patch('desk.sso.http_request', side_effect=fake_idp), \
+                override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'):
+            code, results = self.run_command()
+        self.assertEqual(results['메일']['status'], 'OK')

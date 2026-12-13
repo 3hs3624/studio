@@ -13,6 +13,7 @@ import json
 import time
 import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
@@ -98,6 +99,10 @@ class Command(BaseCommand):
             item = {'kind': f'NOTIFY/{channel.kind}', 'name': channel.name}
             if not channel.encrypted_config and ADAPTERS[channel.kind][2]:
                 out.append({**item, 'status': 'FAILED', 'detail': 'connection settings missing'})
+                continue
+            if channel.kind == 'EMAIL' and settings.EMAIL_BACKEND != 'django.core.mail.backends.smtp.EmailBackend':
+                # Console/dummy backends never reach an SMTP server; reporting success would be a false positive.
+                out.append({**item, 'status': 'FAILED', 'detail': 'SMTP not configured (set EMAIL_HOST)'})
                 continue
             if not actor:
                 out.append({**item, 'status': 'OK', 'detail': 'settings stored (use --send-test to send)'})

@@ -38,7 +38,7 @@ python manage.py check_integrations [--organization <id>] [--include-inactive] [
 python manage.py check_integrations --send-test --actor <연계 관리자 사용자명>
 ```
 
-- 기본 실행은 읽기 전용입니다. 활성 OIDC IdP마다 discovery 문서와 JWKS를 조직 허용 호스트 경로로 가져오고, 알림 채널마다 연결 정보 저장 여부를 확인합니다.
+- 기본 실행은 읽기 전용입니다. 활성 OIDC IdP마다 discovery 문서와 JWKS를 조직 허용 호스트 경로로 가져오고, 알림 채널마다 연결 정보 저장 여부를 확인합니다. 이메일 채널은 `EMAIL_HOST`가 없어 SMTP 백엔드가 아니면(콘솔·더미) 실패로 표시합니다.
 - `--send-test`는 채널마다 시험 메시지 1건을 콘솔의 "테스트 발송"과 같은 감사 대상 명령(`ntf_test`)으로 보냅니다. `integration.manage` 권한이 없는 사용자는 거부됩니다.
 - 비밀값은 출력하지 않습니다. 실패가 하나라도 있으면 종료 코드 1입니다.
 - SAML 등 미구현 프로토콜은 `SKIPPED`로 표시합니다.
