@@ -51,17 +51,20 @@ def require_manager(p):
 
 def problem_query(p):
     if not staff(p): return Problem.objects.none()
-    return Problem.objects.filter(organization=p.organization).select_related('group', 'assignee', 'created_by')
+    from .object_security import row_filter
+    return row_filter(p, 'PROBLEM', Problem.objects.filter(organization=p.organization).select_related('group', 'assignee', 'created_by'))
 
 
 def change_query(p):
     if not staff(p): return ChangeRequest.objects.none()
-    return ChangeRequest.objects.filter(organization=p.organization).select_related('group', 'assignee', 'requested_by', 'problem', 'release')
+    from .object_security import row_filter
+    return row_filter(p, 'CHANGE', ChangeRequest.objects.filter(organization=p.organization).select_related('group', 'assignee', 'requested_by', 'problem', 'release'))
 
 
 def release_query(p):
     if not staff(p): return Release.objects.none()
-    return Release.objects.filter(organization=p.organization).select_related('owner')
+    from .object_security import row_filter
+    return row_filter(p, 'RELEASE', Release.objects.filter(organization=p.organization).select_related('owner'))
 
 
 def _get(query, ident, label, lock=False):

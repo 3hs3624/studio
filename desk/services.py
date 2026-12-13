@@ -66,6 +66,8 @@ def ticket_query(p, queue=False):
     q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by','group','assignee','sla_instance')
     from .data_access import restrict
     q=restrict(p,'incidents',q,'requested_by','assignee_id')
+    from .object_security import row_filter
+    q=row_filter(p,'INCIDENT',q)
     if manager(p):
         return q if queue else q.filter(requested_by=p)
     permitted = Q(group_id__in=group_ids(p)) & ~Q(status='NEW')
@@ -79,6 +81,8 @@ def get_ticket(p, ident, lock=False):
         q = q.select_for_update()
     from .data_access import restrict
     q=restrict(p,'incidents',q,'requested_by','assignee_id')
+    from .object_security import row_filter
+    q=row_filter(p,'INCIDENT',q)
     t = q.filter(id=ident).first()
     if not t or not (t.requested_by_id == p.id or staff(p, t)):
         fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
@@ -116,6 +120,9 @@ def resources_query(p, model):
         from .assets import query
         return query(p)
     q = model.objects.filter(organization=p.organization)
+    if model is ConfigurationItem:
+        from .object_security import row_filter
+        q=row_filter(p,'CI',q)
     return q if has_permission(p,'resource.read') else q.filter(portal_visible=True)
 
 def resource_data(obj,p=None):

@@ -77,7 +77,7 @@ def _order_get(p, ident):
 def _contract_get(p, ident):
     from .procurement import master_permission
     master_permission(p, 'contracts')
-    obj = Contract.objects.filter(organization=p.organization, id=ident).first()
+    obj = _contract_query(p).filter(id=ident).first()
     if not obj: s.fail('NOT_FOUND', '계약을 찾을 수 없습니다.', 404)
     return obj
 
@@ -100,7 +100,8 @@ def _contract_query(p):
     from .procurement import master_permission
     try: master_permission(p, 'contracts')
     except s.BusinessError: return Contract.objects.none()
-    return Contract.objects.filter(organization=p.organization)
+    from .object_security import row_filter
+    return row_filter(p, 'CONTRACT', Contract.objects.filter(organization=p.organization))
 
 
 def _ticket_base(extra=()):
@@ -117,9 +118,11 @@ def _ticket_base(extra=()):
     ]
 
 
-# key: label, model, model filter, visibility getter, write check, detail URL, base attributes, people roles
+# key: label, model, model filter, visibility getter, write check, detail URL, base attributes, people roles;
+# columns maps base attribute keys to ORM paths for database filtering (condition_query) and row restrictions.
 OBJECTS = {
     'INCIDENT': dict(label='장애', model=Ticket, filter={'type': 'INCIDENT'}, get=_incident_get, write=_incident_write,
+        columns=dict(number='number', title='title', status='status', priority='incident__priority', impact='incident__impact', urgency='incident__urgency', assignee='assignee_id', requested_by='requested_by_id', created_at='created_at', updated_at='updated_at'),
         query=_incident_query, natural='number', search=['number', 'title'],
         url=lambda o: f'/work/incidents/{o.id}',
         base=_ticket_base([('priority', '우선순위', 'integer', lambda t: t.incident.priority),
@@ -127,10 +130,12 @@ OBJECTS = {
                            ('urgency', '긴급도', 'integer', lambda t: t.incident.urgency)]),
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'SERVICE_REQUEST': dict(label='서비스 요청', model=Ticket, filter={'type': 'SERVICE_REQUEST'}, get=_request_get, write=_request_write,
+        columns=dict(number='number', title='title', status='status', assignee='assignee_id', requested_by='requested_by_id', created_at='created_at', updated_at='updated_at'),
         query=_request_query, natural='number', search=['number', 'title'],
         url=lambda o: f'/portal/requests/{o.id}', base=_ticket_base(),
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'ASSET': dict(label='자산', model=Asset, filter={}, get=_asset_get, write=_asset_write, url=lambda o: f'/assets/{o.id}',
+        columns=dict(asset_no='asset_no', name='name', model='model', location='location', manufacturer='manufacturer', serial_number='serial_number', status='status', custodian='custodian_id', created_at='created_at', updated_at='updated_at'),
         query=_asset_query, natural='asset_no', search=['asset_no', 'name', 'serial_number'],
         base=[('asset_no', '자산번호', 'text', lambda a: a.asset_no), ('name', '자산 이름', 'text', lambda a: a.name),
               ('model', '모델', 'text', lambda a: a.model), ('location', '위치', 'text', lambda a: a.location),
@@ -139,12 +144,14 @@ OBJECTS = {
               ('created_at', '등록 시각', 'datetime', lambda a: _iso(a.created_at)), ('updated_at', '변경 시각', 'datetime', lambda a: _iso(a.updated_at))],
         people={'custodian': 'custodian_id'}),
     'CI': dict(label='구성항목', model=ConfigurationItem, filter={}, get=_ci_get, write=_ci_write, url=lambda o: f'/cis/{o.id}',
+        columns=dict(ci_no='ci_no', name='name', type='type', status='status', created_at='created_at'),
         query=_ci_query, natural='ci_no', search=['ci_no', 'name'],
         base=[('ci_no', 'CI 번호', 'text', lambda c: c.ci_no), ('name', '이름', 'text', lambda c: c.name),
               ('type', '유형', 'text', lambda c: c.type), ('status', '상태', 'text', lambda c: c.status),
               ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         people={}),
     'PURCHASE_REQUISITION': dict(label='구매 요청', model=PurchaseRequisition, filter={}, get=_requisition_get, write=_buyer,
+        columns=dict(quantity='quantity', currency='currency', status='status', requester='requester_id', approver='approver_id', created_at='created_at'),
         query=_requisition_query, natural=None, search=['item__name'],
         url=lambda o: f'/procurement/requisitions/{o.id}',
         base=[('item', '품목', 'text', lambda r: r.item.name), ('quantity', '수량', 'integer', lambda r: r.quantity),
@@ -153,6 +160,7 @@ OBJECTS = {
               ('approver', '승인자', 'person', lambda r: _id(r.approver_id)), ('created_at', '등록 시각', 'datetime', lambda r: _iso(r.created_at))],
         people={'requester': 'requester_id', 'approver': 'approver_id'}),
     'PURCHASE_ORDER': dict(label='발주', model=PurchaseOrder, filter={}, get=_order_get, write=_buyer,
+        columns=dict(number='number', quantity='quantity', received_quantity='received_quantity', status='status', created_at='created_at'),
         query=_order_query, natural='number', search=['number', 'supplier__name'],
         url=lambda o: f'/procurement/orders/{o.id}',
         base=[('number', '발주번호', 'text', lambda o: o.number), ('supplier', '공급사', 'text', lambda o: o.supplier.name),
@@ -163,6 +171,7 @@ OBJECTS = {
         restricted=({'currency', 'unit_price', 'total'}, _buyer_only),  # same rule as procurement.order_data
         people={'requester': 'requisition__requester_id'}),
     'CONTRACT': dict(label='계약', model=Contract, filter={}, get=_contract_get, write=_buyer, url=lambda o: '/contracts',
+        columns=dict(code='code', name='name', created_at='created_at'),
         query=_contract_query, natural='code', search=['code', 'name'],
         base=[('code', '계약 코드', 'text', lambda c: c.code), ('name', '계약명', 'text', lambda c: c.name),
               ('supplier', '공급사', 'text', lambda c: c.supplier.name), ('starts_on', '시작일', 'date', lambda c: _iso(c.starts_on)),
@@ -171,6 +180,7 @@ OBJECTS = {
         restricted=({'currency', 'amount'}, _buyer_only),  # same rule as procurement.master_data
         people={}),
     'PROBLEM': dict(label='문제', model=Problem, filter={}, get=_problem_get, write=_change_write,
+        columns=dict(number='number', title='title', status='status', priority='priority', assignee='assignee_id', created_by='created_by_id', created_at='created_at', updated_at='updated_at'),
         query=lambda p: _cc().problem_query(p), natural='number', search=['number', 'title'],
         url=lambda o: f'/work/problems/{o.id}',
         base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
@@ -180,6 +190,7 @@ OBJECTS = {
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'assignee': 'assignee_id', 'creator': 'created_by_id'}),
     'CHANGE': dict(label='변경 요청', model=ChangeRequest, filter={}, get=_change_get, write=_change_write,
+        columns=dict(number='number', title='title', type='type', status='status', risk='risk', impact='impact', likelihood='likelihood', outcome='outcome', assignee='assignee_id', requested_by='requested_by_id', created_at='created_at', updated_at='updated_at'),
         query=lambda p: _cc().change_query(p), natural='number', search=['number', 'title'],
         url=lambda o: f'/work/changes/{o.id}',
         base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
@@ -192,6 +203,7 @@ OBJECTS = {
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'RELEASE': dict(label='릴리스', model=Release, filter={}, get=_release_get, write=_release_write,
+        columns=dict(number='number', name='name', status='status', owner='owner_id', created_at='created_at'),
         query=lambda p: _cc().release_query(p), natural='number', search=['number', 'name'],
         url=lambda o: f'/work/releases/{o.id}',
         base=[('number', '번호', 'text', lambda o: o.number), ('name', '이름', 'text', lambda o: o.name),

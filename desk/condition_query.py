@@ -1,0 +1,183 @@
+"""Translate validated condition expressions into database filters (roadmap phase C).
+
+``conditions.evaluate`` is the reference semantics. ``translate`` returns ``(q, exact)``:
+
+- ``exact=True``: ``queryset.filter(q)`` selects exactly the objects for which ``evaluate`` is true,
+  so lists can count, sort and page in the database instead of scanning recent rows in Python.
+- ``exact=False``: ``q`` is a safe *pre-filter* (a superset); callers must still run ``evaluate`` on
+  the remaining rows. ``Q()`` means "no narrowing possible".
+
+Only cases whose database meaning matches ``evaluate`` are translated exactly:
+- base attributes listed in the object's ``columns`` map: text (eq/ne/in/not_in/empty/not_empty/
+  contains/starts_with), integer (eq/ne/gt/gte/lt/lte/in/not_in/between/empty/not_empty), person ids;
+- extension attributes: text-like and boolean eq/ne(/in/not_in)/empty/not_empty through the JSON value, and
+  integer/number/decimal comparisons through the numeric search index;
+- all / any / not / ref combinations of exact parts.
+Everything else (relationship attributes, field-to-field comparisons, date-time comparisons, text
+search on extension values) is inexact and falls back to Python evaluation.
+
+contains/starts_with use case-insensitive LIKE; for non-ASCII letters with case (e.g. accented Latin)
+SQLite folds only ASCII, which can differ from Python casefold. Korean text has no case.
+"""
+from decimal import Decimal, InvalidOperation
+
+from django.db.models import Exists, OuterRef, Q
+
+TEXT_TYPES = {'text', 'textarea', 'email', 'phone', 'url', 'uuid', 'person'}
+INT_TYPES = {'integer'}
+NUMERIC_EXT = {'integer', 'number', 'decimal'}
+NONE = Q(pk__in=[])  # matches nothing
+
+
+def _ext_rows(organization, key, outer='pk'):
+    from .models import ObjectExtension
+    return ObjectExtension.objects.filter(organization=organization, object_key=key, object_id=OuterRef(outer))
+
+
+def _ext_value(organization, key, attribute, lookup, value):
+    return Exists(_ext_rows(organization, key).filter(**{f'values__{attribute}{lookup}': value}))
+
+
+def _ext_has(organization, key, attribute):
+    """The object has a non-empty stored value for the attribute."""
+    rows = _ext_rows(organization, key).filter(**{f'values__has_key': attribute}).exclude(**{f'values__{attribute}': None}).exclude(**{f'values__{attribute}': ''})
+    return Exists(rows)
+
+
+def _index_number(organization, key, attribute, lookup, value):
+    from .models import ObjectAttributeIndex
+    return Exists(ObjectAttributeIndex.objects.filter(organization=organization, object_key=key, key=attribute, object_id=OuterRef('pk'),
+                                                      number_value__isnull=False, **{f'number_value{lookup}': value}))
+
+
+def _decimal(value):
+    try:
+        number = Decimal(str(value))
+        return number if number.is_finite() else None
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _uuid(value):
+    import uuid
+    try: return uuid.UUID(value) if isinstance(value, str) else None
+    except ValueError: return None
+
+
+def _base_leaf(path, ftype, op, value):
+    if ftype == 'person':  # foreign-key id column; Python value is the id string or None
+        if op in ('empty', 'not_empty'): return Q(**{f'{path}__isnull': op == 'empty'}), True
+        if op in ('eq', 'ne'):
+            ident = _uuid(value)
+            hit = Q(**{path: ident}) if ident and str(ident) == value else NONE
+            return (hit if op == 'eq' else ~hit | Q(**{f'{path}__isnull': True})), True
+        if op in ('in', 'not_in'):
+            items = [_uuid(v) for v in value if _uuid(v) and str(_uuid(v)) == v]
+            hit = Q(**{f'{path}__in': items}) if items else NONE
+            return (hit if op == 'in' else ~hit | Q(**{f'{path}__isnull': True})), True
+        return Q(), False
+    if ftype in TEXT_TYPES:
+        if op == 'eq': return Q(**{path: value}) if isinstance(value, str) else NONE, True
+        if op == 'ne': return (~Q(**{path: value}) | Q(**{f'{path}__isnull': True})) if isinstance(value, str) else Q(), True
+        if op == 'in':
+            items = [v for v in value if isinstance(v, str)]
+            return (Q(**{f'{path}__in': items}) if items else NONE), True
+        if op == 'not_in':
+            items = [v for v in value if isinstance(v, str)]
+            return (~Q(**{f'{path}__in': items}) | Q(**{f'{path}__isnull': True})) if items else Q(), True
+        if op == 'empty': return Q(**{f'{path}__isnull': True}) | Q(**{path: ''}), True
+        if op == 'not_empty': return Q(**{f'{path}__isnull': False}) & ~Q(**{path: ''}), True
+        if op == 'contains': return Q(**{f'{path}__icontains': value}), True
+        if op == 'starts_with': return Q(**{f'{path}__istartswith': value}), True
+        return Q(), False
+    if ftype in INT_TYPES:
+        present = Q(**{f'{path}__isnull': False})
+        ints = lambda items: [v for v in items if type(v) is int]
+        if op in ('eq', 'gt', 'gte', 'lt', 'lte'):
+            if type(value) is not int: return NONE, True
+            return Q(**({path: value} if op == 'eq' else {f'{path}__{op}': value})), True
+        if op == 'ne': return (present & ~Q(**{path: value})) if type(value) is int else present, True
+        if op == 'in': return (Q(**{f'{path}__in': ints(value)}) if ints(value) else NONE), True
+        if op == 'not_in': return present & ~Q(**{f'{path}__in': ints(value)}), True
+        if op == 'between':
+            low, high = value
+            if not (isinstance(low, (int, float)) and isinstance(high, (int, float))) or isinstance(low, bool) or isinstance(high, bool): return NONE, True
+            return Q(**{f'{path}__gte': low, f'{path}__lte': high}), True
+        if op == 'empty': return Q(**{f'{path}__isnull': True}), True
+        if op == 'not_empty': return present, True
+    return Q(), False
+
+
+def _ext_leaf(organization, key, attribute, ftype, op, value):
+    if ftype in NUMERIC_EXT and op in ('gt', 'gte', 'lt', 'lte', 'between', 'eq'):
+        if ftype == 'integer' and op != 'between' and type(value) is not int: return NONE, True
+        if op == 'between':
+            low, high = (_decimal(v) for v in value)
+            if low is None or high is None: return NONE, True
+            return Q(_index_number(organization, key, attribute, '__gte', low)) & Q(_index_number(organization, key, attribute, '__lte', high)), ftype != 'decimal'
+        number = _decimal(value)
+        if number is None: return NONE, True
+        lookup = '' if op == 'eq' else f'__{op}'
+        # Integer values compare exactly through the index. evaluate() treats 5 and 5.0 as different for
+        # `number` eq, and decimal attributes may carry more scale than the index keeps: pre-filter only.
+        return Q(_index_number(organization, key, attribute, lookup, number)), ftype == 'integer' or (ftype == 'number' and op != 'eq')
+    if ftype == 'boolean' and op in ('eq', 'ne'):
+        if not isinstance(value, bool): return (NONE if op == 'eq' else Q()), True
+        q = Q(_ext_value(organization, key, attribute, '', value))
+        return (q if op == 'eq' else ~q), True
+    if ftype == 'boolean' and op in ('empty', 'not_empty'):
+        has = Q(Exists(_ext_rows(organization, key).filter(values__has_key=attribute).exclude(**{f'values__{attribute}': None})))
+        return (~has if op == 'empty' else has), True
+    if ftype in TEXT_TYPES:
+        if op == 'eq': return (Q(_ext_value(organization, key, attribute, '', value)) if isinstance(value, str) else NONE), True
+        if op == 'ne': return (~Q(_ext_value(organization, key, attribute, '', value)) if isinstance(value, str) else Q()), True
+        if op == 'in':
+            items = [v for v in value if isinstance(v, str)]
+            return (Q(_ext_value(organization, key, attribute, '__in', items)) if items else NONE), True
+        if op == 'not_in':
+            items = [v for v in value if isinstance(v, str)]
+            return (~Q(_ext_value(organization, key, attribute, '__in', items)) if items else Q()), True
+        if op == 'empty': return ~Q(_ext_has(organization, key, attribute)), True
+        if op == 'not_empty': return Q(_ext_has(organization, key, attribute)), True
+    return Q(), False
+
+
+def translate(organization, key, expr, fields):
+    """(Q, exact) for a validated expression over object `key`; `fields` is the readable field list."""
+    from .objects import spec
+    if expr is None: return Q(), True
+    if 'all' in expr:
+        parts = [translate(organization, key, item, fields) for item in expr['all']]
+        q = Q()
+        for part, _ in parts: q &= part
+        return q, all(exact for _, exact in parts)
+    if 'any' in expr:
+        parts = [translate(organization, key, item, fields) for item in expr['any']]
+        if not all(exact for _, exact in parts): return Q(), False
+        q = NONE
+        for part, _ in parts: q |= part
+        return q, True
+    if 'not' in expr:
+        part, exact = translate(organization, key, expr['not'], fields)
+        return (~part, True) if exact else (Q(), False)
+    if 'ref' in expr: return translate(organization, key, expr['snapshot'], fields)
+    if 'value_field' in expr: return Q(), False
+    field = next((f for f in fields if f['key'] == expr['field']), None)
+    if field is None or '.' in expr['field']: return Q(), False
+    op, value = expr['op'], expr.get('value')
+    if field.get('base'):
+        path = spec(key).get('columns', {}).get(expr['field'])
+        if not path: return Q(), False
+        return _base_leaf(path, field['type'], op, value)
+    return _ext_leaf(organization, key, expr['field'], field['type'], op, value)
+
+
+def sort_column(key, sort_key, fields, descending):
+    """An ORDER BY expression matching run_list's Python sort, or None when only Python can sort it."""
+    from django.db.models import F
+    from .objects import spec
+    field = next((f for f in fields if f['key'] == sort_key), None)
+    path = spec(key).get('columns', {}).get(sort_key)
+    if not field or not field.get('base') or not path or field['type'] not in ('integer', 'datetime', 'date'): return None
+    # Python sorts missing values last ascending and first descending (tuple (1, '') with reverse).
+    return F(path).desc(nulls_first=True) if descending else F(path).asc(nulls_last=True)

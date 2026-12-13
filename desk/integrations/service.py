@@ -57,7 +57,7 @@ def input_values(settings,raw):
 
 def validate(actor,definition_,raw):
     if not isinstance(raw,dict):s.fail('INVALID_API','API 설정 객체가 필요합니다.')
-    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id','object_key']
+    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id','object_key','create_mapping']
     s.check_fields(raw,keys,['input_fields','response_mapping'])
     settings=dict(raw);settings['input_fields']=typed_fields(raw['input_fields'])
     try:

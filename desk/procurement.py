@@ -48,6 +48,8 @@ def get(model,p,raw):
 
 def request_query(p):
     qs=PurchaseRequisition.objects.filter(organization=p.organization).select_related('item','requester','approver')
+    from .object_security import row_filter
+    qs=row_filter(p,'PURCHASE_REQUISITION',qs)
     return qs if buyer(p) else qs.filter(requester=p)
 
 def get_request(p,ident):
@@ -57,6 +59,8 @@ def get_request(p,ident):
 
 def order_query(p):
     qs=PurchaseOrder.objects.filter(organization=p.organization).select_related('requisition__item','requisition__requester','supplier','contract')
+    from .object_security import row_filter
+    qs=row_filter(p,'PURCHASE_ORDER',qs)
     return qs if buyer(p) or stock_manager(p) else qs.filter(requisition__requester=p)
 
 def get_order(p,ident):

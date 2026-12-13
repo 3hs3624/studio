@@ -93,6 +93,32 @@ def has_row_restrictions(person, key):
     return bool(_applicable(person, key, ['ROW']))
 
 
+def row_filter(person, key, queryset):
+    """Apply ROW restrictions to a queryset of `key` objects, so native lists, detail lookups, APIs and
+    designed lists hide the same objects. ROW conditions are required to translate exactly (validated
+    when saved); a legacy inexact condition is left to the per-object check in objects.visible()."""
+    rows = _applicable(person, key, ['ROW'])
+    if not rows: return queryset
+    from .condition_query import translate
+    from .objects import fields
+    available = fields(person.organization, key)
+    for row in rows:
+        if not row.condition: return queryset.none()
+        q, exact = translate(person.organization, key, row.condition, available)
+        if exact: queryset = queryset.exclude(q)
+    return queryset
+
+
+def hidden_candidates(person, key):
+    """Attribute keys that may be hidden from this reader for some object (business rule or HIDDEN restriction)."""
+    from .objects import spec
+    result = set()
+    restricted = spec(key).get('restricted')
+    if restricted and not restricted[1](person): result |= set(restricted[0])
+    result |= {r.attribute for r in _applicable(person, key, ['HIDDEN'])}
+    return result
+
+
 # ---- configuration commands ----
 
 def _version(row, data):
@@ -152,6 +178,11 @@ def save_restriction(actor, key, data, request_id):
     if type(data['active']) is not bool: s.fail('INVALID_RESTRICTION', '사용 여부를 확인하십시오.')
     roles = _roles(actor, data['roles']); condition = _condition(actor, key, data.get('condition'))
     if kind == 'ROW' and not roles and not condition: s.fail('INVALID_RESTRICTION', '모든 사용자에게서 모든 객체를 숨길 수는 없습니다. 역할이나 조건을 지정하십시오.')
+    if kind == 'ROW' and condition:
+        from .condition_query import translate
+        if not translate(actor.organization, key, condition, fields(actor.organization, key))[1]:
+            s.fail('INVALID_RESTRICTION', '객체 숨김 조건은 목록·상세·API 전체에 같은 결과로 적용되도록 데이터베이스 조건으로 바꿀 수 있어야 합니다. '
+                   '관계 속성, 속성 간 비교, 일시 비교, 확장 속성 문구 검색은 사용할 수 없습니다.')
     reason = s.text(data, 'reason', 500)
     before = dict(kind=row.kind, attribute=row.attribute, roles=row.roles, condition=row.condition, active=row.active) if row else {}
     row = row or DataRestriction(organization=actor.organization, code=code, object_key=key, row_version=0, updated_by=actor)
