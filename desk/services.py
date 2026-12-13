@@ -198,6 +198,12 @@ def attach(p, t, data):
     return TicketResource.objects.create(organization=p.organization,ticket=t,**kwargs)
 
 def authorize_command(p, operation, target):
+    if operation.startswith('ntf_'):
+        from .notification_delivery import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('sso_'):
+        from .sso import authorize
+        authorize(p,operation,target);return
     if operation.startswith('int_'):
         from .integrations.service import authorize
         authorize(p,operation,target);return
@@ -264,6 +270,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
     if operation.startswith('manage_user_'):
         for personal in ('full_name','given_name','family_name','email','phone','employee_id'):
             if isinstance(hash_data.get(personal),str):hash_data[personal]=salted_hmac('command-personal',hash_data[personal],algorithm='sha256').hexdigest()
+    if operation.startswith(('ntf_','sso_')):
+        for secret in ('config','client_secret'):
+            if secret in hash_data:hash_data[secret]=salted_hmac('channel-command',json.dumps(hash_data[secret],sort_keys=True),algorithm='sha256').hexdigest()
     if operation.startswith('int_'):
         for secret in ('secret','inputs','settings'):
             if secret in hash_data:hash_data[secret]=salted_hmac('integration-command',json.dumps(hash_data[secret],sort_keys=True),algorithm='sha256').hexdigest()
@@ -334,6 +343,12 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         return result,status
 
 def mutate(p, op, data, request_id, target, subtarget):
+    if op.startswith('ntf_'):
+        from .notification_delivery import mutate as notification_mutate
+        return notification_mutate(p,op,data,request_id,target)
+    if op.startswith('sso_'):
+        from .sso import mutate as sso_mutate
+        return sso_mutate(p,op,data,request_id,target)
     if op.startswith('int_'):
         from .integrations.service import mutate as integration_mutate
         return integration_mutate(p,op,data,request_id,target)

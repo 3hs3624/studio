@@ -108,7 +108,9 @@ def mfa_login(request):
                 credential.failed_count=0;credential.first_failed_at=None;credential.locked_until=None;credential.save()
                 destination=request.session.pop('pending_mfa_next','/')
                 request.session.pop('pending_mfa_user',None);request.session.pop('pending_mfa_time',None)
+                method=request.session.pop('pending_auth_method',None)
                 login(request,person.user,backend='desk.auth_backend.PolicyBackend')
+                if method:request.session['auth_method']=method
                 request.session['mfa_verified_for']=str(person.id);return redirect(destination)
             else:
                 from .auth_backend import register_failure

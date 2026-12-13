@@ -70,7 +70,8 @@ class SecurityPolicyMiddleware:
                 if not allowed:
                     credential=state(person)
                     required=(credential.mfa_secret or (management_actor(person) and policy(person.organization,'access')['admin_mfa_required'])) and request.session.get('mfa_verified_for')!=str(person.id)
-                    code='MFA_REQUIRED' if required else 'PASSWORD_CHANGE_REQUIRED' if password_due(person) else None
+                    # SSO sessions never use the local password, so its rotation policy does not apply to them.
+                    code='MFA_REQUIRED' if required else 'PASSWORD_CHANGE_REQUIRED' if request.session.get('auth_method')!='SSO' and password_due(person) else None
                     if code:
                         if request.path.startswith('/api/'):
                             from .api import error

@@ -69,11 +69,15 @@ PostgreSQL 환경은 DEBUG=1, DB_ENGINE=postgresql, DB_NAME, DB_USER, DB_PASSWOR
 
 ## 계정·세션 통제
 
-[구현 명세](account-security.md)를 참조하십시오. 조직 관리 화면에서 계정 중지·재활성화·기존 세션 회수와 최근 접속 이력을 제공합니다. 역할/그룹 변경 또는 명시적 회수 이후 기존 로그인은 다시 인증해야 합니다. 마이그레이션 전 세션도 재로그인이 필요합니다. SSO는 아직 미구현입니다. 3단계 Workflow 개발에는 [버전 관리](workflow-versioning.md)를 포함합니다.
+[구현 명세](account-security.md)를 참조하십시오. 조직 관리 화면에서 계정 중지·재활성화·기존 세션 회수와 최근 접속 이력을 제공합니다. 역할/그룹 변경 또는 명시적 회수 이후 기존 로그인은 다시 인증해야 합니다. 마이그레이션 전 세션도 재로그인이 필요합니다. SSO는 [SSO 명세](sso.md)를 참조하십시오. 3단계 Workflow 개발에는 [버전 관리](workflow-versioning.md)를 포함합니다.
 
-## SSO 보류와 임시 계정
+## 알림 발송과 SSO (2026-12-13)
 
-실제 IdP 연결은 보류하며 [임시 접속 구성](temporary-local-access.md)으로 Django 비밀번호 인증을 사용합니다. Docker Compose로 PostgreSQL·Gunicorn·Caddy HTTPS를 기동하고, 새 설치에 한해 역할별 임시 계정과 서로 다른 비밀번호를 발급합니다. 서버·DNS·접속 권한 없이 외부 접속 URL을 만들 수는 없으므로 로컬 기동과 공인 배포 결과를 구분합니다.
+환경변수 이름은 저장소 루트 `.env.example`에 있습니다. 로컬(DEBUG=1)에서 `EMAIL_HOST`가 없으면 이메일 알림은 runserver 콘솔에 출력됩니다. 알림 발송은 `python manage.py process_notifications`(1회) 또는 `python manage.py run_platform_worker`(반복)로 처리합니다. 채널 설정은 [알림 명세](notifications.md), IdP 등록과 `AUTH_MODE`는 [SSO 명세](sso.md)를 참조하십시오. 로컬에서 SSO를 시험하려면 Keycloak 등 HTTPS IdP와 허용 호스트 등록이 필요합니다.
+
+## 임시 계정 (SSO 연동 시험 전)
+
+고객 IdP 연동 시험 전까지는 [임시 접속 구성](temporary-local-access.md)으로 Django 비밀번호 인증을 사용합니다. Docker Compose로 PostgreSQL·Gunicorn·Caddy HTTPS를 기동하고, 새 설치에 한해 역할별 임시 계정과 서로 다른 비밀번호를 발급합니다. 서버·DNS·접속 권한 없이 외부 접속 URL을 만들 수는 없으므로 로컬 기동과 공인 배포 결과를 구분합니다.
 
 ## 외부 임시 배포
 

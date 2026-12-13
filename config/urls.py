@@ -1,10 +1,20 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views
+from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
 urlpatterns = [
+    path('sso/<slug:slug>/start',sso_views.sso_start),
+    path('sso/<slug:slug>/callback',sso_views.sso_callback),
+    path('console/sso',sso_views.sso_providers),
+    path('console/sso/<uuid:id>',sso_views.sso_providers),
+    path('api/v1/sso-providers',sso_views.sso_command),
+    path('api/v1/sso-providers/<uuid:id>',sso_views.sso_command),
+    path('console/notification-channels',sso_views.notification_channels),
+    path('console/notification-channels/<uuid:id>',sso_views.notification_channels),
+    path('api/v1/notification-channels/<str:action>',sso_views.notification_command),
+    path('api/v1/notification-channels/<str:action>/<uuid:id>',sso_views.notification_command),
     path('api/integration-clients/<uuid:client_id>/call',integration_views.receive),
     path('api/integration-clients/<uuid:client_id>/jobs/<uuid:job_id>',integration_views.receive),
     path('console/integrations',integration_views.manage),

@@ -24,6 +24,11 @@ def register_failure(person,request):
 class PolicyBackend(ModelBackend):
     def authenticate(self,request,username=None,password=None,**kwargs):
         if username is None or password is None:return None
+        from django.conf import settings
+        if settings.AUTH_MODE=='sso' and username not in settings.SSO_BREAK_GLASS_USERS:
+            # SSO-only mode: password login is reserved for named emergency administrators.
+            if request:request._sso_only=True
+            return None
         person=Person.objects.filter(user__username=username).select_related('user','organization').first()
         if request:request._auth_target_person=person
         configuration=policy(person.organization,'login') if person else dict(ip_limit=100,ip_window_minutes=5)

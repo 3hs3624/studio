@@ -8,7 +8,7 @@ from .models import OutboxEvent
 logger = logging.getLogger(__name__)
 
 def deliver(event):
-    """Local event sink only; external notification adapters are not implemented."""
+    """Local event sink only; e-mail/messenger delivery lives in notification_delivery (ADR-002)."""
     logger.info('outbox event=%s type=%s',event.id,event.event_type)
 
 def process_one(event_id):
