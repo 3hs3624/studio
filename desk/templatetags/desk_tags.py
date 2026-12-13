@@ -39,7 +39,7 @@ def purchase_label(value):
 def tracking_label(value): return {'BULK':'수량 품목','SERIALIZED':'일련번호 장비'}.get(value,value)
 
 @register.filter
-def movement_label(value): return {'RECEIPT':'입고','ISSUE':'출고·지급','RETURN':'반납 입고','TRANSFER':'창고 이동','RETIRE':'폐기 출고'}.get(value,value)
+def movement_label(value): return {'RECEIPT':'입고','ISSUE':'출고·지급','RETURN':'반납 입고','TRANSFER':'창고 이동','RETIRE':'폐기 출고','ADJUST_IN':'실사 조정 입고','ADJUST_OUT':'실사 조정 출고','VENDOR_RET':'공급업체 반품'}.get(value,value)
 
 
 @register.filter
@@ -55,3 +55,13 @@ def cmdb_label(value):
     return {'ACTIVE': '운영', 'INACTIVE': '미사용', 'RETIRED': '폐기', 'MERGED': '병합됨', 'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌',
             'DUPLICATE': '중복 의심', 'DEPENDS_ON': '의존', 'RUNS_ON': '실행 기반', 'USES': '사용', 'HOSTED_BY': '호스팅', 'CONNECTS_TO': '연결',
             'MANUAL': '수동 입력'}.get(value, value)
+
+
+@register.filter
+def contract_label(value):
+    return {'ACTIVE': '유효', 'EXPIRING': '만료 임박', 'EXPIRED': '만료', 'PLANNED': '시작 전', 'RENEWED': '갱신됨'}.get(value, value)
+
+
+@register.filter
+def count_label(value):
+    return {'OPEN': '진행 중', 'POSTED': '반영 완료', 'CANCELLED': '취소'}.get(value, value)

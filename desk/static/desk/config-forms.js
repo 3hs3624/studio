@@ -1,5 +1,6 @@
 // JSON command forms for no-code configuration consoles and object extension panels.
 // [data-field] scalar (checkbox -> bool, select[multiple] -> list of values, [data-number] -> int, [data-null-empty] -> null when blank),
+// [data-url-template] with {id} replaced by the [data-url-param] select (target chosen in the form),
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -30,6 +31,11 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       const inputs=form.querySelectorAll('[data-value]');
       if(inputs.length){payload.values={};inputs.forEach(el=>{payload.values[el.dataset.value]=typed(el);});}
     }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}
+    if(form.dataset.urlTemplate){
+      const param=form.querySelector('[data-url-param]');
+      if(!param||!param.value){error.textContent='대상을 선택하십시오.';error.hidden=false;return;}
+      form.dataset.url=form.dataset.urlTemplate.replace('{id}',encodeURIComponent(param.value));
+    }
     const serialized=JSON.stringify(payload);
     if(form.dataset.payload!==serialized){form.dataset.payload=serialized;form.dataset.key=crypto.randomUUID();}
     button.disabled=true;error.hidden=true;

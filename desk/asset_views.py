@@ -53,6 +53,9 @@ def detail(request,id):
             c.update(stock_record=row,stockrooms=Stockroom.objects.filter(organization=p.organization))
         if assets.full_reader(p):
             c['contract_links']=AssetContractLink.objects.filter(asset=a).select_related('contract__supplier')
+        if 'PROCUREMENT_MANAGER' in s.roles(p):
+            from .lifecycle import asset_cost
+            c['purchase_cost']=asset_cost(a)
         from .objects import panel
         c['object_panel']=panel(p,'ASSET',a)
         return render(request,'desk/asset-detail.html',c)

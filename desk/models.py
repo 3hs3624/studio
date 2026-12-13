@@ -294,7 +294,9 @@ class Notification(Base):
             models.UniqueConstraint(fields=['recipient','event'],condition=Q(event__isnull=False),name='notification_recipient_event'),
             models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True,ticket__isnull=False)|
                 Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
-                Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)),name='notification_source')]
+                Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)|
+                Q(kind='CONTRACT_EXPIRY',alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+            models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind='CONTRACT_EXPIRY'),name='notification_contract_expiry_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
 class CatalogItem(Base):
@@ -518,8 +520,8 @@ class StockMovement(Base):
     reason = models.TextField()
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity__gt=0),name='stock_move_positive'),
-            models.CheckConstraint(condition=(Q(kind__in=['RECEIPT','RETURN'],source__isnull=True,target__isnull=False)|
-                Q(kind__in=['ISSUE','RETIRE'],source__isnull=False,target__isnull=True)|
+            models.CheckConstraint(condition=(Q(kind__in=['RECEIPT','RETURN','ADJUST_IN'],source__isnull=True,target__isnull=False)|
+                Q(kind__in=['ISSUE','RETIRE','ADJUST_OUT','VENDOR_RET'],source__isnull=False,target__isnull=True)|
                 Q(kind='TRANSFER',source__isnull=False,target__isnull=False)&~Q(source=models.F('target'))),name='stock_move_direction')]
         indexes = [models.Index(fields=['organization','item','-created_at'])]
 
@@ -1719,3 +1721,61 @@ class CIBaseline(Base):
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT)
     snapshot = models.JSONField(default=dict)
     counts = models.JSONField(default=dict)
+
+
+# --- Asset lifecycle completion (roadmap phase E, ADR-009) ---
+class StockCount(Base):
+    """Physical count of one stockroom. Lines snapshot the book quantity and balance version when opened;
+    posting adjusts the books only if no stock moved since (otherwise the line must be recounted)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    stockroom = models.ForeignKey(Stockroom, on_delete=models.PROTECT)
+    number = models.CharField(max_length=40, unique=True)
+    status = models.CharField(max_length=10, default='OPEN')
+    opened_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    posted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    posted_at = models.DateTimeField(null=True)
+    reason = models.TextField()
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['OPEN', 'POSTED', 'CANCELLED']), name='stock_count_status'),
+                       models.UniqueConstraint(fields=['stockroom'], condition=Q(status='OPEN'), name='stock_count_one_open')]
+
+
+class StockCountLine(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    count = models.ForeignKey(StockCount, on_delete=models.PROTECT, related_name='lines')
+    item = models.ForeignKey(StockItem, on_delete=models.PROTECT)
+    book_quantity = models.PositiveBigIntegerField()
+    balance_version = models.PositiveIntegerField(default=0)
+    counted_quantity = models.PositiveBigIntegerField(null=True)
+    counted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    movement = models.ForeignKey(StockMovement, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['count', 'item'], name='stock_count_line_item')]
+
+
+class SupplierReturn(Base):
+    """Goods sent back to the supplier from a stockroom against a purchase order (replacement may be received)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    order = models.ForeignKey(PurchaseOrder, on_delete=models.PROTECT, related_name='returns')
+    stockroom = models.ForeignKey(Stockroom, on_delete=models.PROTECT)
+    reference = models.CharField(max_length=80)
+    quantity = models.PositiveIntegerField()
+    asset_ids = models.JSONField(default=list)
+    returned_by = models.ForeignKey(Person, on_delete=models.PROTECT)
+    movement = models.ForeignKey(StockMovement, on_delete=models.PROTECT, related_name='+')
+    reason = models.TextField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['order', 'reference'], name='supplier_return_reference'),
+                       models.CheckConstraint(condition=Q(quantity__gt=0), name='supplier_return_positive')]
+
+
+class ContractRenewal(Base):
+    """Contracts are immutable records; a renewal is a new contract linked to the one it replaces."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    previous = models.OneToOneField(Contract, on_delete=models.PROTECT, related_name='renewal')
+    contract = models.OneToOneField(Contract, on_delete=models.PROTECT, related_name='renews')
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT)
+    reason = models.TextField()
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(previous=F('contract')), name='contract_renewal_not_self')]

@@ -56,4 +56,6 @@ Teams는 2024년 공지된 Office 365 커넥터 퇴역에 따라 Workflows(Power
 
 ## 템플릿 알림 (2026-12-13, 노코드 3단계)
 
+계약 만료 알림은 `kind='CONTRACT_EXPIRY'`입니다(로드맵 E단계). 워커가 만료 30일·7일 전과 당일에 구매 관리자에게 계약·종료일·기준일마다 1회 만들고, 공유 채널에는 계약 코드와 링크만 보냅니다(`dedupe_key = S:CONTRACT_EXPIRY:<dispatch_key>`). 채널의 이벤트 종류 필터에서 고를 수 있습니다.
+
 커뮤니케이션 템플릿이 만든 알림은 `kind='TEMPLATE'`입니다. 티켓이 없는 객체(자산·구매 등)도 대상이므로 `ticket`은 비어 있을 수 있고, 제목·본문·링크·대상 객체를 알림 행에 보관합니다. 개인 채널은 제목·본문·링크를, 공유 채널은 템플릿 이름과 링크만 1회 발송당 1건 받습니다(`dedupe_key = S:TEMPLATE:<dispatch_key>`). 상세는 [노코드 명세](no-code-platform.md#3-자동화-escalations--actions--communication-templates--위임--태스크-기한).

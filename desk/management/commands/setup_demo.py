@@ -68,4 +68,8 @@ class Command(BaseCommand):
         year=timezone.localdate().year
         execute(buyer,'buy_contract',{'code':'DEMO-CONTRACT','name':'데모 장비 구매 계약','supplier_id':supplier['id'],
             'starts_on':f'{year}-01-01','ends_on':f'{year+1}-12-31','currency':'KRW','amount':'100000000','notes':'합성 데이터'},'setup-contract',uuid.uuid4())
+        from datetime import timedelta
+        today=timezone.localdate()  # a maintenance contract ending in 20 days shows expiry state and notices
+        execute(buyer,'buy_contract',{'code':'DEMO-MAINT','name':'데모 유지보수 계약','supplier_id':supplier['id'],
+            'starts_on':(today-timedelta(days=345)).isoformat(),'ends_on':(today+timedelta(days=20)).isoformat(),'currency':'KRW','amount':'10000000','notes':'합성 데이터'},'setup-contract-maint',uuid.uuid4())
         self.stdout.write(self.style.SUCCESS('Created local accounts: employee, agent, manager, assetadmin, buyer, stockadmin, orgadmin. Use your chosen password.'))
