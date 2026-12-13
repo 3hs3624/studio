@@ -108,10 +108,14 @@ class SSOTests(Fixtures, TestCase):
 
     def test_auto_provision_creates_roleless_account_without_password(self):
         IdentityProvider.objects.filter(id=self.provider.id).update(auto_provision=True)
+        from .models import SecurityPolicy
+        SecurityPolicy.objects.update_or_create(organization=self.org, category='account', defaults=dict(
+            configuration={'default_expiry_days': 30}, applied_by=self.admin))
         response, _ = self.login_via_sso(sub='new-1', email='new.user@example.com', preferred_username='new.user')
         self.assertEqual(response.status_code, 302); person = Person.objects.get(user__username='new.user')
         self.assertFalse(person.user.has_usable_password()); self.assertFalse(RoleGrant.objects.filter(person=person).exists())
-        self.assertEqual(person.profile.full_name, '김사원'); self.assertEqual(self.logged_in(), str(person.user_id))
+        self.assertEqual(person.profile.full_name, '김사원'); self.assertIsNotNone(person.expires_on)
+        self.assertEqual(self.logged_in(), str(person.user_id))
         # SSO sessions are not forced into local password rotation.
         self.assertEqual(self.client.get('/portal/requests').status_code, 200)
 
