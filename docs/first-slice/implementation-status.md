@@ -25,6 +25,7 @@
 
 ## 검증 기록
 
+- 2026-12-13 로드맵 A단계: 브라우저 E2E 10개(`desk/test_e2e_browser.py`, 로그인·장애 수명주기·댓글 공개 범위·중복 제출·서비스 요청 승인·자산 등록·콘솔 차단·노코드 속성/목록·7개 역할 메뉴 순회)가 로컬 Chromium에서 통과. 실연동 점검 명령 `check_integrations` 추가(모의 응답 테스트 3개). 실제 고객 IdP·메신저·SMTP 시험은 계정 발급 전이라 미검증. 절차는 [E2E·실연동 인수 시험](../e2e-and-integration-acceptance.md).
 - 2026-12-13 노코드 1~4단계(PR #5): SQLite 382개 통과(PostgreSQL 전용 17개 건너뜀), 로컬 PostgreSQL 16에서 382개 전체 통과 및 `migrate` → `migrate desk zero` → `migrate` 확인. 브라우저 수동 확인은 미검증.
 - 2026-12-13 자동 테스트: SQLite 351개 실행·통과(PostgreSQL 전용 17개 건너뜀), 로컬 PostgreSQL 16에서 351개 전체 통과. 알림·SSO 신규 24개 포함.
 - 2026-11-04 기록: SQLite 153개 중 140개 통과, PostgreSQL 전용 13개 별도. 실제 Chromium으로 장애 접수→배정→처리→종료 흐름 확인.
