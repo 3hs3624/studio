@@ -47,9 +47,11 @@ class EntityUpgradeTests(TransactionTestCase):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 EntityRecord.objects.filter(id=restored.id).update(updated_by_id=actor.id)
         finally:
-            MigrationExecutor(connection).migrate([self.migrate_to])
+            # Restore the full current schema (not just migrate_to) so later tests see every table.
+            latest = MigrationExecutor(connection).loader.graph.leaf_nodes('desk')
+            MigrationExecutor(connection).migrate(latest)
             if connection.vendor == 'sqlite':
                 # SQLite flush uses DELETE, which correctly hits append-only guards.
                 # Recreate only this disposable test schema before the standard flush.
                 MigrationExecutor(connection).migrate([('desk', None)])
-                MigrationExecutor(connection).migrate([self.migrate_to])
+                MigrationExecutor(connection).migrate(latest)

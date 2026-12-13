@@ -21,6 +21,8 @@ class Command(BaseCommand):
             # Closing its connection would discard that transaction on PostgreSQL.
             if not connection.in_atomic_block:close_old_connections()
             job=process_one();progress=bool(job)
+            from desk.notification_delivery import drain as drain_notifications
+            progress=bool(drain_notifications(20)) or progress
             due=list(ProcessTask.objects.filter(kind='WAIT',status='OPEN',due_at__lte=timezone.now(),run__status__in=['ACTIVE','BLOCKED']).values_list('run_id',flat=True).distinct()[:50])
             for id in due:
                 with transaction.atomic():

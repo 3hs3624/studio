@@ -62,10 +62,30 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 65536
 SESSION_COOKIE_AGE = 28800
 SESSION_SAVE_EVERY_REQUEST = False
 
-# SSO remains deferred. Accept only the implemented authentication provider.
+# local: password only. hybrid: password + SSO buttons. sso: SSO only, except break-glass accounts.
+# IdP settings live per organization in the console (/console/sso); see docs/sso.md.
 AUTH_MODE = os.environ.get('AUTH_MODE','local')
-if AUTH_MODE != 'local':
-    raise ImproperlyConfigured('Only local authentication is currently implemented; configure SSO after provider integration.')
+if AUTH_MODE not in ('local','hybrid','sso'):
+    raise ImproperlyConfigured('AUTH_MODE must be local, hybrid, or sso.')
+SSO_BREAK_GLASS_USERS = [v.strip() for v in os.environ.get('SSO_BREAK_GLASS_USERS','').split(',') if v.strip()]
+if AUTH_MODE == 'sso' and not SSO_BREAK_GLASS_USERS:
+    raise ImproperlyConfigured('AUTH_MODE=sso requires SSO_BREAK_GLASS_USERS (local emergency administrator accounts).')
+# Public origin used in notification links and the SSO redirect URI, e.g. https://itsm.example.com
+STUDIO_BASE_URL = os.environ.get('STUDIO_BASE_URL','').rstrip('/')
+
+# Outbound e-mail for notifications. Without EMAIL_HOST, e-mail is written to the console (DEBUG) or not sent.
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ['EMAIL_HOST']
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT','587'))
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER','')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD','')
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS','1') == '1'
+    EMAIL_USE_SSL = os.environ.get('EMAIL_USE_SSL','0') == '1'
+    EMAIL_TIMEOUT = 15
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend' if DEBUG else 'django.core.mail.backends.dummy.EmailBackend'
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL','no-reply@localhost')
 AUTHENTICATION_BACKENDS = ['desk.auth_backend.PolicyBackend']
 SECURITY_TRUSTED_PROXY_CIDRS = [v for v in os.environ.get('SECURITY_TRUSTED_PROXY_CIDRS','').split(',') if v]
 # Enable only behind the private, non-published web service in deploy/compose.yaml.

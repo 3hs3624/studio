@@ -16,6 +16,14 @@ class LocalAccountAuthenticationForm(AuthenticationForm):
 
 class StudioLoginView(LoginView):
     authentication_form = LocalAccountAuthenticationForm
+    def get_context_data(self,**kwargs):
+        from django.conf import settings
+        from .sso_views import login_providers
+        from .sso import MESSAGES
+        data=super().get_context_data(**kwargs)
+        data.update(sso_providers=login_providers(),sso_only=settings.AUTH_MODE=='sso',
+                    sso_error=MESSAGES.get(self.request.GET.get('sso_error',''),''))
+        return data
     def form_valid(self,form):
         from .security_policy import state
         person=Person.objects.get(user=form.get_user())

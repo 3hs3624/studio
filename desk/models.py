@@ -1135,3 +1135,75 @@ class IntegrationDataRevision(Base):
     link = models.ForeignKey(IntegrationDataLink,on_delete=models.PROTECT)
     record = models.ForeignKey(EntityRecord,on_delete=models.PROTECT)
     job = models.ForeignKey(IntegrationJob,on_delete=models.PROTECT)
+
+
+NOTIFICATION_CHANNEL_KINDS = ['EMAIL','SLACK','TEAMS','KAKAOWORK','WEBHOOK']
+NOTIFICATION_DELIVERY_STATUSES = ['PENDING','SENT','FAILED','SKIPPED']
+
+class NotificationChannel(Base):
+    """Organization-level outbound channel. Secrets (webhook URL, app key) are sealed, never shown again."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    kind = models.CharField(max_length=20)
+    name = models.CharField(max_length=100)
+    active = models.BooleanField(default=True)
+    event_kinds = models.JSONField(default=list,blank=True)
+    encrypted_config = models.TextField(blank=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','name'],name='notification_channel_name'),
+                       models.CheckConstraint(condition=Q(kind__in=NOTIFICATION_CHANNEL_KINDS),name='notification_channel_kind')]
+
+class NotificationDelivery(Base):
+    """One outbound attempt series per channel and dedupe key (personal: per recipient, shared: per source event)."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    channel = models.ForeignKey(NotificationChannel,on_delete=models.PROTECT,related_name='deliveries')
+    notification = models.ForeignKey(Notification,on_delete=models.PROTECT,related_name='deliveries')
+    dedupe_key = models.CharField(max_length=120)
+    status = models.CharField(max_length=20,default='PENDING')
+    attempts = models.PositiveIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=80,blank=True)
+    sent_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['channel','dedupe_key'],name='notification_delivery_once'),
+                       models.CheckConstraint(condition=Q(status__in=NOTIFICATION_DELIVERY_STATUSES),name='notification_delivery_status')]
+        indexes = [models.Index(fields=['status','next_attempt_at'])]
+
+
+SSO_PROTOCOLS = ['OIDC']
+
+class IdentityProvider(Base):
+    """Organization-scoped external IdP. Protocol adapters live in desk/sso; only OIDC is implemented."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    slug = models.SlugField(max_length=40,unique=True)
+    name = models.CharField(max_length=100)
+    protocol = models.CharField(max_length=10,default='OIDC')
+    active = models.BooleanField(default=False)
+    issuer = models.URLField(max_length=300)
+    client_id = models.CharField(max_length=200)
+    encrypted_secret = models.TextField(blank=True)
+    scopes = models.CharField(max_length=200,default='openid email profile')
+    username_claim = models.CharField(max_length=60,default='preferred_username')
+    email_claim = models.CharField(max_length=60,default='email')
+    name_claim = models.CharField(max_length=60,default='name')
+    allowed_domains = models.JSONField(default=list,blank=True)
+    link_by_email = models.BooleanField(default=False)
+    auto_provision = models.BooleanField(default=False)
+    trust_idp_mfa = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(protocol__in=SSO_PROTOCOLS),name='identity_provider_protocol')]
+
+class ExternalIdentity(Base):
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    provider = models.ForeignKey(IdentityProvider,on_delete=models.PROTECT,related_name='identities')
+    subject = models.CharField(max_length=255)
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='external_identities')
+    last_login_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['provider','subject'],name='external_identity_subject'),
+                       models.UniqueConstraint(fields=['provider','person'],name='external_identity_person')]
