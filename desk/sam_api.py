@@ -95,7 +95,7 @@ def report_run(request, id):
 
 @endpoint(['GET'])
 def report_result(request, id, run):
-    d = reports.get(request.actor, id)
+    d = reports.get_results(request.actor, id)
     r = d.runs.select_related('actor').filter(id=s.identifier(run)).first()
     if not r: s.fail('NOT_FOUND', '실행 결과를 찾을 수 없습니다.', 404)
     return reports.run_data(r)

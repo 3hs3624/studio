@@ -48,8 +48,9 @@ def report_list(request):
 def report_detail(request, id):
     def build(c, p):
         d = reports.get(p, id)
-        last = d.runs.select_related('actor').order_by('-created_at').first()
-        c.update(report=reports.definition_data(d, p), last=reports.run_data(last) if last else None,
+        readable = reports.can_read(p, d.dataset)
+        last = d.runs.select_related('actor').order_by('-created_at').first() if readable else None
+        c.update(report=reports.definition_data(d, p), last=reports.run_data(last) if last else None, readable=readable,
                  runs=[reports.run_data(r, False) for r in d.runs.select_related('actor').order_by('-created_at')[:20]])
     return _render(request, 'report-detail.html', build)
 
@@ -58,7 +59,7 @@ def report_detail(request, id):
 def report_csv(request, id, run):
     try:
         p = context(request)['actor']
-        d = reports.get(p, id)
+        d = reports.get_results(p, id)
         r = d.runs.filter(id=s.identifier(run), status='OK').first()
         if not r: s.fail('NOT_FOUND', '실행 결과를 찾을 수 없습니다.', 404)
     except s.BusinessError as exc:

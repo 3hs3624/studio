@@ -153,14 +153,23 @@ def get(p, ident, edit=False):
     d = visible(p).filter(id=s.identifier(ident)).first()
     if not d: s.fail('NOT_FOUND', '보고서를 찾을 수 없습니다.', 404)
     if edit and d.owner_id != p.id and not s.has_permission(p, 'report.manage'): s.fail('FORBIDDEN', '보고서 소유자만 바꿀 수 있습니다.', 403)
-    if not can_read(p, d.dataset) and d.owner_id != p.id: s.fail('FORBIDDEN', '이 보고서의 데이터를 볼 권한이 없습니다.', 403)
+    return d
+
+
+def get_results(p, ident):
+    """A report whose stored results the person may read now: visibility plus the dataset capability,
+    for owners too (losing the capability revokes access to earlier results)."""
+    d = get(p, ident)
+    if not can_read(p, d.dataset): s.fail('FORBIDDEN', '이 보고서의 데이터를 볼 권한이 없습니다.', 403)
     return d
 
 
 # ---------------------------------------------------------------- commands
 
 def authorize(p, op, target):
-    pass  # each handler checks dataset capability and ownership
+    # Runs before idempotent replays too, so revoked readers cannot recover cached results.
+    if op == 'rpt_run': get_results(p, target)
+    elif op == 'rpt_save' and target: get(p, target, edit=True)
 
 
 def mutate(p, op, data, request_id, target):
@@ -176,6 +185,8 @@ def save(p, data, request_id, target):
     if type(data['expected_version']) is not int or data['expected_version'] != (d.row_version if d else 0): s.fail('VERSION_CONFLICT', '보고서가 변경되었습니다.', 409)
     dataset = data['dataset']
     if dataset not in DATASETS: s.fail('INVALID_DATASET', '지원하지 않는 데이터셋입니다.')
+    # Stored results keep the permission of the dataset they were computed from.
+    if d and d.dataset != dataset and d.runs.exists(): s.fail('DATASET_LOCKED', '실행 결과가 있는 보고서의 데이터셋은 바꿀 수 없습니다. 새 보고서를 만드십시오.', 409)
     owner = d.owner if d else p
     if not can_read(owner, dataset): s.fail('FORBIDDEN', '소유자가 이 데이터셋을 볼 권한이 없습니다.', 403)
     schedule = data.get('schedule', 'NONE')
@@ -218,8 +229,7 @@ def execute(d, trigger):
 
 def run_command(p, data, request_id, target):
     s.check_fields(data, ['reason'], [])
-    d = get(p, target)
-    if d.owner_id != p.id and not s.has_permission(p, 'report.manage') and not can_read(p, d.dataset): s.fail('FORBIDDEN', '보고서를 실행할 권한이 없습니다.', 403)
+    d = get_results(p, target)
     r = execute(d, 'MANUAL')
     s.record(p, d, 'REPORT_RUN', request_id, after={'run': str(r.id), 'status': r.status, 'rows': r.row_count})
     return run_data(r), 201

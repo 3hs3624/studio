@@ -113,8 +113,22 @@ class PhaseFTests(Fixtures, TestCase):
         self.assertGreater(ReportDefinition.objects.get(id=d['id']).next_run_at, timezone.now())
         # The recipient sees the notice and can open the report.
         self.call(self.agent, f'/api/v1/reports/{d["id"]}', method='get')
-        # Owner loses the capability: the scheduled run fails instead of leaking data.
+        # The dataset of a report with results is locked.
+        self.call(self.manager, f'/api/v1/reports/{d["id"]}', dict(name='장애 현황', dataset='ASSETS_BY_STATUS', expected_version=d['version'], reason='x'), 409)
+        # A recipient removed from the report cannot replay the run command to recover rows.
+        key = uuid.uuid4().hex
+        self.client.force_login(self.agent.user)
+        first = self.client.post(f'/api/v1/reports/{d["id"]}/run', data='{}', content_type='application/json', HTTP_IDEMPOTENCY_KEY=key)
+        self.assertEqual(first.status_code, 201, first.content.decode())
+        RoleGrant.objects.filter(person=self.agent).delete()
+        replay = self.client.post(f'/api/v1/reports/{d["id"]}/run', data='{}', content_type='application/json', HTTP_IDEMPOTENCY_KEY=key)
+        self.assertIn(replay.status_code, (403, 404))
+        # Owner loses the capability: earlier results are no longer readable and the scheduled run fails.
         RoleGrant.objects.filter(person=self.manager).delete()
+        self.call(self.manager, f'/api/v1/reports/{d["id"]}/runs/{run["id"]}', expected=403, method='get')
+        self.client.force_login(self.manager.user)
+        self.assertEqual(self.client.get(f'/reports/{d["id"]}/runs/{run["id"]}.csv').status_code, 403)
+        self.assertNotContains(self.client.get(f'/reports/{d["id"]}'), 'CSV 내려받기')
         r = reports.execute(ReportDefinition.objects.get(id=d['id']), 'SCHEDULE')
         self.assertEqual(r.status, 'FAILED')
 
