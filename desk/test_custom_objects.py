@@ -64,7 +64,7 @@ class CustomObjectTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(EscalationLog.objects.count(), 1)
 
     def test_row_hidden_and_readonly_restrictions_apply_to_the_app(self):
-        visible = self.record(vendor='Open', score=1, secret='s1')
+        visible = self.record(vendor='Open', score=1, secret='비밀-s1')
         self.ok(self.post(self.admin, '/api/v1/metadata/apply', dict(reason='구성 적용')))  # ROW conditions need exact (column) translation
         blocked = self.record(vendor='Blocked', score=9)
         base = f'/api/v1/object-config/{KEY}/restriction'
@@ -78,11 +78,11 @@ class CustomObjectTests(NoCodeHelpers, Fixtures, TestCase):
         detail = self.client.get(f"/api/v1/apps/VRISK/records/{visible['id']}").json()
         self.assertNotIn('secret', detail['values'])
         page = self.client.get(f"/apps/VRISK/{visible['id']}").content.decode()
-        self.assertNotIn('s1', page); self.assertIn('data-value="vendor"', page); self.assertNotIn('data-value="score"', page)
+        self.assertNotIn('비밀-s1', page); self.assertIn('data-value="vendor"', page); self.assertNotIn('data-value="score"', page)
         denied = self.post(self.admin, f"/api/v1/apps/VRISK/records/{visible['id']}", dict(values={'score': 3}, expected_version=1))
         self.assertEqual(denied.status_code, 403)
         self.ok(self.post(self.admin, f"/api/v1/apps/VRISK/records/{visible['id']}", dict(values={'vendor': 'Open 2', 'score': 1}, expected_version=1)))
-        self.assertEqual(EntityRecord.objects.get(id=visible['id']).values['secret'], 's1')  # hidden value kept
+        self.assertEqual(EntityRecord.objects.get(id=visible['id']).values['secret'], '비밀-s1')  # hidden value kept
 
     def test_workflow_auto_starts_on_custom_object_creation(self):
         graph = dict(start='start', object_key=KEY, fields=[dict(key='vendor', label='공급사', type='text', required=True)], nodes=[
@@ -98,7 +98,7 @@ class CustomObjectTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertIn('워크플로우', self.client.get(f"/apps/VRISK/{created['id']}").content.decode())
 
     def test_review_fixes_redaction_context_and_choices(self):
-        created = self.record(score=1, secret='s1')
+        created = self.record(score=1, secret='비밀-s1')
         base = f'/api/v1/object-config/{KEY}/restriction'
         # condition on a base attribute (created_by) must see the full object context
         self.config(base, code='MINE_SECRET', kind='HIDDEN', attribute='secret', roles=[], condition={'field': 'created_by', 'op': 'eq', 'value': str(self.admin.id)}, active=True)
@@ -106,7 +106,7 @@ class CustomObjectTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertNotIn('secret', self.client.get(f"/api/v1/apps/VRISK/records/{created['id']}").json()['values'])
         saved = self.ok(self.post(self.admin, f"/api/v1/apps/VRISK/records/{created['id']}", dict(values={'vendor': 'ACME 2'}, expected_version=1)))
         self.assertNotIn('secret', saved['values'])  # update response is redacted too
-        self.assertEqual(EntityRecord.objects.get(id=created['id']).values['secret'], 's1')
+        self.assertEqual(EntityRecord.objects.get(id=created['id']).values['secret'], '비밀-s1')
         # choice membership is enforced on object writes (actions, values endpoint)
         EntitySchemaVersion.objects.create(organization=self.org, entity=EntityDefinition.objects.get(code='VENDOR_RISK'), version=2, name='공급사 위험',
             fields=[{'key': 'vendor', 'label': '공급사', 'type': 'text', 'required': True}, {'key': 'grade', 'label': '등급', 'type': 'choice', 'options': ['A', 'B'], 'required': False}],
