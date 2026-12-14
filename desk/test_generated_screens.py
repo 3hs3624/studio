@@ -194,7 +194,7 @@ class GeneratedContractScreenTests(NoCodeHelpers, Fixtures, TestCase):
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
-class GeneratedContractRelatedVisibilityTests(NoCodeHelpers, __import__('desk.test_procurement', fromlist=['SupplyFixtures']).SupplyFixtures, TestCase):
+class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procurement', fromlist=['SupplyFixtures']).SupplyFixtures, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.build_supply()
@@ -209,3 +209,63 @@ class GeneratedContractRelatedVisibilityTests(NoCodeHelpers, __import__('desk.te
                                                                                                active=True, expected_version=0, reason='제한')))
         self.client.force_login(self.buyer.user)
         self.assertEqual(orders(), [])
+
+    def get(self, person, url, status=200):
+        self.client.force_login(person.user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status, response.content.decode()[:300])
+        return response
+
+    def commands(self, response):
+        return [c['key'] for c in response.context['commands']]
+
+    def test_requisition_list_create_and_commands_follow_the_business_rules(self):
+        from . import procurement
+        pending = self.request_purchase()
+        listing = self.get(self.manager, '/procurement/requisitions')
+        self.assertEqual([r['id'] for r in listing.context['items']], [str(r.id) for r in procurement.request_query(self.manager).order_by('-created_at', '-id')[:25]])
+        self.assertContains(listing, 'KRW 5000'); self.assertContains(listing, '+ 구매 요청')
+        self.get(self.employee, '/procurement/requisitions/new', 403)
+        new = self.get(self.manager, '/procurement/requisitions/new')
+        approvers = next(f for f in new.context['create']['fields'] if f['key'] == 'approver_id')['options']
+        self.assertEqual([o['value'] for o in approvers], [str(self.buyer.id)])
+        self.assertEqual(self.commands(self.get(self.manager, f"/procurement/requisitions/{pending['id']}")), ['cancel'])
+        self.assertEqual(self.commands(self.get(self.buyer, f"/procurement/requisitions/{pending['id']}")), ['decide'])
+        approved = self.approve(pending)
+        page = self.get(self.buyer, f"/procurement/requisitions/{approved['id']}")
+        self.assertEqual(self.commands(page), ['order'])
+        order_form = page.context['commands'][0]
+        self.assertEqual(order_form['redirect'], '/procurement/orders/'); self.assertTrue(order_form['version'])
+        self.assertEqual([o['label'] for o in next(f for f in order_form['inputs'] if f['key'] == 'contract_id')['options']], ['C1 · Contract'])
+        self.get(self.employee, f"/procurement/requisitions/{approved['id']}", 403)  # no purchasing menu
+        self.get(self.stock, f"/procurement/requisitions/{approved['id']}", 404)  # menu, but not the requester or a buyer
+
+    def test_order_detail_actions_receipt_and_return_forms(self):
+        order = self.draft(self.approve(self.request_purchase()))
+        draft = self.get(self.buyer, f"/procurement/orders/{order['id']}")
+        self.assertEqual([a['action'] for a in draft.context['actions']], ['RELEASE', 'CANCEL'])
+        self.assertEqual([a['label'] for a in draft.context['actions']], ['발주 확정', '발주 취소'])
+        self.assertContains(draft, 'KRW 5000')
+        released = self.release(order)
+        stock = self.get(self.stock, f"/procurement/orders/{order['id']}")
+        self.assertNotContains(stock, 'KRW 5000')  # amounts are buyer-only
+        self.assertNotIn('total', [c['key'] for c in self.get(self.stock, '/procurement/orders').context['columns']])
+        receive = stock.context['commands'][0]
+        self.assertEqual(receive['key'], 'receive'); self.assertNotIn('serials', [f['key'] for f in receive['inputs']])
+        self.assertEqual(receive['constants'], '{"serials": []}')
+        self.receive(released, 2, 'DELIVERY-1')
+        after = self.get(self.stock, f"/procurement/orders/{order['id']}")
+        self.assertEqual(self.commands(after), ['receive', 'return'])
+        receipts = next(s for s in after.context['sections'] if s['title'] == '입고 이력')['related']['items']
+        self.assertEqual([r['title'] for r in receipts], ['DELIVERY-1 · 2개'])
+        self.assertContains(after, '<dd>3</dd>', html=False)  # remaining quantity
+
+    def test_serialized_receipt_needs_asset_manager_and_takes_lines(self):
+        released = self.ready_order(item=self.serial, qty=2)
+        RoleGrant.objects.filter(person=self.stock, role='ASSET_MANAGER').delete()
+        blocked = self.get(self.stock, f"/procurement/orders/{released['id']}").context['commands'][0]
+        self.assertEqual(blocked['inputs'], []); self.assertIn('자산 관리자', blocked['blocked'])
+        RoleGrant.objects.create(organization=self.org, person=self.stock, role='ASSET_MANAGER')
+        receive = self.get(self.stock, f"/procurement/orders/{released['id']}").context['commands'][0]
+        serials = next(f for f in receive['inputs'] if f['key'] == 'serials')
+        self.assertEqual((serials['type'], serials['columns']), ('lines', 'asset_no,serial_number')); self.assertEqual(receive['constants'], '')

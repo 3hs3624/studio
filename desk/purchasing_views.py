@@ -12,45 +12,6 @@ def render_page(request,template,build):
     except s.BusinessError as exc: return HttpResponse(exc.message,status=exc.status)
 
 @login_required
-def requisitions(request):
-    def build(c,actor):
-        c.update(s.page(actor,p.request_query(actor),request.GET.dict(),lambda r:p.requisition_data(r,actor),'purchase_requests'))
-        if c['can_purchase_request']:
-            from .catalog import request_query
-            from .permissions import people_with
-            c.update(stock_items=StockItem.objects.filter(organization=c['org']),
-                source_requests=request_query(actor,'queue').filter(status='IN_PROGRESS'),
-                approvers=people_with(c['org'],'procurement.manage').exclude(id=actor.id))
-    return render_page(request,'purchase-requests.html',build)
-
-@login_required
-def requisition(request,id):
-    def build(c,actor):
-        r=p.get_request(actor,id);c['purchase_request']=p.requisition_data(r,actor)
-        from .objects import panel
-        c['object_panel']=panel(actor,'PURCHASE_REQUISITION',r)
-        c['can_cancel_request']=r.requester_id==actor.id and r.status in ['PENDING','APPROVED']
-        if c['is_buyer']:
-            c.update(suppliers=Supplier.objects.filter(organization=c['org']),contracts=Contract.objects.filter(organization=c['org']))
-    return render_page(request,'purchase-request-detail.html',build)
-
-@login_required
-def orders(request):
-    return render_page(request,'purchase-orders.html',lambda c,actor:c.update(s.page(actor,p.order_query(actor),request.GET.dict(),lambda o:p.order_data(o,actor),'purchase_orders')))
-
-@login_required
-def order(request,id):
-    def build(c,actor):
-        obj=p.get_order(actor,id);c['order']=p.order_data(obj,actor)
-        from .objects import panel
-        c['object_panel']=panel(actor,'PURCHASE_ORDER',obj)
-        c.update(receipts=[p.receipt_data(r) for r in obj.goodsreceipt_set.select_related('stockroom').order_by('-created_at')],
-                 supplier_returns=obj.returns.select_related('stockroom','returned_by').order_by('-created_at'),
-                 returnable_assets=StockAsset.objects.filter(receipt__order=obj,stockroom__isnull=False,asset__status='STOCK').select_related('asset','stockroom'))
-        if c['is_stock_manager']: c['stockrooms']=Stockroom.objects.filter(organization=c['org'])
-    return render_page(request,'purchase-order-detail.html',build)
-
-@login_required
 def inventory(request):
     def build(c,actor):
         if not c['can_stock_read']: s.fail('FORBIDDEN','재고 조회 권한이 필요합니다.',403)

@@ -463,3 +463,48 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.page.click('text=E2E 공급사 앱')
         expect(self.page.locator('main')).to_contain_text('E2E 상사')
         self.assert_clean()
+
+    def test_16_generated_purchasing_request_order_and_serialized_receipt(self):
+        """Generated purchasing screens (ADR-017): request, approve, draft order, release, receive devices."""
+        self.login('manager')
+        self.page.goto(self.url('/procurement/requisitions/new'))
+        self.page.locator('[data-field=item_id]').select_option(label='NOTEBOOK · 재고 노트북')
+        self.page.fill('[data-field=quantity]', '1')
+        self.page.locator('[data-field=currency]').select_option('KRW')
+        self.page.fill('[data-field=max_unit_price]', '1500000')
+        self.page.locator('[data-field=approver_id]').select_option(label='구매담당')
+        self.page.fill('[data-field=reason]', 'E2E 노트북 구매')
+        with self.page.expect_navigation(url='**/procurement/requisitions/*-*'):
+            self.page.click('main form[data-config-form] button.primary')
+        expect(self.page.locator('main')).to_contain_text('E2E 노트북 구매')
+        request_url = self.page.url.replace(self.live_server_url, '')
+        self.login('buyer')
+        self.page.goto(self.url(request_url))
+        decide = self.page.locator('[data-command=decide] form')
+        decide.locator('[data-field=decision]').select_option('APPROVE')
+        with self.page.expect_navigation():
+            decide.locator('button').click()
+        order = self.page.locator('[data-command=order] form')
+        order.locator('[data-field=supplier_id]').select_option(index=1)
+        order.locator('[data-field=unit_price]').fill('1400000')
+        with self.page.expect_navigation(url='**/procurement/orders/**'):
+            order.locator('button').click()
+        self.page.click('details[data-action=RELEASE] summary')
+        release = self.page.locator('details[data-action=RELEASE] form')
+        release.locator('[data-field=reason]').fill('E2E 발주 확정')
+        with self.page.expect_navigation():
+            release.locator('button').click()
+        order_url = self.page.url.replace(self.live_server_url, '')
+        self.login('stockadmin')
+        self.page.goto(self.url(order_url))
+        receive = self.page.locator('[data-command=receive] form')
+        receive.locator('[data-field=stockroom_id]').select_option(label='IT 중앙 창고')
+        receive.locator('[data-field=quantity]').fill('1')
+        receive.locator('[data-field=reference]').fill('E2E-DELIVERY-1')
+        receive.locator('[data-lines=serials]').fill('E2E-NB-1,E2E-SN-1')
+        receive.locator('[data-field=reason]').fill('E2E 입고')
+        with self.page.expect_navigation():
+            receive.locator('button').click()
+        expect(self.page.locator('main')).to_contain_text('E2E-DELIVERY-1 · 1개')
+        expect(self.page.locator('main')).to_contain_text('E2E-NB-1 →')
+        self.assert_clean()

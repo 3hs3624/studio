@@ -2,6 +2,9 @@
 {% if f.type == 'textarea' %}<textarea name="{{ f.key }}" data-field="{{ f.key }}" rows="3" maxlength="10000" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
 {% elif f.type == 'checkbox' %}<input type="checkbox" name="{{ f.key }}" data-field="{{ f.key }}" {% if f.value %}checked{% endif %}>
 {% elif f.type == 'select' %}<select name="{{ f.key }}" data-field="{{ f.key }}" {% if f.null_empty %}data-null-empty{% endif %} {% if f.required %}required{% endif %}><option value="">{% if f.required %}선택{% else %}선택 안 함{% endif %}</option>{% for o in f.options %}<option value="{{ o.value }}" {% if o.extra %}data-extra="{{ o.extra|json_attr }}"{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+{% elif f.type == 'multiselect' %}<select name="{{ f.key }}" data-field="{{ f.key }}" multiple>{% for o in f.options %}<option value="{{ o.value }}">{{ o.label }}</option>{% endfor %}</select>
+{% elif f.type == 'lines' %}<textarea name="{{ f.key }}" data-lines="{{ f.key }}" data-columns="{{ f.columns }}" rows="5" {% if f.required %}required{% endif %}></textarea>
+{% elif f.type == 'integer' %}<input type="number" min="1" step="1" name="{{ f.key }}" data-field="{{ f.key }}" data-number value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'date' %}<input type="date" name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'number' %}<input type="number" min="0" step="0.01" name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% else %}<input name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" maxlength="200" {% if f.required %}required{% endif %} {% if f.readonly %}readonly{% endif %}>{% endif %}
