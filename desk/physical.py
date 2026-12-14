@@ -131,12 +131,18 @@ def write_entity(record):
     """Write-through of a new entity record to the custom object's table."""
     obj = MetaObject.objects.filter(organization_id=record.organization_id, kind='CUSTOM', source=str(record.entity_id)).first()
     if not obj or not obj.table: return
-    rows = [a for a in obj.attributes.filter(applied=True, active=True)]
+    write_entities(obj, [record])
+
+
+def write_entities(obj, records, rows=None):
+    """Batch insert of entity records into the custom object's table."""
+    rows = rows if rows is not None else list(obj.attributes.filter(applied=True, active=True))
+    if not records: return
     names = ['id', 'organization_id', 'created_at', 'created_by_id'] + [a.column for a in rows]
-    params = [_id(record.id), _id(record.organization_id), models.DateTimeField().get_db_prep_value(record.created_at, connection), _id(record.created_by_id)]
-    params += [_prep(a, record.values.get(a.key)) for a in rows]
+    params = [[_id(r.id), _id(r.organization_id), models.DateTimeField().get_db_prep_value(r.created_at, connection), _id(r.created_by_id)]
+              + [_prep(a, r.values.get(a.key)) for a in rows] for r in records]
     with connection.cursor() as cursor:
-        cursor.execute(f"INSERT INTO {qn(obj.table)} ({', '.join(qn(n) for n in names)}) VALUES ({', '.join(['%s'] * len(names))})", params)
+        cursor.executemany(f"INSERT INTO {qn(obj.table)} ({', '.join(qn(n) for n in names)}) VALUES ({', '.join(['%s'] * len(names))})", params)
 
 
 def update_entity(record):
@@ -258,8 +264,11 @@ def apply(actor, data, request_id):
         if not obj.table: continue
         with connection.cursor() as cursor: cursor.execute(f'DELETE FROM {qn(obj.table)} WHERE organization_id = %s', [_id(org.id)])
         entity = EntityDefinition.objects.filter(organization=org, id=obj.source).first()
+        rows, chunk = list(obj.attributes.filter(applied=True, active=True)), []
         for record in EntityRecord.objects.filter(organization=org, entity=entity).iterator(chunk_size=2000):
-            write_entity(record); counts['backfilled'] += 1
+            chunk.append(record); counts['backfilled'] += 1
+            if len(chunk) == 2000: write_entities(obj, chunk, rows); chunk = []
+        write_entities(obj, chunk, rows)
     run = ConfigApplyRun.objects.create(organization=org, actor=actor, status='APPLIED', statements=statements, counts=counts, reason=reason, finished_at=timezone.now())
     s.record(actor, run, 'CONFIGURATION_APPLIED', request_id, after=dict(counts=counts, statements=len(statements), reason=reason))
     return dict(id=str(run.id), status=run.status, counts=counts, statements=statements), 200

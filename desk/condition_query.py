@@ -117,17 +117,27 @@ def _base_leaf(path, ftype, op, value):
 SQL_OPS = {'eq': '=', 'gt': '>', 'gte': '>=', 'lt': '<', 'lte': '<='}
 
 
-def _column_ids(organization, table, where, params):
+def _column_ids(organization, table, where, params, direct=False):
+    from django.db.models import BooleanField
     from django.db.models.expressions import RawSQL
     from .physical import _id
+    if direct:
+        # The column lives on the queried table itself: a plain predicate lets the planner use the
+        # (organization_id, column) index without an id IN (subquery) step. COALESCE keeps the
+        # predicate two-valued so NOT(...) matches exactly the rows the subquery form would.
+        return Q(RawSQL(f'COALESCE(({where}), FALSE)', params, output_field=BooleanField()))
     return Q(pk__in=RawSQL(f'SELECT id FROM {table} WHERE organization_id = %s AND {where}', [_id(organization.id), *params]))
 
 
-def _physical_leaf(organization, physical, ftype, op, value):
+def _physical_leaf(organization, physical, ftype, op, value, base_table=None):
     """Exact filters on an applied physical column (ADR-011); None when this leaf is not handled."""
     from .physical import qn
     table, col, _ = physical
+    direct = table == base_table
     table, col = qn(table), qn(col)
+    if direct: col = f'{table}.{col}'
+
+    def ids(where, params): return _column_ids(organization, table, where, params, direct)
     if ftype in NUMERIC_EXT:
         # Same value rules as the JSON index path: validated numbers or decimal strings ("1.25"); integers
         # compare exactly, so an integer attribute takes only int values except as between bounds.
@@ -137,30 +147,30 @@ def _physical_leaf(organization, physical, ftype, op, value):
             if ftype == 'integer' and type(value) is not int: return NONE, True
             n = number(value)
             if n is None: return NONE, True
-            return _column_ids(organization, table, f'{col} {SQL_OPS[op]} %s', [int(n) if ftype == 'integer' else param(n)]), True
+            return ids(f'{col} {SQL_OPS[op]} %s', [int(n) if ftype == 'integer' else param(n)]), True
         if op == 'between':
             if not isinstance(value, list) or len(value) != 2: return NONE, True
             low, high = number(value[0]), number(value[1])
             if low is None or high is None: return NONE, True
             if ftype == 'integer': low, high = math.ceil(low), math.floor(high)
             else: low, high = param(low), param(high)
-            return _column_ids(organization, table, f'{col} >= %s AND {col} <= %s', [low, high]), True
+            return ids(f'{col} >= %s AND {col} <= %s', [low, high]), True
         if op in ('empty', 'not_empty'):
-            has = _column_ids(organization, table, f'{col} IS NOT NULL', [])
+            has = ids(f'{col} IS NOT NULL', [])
             return (~has if op == 'empty' else has), True
         return None
     if ftype in TEXT_TYPES:
         if op in ('eq', 'ne'):
             if not isinstance(value, str): return (NONE if op == 'eq' else Q()), True
-            q = _column_ids(organization, table, f'{col} = %s', [value])
+            q = ids(f'{col} = %s', [value])
             return (q if op == 'eq' else ~q), True
         if op in ('in', 'not_in'):
             items = [v for v in value if isinstance(v, str)]
             if not items: return (NONE if op == 'in' else Q()), True
-            q = _column_ids(organization, table, f"{col} IN ({', '.join(['%s'] * len(items))})", items)
+            q = ids(f"{col} IN ({', '.join(['%s'] * len(items))})", items)
             return (q if op == 'in' else ~q), True
         if op in ('empty', 'not_empty'):
-            has = _column_ids(organization, table, f"{col} IS NOT NULL AND {col} <> ''", [])
+            has = ids(f"{col} IS NOT NULL AND {col} <> ''", [])
             return (~has if op == 'empty' else has), True
     return None
 
@@ -169,7 +179,9 @@ def _ext_leaf(organization, key, attribute, ftype, op, value):
     from .physical import column
     physical = column(organization, key, attribute)
     if physical:
-        handled = _physical_leaf(organization, physical, ftype, op, value)
+        from .objects import is_custom, spec
+        base = None if is_custom(key) else getattr(spec(key).get('model'), '_meta', None)
+        handled = _physical_leaf(organization, physical, ftype, op, value, base.db_table if base else None)
         if handled is not None: return handled
     from .objects import is_custom
     if is_custom(key): return Q(), False  # values live on the record: Python re-check (exact once the table is applied)

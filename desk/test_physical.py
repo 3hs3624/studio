@@ -69,6 +69,29 @@ class ConfigApplyTests(NoCodeHelpers, Fixtures, TestCase):
         q, exact = translate(self.org, 'INCIDENT', {'field': 'owner_team', 'op': 'empty'}, fields(self.org, 'INCIDENT'))
         self.assertTrue(exact)
 
+    def test_direct_column_predicates_keep_null_semantics_under_negation(self):
+        from .condition_query import translate
+        from .objects import fields, spec
+        self.attribute('score', 'integer'); self.attribute('owner_team')
+        tickets = [self.incident() for _ in range(3)]
+        for ticket, values in zip(tickets, [{'score': 5, 'owner_team': 'NET'}, {'score': 1, 'owner_team': 'APP'}, {}]):
+            if values: self.values(ticket, values, 0)
+        self.apply()
+        model = spec('INCIDENT')['model']
+        ids = {t.id for t in tickets}
+
+        def match(condition):
+            q, exact = translate(self.org, 'INCIDENT', condition, fields(self.org, 'INCIDENT'))
+            self.assertTrue(exact)
+            self.assertIn('COALESCE', str(model.objects.filter(q).query))
+            return {t.id for t in model.objects.filter(q, id__in=ids)}
+        first, second, blank = (t.id for t in tickets)
+        self.assertEqual(match({'field': 'owner_team', 'op': 'eq', 'value': 'NET'}), {first})
+        self.assertEqual(match({'field': 'owner_team', 'op': 'ne', 'value': 'NET'}), {second, blank})
+        self.assertEqual(match({'field': 'owner_team', 'op': 'not_in', 'value': ['NET', 'APP']}), {blank})
+        self.assertEqual(match({'not': {'field': 'score', 'op': 'gte', 'value': 2}}), {second, blank})
+        self.assertEqual(match({'field': 'score', 'op': 'empty'}), {blank})
+
     def test_custom_object_table_created_and_filled(self):
         entity = EntityDefinition.objects.create(organization=self.org, code='VENDOR_RISK', name='공급사 위험')
         schema = EntitySchemaVersion.objects.create(organization=self.org, entity=entity, version=1, name='공급사 위험',
