@@ -141,7 +141,9 @@ def mutate(p,op,payload,request_id,target):
     before=snapshot(a)
     if op=='asset_update':
         allowed=['name','manufacturer','model','serial_number','portal_visible','reason','expected_version']
-        s.check_fields(payload,allowed,allowed)
+        # model/manufacturer/serial may be omitted (e.g. hidden from this editor by a data restriction): kept as stored
+        s.check_fields(payload,allowed,['name','portal_visible','reason','expected_version'])
+        payload={**{key:getattr(a,key) for key in ('manufacturer','model','serial_number')},**payload}
         s.version(a,payload)
         if a.status=='RETIRED':
             s.fail('INVALID_STATE','폐기 처리한 자산은 수정할 수 없습니다.',409)

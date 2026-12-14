@@ -70,3 +70,10 @@ def count_label(value):
 @register.filter
 def weekday_label(value):
     return '월화수목금토일'[value] + '요일' if isinstance(value, int) and 0 <= value <= 6 else ''
+
+
+@register.filter
+def json_attr(value):
+    """JSON for an HTML attribute value (autoescaped by the template)."""
+    import json
+    return json.dumps(value, ensure_ascii=False)

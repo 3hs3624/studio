@@ -208,6 +208,19 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual((target_screen.version, flow.version), (2, 2))
         self.assertEqual(next(n for n in flow.graph['nodes'] if n['key'] == 'work')['screen_version_id'], str(target_screen.id))
 
+    def test_generated_system_app_layout_travels(self):
+        from .models import MetaApp
+        metadata.ensure(self.org)
+        app = MetaApp.objects.get(organization=self.org, code='ASSET')
+        self.ok(self.post(self.admin, '/api/v1/metadata/apps/ASSET', dict(title='자산', list_columns=['asset_no', 'name'], sections=[dict(title='이력', related='history')],
+                                                                         expected_version=app.row_version, reason='화면')))
+        manifest = packages.export(self.org)
+        component = next(c for c in manifest['components'] if c['kind'] == 'app' and c['key'] == 'ASSET')
+        self.assertEqual(component['data']['list_columns'], ['asset_no', 'name'])
+        self.assertTrue(self.importing(self.foreign, manifest=manifest, reason='이관')['applied'])
+        target = MetaApp.objects.get(organization=self.other_org, code='ASSET')
+        self.assertEqual((target.list_columns, target.sections), (['asset_no', 'name'], [dict(title='이력', related='history')]))
+
     def test_console_page(self):
         self.build_source()
         self.client.force_login(self.admin.user)

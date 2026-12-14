@@ -59,7 +59,7 @@ def default_layout(obj):
     return keys[:6], [dict(title='기본 정보', attributes=keys)]
 
 
-def _layout(obj, columns, sections):
+def _layout(obj, columns, sections, related=()):
     keys = {a.key for a in MetaAttribute.objects.filter(object=obj, active=True)}
     if not isinstance(columns, list) or len(columns) > MAX_COLUMNS or any(c not in keys for c in columns) or len(set(columns)) != len(columns):
         s.fail('INVALID_APP', f'목록 컬럼은 객체의 사용 중인 속성 {MAX_COLUMNS}개 이하로 선택하십시오.')
@@ -67,9 +67,13 @@ def _layout(obj, columns, sections):
         s.fail('INVALID_APP', f'상세 섹션은 {MAX_SECTIONS}개 이하입니다.')
     result, used = [], set()
     for section in sections:
-        if not isinstance(section, dict) or set(section) - {'title', 'attributes'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
+        if not isinstance(section, dict) or set(section) - {'title', 'attributes', 'related'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
         title, items = section.get('title'), section.get('attributes')
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 100: s.fail('INVALID_APP', '섹션 제목은 1~100자입니다.')
+        if 'related' in section:  # a related table of a generated SYSTEM screen (ADR-017)
+            if 'attributes' in section or section['related'] not in related or section['related'] in used:
+                s.fail('INVALID_APP', '관련 표는 이 앱에서 제공하는 항목을 한 번씩만 배치합니다.')
+            used.add(section['related']); result.append(dict(title=title.strip(), related=section['related'])); continue
         if not isinstance(items, list) or any(k not in keys for k in items) or used & set(items) or len(set(items)) != len(items):
             s.fail('INVALID_APP', '섹션 속성은 객체의 사용 중인 속성이며 한 번씩만 배치합니다.')
         used |= set(items)
@@ -102,8 +106,12 @@ def save(actor, code, data, request_id):
     if 'description' in data: app.description = s.text(data, 'description', 500, required=False) or ''
     if app.kind == 'CUSTOM' and ('list_columns' in data or 'sections' in data):
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections))
-    elif app.kind == 'SYSTEM' and (data.get('list_columns') or data.get('sections')):
-        s.fail('INVALID_APP', '시스템 앱의 화면은 업무 화면을 사용하므로 목록·섹션을 설정하지 않습니다.')
+    elif app.kind == 'SYSTEM' and ('list_columns' in data or 'sections' in data):
+        from .app_runtime import generated, related_keys
+        if not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 아직 생성 화면으로 전환되지 않았습니다.')
+        # empty lists restore the default presentation of the generated screen
+        app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections),
+                                                 related_keys(app.object.key))
     if 'roles' in data: app.roles = _roles(actor, data['roles'])
     for flag in ('menu', 'active'):
         if flag in data:

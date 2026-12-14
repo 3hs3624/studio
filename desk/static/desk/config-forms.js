@@ -1,6 +1,7 @@
 // JSON command forms for no-code configuration consoles and object extension panels.
 // [data-field] scalar (checkbox -> bool, select[multiple] -> list of values, [data-number] -> int, [data-null-empty] -> null when blank),
 // [data-url-template] with {id} replaced by the [data-url-param] select (target chosen in the form),
+// [data-method] HTTP method (default POST), select option [data-extra] JSON merged into the payload when chosen,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -25,6 +26,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
         else if('number' in el.dataset)payload[name]=parseInt(el.value||'0',10);
         else if('nullEmpty' in el.dataset)payload[name]=el.value||null;
         else payload[name]=el.value;
+        if(el.tagName==='SELECT'&&!el.multiple&&el.selectedOptions[0]?.dataset.extra)Object.assign(payload,JSON.parse(el.selectedOptions[0].dataset.extra));
       });
       form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
       form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
@@ -40,7 +42,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
     if(form.dataset.payload!==serialized){form.dataset.payload=serialized;form.dataset.key=crypto.randomUUID();}
     button.disabled=true;error.hidden=true;
     try{
-      const response=await fetch(form.dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
+      const response=await fetch(form.dataset.url,{method:form.dataset.method||'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
       const result=await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
       if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}

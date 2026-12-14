@@ -73,7 +73,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         if connection.vendor != 'sqlite':
             return super()._fixture_teardown()
         with connection.cursor() as cursor:
-            cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND (sql LIKE '%append only%' OR sql LIKE '%immutable source fields%')")
+            cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND (sql LIKE '%append only%' OR sql LIKE '%immutable source fields%' OR sql LIKE '%immutable custody record%')")
             triggers = cursor.fetchall()
             for name, _ in triggers:
                 cursor.execute(f'DROP TRIGGER "{name}"')
@@ -230,6 +230,20 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('[name=reason]', '브라우저 E2E 등록')
         self.submit('main form')
         expect(self.page.locator('main')).to_contain_text('E2E 검증용 모니터')
+        # generated detail screen (ADR-017): signature-option dialog runs the business command
+        expect(self.page.locator('[data-generated-app=ASSET]')).to_have_count(1)
+        self.page.click('details[data-action=ISSUE] summary')
+        dialog = self.page.locator('details[data-action=ISSUE] form')
+        dialog.locator('[name=person_id]').select_option(index=1)
+        dialog.locator('[name=location]').fill('본사 3층')
+        dialog.locator('[name=reason]').fill('E2E 지급')
+        self.submit('details[data-action=ISSUE] form')
+        expect(self.page.locator('.page-heading .badge')).to_contain_text('사용 중')
+        expect(self.page.locator('main')).to_contain_text('E2E 지급')
+        self.page.fill('form[data-method=PUT] [name=model]', 'E2E-27')
+        self.page.fill('form[data-method=PUT] [name=reason]', 'E2E 모델 입력')
+        self.submit('form[data-method=PUT]')
+        expect(self.page.locator('main')).to_contain_text('E2E-27')
         self.assert_clean()
 
     def test_07_regular_users_are_kept_out_of_console(self):
