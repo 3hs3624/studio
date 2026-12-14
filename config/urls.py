@@ -166,7 +166,7 @@ urlpatterns = [
     path('work/incidents/<uuid:id>',views.detail,{'work':True}),
     path('assets',metadata_views.system_list,{'key':'ASSET'}),path('assets/new',metadata_views.system_new,{'key':'ASSET'}),path('assets/<uuid:id>',metadata_views.system_record,{'key':'ASSET'}),
     path('my-assets',asset_views.mine),
-    path('cis',views.inventory,{'ci':True}),path('cis/<uuid:id>',views.inventory,{'ci':True}),path('admin/access',views.admin_access),
+    path('cis',metadata_views.system_list,{'key':'CI'}),path('cis/<uuid:id>',metadata_views.system_record,{'key':'CI'}),path('admin/access',views.admin_access),
     path('api/v1/me',api.me),path('api/v1/incidents',api.incidents),
     path('api/v1/incidents/<uuid:id>',api.incident),path('api/v1/incidents/<uuid:id>/assign',api.assign),
     path('api/v1/incidents/<uuid:id>/transitions',api.transitions),
@@ -216,5 +216,5 @@ urlpatterns = [
     path('api/v1/inventory/transfer',inventory_api.transfer),path('api/v1/inventory/issue',inventory_api.issue),
     path('procurement/requisitions',purchasing_views.requisitions),path('procurement/requisitions/<uuid:id>',purchasing_views.requisition),
     path('procurement/orders',purchasing_views.orders),path('procurement/orders/<uuid:id>',purchasing_views.order),
-    path('inventory',purchasing_views.inventory),path('inventory/counts',purchasing_views.counts),path('inventory/counts/<uuid:id>',purchasing_views.count),path('procurement/costs',purchasing_views.costs),path('inventory/movements',purchasing_views.movements),path('contracts',purchasing_views.contracts),
+    path('inventory',purchasing_views.inventory),path('inventory/counts',purchasing_views.counts),path('inventory/counts/<uuid:id>',purchasing_views.count),path('procurement/costs',purchasing_views.costs),path('inventory/movements',purchasing_views.movements),path('contracts',metadata_views.system_list,{'key':'CONTRACT'}),path('contracts/new',metadata_views.system_new,{'key':'CONTRACT'}),path('contracts/<uuid:id>',metadata_views.system_record,{'key':'CONTRACT'}),
 ]

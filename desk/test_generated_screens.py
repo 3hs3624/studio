@@ -113,3 +113,99 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.admin, '/api/v1/object-config/ASSET/restriction', dict(code='NO_TEAM', kind='HIDDEN', attribute='owner_team', roles=['SERVICE_MANAGER'],
                                                                                       active=True, expected_version=0, reason='숨김')))
         self.assertNotContains(self.page(self.manager, f'/assets/{self.asset.id}'), 'NET-SECRET')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedCIScreenTests(NoCodeHelpers, Fixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_fixtures()
+        from .models import ConfigurationItem
+        cls.hidden_ci = ConfigurationItem.objects.create(organization=cls.org, ci_no='CI-9', name='가상화 호스트', type='SERVER', status='ACTIVE')
+
+    def test_list_and_detail_follow_the_resource_query(self):
+        from .models import ConfigurationItem
+        from . import services as s
+        for person in Person.objects.filter(organization=self.org):
+            self.client.force_login(person.user)
+            listing = self.client.get('/cis')
+            self.assertEqual(listing.status_code, 200)
+            visible = list(s.resources_query(person, ConfigurationItem).order_by('-created_at', '-id').values_list('id', flat=True)[:25])
+            self.assertEqual([row['id'] for row in listing.context['items']], [str(i) for i in visible], person.user.username)
+            for item in ConfigurationItem.objects.filter(organization=self.org):
+                detail = self.client.get(f'/cis/{item.id}')
+                self.assertEqual(detail.status_code, 200 if item.id in visible else 404, (person.user.username, item.ci_no))
+                if item.id in visible:
+                    self.assertContains(detail, item.ci_no); self.assertContains(detail, 'data-generated-app="CI"')
+        self.client.force_login(self.manager.user)
+        self.assertContains(self.client.get('/cis?q=가상화'), 'CI-9')
+        self.assertNotContains(self.client.get('/cis?q=없는이름'), 'CI-9')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedContractScreenTests(NoCodeHelpers, Fixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        import datetime
+        from .models import Supplier, Contract
+        cls.build_fixtures()
+        RoleGrant.objects.create(organization=cls.org, person=cls.manager, role='PROCUREMENT_MANAGER')
+        RoleGrant.objects.create(organization=cls.org, person=cls.agent, role='ASSET_MANAGER')
+        cls.supplier = Supplier.objects.create(organization=cls.org, code='V1', name='공급사A')
+        today = datetime.date.today()
+        cls.contract = Contract.objects.create(organization=cls.org, code='C-1', name='유지보수', supplier=cls.supplier, starts_on=today,
+                                               ends_on=today + datetime.timedelta(days=200), currency='KRW', amount=1000000, notes='비공개 메모')
+
+    def get(self, person, url, status=200):
+        self.client.force_login(person.user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status, url)
+        return response
+
+    def test_list_columns_follow_the_buyer_rule(self):
+        self.get(self.employee, '/contracts', 403)
+        buyer = self.get(self.manager, '/contracts')
+        self.assertIn('amount', [c['key'] for c in buyer.context['columns']]); self.assertContains(buyer, 'KRW 1000000')
+        asset_manager = self.get(self.agent, '/contracts')
+        self.assertNotIn('amount', [c['key'] for c in asset_manager.context['columns']]); self.assertNotContains(asset_manager, '1000000')
+        self.assertContains(asset_manager, '유효')
+
+    def test_detail_commands_and_renewal(self):
+        buyer = self.get(self.manager, f'/contracts/{self.contract.id}')
+        self.assertContains(buyer, '비공개 메모')
+        self.assertEqual([c['key'] for c in buyer.context['commands']], ['renew'])
+        asset_manager = self.get(self.agent, f'/contracts/{self.contract.id}')
+        self.assertNotContains(asset_manager, '비공개 메모')
+        self.assertEqual([c['key'] for c in asset_manager.context['commands']], ['link'])
+        self.ok(self.post(self.agent, '/api/v1/procurement/asset-contracts', dict(asset_id=str(self.asset.id), contract_id=str(self.contract.id), reason='연결')), 201)
+        self.assertContains(self.get(self.agent, f'/contracts/{self.contract.id}'), self.asset.asset_no)
+        import datetime
+        self.ok(self.post(self.manager, f'/api/v1/procurement/contracts/{self.contract.id}/renew',
+                          dict(code='C-2', ends_on=(datetime.date.today() + datetime.timedelta(days=500)).isoformat(), amount='2000000', reason='갱신')), 201)
+        renewed = self.get(self.manager, f'/contracts/{self.contract.id}')
+        self.assertContains(renewed, '후속 계약'); self.assertEqual(renewed.context['commands'], [])
+        self.assertEqual(renewed.context['heading']['badge'], 'RENEWED')
+
+    def test_create_page(self):
+        page = self.get(self.manager, '/contracts/new')
+        self.assertEqual(page.context['create']['fields'][2]['options'], [dict(value=str(self.supplier.id), label='공급사A')])
+        self.assertEqual([f['title'] for f in page.context['extra_forms']], ['공급업체 등록'])
+        self.get(self.agent, '/contracts/new', 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedContractRelatedVisibilityTests(NoCodeHelpers, __import__('desk.test_procurement', fromlist=['SupplyFixtures']).SupplyFixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_supply()
+
+    def test_related_orders_follow_row_restrictions(self):
+        order = self.draft(self.approve(self.request_purchase()))
+        self.client.force_login(self.buyer.user)
+        orders = lambda: next(s for s in self.client.get(f'/contracts/{self.contract.id}').context['sections'] if s['title'] == '발주')['related']['rows']
+        self.assertEqual([r[0] for r in orders()], [order['number']])
+        self.ok(self.post(self.admin, '/api/v1/object-config/PURCHASE_ORDER/restriction', dict(code='HIDE_PO', kind='ROW', roles=['PROCUREMENT_MANAGER'],
+                                                                                               condition={'field': 'number', 'op': 'eq', 'value': order['number']},
+                                                                                               active=True, expected_version=0, reason='제한')))
+        self.client.force_login(self.buyer.user)
+        self.assertEqual(orders(), [])

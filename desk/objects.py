@@ -97,6 +97,21 @@ def _requisition_query(p):
 def _order_query(p):
     from .procurement import order_query
     return order_query(p)
+def _contract_state(c):
+    from .lifecycle import contract_state
+    return contract_state(c)
+
+
+def _committed(c):
+    from decimal import Decimal
+    from django.db.models import Sum
+    from .models import PurchaseOrder
+    return PurchaseOrder.objects.filter(contract=c, status__in=['ORDERED', 'PART_RECEIVED', 'RECEIVED']).aggregate(total=Sum('total'))['total'] or Decimal(0)
+
+
+def _contract_committed(c): return _decimal(_committed(c))
+
+
 def _contract_query(p):
     from .procurement import master_permission
     try: master_permission(p, 'contracts')
@@ -177,8 +192,10 @@ OBJECTS = {
         base=[('code', '계약 코드', 'text', lambda c: c.code), ('name', '계약명', 'text', lambda c: c.name),
               ('supplier', '공급사', 'text', lambda c: c.supplier.name), ('starts_on', '시작일', 'date', lambda c: _iso(c.starts_on)),
               ('ends_on', '종료일', 'date', lambda c: _iso(c.ends_on)), ('currency', '통화', 'text', lambda c: c.currency),
-              ('amount', '금액', 'decimal', lambda c: _decimal(c.amount)), ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
-        restricted=({'currency', 'amount'}, _buyer_only),  # same rule as procurement.master_data
+              ('amount', '금액', 'decimal', lambda c: _decimal(c.amount)), ('state', '계약 상태', 'text', _contract_state),
+              ('committed', '확정 발주', 'decimal', _contract_committed), ('remaining', '잔여 한도', 'decimal', lambda c: _decimal(c.amount - _committed(c))),
+              ('notes', '계약 메모', 'textarea', lambda c: c.notes), ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
+        restricted=({'currency', 'amount', 'committed', 'remaining', 'notes'}, _buyer_only),  # same rule as procurement.master_data
         people={}),
     'PROBLEM': dict(label='문제', model=Problem, filter={}, get=_problem_get, write=_change_write,
         columns=dict(number='number', title='title', status='status', priority='priority', assignee='assignee_id', created_by='created_by_id', created_at='created_at', updated_at='updated_at'),
