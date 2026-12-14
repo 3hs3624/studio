@@ -148,10 +148,6 @@ document.querySelectorAll('.api-form').forEach(form => {
       Object.assign(payload,{action:'ISSUE',person_id:form.dataset.recipient,location:inputs.get('location'),
         reason:inputs.get('reason'),expected_version:Number(option.dataset.version),
         service_request_id:form.dataset.requestId,expected_request_version:Number(form.dataset.requestVersion)});
-    } else if (kind === 'supplier') {
-      Object.assign(payload,{code:inputs.get('code'),name:inputs.get('name'),contact:inputs.get('contact')});
-    } else if (kind === 'contract') {
-      for(const key of ['code','name','supplier_id','starts_on','ends_on','currency','amount','notes'])payload[key]=inputs.get(key);
     } else if (kind === 'stockroom') {
       Object.assign(payload,{code:inputs.get('code'),name:inputs.get('name'),location:inputs.get('location')});
     } else if (kind === 'stock-item') {
@@ -193,8 +189,6 @@ document.querySelectorAll('.api-form').forEach(form => {
           payload.service_request_id=request.value;payload.expected_request_version=Number(request.dataset.version);
         }
       }
-    } else if (kind === 'asset-contract') {
-      Object.assign(payload,{asset_id:inputs.get('asset_id'),contract_id:inputs.get('contract_id'),reason:inputs.get('reason')});
     }
     if ((kind === 'attach' || kind === 'create') && inputs.get('resource')) {
       const [resource_type, resource_id] = inputs.get('resource').split(':');

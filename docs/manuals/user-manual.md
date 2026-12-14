@@ -481,6 +481,8 @@ UI-CATALOG-E004 · 다음 페이지 → — a; 링크 이동: ?q=선택 항목&c
 
 경로: /contracts
 
+2026-12-14부터 계약 목록·상세·등록(/contracts, /contracts/<id>, /contracts/new)과 CI 목록·상세(/cis)는 애플리케이션 디자이너 생성 화면입니다([ADR-017](../adr/017-generated-system-screens.md)). 공급업체 등록은 계약 등록 화면, 계약 갱신과 자산 연결은 계약 상세 오른쪽 동작 대화상자에 있습니다. 아래 요소 목록은 전환 전 화면 기준입니다.
+
 UI-CONTRACTS-E001 · 입력 항목 — div
 
 UI-CONTRACTS-E002 · 공급업체 코드 — text; 필수(조건부 여부는 화면 표시 따름); 최대 문자 80

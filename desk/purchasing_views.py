@@ -76,18 +76,6 @@ def movements(request):
         c.update(s.page(actor,qs,request.GET.dict(),p.movement_data,'stock_movements'))
     return render_page(request,'stock-movements.html',build)
 
-@login_required
-def contracts(request):
-    def build(c,actor):
-        if not c['can_contract_read']: s.fail('FORBIDDEN','계약 조회 권한이 필요합니다.',403)
-        qs=Contract.objects.filter(organization=c['org']).select_related('supplier')
-        c.update(s.page(actor,qs,request.GET.dict(),lambda r:p.master_data(r,actor),'buy_master:contracts'))
-        c['suppliers']=Supplier.objects.filter(organization=c['org'])
-        if c['is_asset_manager']: c['assets']=Asset.objects.filter(organization=c['org']).order_by('asset_no')
-        c['contracts_all']=qs
-    return render_page(request,'contracts.html',build)
-
-
 # --- roadmap phase E (ADR-009) ---
 @login_required
 def counts(request):

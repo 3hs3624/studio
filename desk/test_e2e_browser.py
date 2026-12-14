@@ -395,6 +395,17 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('buyer')
         self.page.goto(self.url('/contracts'))
         expect(self.page.locator('main')).to_contain_text('만료 임박')
+        with self.page.expect_navigation():  # generated contract detail (ADR-017): renewal dialog
+            self.page.click('a.ticket-title:has-text("데모 유지보수 계약")')
+        from datetime import timedelta
+        from django.utils import timezone
+        renew = self.page.locator('[data-command=renew] form')
+        renew.locator('[name=code]').fill('E2E-RENEW-1')
+        renew.locator('[name=ends_on]').fill((timezone.localdate() + timedelta(days=400)).isoformat())
+        renew.locator('[name=amount]').fill('1000000')
+        renew.locator('[name=reason]').fill('E2E 갱신')
+        self.submit('[data-command=renew] form')
+        expect(self.page.locator('main')).to_contain_text('E2E-RENEW-1')
         self.page.goto(self.url('/procurement/costs'))
         expect(self.page.locator('main')).to_contain_text('데모 유지보수 계약')
         self.assert_clean()

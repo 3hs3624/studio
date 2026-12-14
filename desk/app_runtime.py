@@ -139,7 +139,102 @@ def _asset():
     )
 
 
-SCREENS = {'ASSET': _asset}
+def _ci():
+    from .models import ConfigurationItem
+
+    def query(p): return s.resources_query(p, ConfigurationItem)
+
+    def get(p, ident):
+        item = query(p).filter(id=ident).first()
+        if not item: s.fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
+        return item
+    return dict(
+        object='CI', base='/cis', eyebrow='ASSET & CONFIGURATION', title='구성항목 · CI', description='조회 권한이 있는 항목을 확인할 수 있습니다.',
+        list_title='등록 목록', empty='표시할 항목이 없습니다.', page_scope='ConfigurationItem',
+        query=query, serialize=lambda o, p: s.resource_data(o, p), get=get,
+        search=lambda q: Q(name__icontains=q), search_label='이름 검색',
+        list_columns=['ci_no', 'name', 'type', 'status'],
+        heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle_empty='조회 전용'),
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status'])],
+        tabs=lambda: {},
+    )
+
+
+def _contract():
+    from . import procurement
+    from .models import Contract, Supplier, Asset, AssetContractLink, PurchaseOrder, ContractRenewal
+    from .objects import _contract_query, _contract_get
+    from .templatetags.desk_tags import contract_label
+
+    def readable(p):
+        procurement.master_permission(p, 'contracts')
+        return _contract_query(p).select_related('supplier')
+
+    def tabs():
+        def linked_assets(p, obj, params):
+            from . import assets
+            if not assets.full_reader(p) and not procurement.buyer(p): return None
+            rows = AssetContractLink.objects.filter(contract=obj).select_related('asset').order_by('asset__asset_no')
+            return dict(kind='table', columns=['자산번호', '자산 이름', '상태'], empty='연결된 자산이 없습니다.',
+                        rows=[[l.asset.asset_no, l.asset.name, status_labels(p.organization, 'ASSET').get(l.asset.status, l.asset.status)] for l in rows])
+
+        def orders(p, obj, params):
+            if not procurement.buyer(p): return None
+            rows = PurchaseOrder.objects.filter(contract=obj).order_by('-created_at')[:50]
+            return dict(kind='table', columns=['발주번호', '상태', '금액'], empty='이 계약으로 낸 발주가 없습니다.',
+                        rows=[[o.number, status_labels(p.organization, 'PURCHASE_ORDER').get(o.status, o.status), f'{o.currency} {o.total}'] for o in rows])
+
+        def renewals(p, obj, params):
+            pairs = []
+            before = ContractRenewal.objects.filter(contract=obj).select_related('previous').first()
+            after = ContractRenewal.objects.filter(previous=obj).select_related('contract').first()
+            if before: pairs.append(('이전 계약', f'{before.previous.code} · {before.previous.name}'))
+            if after: pairs.append(('후속 계약', f'{after.contract.code} · {after.contract.name}'))
+            return dict(kind='pairs', pairs=pairs) if pairs else None
+        return {'assets': ('연결 자산', linked_assets), 'orders': ('발주', orders), 'renewals': ('갱신 이력', renewals)}
+
+    def asset_choices(p, obj):
+        return {'assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}') for a in Asset.objects.filter(organization=p.organization).order_by('asset_no')]}
+
+    def suppliers(p):
+        return {'suppliers': [dict(value=str(v.id), label=v.name) for v in Supplier.objects.filter(organization=p.organization).order_by('name')]}
+    currencies = [dict(value=c, label=c) for c in ('KRW', 'USD', 'EUR')]
+    return dict(
+        object='CONTRACT', base='/contracts', eyebrow='SUPPLIERS & CONTRACTS', title='공급업체 · 계약',
+        description='구매 계약의 유효기간과 발주 한도를 관리하고 자산과 연결합니다.',
+        list_title='계약 목록', empty='등록된 계약이 없습니다.', page_scope='buy_master:contracts',
+        query=readable, serialize=lambda o, p: procurement.master_data(o, p), get=_contract_get,
+        search=lambda q: Q(name__icontains=q) | Q(code__icontains=q), search_label='계약 코드 · 이름',
+        list_columns=['name', 'supplier', 'starts_on', 'ends_on', 'state', 'amount', 'committed', 'remaining'], link_sub='code',
+        value_labels={'state': lambda v, d: contract_label(v), 'amount': lambda v, d: f"{d.get('currency', '')} {v}".strip(),
+                      'committed': lambda v, d: f"{d.get('currency', '')} {v}".strip(), 'remaining': lambda v, d: f"{d.get('currency', '')} {v}".strip()},
+        heading=dict(eyebrow='code', title='name', subtitle='supplier', badge='state'),
+        sections=[dict(title='계약 정보', attributes=['code', 'supplier', 'starts_on', 'ends_on', 'state', 'currency', 'amount', 'committed', 'remaining', 'notes']),
+                  dict(title='갱신 이력', related='renewals'), dict(title='연결 자산', related='assets'), dict(title='발주', related='orders')],
+        tabs=tabs,
+        commands=[
+            dict(key='renew', label='계약 갱신', url='/api/v1/procurement/contracts/{id}/renew', when=lambda p, d: procurement.buyer(p) and d.get('state') != 'RENEWED',
+                 note='계약 기록은 바꾸지 않고 후속 계약을 새로 만들어 연결합니다. 연결된 자산(폐기 제외)은 후속 계약으로 이어집니다.',
+                 fields=[dict(key='code', label='새 계약 코드', type='text', required=True), dict(key='ends_on', label='새 종료일', type='date', required=True),
+                         dict(key='amount', label='금액 한도', type='text', required=True), dict(key='reason', label='사유', type='textarea', required=True)]),
+            dict(key='link', label='자산 연결', url='/api/v1/procurement/asset-contracts', when=lambda p, d: 'ASSET_MANAGER' in s.roles(p),
+                 hidden={'contract_id': '{id}'}, choices=asset_choices,
+                 fields=[dict(key='asset_id', label='자산', type='select', choices='assets', required=True), dict(key='reason', label='연결 사유', type='textarea', required=True)]),
+        ],
+        create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
+                    link='+ 계약 등록', description='공급업체를 먼저 등록한 뒤 계약을 등록합니다.', choices=suppliers,
+                    fields=[dict(key='code', label='계약 코드', type='text', required=True), dict(key='name', label='계약 이름', type='text', required=True),
+                            dict(key='supplier_id', label='계약 공급업체', type='select', choices='suppliers', required=True),
+                            dict(key='starts_on', label='시작일', type='date', required=True), dict(key='ends_on', label='종료일', type='date', required=True),
+                            dict(key='currency', label='계약 통화', type='select', options=currencies, required=True),
+                            dict(key='amount', label='계약 금액 한도', type='number', required=True), dict(key='notes', label='계약 메모', type='textarea')],
+                    extra=[dict(allowed=procurement.buyer, title='공급업체 등록', url='/api/v1/procurement/suppliers', button='공급업체 등록',
+                                fields=[dict(key='code', label='공급업체 코드', type='text', required=True), dict(key='name', label='공급업체 이름', type='text', required=True),
+                                        dict(key='contact', label='업무 연락처', type='text')])]),
+    )
+
+
+SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract}
 
 
 def screen(key):
@@ -197,12 +292,21 @@ def values(person, key, obj, sc):
     return data, shown
 
 
-def cell(data, ext, key, kinds, status, empty=None):
-    if key in data: return display(data[key], 'status' if key == 'status' else kinds.get(key, 'text'), status) or (empty or {}).get(key)
+def cell(data, ext, key, kinds, status, empty=None, value_labels=None):
+    if key in data:
+        if value_labels and key in value_labels and data[key] not in (None, ''): return value_labels[key](data[key], data)
+        return display(data[key], 'status' if key == 'status' else kinds.get(key, 'text'), status) or (empty or {}).get(key)
     return display(ext.get(key), kinds.get(key, 'text'))
 
 
 # ---- pages ----
+
+def _withheld(person, key):
+    """Base attributes the business rules keep from this reader (columns are dropped, not shown empty)."""
+    from .objects import spec
+    restricted = spec(key).get('restricted')
+    return restricted[0] if restricted and not restricted[1](person) else set()
+
 
 def list_page(person, key, params):
     sc = screen(key)
@@ -219,13 +323,14 @@ def list_page(person, key, params):
     meta = {f['key']: f for f in fields(person.organization, key)}
     names = labels(person, key)
     status = status_labels(person.organization, key)
-    cols = [k for k in columns_of(app, sc) if k in meta]
+    cols = [k for k in columns_of(app, sc) if k in meta and k not in _withheld(person, key)]
     kinds = {k: meta[k]['type'] for k in meta}
+    badge = sc['heading'].get('badge')
 
     def row(obj):
         data, ext = values(person, key, obj, sc)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=data.get(sc.get('link_sub')) if sc.get('link_sub') else None,
-                    status=data.get('status'), cells=[dict(key=k, value=cell(data, ext, k, kinds, status)) for k in cols])
+                    status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=cell(data, ext, k, kinds, status, None, sc.get('value_labels'))) for k in cols])
     result = s.page(person, qs, params, row, sc['page_scope'])
     filters = [dict(value=v, label=status.get(v, v)) for v in flt['values']] if flt else []
     return dict(sc=sc, app=app, columns=[dict(key=k, label=names.get(k, k)) for k in cols], items=result['items'],
@@ -268,12 +373,12 @@ def detail_page(person, key, ident, params):
             if content: sections.append(dict(title=section.get('title') or title, related=content))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
-            pairs = [(names.get(k, k), cell(data, ext, k, kinds, status, sc.get('empty_values')) or '—') for k in section['attributes'] if k in data or k in ext]
+            pairs = [(names.get(k, k), cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')) or '—') for k in section['attributes'] if k in data or k in ext]
             if pairs: sections.append(dict(title=section['title'], pairs=pairs))
     actions = []
     spec = sc.get('actions')
+    choices = None
     if spec:
-        choices = None
         from .statemachine import TRANSITIONS
         from .templatetags.desk_tags import asset_label
         for action in data.get(spec['allowed']) or []:
@@ -286,6 +391,13 @@ def detail_page(person, key, ident, params):
                 rendered.append(item)
             label = (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             actions.append(dict(action=action, label=label, inputs=rendered))
+    commands = []
+    for command in sc.get('commands', []):
+        if not command['when'](person, data): continue
+        options = command['choices'](person, obj) if command.get('choices') else {}
+        fields = [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields']]
+        commands.append(dict(command, url=command['url'].format(id=obj.id), inputs=fields,
+                             hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()]))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -294,10 +406,11 @@ def detail_page(person, key, ident, params):
     from .objects import panel
     notice = (sc.get('notices') or {}).get(data.get('status'))
     return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
-                heading=dict(eyebrow=display(data.get(head['eyebrow'])), title=display(data.get(head['title'])),
-                             subtitle=display(data.get(head['subtitle'])) or head.get('subtitle_empty'),
-                             badge=data.get(head['badge']), badge_label=status.get(data.get(head['badge']), data.get(head['badge']))),
-                notice=notice, sections=sections, actions=actions,
+                heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
+                             subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
+                             badge=data.get(head.get('badge')),
+                             badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None),
+                notice=notice, sections=sections, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 object_panel=panel(person, key, obj))
 
@@ -307,4 +420,8 @@ def create_page(person, key):
     app = app_for(person, key)
     create = sc.get('create')
     if not create or not create['allowed'](person): s.fail('FORBIDDEN', '등록 권한이 없습니다.', 403)
-    return dict(sc=sc, app=app, create=dict(create, fields=_form_fields(create['fields'], None)))
+    choices = create['choices'](person) if create.get('choices') else {}
+    def fill(fields):
+        return [dict(f, options=choices[f['choices']]) if f.get('choices') else f for f in _form_fields(fields, None)]
+    return dict(sc=sc, app=app, create=dict(create, fields=fill(create['fields'])),
+                extra_forms=[dict(f, fields=fill(f['fields'])) for f in create.get('extra', []) if f['allowed'](person)])

@@ -151,27 +151,6 @@ def detail(request,id,work=False):
         return HttpResponse(exc.message,status=exc.status)
 
 @login_required
-def inventory(request,ci=False,id=None):
-    c=context(request)
-    model=ConfigurationItem if ci else Asset
-    qs=s.resources_query(c['actor'],model)
-    if id:
-        item=qs.filter(id=id).first()
-        if not item:
-            return HttpResponse('대상을 찾을 수 없습니다.',status=404)
-        c.update(item=s.resource_data(item,c['actor']),ci=ci)
-        if ci:
-            from .objects import panel
-            c['object_panel']=panel(c['actor'],'CI',item)
-        return render(request,'desk/resource-detail.html',c)
-    q=request.GET.get('q','')[:200]
-    if q:
-        qs=qs.filter(name__icontains=q)
-    c.update(s.page(c['actor'],qs,request.GET.dict(),lambda obj:s.resource_data(obj,c['actor']),model.__name__))
-    c.update(ci=ci,q=q)
-    return render(request,'desk/resources.html',c)
-
-@login_required
 def admin_access(request):
     try:
         c=context(request)
