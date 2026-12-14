@@ -1914,3 +1914,129 @@ class HRSyncRun(Base):
     counts = models.JSONField(default=dict)
     errors = models.JSONField(default=list)
     warnings = models.JSONField(default=list)
+
+
+# ---- Metadata catalog (ADR-011): single source of object, attribute, relationship, domain and property definitions ----
+
+META_KINDS = ['SYSTEM', 'CUSTOM']
+META_STORAGE = ['NATIVE', 'ENTITY']
+META_PERSISTENCE = ['NATIVE', 'EXTENSION', 'ENTITY']
+META_DOMAIN_TYPES = ['ALN', 'NUMERIC', 'SYNONYM', 'TABLE']
+
+
+class MetaObject(Base):
+    """Database Configuration object. SYSTEM rows are registered from code by metadata.sync; CUSTOM rows mirror entities."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    key = models.CharField(max_length=60)
+    label = models.CharField(max_length=200)
+    label_override = models.CharField(max_length=200, blank=True, default='')
+    description = models.CharField(max_length=500, blank=True, default='')
+    kind = models.CharField(max_length=10)
+    package = models.CharField(max_length=20)
+    storage = models.CharField(max_length=10)
+    source = models.CharField(max_length=100)
+    natural_key = models.CharField(max_length=40, blank=True, default='')
+    status_attribute = models.CharField(max_length=40, blank=True, default='')
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'key'], name='meta_object_key'),
+                       models.CheckConstraint(condition=Q(kind__in=META_KINDS), name='meta_object_kind'),
+                       models.CheckConstraint(condition=Q(storage__in=META_STORAGE), name='meta_object_storage')]
+        ordering = ['kind', 'package', 'key']
+
+
+class MetaDomain(Base):
+    """Domain: ALN values (backed by a common code group), SYNONYM status values with fixed internal values, ..."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=60)
+    name = models.CharField(max_length=200)
+    type = models.CharField(max_length=10)
+    code_group = models.ForeignKey(CommonCodeGroup, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    system = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='meta_domain_code'),
+                       models.CheckConstraint(condition=Q(type__in=META_DOMAIN_TYPES), name='meta_domain_type'),
+                       models.CheckConstraint(condition=Q(type='ALN', code_group__isnull=False) | ~Q(type='ALN'), name='meta_domain_aln_group')]
+        ordering = ['code']
+
+
+class MetaDomainValue(Base):
+    """A domain value. For SYNONYM domains internal_value is the value business rules understand."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    domain = models.ForeignKey(MetaDomain, on_delete=models.PROTECT, related_name='values')
+    value = models.CharField(max_length=40)
+    internal_value = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    position = models.PositiveIntegerField(default=0)
+    is_default = models.BooleanField(default=False)
+    system = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['domain', 'value'], name='meta_domain_value')]
+        ordering = ['position', 'value']
+
+
+class MetaAttribute(Base):
+    """Attribute of a catalog object: NATIVE column, no-code EXTENSION attribute or ENTITY field."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='attributes')
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=200)
+    label_override = models.CharField(max_length=200, blank=True, default='')
+    description = models.CharField(max_length=500, blank=True, default='')
+    type = models.CharField(max_length=20)
+    persistence = models.CharField(max_length=10)
+    column = models.CharField(max_length=120, blank=True, default='')
+    required = models.BooleanField(default=False)
+    domain = models.ForeignKey(MetaDomain, null=True, blank=True, on_delete=models.PROTECT, related_name='attributes')
+    position = models.PositiveIntegerField(default=0)
+    system = models.BooleanField(default=False)
+    searchable = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object', 'key'], name='meta_attribute_key'),
+                       models.CheckConstraint(condition=Q(persistence__in=META_PERSISTENCE), name='meta_attribute_persistence')]
+        ordering = ['position', 'key']
+
+
+class MetaRelationship(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='relationships')
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=200)
+    target = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='+')
+    many = models.BooleanField(default=False)
+    source = models.CharField(max_length=10)
+    source_name = models.CharField(max_length=40, blank=True, default='')
+    system = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object', 'key'], name='meta_relationship_key'),
+                       models.CheckConstraint(condition=Q(source__in=['BUILTIN', 'ATTRIBUTE']), name='meta_relationship_source')]
+        ordering = ['key']
+
+
+class MetaCatalogState(Base):
+    """Fingerprint of the definitions the catalog was last synchronised from (code + configuration rows)."""
+    organization = models.OneToOneField(Organization, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64)
+    synced_at = models.DateTimeField()
+
+
+class SystemProperty(Base):
+    """Organization value of a registered system property (definitions and defaults live in metadata.PROPERTIES)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    key = models.CharField(max_length=80)
+    value = models.CharField(max_length=500)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'key'], name='system_property_key')]

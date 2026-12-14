@@ -24,7 +24,7 @@ from . import services as s
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
 
-MAX_APPROVERS = 5
+MAX_APPROVERS = 5  # default of system property change.max_approvers
 MAX_LINKS = 50
 OPEN_CHANGE = ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']
 APPROVED_CHANGE = ['SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED']
@@ -514,8 +514,10 @@ def assign_change(p, data, request_id, target):
 
 
 def _approvers(p, c, raw):
-    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_APPROVERS or len(set(map(str, raw))) != len(raw):
-        s.fail('INVALID_APPROVERS', f'승인자를 1~{MAX_APPROVERS}명 지정하십시오.')
+    from .metadata import prop
+    limit = prop(p.organization, 'change.max_approvers')
+    if not isinstance(raw, list) or not 1 <= len(raw) <= limit or len(set(map(str, raw))) != len(raw):
+        s.fail('INVALID_APPROVERS', f'승인자를 1~{limit}명 지정하십시오.')
     people = [_person(p, value, '승인자') for value in raw]
     for person in people:
         if person.id == c.requested_by_id: s.fail('INVALID_APPROVERS', '요청자는 본인 변경을 승인할 수 없습니다.')

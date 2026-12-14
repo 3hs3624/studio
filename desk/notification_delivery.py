@@ -23,7 +23,7 @@ from .models import Notification, NotificationChannel, NotificationDelivery, NOT
 from .integrations.transport import request as http_request, seal, unseal, address, TransportError
 from . import services as s
 
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = 5  # default of system property notification.max_attempts
 EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY']
 KAKAOWORK_URL = 'https://api.kakaowork.com/v1/messages.send_by_email'
 
@@ -195,6 +195,8 @@ def process_one(delivery_id):
         if not delivery or delivery.status != 'PENDING' or (delivery.next_attempt_at and delivery.next_attempt_at > now):
             return None
         delivery.attempts += 1
+        from .metadata import prop
+        max_attempts = prop(delivery.organization, 'notification.max_attempts')
         try:
             deliver(delivery)
             delivery.status = 'SENT'; delivery.sent_at = now; delivery.last_error = ''; delivery.next_attempt_at = None
@@ -202,13 +204,13 @@ def process_one(delivery_id):
             delivery.last_error = exc.code[:80]
             if exc.code in ('NO_EMAIL', 'CHANNEL_INACTIVE', 'RECIPIENT_INACTIVE', 'NOT_VISIBLE'):
                 delivery.status = 'SKIPPED'
-            elif exc.retryable and delivery.attempts < MAX_ATTEMPTS:
+            elif exc.retryable and delivery.attempts < max_attempts:
                 delivery.next_attempt_at = now + timedelta(minutes=min(2 ** delivery.attempts, 60))
             else:
                 delivery.status = 'FAILED'; delivery.next_attempt_at = None
         except Exception as exc:  # unexpected adapter bug: keep the class name, retry with backoff
             delivery.last_error = type(exc).__name__[:80]
-            if delivery.attempts < MAX_ATTEMPTS:
+            if delivery.attempts < max_attempts:
                 delivery.next_attempt_at = now + timedelta(minutes=min(2 ** delivery.attempts, 60))
             else:
                 delivery.status = 'FAILED'

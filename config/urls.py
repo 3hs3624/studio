@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -41,6 +41,16 @@ urlpatterns = [
     path('console/objects',views.object_configuration),
     path('console/objects/<str:key>',views.object_configuration),
     path('api/v1/object-config/<str:key>',api.object_config),
+    path('api/v1/metadata/objects',api.metadata_objects),
+    path('api/v1/metadata/objects/<str:key>',api.metadata_object),
+    path('api/v1/metadata/objects/<str:key>/attributes/<str:attr>',api.metadata_attribute),
+    path('api/v1/metadata/domains',api.metadata_domains),
+    path('api/v1/metadata/domains/<str:code>',api.metadata_domain),
+    path('api/v1/system-properties',api.system_properties),
+    path('api/v1/system-properties/<str:key>',api.system_property),
+    path('console/domains',metadata_views.domains),
+    path('console/domains/<str:code>',metadata_views.domains),
+    path('console/properties',metadata_views.system_properties),
     path('api/v1/object-config/<str:key>/<str:action>',api.object_config_command),
     path('api/v1/objects/<str:key>/<uuid:id>/values',api.object_values),
     path('api/v1/objects/<str:key>/<uuid:id>/workflow',api.object_start),

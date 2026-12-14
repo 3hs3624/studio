@@ -655,3 +655,45 @@ def automation_command(request,kind,code=None):
 @endpoint(['POST'])
 def delegation_command(request,id=None):
     return command(request,'dlg_end' if id else 'dlg_save',str(id) if id else None)
+
+
+# ---- metadata catalog (Database Configuration, Domains, System Properties; ADR-011) ----
+
+def _config_reader(request):
+    from .permissions import require
+    require(request.actor, 'config.manage')
+    return request.actor.organization
+
+@endpoint(['GET'])
+def metadata_objects(request):
+    from . import metadata
+    return {'objects': metadata.object_rows(_config_reader(request))}
+
+@endpoint(['GET','POST'])
+def metadata_object(request,key):
+    from . import metadata
+    if request.method=='POST':return command(request,'meta_object',key)
+    return metadata.object_data(_config_reader(request),key)
+
+@endpoint(['POST'])
+def metadata_attribute(request,key,attr):
+    return command(request,'meta_attribute',key+':'+attr)
+
+@endpoint(['GET'])
+def metadata_domains(request):
+    from . import metadata
+    return {'domains': [dict(metadata.domain_data(d, False), used=d.used) for d in metadata.domains(_config_reader(request))]}
+
+@endpoint(['GET'])
+def metadata_domain(request,code):
+    from . import metadata
+    return metadata.domain_data(metadata.get_domain(_config_reader(request),code))
+
+@endpoint(['GET'])
+def system_properties(request):
+    from . import metadata
+    return {'properties': metadata.properties(_config_reader(request)), 'deployment': metadata.deployment_settings()}
+
+@endpoint(['POST'])
+def system_property(request,key):
+    return command(request,'meta_property',key)

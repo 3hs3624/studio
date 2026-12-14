@@ -296,8 +296,10 @@ def process(escalation, now=None, actor=None):
     if cursor.get('created_at') and cursor.get('id'):
         moment = _moment(cursor['created_at'])
         if moment: rows = rows.filter(Q(created_at__gt=moment) | Q(created_at=moment, id__gt=cursor['id']))
-    batch = list(rows[:MAX_OBJECTS_PER_RUN])
-    more = len(batch) == MAX_OBJECTS_PER_RUN
+    from .metadata import prop
+    limit = min(MAX_OBJECTS_PER_RUN, prop(escalation.organization, 'escalation.batch_size'))
+    batch = list(rows[:limit])
+    more = len(batch) == limit
     for obj in batch:
         data = values(escalation.organization, key, obj, relations=True)
         if definition.get('condition') and not evaluate(definition['condition'], data, object_fields): continue

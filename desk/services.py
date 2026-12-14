@@ -235,6 +235,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('cond_'):
         from .conditions import authorize
         authorize(p,operation,target);return
+    if operation.startswith('meta_'):
+        from .metadata import authorize
+        authorize(p,operation,target);return
     if operation.startswith('auto_'):
         from .automation import authorize
         authorize(p,operation,target);return
@@ -409,6 +412,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('cond_'):
         from .conditions import mutate as condition_mutate
         return condition_mutate(p,op,data,request_id,target)
+    if op.startswith('meta_'):
+        from .metadata import mutate as metadata_mutate
+        return metadata_mutate(p,op,data,request_id,target)
     if op.startswith('auto_'):
         from .automation import mutate as automation_mutate
         return automation_mutate(p,op,data,request_id,target)

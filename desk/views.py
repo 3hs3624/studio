@@ -566,10 +566,17 @@ def object_configuration(request,key=None):
         org=actor.organization
         screens={row.object_key:row for row in ObjectScreen.objects.filter(organization=org).select_related('version__definition')}
         bindings={row.object_key:row for row in ObjectProcessBinding.objects.filter(organization=org).select_related('version__definition')}
-        rows=[dict(item,attributes=ObjectAttribute.objects.filter(organization=org,object_key=item['key'],active=True).count(),screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in objects.catalogue()]
+        from . import metadata
+        rows=[dict(item,screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in metadata.object_rows(org)]
         c.update(object_rows=rows,selected_key=key)
         if key:
+            catalog=metadata.get_object(org,key,False)
+            if catalog.kind=='CUSTOM':
+                from django.shortcuts import redirect
+                return redirect('/console/entities/'+catalog.source)
             spec=objects.spec(key)
+            c.update(catalog=catalog,catalog_label=metadata.label(catalog),
+                     catalog_attributes=[metadata.attribute_data(a) for a in catalog.attributes.select_related('domain')])
             published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
             edit=request.GET.get('attribute','')
             c.update(object_label=spec['label'],base_fields=objects.base_fields(key),

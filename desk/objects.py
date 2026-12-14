@@ -240,6 +240,9 @@ def fields(organization, key, relations=False):
     """Base attributes (read-only) followed by active extension attributes, in data-type catalogue form.
     relations=True adds relationship fields (`rel.attr`, `rel.count`) for conditions, lists and templates."""
     result = base_fields(key) + [attribute_field(a) for a in attributes(organization, key)]
+    from .metadata import label_overrides
+    overrides = label_overrides(organization, key)
+    if overrides: result = [dict(f, label=overrides[f['key']]) if f['key'] in overrides else f for f in result]
     if relations:
         from .object_lists import relation_fields
         result += relation_fields(organization, key)

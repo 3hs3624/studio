@@ -14,6 +14,10 @@
 
 PLT-03·PLT-04·ITSM-07의 노코드 부분(확장 속성·도메인·조건부 필드, 모든 고정 객체의 워크플로우, 범용 에스컬레이션·템플릿·액션)과 4단계(서명 옵션, 조건식 데이터 제한, 업무 명령 경유 상태 변경 액션, 목록·대화상자 디자이너, 객체 관계, CSV·API 인바운드, 확장 속성 검색 색인)를 구현했습니다. 로드맵 C단계(2026-12-13, [ADR-007](adr/007-condition-query-and-inbound-create.md))에서 목록 조건식의 DB 질의 변환, 기존 목록·API의 ROW 제한 적용, 인바운드 객체 생성(장애·자산·문제·변경)을 더했습니다. 기존 상세 화면의 HIDDEN 기본 속성 등 남은 한계는 [명세 4절](no-code-platform.md)과 [ADR-005](adr/005-no-code-controls-and-inbound.md)를 봅니다. Automation Script(임의 코드 실행)는 보안 원칙상 제외합니다.
 
+## 메타데이터 엔진 반영 현황 (2026-12-14)
+
+엔진 P0에서 Database Configuration(객체·속성·관계 카탈로그, 시스템/사용자 객체 구분), Domains(동의어 상태 도메인, 공통코드 기반 ALN 도메인), System Properties(조직 속성 5종 + 배포 설정 읽기 전용)를 구현했습니다. Maximo의 구성 적용(실제 DDL), 상태 전이 설정, 화면 자동 생성, 패키지 이관은 P1~P5 예정입니다([계획](metadata-engine-plan.md), [ADR-011](adr/011-metadata-catalog-engine.md)).
+
 ## 플랫폼 — 1단계
 
 | ID | 후보 기능 | 주요 사용자 | 제공 방식 | 인수 기준 | 선행 조건 |
