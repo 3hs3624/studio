@@ -646,8 +646,11 @@ def _change():
     def tabs():
         def risk(p, obj, params):
             d = obj._screen_data
-            pairs = [('위험도', f"{change_label(d['risk'])} (영향도 {d['impact']} × 발생 가능성 {d['likelihood']}, 대상 CI {len(d['cis'])}개, CMDB 의존 포함 영향 CI {d['affected_cis']}개)"),
-                     ('작업 예정', f"{local_time(d['planned_start'])} ~ {local_time(d['planned_end'])}")]
+            pairs = []
+            if all(k in d for k in ('risk', 'impact', 'likelihood')):
+                pairs.append(('위험도', f"{change_label(d['risk'])} (영향도 {d['impact']} × 발생 가능성 {d['likelihood']}, 대상 CI {len(d['cis'])}개, CMDB 의존 포함 영향 CI {d['affected_cis']}개)"))
+            if 'planned_start' in d and 'planned_end' in d:
+                pairs.append(('작업 예정', f"{local_time(d['planned_start'])} ~ {local_time(d['planned_end'])}"))
             if d.get('actual_start'): pairs.append(('실제 작업', f"{local_time(d['actual_start'])} ~ {local_time(d['actual_end'])}"))
             if d.get('outcome'):
                 pairs.append(('결과', ' · '.join(x for x in [change_label(d['outcome']), '복구 수행' if d.get('backout_performed') else '', d.get('outcome_notes') or ''] if x)))
@@ -655,7 +658,7 @@ def _change():
             if d.get('conflict_override'): pairs.append(('일정 충돌 승인', d['conflict_override']))
             if d.get('freezes'): pairs.append(('동결 기간과 겹침', ', '.join(f"{f['name']} ({local_time(f['starts_at'])} ~ {local_time(f['ends_at'])})" for f in d['freezes'])))
             if d.get('conflicts'): pairs.append(('같은 구성항목 일정 충돌', ', '.join(f"{x['number']} ({change_label(x['status'])})" for x in d['conflicts'])))
-            return dict(kind='pairs', pairs=pairs)
+            return dict(kind='pairs', pairs=pairs) if pairs else None
 
         def plan(p, obj, params):
             d = obj._screen_data
@@ -1082,7 +1085,7 @@ def _field_value(field, data):
 def _form_fields(fields, data):
     out = []
     for f in fields:
-        item = dict(f, value=_field_value(f, data) if data is not None else None)
+        item = dict(f, value=_field_value(f, data) if data is not None else f.get('value'))
         if f.get('readonly_when') and data is not None: item['readonly'] = data.get(f['readonly_when'][0]) == f['readonly_when'][1]
         out.append(item)
     return out
@@ -1124,7 +1127,8 @@ def detail_page(person, key, ident, params, mode=None):
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]
-            content = provider(person, obj, params)
+            try: content = provider(person, obj, params)
+            except KeyError: content = None  # the section needs an attribute that is hidden from this reader
             if content: sections.append(dict(title=section.get('title') or title, related=content))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all

@@ -411,7 +411,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
 from .test_change_control import ChangeControlTests as _CC, iso  # noqa: E402
 
 
-class GeneratedChangeScreenTests(Fixtures, TestCase):
+class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
     """Change screens come from the CHANGE spec (ADR-017); API helpers are borrowed from the change control tests."""
     setUpTestData = classmethod(_CC.setUpTestData.__func__)
     call, new_change, act = _CC.call, _CC.new_change, _CC.act
@@ -484,3 +484,18 @@ class GeneratedChangeScreenTests(Fixtures, TestCase):
         self.client.force_login(self.employee.user)
         self.assertEqual(self.client.get(f"/work/releases/{r['id']}").status_code, 403)
         self.assertEqual(self.client.get('/work/problems/new').status_code, 403)
+
+    def test_hidden_risk_does_not_break_the_detail_and_create_defaults_are_kept(self):
+        c = self.new_change()
+        self.ok(self.post(self.admin, '/api/v1/object-config/CHANGE/restriction', dict(code='NO_RISK', kind='HIDDEN', attribute='risk', roles=['CHANGE_MANAGER'],
+                                                                                   active=True, expected_version=0, reason='숨김')))
+        self.client.force_login(self.cab.user)
+        page = self.client.get(f"/work/changes/{c['id']}")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, '작업 예정')
+        self.assertNotContains(page, '× 발생 가능성')
+        self.client.force_login(self.agent.user)
+        problem = {f['key']: f for f in self.client.get('/work/problems/new').context['create']['fields']}
+        self.assertEqual(problem['priority']['value'], '3')
+        change = self.client.get('/work/changes/new')
+        self.assertContains(change, '<option value="2" selected')
