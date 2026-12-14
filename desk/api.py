@@ -771,3 +771,8 @@ def metadata_packages(request):
 @endpoint(['POST'])
 def metadata_package_import(request):
     return command(request,'pkg_import')
+
+
+@endpoint(['POST'])
+def metadata_package_review(request):
+    return command(request,'pkg_review')

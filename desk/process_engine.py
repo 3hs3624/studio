@@ -493,6 +493,16 @@ def advance(actor,run,tokens,notify=True):
     if notify:settle_parent(actor,run)
 
 
+def publish_version(actor,value,graph,hash_,reviewer,reason,request_id,source='PROCESS'):
+    """New published version of a definition (after an independent review); running instances keep their version."""
+    number=(value.versions.aggregate(value=Max('version'))['value'] or 0)+1
+    published=ProcessVersion.objects.create(organization=actor.organization,definition=value,version=number,graph=graph,digest=hash_,published_by=actor,reviewed_by=reviewer,reason=reason)
+    if value.kind=='WORKFLOW':compile_graph(actor,published)
+    value.published=published;value.row_version+=1;value.save()
+    s.record(actor,value,'PROCESS_PUBLISHED',request_id,after={'published_version':str(published.id),'version':number,'reason':reason,'source':source,'reviewed_by':str(reviewer.id)})
+    return published
+
+
 def authorize(actor,operation,target):
     if operation not in {'flow_save','flow_review','flow_publish','flow_retire','flow_clone','flow_start','flow_act','flow_reassign','flow_tick','flow_cancel','flow_retry_children','flow_resolve_outputs','flow_bind'}:s.fail('INVALID_OPERATION','지원하지 않는 워크플로우 작업입니다.')
     if operation in ('flow_start','flow_act','flow_cancel'):
@@ -542,11 +552,7 @@ def mutate(actor,operation,data,request_id,target):
                 review=ProcessReview.objects.filter(definition=value,revision=value.row_version,digest=hash_).exclude(reviewer=value.draft_author).order_by('-created_at').first()
                 if not review:s.fail('REVIEW_REQUIRED','현재 초안을 독립 검토한 후 게시하십시오.',409)
                 if not allowed(review.reviewer,'workflow.review') or not review.reviewer.active or not review.reviewer.user.is_active:s.fail('REVIEW_PERMISSION_CHANGED','검토자의 권한·계정을 다시 확인하십시오.',409)
-                number=(value.versions.aggregate(value=Max('version'))['value'] or 0)+1
-                published=ProcessVersion.objects.create(organization=actor.organization,definition=value,version=number,graph=graph,digest=hash_,published_by=actor,reviewed_by=review.reviewer,reason=s.text(data,'reason',500))
-                if value.kind=='WORKFLOW':compile_graph(actor,published)
-                value.published=published;value.row_version+=1;value.save()
-                s.record(actor,value,'PROCESS_PUBLISHED',request_id,after={'published_version':str(published.id),'version':number,'reason':reason})
+                publish_version(actor,value,graph,hash_,review.reviewer,s.text(data,'reason',500),request_id)
         return {'id':str(value.id),'version':value.row_version},200
     if operation=='flow_retire':
         s.check_fields(data,['reason'],['reason']);value=version(actor,target)
