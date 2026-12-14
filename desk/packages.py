@@ -283,6 +283,41 @@ def _refs(expr):
     return set()
 
 
+def _process_refs(value):
+    """Definition codes named as '@process:<CODE>' (optionally '#<version>') anywhere in a component's data."""
+    if isinstance(value, str): return {value[9:].partition('#')[0]} if value.startswith('@process:') else set()
+    if isinstance(value, dict): value = list(value.values())
+    if isinstance(value, list): return set().union(set(), *(_process_refs(v) for v in value))
+    return set()
+
+
+def _stale_processes(items, current):
+    """Definitions the package republishes: changed ones and, transitively, those that reference them."""
+    graphs = {i['key']: i['data'] for i in items if i['kind'] == 'process'}
+    stale = {code for code, data in graphs.items() if current.get(('process', code)) != data}
+    while True:
+        more = {code for code, data in graphs.items() if code not in stale and _process_refs(data) & stale}
+        if not more: return stale
+        stale |= more
+
+
+def _dependencies_first(items, pending):
+    """Pending definitions ordered so a referenced definition publishes before the ones that use it."""
+    processes = [i for i in pending if items[i]['kind'] == 'process']
+    if len(processes) < 2: return pending
+    by_code = {items[i]['key']: i for i in processes}
+    ordered, seen = [], set()
+
+    def visit(index, path=()):
+        if index in seen or index in path: return
+        for code in sorted(_process_refs(items[index]['data'])):
+            if code in by_code: visit(by_code[code], path + (index,))
+        seen.add(index); ordered.append(index)
+    for index in processes: visit(index)
+    slots = iter(ordered)
+    return [next(slots) if items[i]['kind'] == 'process' else i for i in pending]
+
+
 def _stale_conditions(items, current):
     """Condition codes the package changes, directly or through a condition they reference."""
     conditions = {i['key']: i['data'] for i in items if i['kind'] == 'condition'}
@@ -425,19 +460,23 @@ def apply(actor, data, request_id):
     digest = manifest_digest(data['manifest'])
     current = _current(actor.organization)
     stale = _stale_conditions(items, current)
-    changed_processes = {i['key'] for i in items if i['kind'] == 'process' and current.get(('process', i['key'])) != i['data']}
+    changed_processes = _stale_processes(items, current)
     results, pending = [None] * len(items), []
     with transaction.atomic():
         for index, item in enumerate(items):
             kind, key = item['kind'], item['key']
             # A consumer stores a snapshot of each referenced library condition, so it is re-saved whenever
             # the package changes one of those conditions, even if its own definition is the same.
-            follows = item['data'].get('process') if kind in PROCESS_KINDS and kind != 'process' else None
-            if follows and isinstance(follows, str) and follows[9:] in changed_processes: pending.append(index); continue
+            # Bindings and consumers name a definition by code: when the package republishes it, they are
+            # re-applied so they point at the new version.
+            if kind in PROCESS_KINDS and _process_refs(item['data']) & changed_processes - {key if kind == 'process' else None}:
+                pending.append(index); continue
+            if kind == 'process' and key in changed_processes: pending.append(index); continue
             if current.get((kind, key)) == item['data'] and not (_refs(item['data']) & stale):
                 results[index] = dict(kind=kind, key=key, status='UNCHANGED')
             else:
                 pending.append(index)
+        pending = _dependencies_first(items, pending)
         # Publishing a workflow, approval or screen definition needs an independent review: here, a package
         # review of this exact manifest by another person (ADR-016). A dry run validates without one.
         review = None

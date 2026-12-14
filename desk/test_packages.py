@@ -113,6 +113,16 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(statuses[('action', 'MARK')], 'UNCHANGED')
         self.assertEqual(Escalation.objects.get(organization=self.other_org, code='LATE').definition['condition']['snapshot'], changed)
 
+    def publish_as(self, code, graph, kind):
+        from .models import ProcessDefinition
+        saved = self.ok(self.post(self.admin, '/api/v1/processes/save', dict(code=code, kind=kind, name=code, graph=graph, active=True, expected_version=0, reason='구성')))
+        definition = ProcessDefinition.objects.get(id=saved['id'])
+        self.assertEqual(definition.validation_errors, [])
+        self.ok(self.post(self.peer, '/api/v1/processes/review/' + saved['id'], dict(expected_version=definition.row_version, reason='검토')))
+        self.ok(self.post(self.admin, '/api/v1/processes/publish/' + saved['id'], dict(expected_version=definition.row_version, reason='게시')))
+        definition.refresh_from_db()
+        return definition.published
+
     def build_process_source(self):
         from .models import Group
         self.attribute('note', type_='textarea')
@@ -174,6 +184,29 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         imported.refresh_from_db()
         self.assertEqual((imported.published.version, imported.name), (2, '변경된 흐름'))
         self.assertEqual(ObjectProcessBinding.objects.get(organization=self.other_org, object_key='INCIDENT').version_id, imported.published_id)
+
+    def test_changed_dependency_republishes_consumers_in_dependency_order(self):
+        from .models import ProcessDefinition
+        self.attribute('note', type_='textarea')
+        screen = self.publish_as('Z_SCREEN', dict(fields=[dict(key='note', label='메모', type='textarea', required=False)], read_only=[], columns=2), 'SCREEN')
+        self.publish_as('A_FLOW', dict(start='start', object_key='INCIDENT', fields=[dict(key='note', label='메모', type='textarea', required=False)], nodes=[
+            dict(key='start', label='시작', type='START', next='work'),
+            dict(key='work', label='처리', type='TASK', selector=dict(kind='ROLE', ids=['AGENT']), mode='ANY', screen_version_id=str(screen.id), next='end'),
+            dict(key='end', label='종료', type='END')]), 'WORKFLOW')
+        manifest = packages.export(self.org)
+        reviewer = self.foreign_reviewer()
+        self.ok(self.post(reviewer, '/api/v1/metadata/packages/review', dict(manifest=manifest, reason='검토')), 201)
+        self.assertTrue(self.importing(self.foreign, manifest=manifest, reason='이관')['applied'])
+        for c in manifest['components']:
+            if c['key'] == 'Z_SCREEN': c['data']['name'] = '화면 v2'
+        self.ok(self.post(reviewer, '/api/v1/metadata/packages/review', dict(manifest=manifest, reason='검토')), 201)
+        result = self.importing(self.foreign, manifest=manifest, reason='화면 변경')
+        statuses = {r['key']: r['status'] for r in result['results'] if r['kind'] == 'process'}
+        self.assertEqual(statuses, {'Z_SCREEN': 'UPDATED', 'A_FLOW': 'UPDATED'}, result)
+        target_screen = ProcessDefinition.objects.get(organization=self.other_org, code='Z_SCREEN').published
+        flow = ProcessDefinition.objects.get(organization=self.other_org, code='A_FLOW').published
+        self.assertEqual((target_screen.version, flow.version), (2, 2))
+        self.assertEqual(next(n for n in flow.graph['nodes'] if n['key'] == 'work')['screen_version_id'], str(target_screen.id))
 
     def test_console_page(self):
         self.build_source()
