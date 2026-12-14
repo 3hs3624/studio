@@ -26,6 +26,7 @@ E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
 | 08 | 노코드 확장 속성 | 콘솔에서 속성 추가 → 장애 상세에 표시 |
 | 09 | 노코드 목록 | 콘솔에서 목록 정의 → 목록 화면 조회 |
 | 10 | 역할별 메뉴 순회 | 데모 7개 역할이 각자 메뉴를 최대 40쪽 순회하며 5xx·JS 오류 없음 |
+| 11 | 변경 요청 | 담당자 등록·제출 → 관리자 승인 요청(승인자·작업 기간) → 승인 → 일정 확정 |
 
 모든 시나리오는 브라우저 콘솔 오류, 처리되지 않은 스크립트 예외, 5xx 응답을 실패로 봅니다(권한 거부 403은 의도된 결과라 제외).
 
@@ -55,6 +56,6 @@ python manage.py check_integrations --send-test --actor <연계 관리자 사용
 
 ## 4. 현재 상태
 
-- 브라우저 E2E 10개: 로컬 Chromium(Playwright 1.63)에서 통과. CI `browser-e2e` 결과는 PR에 기록합니다.
+- 브라우저 E2E 11개: 로컬 Chromium(Playwright 1.63)에서 통과. CI `browser-e2e` 결과는 PR에 기록합니다.
 - `check_integrations`: 모의 IdP·Slack 응답으로 자동 테스트 3개 통과.
 - 실제 고객 Entra ID·메신저·SMTP 시험: 시험 계정 발급 전이라 **미검증**.

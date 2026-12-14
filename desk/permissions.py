@@ -12,7 +12,7 @@ PERMISSIONS = {
  'asset.read':('자산 전체 조회','조직'),'asset.manage':('자산 등록·변경','조직'),
  'resource.read':('구성항목 전체 조회','조직'),
  'service.work':('소속 그룹 업무 처리','그룹·담당 건'),'service.manage':('서비스 운영 관리','조직'),
- 'procurement.manage':('구매 관리','조직'),'inventory.manage':('재고 관리','조직'),
+ 'procurement.manage':('구매 관리','조직'),'change.manage':('문제·변경·릴리스 관리·변경 승인','조직'),'inventory.manage':('재고 관리','조직'),
  'users.manage':('사용자·개인정보 관리','조직'),'iam.manage':('역할·그룹 관리','조직'),'security.manage':('보안 정책 관리','조직'),
 }
 CORE = {'config.manage','integration.manage','integration.invoke','workflow.manage','workflow.review','delivery.read','delivery.manage','console.access','entity.read','entity.write','plugin.read','plugin.configure','plugin.execute','code.read','code.write'}
@@ -20,12 +20,13 @@ BUILTIN = {
  'EVERYONE':{'workflow.use'},
  'ORG_ADMIN': CORE | {'users.manage','iam.manage','security.manage'},
  'DEVELOPER': CORE, 'SOLUTION_OPERATOR': CORE,
- 'SERVICE_MANAGER': {'service.manage'}, 'AGENT': {'service.work'},
+ 'SERVICE_MANAGER': {'service.manage','change.manage'}, 'AGENT': {'service.work'},
+ 'CHANGE_MANAGER': {'change.manage'},
  'RESOURCE_READER': {'asset.read','resource.read'}, 'ASSET_MANAGER': {'asset.read','asset.manage'},
  'PROCUREMENT_MANAGER': {'procurement.manage'}, 'STOCK_MANAGER': {'inventory.manage'},
 }
 ALIASES = {'service.manage':'SERVICE_MANAGER','service.work':'AGENT','asset.manage':'ASSET_MANAGER',
-           'asset.read':'ASSET_READER','resource.read':'CI_READER','procurement.manage':'PROCUREMENT_MANAGER','inventory.manage':'STOCK_MANAGER'}
+           'asset.read':'ASSET_READER','resource.read':'CI_READER','procurement.manage':'PROCUREMENT_MANAGER','change.manage':'CHANGE_MANAGER','inventory.manage':'STOCK_MANAGER'}
 
 
 def custom_grants(person):

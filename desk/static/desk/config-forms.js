@@ -1,5 +1,5 @@
 // JSON command forms for no-code configuration consoles and object extension panels.
-// [data-field] scalar (checkbox -> bool, [data-number] -> int, [data-null-empty] -> null when blank),
+// [data-field] scalar (checkbox -> bool, select[multiple] -> list of values, [data-number] -> int, [data-null-empty] -> null when blank),
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -20,6 +20,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       form.querySelectorAll('[data-field]').forEach(el=>{
         const name=el.dataset.field;
         if(el.type==='checkbox')payload[name]=el.checked;
+        else if(el.multiple)payload[name]=Array.from(el.selectedOptions).map(o=>o.value);
         else if('number' in el.dataset)payload[name]=parseInt(el.value||'0',10);
         else if('nullEmpty' in el.dataset)payload[name]=el.value||null;
         else payload[name]=el.value;

@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views
+from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -115,6 +115,16 @@ urlpatterns = [
     path('logout/',LogoutView.as_view(),name='logout'),
     path('portal/incidents',views.listing),path('portal/incidents/new',views.new_incident),
     path('portal/incidents/<uuid:id>',views.detail),
+    path('work/problems',change_views.problems),path('work/problems/<uuid:id>',change_views.problem),
+    path('work/changes',change_views.changes),path('work/changes/<uuid:id>',change_views.change),
+    path('work/releases',change_views.releases),path('work/releases/<uuid:id>',change_views.release),
+    path('api/v1/problems',change_api.problems),path('api/v1/problems/<uuid:id>',change_api.problem),
+    path('api/v1/problems/<uuid:id>/<str:action>',change_api.problem_command),
+    path('api/v1/changes',change_api.changes),path('api/v1/changes/<uuid:id>',change_api.change),
+    path('api/v1/changes/<uuid:id>/<str:action>',change_api.change_command),
+    path('api/v1/change-freezes',change_api.freezes),path('api/v1/change-freezes/<uuid:id>',change_api.freezes),
+    path('api/v1/releases',change_api.releases),path('api/v1/releases/<uuid:id>',change_api.release),
+    path('api/v1/releases/<uuid:id>/<str:action>',change_api.release_command),
     path('work/incidents',views.listing,{'work':True}),
     path('work/incidents/<uuid:id>',views.detail,{'work':True}),
     path('assets',asset_views.listing),path('assets/new',asset_views.new),path('assets/<uuid:id>',asset_views.detail),

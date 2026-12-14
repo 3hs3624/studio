@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 from . import services as s
 from .models import (ObjectRelationship, ObjectAttributeIndex, ObjectList, Ticket, Asset, ConfigurationItem,
-                     PurchaseRequisition, PurchaseOrder, Contract, TicketResource, AssetContractLink)
+                     PurchaseRequisition, PurchaseOrder, Contract, TicketResource, AssetContractLink, ChangeRequest)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
@@ -33,6 +33,7 @@ BUILTIN = {
     },
     'CI': {
         'incidents': ('관련 장애', 'INCIDENT', True, lambda o: Ticket.objects.filter(type='INCIDENT', id__in=TicketResource.objects.filter(ci=o).values('ticket_id'))),
+        'changes': ('관련 변경', 'CHANGE', True, lambda o: ChangeRequest.objects.filter(id__in=o.change_links.values('change_id'))),
     },
     'PURCHASE_REQUISITION': {
         'source_request': ('원 서비스 요청', 'SERVICE_REQUEST', False, lambda o: o.source_request),
@@ -41,6 +42,18 @@ BUILTIN = {
     'PURCHASE_ORDER': {
         'requisition': ('구매 요청', 'PURCHASE_REQUISITION', False, lambda o: o.requisition),
         'contract': ('계약', 'CONTRACT', False, lambda o: o.contract),
+    },
+    'PROBLEM': {
+        'incidents': ('관련 장애', 'INCIDENT', True, lambda o: Ticket.objects.filter(type='INCIDENT', id__in=o.incident_links.values('ticket_id'))),
+        'changes': ('변경 요청', 'CHANGE', True, lambda o: o.changes.all()),
+    },
+    'CHANGE': {
+        'problem': ('원인 문제', 'PROBLEM', False, lambda o: o.problem),
+        'release': ('릴리스', 'RELEASE', False, lambda o: o.release),
+        'cis': ('대상 구성항목', 'CI', True, lambda o: ConfigurationItem.objects.filter(id__in=o.ci_links.values('ci_id'))),
+    },
+    'RELEASE': {
+        'changes': ('포함 변경', 'CHANGE', True, lambda o: o.changes.all()),
     },
     'CONTRACT': {
         'orders': ('발주', 'PURCHASE_ORDER', True, lambda o: PurchaseOrder.objects.filter(contract=o)),
