@@ -1999,6 +1999,7 @@ class MetaAttribute(Base):
     system = models.BooleanField(default=False)
     searchable = models.BooleanField(default=False)
     applied = models.BooleanField(default=False)  # physical column exists (Apply Configuration Changes)
+    options = models.JSONField(default=dict, blank=True)  # column shape: decimal precision/scale
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)

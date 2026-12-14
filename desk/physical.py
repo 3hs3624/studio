@@ -88,7 +88,7 @@ def convert(type_, value):
 
 
 def _prep(attribute, value):
-    field = _field(attribute.type)
+    field = _field(attribute.type, attribute.options)
     return field.get_db_prep_value(convert(attribute.type, value), connection, prepared=False)
 
 
@@ -151,8 +151,10 @@ def pending(organization):
     for obj in MetaObject.objects.filter(organization=organization, active=True):
         if obj.kind == 'CUSTOM':
             table = obj.table or entity_table(obj.key[4:])
-            if table not in tables:
-                work.append(dict(kind='table', object=obj.key, table=table)); continue
+            if table not in tables or not obj.table:
+                # A table another organization created for the same entity code is attached, not re-created
+                # (rows are separated by organization_id).
+                work.append(dict(kind='table', object=obj.key, table=table, create=table not in tables)); continue
         else:
             table = obj.table
         if not table: continue
@@ -160,14 +162,22 @@ def pending(organization):
         persistence = 'ENTITY' if obj.kind == 'CUSTOM' else 'EXTENSION'
         for attr in obj.attributes.filter(persistence=persistence, active=True):
             if not attr.applied or column_name(attr.key) not in existing:
-                work.append(dict(kind='column', object=obj.key, table=table, attribute=attr.key, column=column_name(attr.key), type=attr.type))
+                work.append(dict(kind='column', object=obj.key, table=table, attribute=attr.key, column=column_name(attr.key), type=attr.type,
+                                 options=attr.options))
     return work
 
 
 def _conflict(attr, table):
-    """Another organization's applied attribute on the same table and column with a different type."""
-    other = MetaAttribute.objects.filter(object__table=table, key=attr.key, applied=True).exclude(organization=attr.organization).exclude(type=attr.type).first()
-    if other: s.fail('COLUMN_CONFLICT', f'{table}.{column_name(attr.key)} 컬럼이 다른 자료형({other.type})으로 이미 쓰이고 있습니다. 다른 속성 키를 사용하십시오.', 409)
+    """Any other applied attribute (another organization, or another object sharing the table such as INCIDENT and
+    SERVICE_REQUEST on desk_ticket) that already owns the column with a different type or decimal shape."""
+    for other in MetaAttribute.objects.filter(object__table=table, key=attr.key, applied=True).exclude(id=attr.id):
+        if other.type != attr.type or (attr.type == 'decimal' and _shape(other) != _shape(attr)):
+            s.fail('COLUMN_CONFLICT', f'{table}.{column_name(attr.key)} 컬럼이 다른 자료형({other.type} {_shape(other) or ""})으로 이미 쓰이고 있습니다. '
+                                      '다른 속성 키를 사용하십시오.', 409)
+
+
+def _shape(attr):
+    return (attr.options.get('precision', 18), attr.options.get('scale', 2)) if attr.type == 'decimal' else ()
 
 
 def _index(table, col, statements):
@@ -210,7 +220,8 @@ def apply(actor, data, request_id):
     touched = {}
     for item in [w for w in work if w['kind'] == 'table']:
         obj = MetaObject.objects.get(organization=org, key=item['object'])
-        _create_entity_table(obj, item['table'], statements); counts['tables'] += 1
+        if item['create'] and item['table'] not in _tables():
+            _create_entity_table(obj, item['table'], statements); counts['tables'] += 1
         obj.table = item['table']; obj.row_version += 1; obj.save(update_fields=['table', 'row_version', 'updated_at'])
         for attr in obj.attributes.filter(persistence='ENTITY', active=True):
             attr.applied = False; attr.save(update_fields=['applied', 'updated_at'])
@@ -221,7 +232,7 @@ def apply(actor, data, request_id):
         _conflict(attr, obj.table)
         col = column_name(attr.key)
         if col not in _columns(obj.table):
-            sql = f'ALTER TABLE {qn(obj.table)} ADD COLUMN {qn(col)} {_sql_type(attr.type)} NULL'
+            sql = f'ALTER TABLE {qn(obj.table)} ADD COLUMN {qn(col)} {_sql_type(attr.type, attr.options)} NULL'
             with connection.cursor() as cursor: cursor.execute(sql)
             statements.append(sql); counts['columns'] += 1
         if attr.searchable or obj.kind == 'CUSTOM':

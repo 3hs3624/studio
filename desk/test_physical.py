@@ -104,3 +104,52 @@ class ConfigApplyTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.admin.user)
         page = self.client.get('/console/objects').content.decode()
         self.assertIn('x_score', page); self.assertIn('구성 적용 (1건)', page)
+
+    def test_decimal_strings_filter_physical_columns(self):
+        self.attribute('cost', 'decimal', options=dict(precision=10, scale=4))
+        tickets = [self.incident() for _ in range(3)]
+        for ticket, cost in zip(tickets, ['1.2500', '2.0000', '7.1250']):
+            self.values(ticket, {'cost': cost}, 0)
+        self.apply()
+        self.assertEqual(MetaAttribute.objects.get(organization=self.org, key='cost').options, dict(precision=10, scale=4))
+        if connection.vendor == 'postgresql':
+            self.assertTrue(any('x_cost' in sql and 'numeric(10, 4)' in sql for sql in ConfigApplyRun.objects.get(organization=self.org).statements))
+        from .condition_query import translate
+        from .objects import fields
+        from .models import Ticket
+        def ids(condition):
+            q, exact = translate(self.org, 'INCIDENT', condition, fields(self.org, 'INCIDENT'))
+            self.assertTrue(exact)
+            return {t.id for t in Ticket.objects.filter(q)}
+        self.assertEqual(ids({'field': 'cost', 'op': 'gte', 'value': '1.25'}), {t.id for t in tickets})
+        self.assertEqual(ids({'field': 'cost', 'op': 'gt', 'value': '2'}), {tickets[2].id})
+        self.assertEqual(ids({'field': 'cost', 'op': 'between', 'value': ['1.3', '7.125']}), {tickets[1].id, tickets[2].id})
+        self.assertEqual(ids({'field': 'cost', 'op': 'eq', 'value': '1.25'}), {tickets[0].id})
+        self.assertEqual(ids({'field': 'cost', 'op': 'eq', 'value': True}), set())
+        from decimal import Decimal
+        self.assertEqual(Decimal(str(self.column(tickets[2], 'x_cost'))), Decimal('7.125'))
+        response = self.attribute('cost', 'decimal', expected=422, options=dict(precision=12, scale=2), expected_version=1)
+        self.assertEqual(response['error']['code'], 'IMMUTABLE_TYPE')
+
+    def test_same_entity_code_in_two_organizations_shares_the_table(self):
+        def publish(org, actor, value):
+            entity = EntityDefinition.objects.create(organization=org, code='VENDOR_RISK', name='공급사 위험')
+            schema = EntitySchemaVersion.objects.create(organization=org, entity=entity, version=1, name='공급사 위험',
+                fields=[{'key': 'score', 'label': '점수', 'type': 'integer'}], schema_digest='x', published_by=actor, reason='게시', request_id=uuid.uuid4())
+            return EntityRecord.objects.create(organization=org, entity=entity, schema_version=schema, values={'score': value},
+                                               created_by=actor, updated_by=actor, request_id=uuid.uuid4())
+        mine = publish(self.org, self.admin, 3)
+        self.apply()
+        theirs = publish(self.other_org, self.foreign, 9)
+        result = self.apply(self.foreign)
+        self.assertEqual((result['counts']['tables'], result['counts']['backfilled']), (0, 1))
+        self.assertEqual(MetaObject.objects.get(organization=self.other_org, key='ENT_VENDOR_RISK').table, 'x_ent_vendor_risk')
+        rows = dict(raw('SELECT id, x_score FROM x_ent_vendor_risk'))
+        self.assertEqual(sorted(rows.values()), [3, 9])
+        self.assertEqual(physical.pending(self.other_org), [])
+
+    def test_objects_sharing_a_table_cannot_reuse_a_column_with_another_type(self):
+        self.attribute('score', 'integer')
+        self.apply()
+        self.attribute('score', 'text', object_key='SERVICE_REQUEST')
+        self.assertEqual(self.apply(expected=409)['error']['code'], 'COLUMN_CONFLICT')

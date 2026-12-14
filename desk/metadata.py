@@ -25,7 +25,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES)
 
-CATALOG_VERSION = 2  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 3  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -158,6 +158,13 @@ def _stamp(queryset, *fields):
     return {k: (v.isoformat() if hasattr(v, 'isoformat') else v) for k, v in queryset.aggregate(**aggregates).items()}
 
 
+def _shape(type_, options):
+    """Column shape options kept on the catalog attribute (decimal precision/scale, ADR-011)."""
+    if type_ != 'decimal': return {}
+    options = options or {}
+    return dict(precision=options.get('precision', 18), scale=options.get('scale', 2))
+
+
 def fingerprint(organization):
     data = dict(version=CATALOG_VERSION, system=_system_definitions(), status=_status_definitions(),
                 attributes=_stamp(ObjectAttribute.objects.filter(organization=organization), 'updated_at'),
@@ -244,7 +251,7 @@ def sync(organization):
             domain = aln.get(str(ext.options.get('code_group_id'))) if ext.options.get('code_group_id') else None
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=ext.key),
                                    dict(organization=organization, label=ext.label, type=ext.type, persistence='EXTENSION',
-                                        required=ext.required, domain=domain, position=1000 + ext.position, system=False,
+                                        options=_shape(ext.type, ext.options), required=ext.required, domain=domain, position=1000 + ext.position, system=False,
                                         searchable=True, active=ext.active))
             seen.append(row.id); counts['attributes'] += changed
         _deactivate(MetaAttribute.objects.filter(object=obj).exclude(id__in=seen))
@@ -263,7 +270,7 @@ def sync(organization):
             domain = aln.get(str(f.get('code_group_id'))) if f.get('code_group_id') else None
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=f['key']),
                                    dict(organization=organization, label=f.get('label') or f['key'], type=f.get('type', 'text'), persistence='ENTITY',
-                                        required=bool(f.get('required')), domain=domain, position=position * 10, system=False,
+                                        options=_shape(f.get('type', 'text'), f), required=bool(f.get('required')), domain=domain, position=position * 10, system=False,
                                         searchable=False, active=True))
             seen.append(row.id); counts['attributes'] += changed
         _deactivate(MetaAttribute.objects.filter(object=obj).exclude(id__in=seen))

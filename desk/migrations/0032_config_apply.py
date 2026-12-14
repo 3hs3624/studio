@@ -41,6 +41,11 @@ class Migration(migrations.Migration):
             field=models.BooleanField(default=False),
         ),
         migrations.AddField(
+            model_name="metaattribute",
+            name="options",
+            field=models.JSONField(blank=True, default=dict),
+        ),
+        migrations.AddField(
             model_name="metaobject",
             name="table",
             field=models.CharField(blank=True, default="", max_length=63),

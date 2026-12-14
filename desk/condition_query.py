@@ -19,6 +19,7 @@ search on extension values) is inexact and falls back to Python evaluation.
 contains/starts_with use case-insensitive LIKE; for non-ASCII letters with case (e.g. accented Latin)
 SQLite folds only ASCII, which can differ from Python casefold. Korean text has no case.
 """
+import math
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Exists, OuterRef, Q
@@ -124,18 +125,26 @@ def _column_ids(organization, table, where, params):
 
 def _physical_leaf(organization, physical, ftype, op, value):
     """Exact filters on an applied physical column (ADR-011); None when this leaf is not handled."""
-    from .physical import qn, convert, _field
-    from django.db import connection
+    from .physical import qn
     table, col, _ = physical
     table, col = qn(table), qn(col)
-    prep = lambda v: _field(ftype).get_db_prep_value(convert(ftype, v), connection, prepared=False)
     if ftype in NUMERIC_EXT:
+        # Same value rules as the JSON index path: validated numbers or decimal strings ("1.25"); integers
+        # compare exactly, so an integer attribute takes only int values except as between bounds.
+        def number(v): return None if isinstance(v, bool) else _decimal(v)
+        def param(n): return float(n) if ftype == 'number' else n
         if op in SQL_OPS:
-            if type(value) not in (int, float) or isinstance(value, bool) or (ftype == 'integer' and type(value) is not int): return NONE, True
-            return _column_ids(organization, table, f'{col} {SQL_OPS[op]} %s', [prep(value)]), True
+            if ftype == 'integer' and type(value) is not int: return NONE, True
+            n = number(value)
+            if n is None: return NONE, True
+            return _column_ids(organization, table, f'{col} {SQL_OPS[op]} %s', [int(n) if ftype == 'integer' else param(n)]), True
         if op == 'between':
-            if not isinstance(value, list) or len(value) != 2 or any(type(v) not in (int, float) or isinstance(v, bool) for v in value): return NONE, True
-            return _column_ids(organization, table, f'{col} >= %s AND {col} <= %s', [prep(value[0]), prep(value[1])]), True
+            if not isinstance(value, list) or len(value) != 2: return NONE, True
+            low, high = number(value[0]), number(value[1])
+            if low is None or high is None: return NONE, True
+            if ftype == 'integer': low, high = math.ceil(low), math.floor(high)
+            else: low, high = param(low), param(high)
+            return _column_ids(organization, table, f'{col} >= %s AND {col} <= %s', [low, high]), True
         if op in ('empty', 'not_empty'):
             has = _column_ids(organization, table, f'{col} IS NOT NULL', [])
             return (~has if op == 'empty' else has), True

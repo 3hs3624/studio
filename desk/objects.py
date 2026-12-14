@@ -344,6 +344,12 @@ def validate_attribute(actor, key, data, existing):
     plain = {k: v for k, v in options.items() if k != 'code_group_id'}
     s.check_fields(plain, ['max_length', 'precision', 'scale', 'minimum', 'maximum', 'description', 'default', 'default_function'])
     result = metadata(dict(plain, type=data['type'], label=s.text(data, 'label', 100)))
+    if existing and data['type'] == 'decimal':
+        from .models import MetaAttribute
+        shape = (result.get('precision', 18), result.get('scale', 2))
+        applied = MetaAttribute.objects.filter(organization=actor.organization, object__key=key, key=code, applied=True).first()
+        if applied and (applied.options.get('precision', 18), applied.options.get('scale', 2)) != shape:
+            s.fail('IMMUTABLE_TYPE', '구성 적용으로 컬럼이 만들어진 고정소수 속성의 정밀도·소수 자리는 바꿀 수 없습니다.')
     if domain is not None:
         if data['type'] != 'text': s.fail('INVALID_DOMAIN', '공통코드 도메인은 문자 속성에만 연결합니다.')
         group = CommonCodeGroup.objects.filter(organization=actor.organization, id=s.identifier(domain), active=True).first()
