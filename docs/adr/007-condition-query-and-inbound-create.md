@@ -10,7 +10,7 @@ ADR-005 시점의 한계는 세 가지였습니다. (1) 목록 디자이너의 �
 ## 결정
 
 1. **조건식 → Django `Q` 변환(`desk/condition_query.py`)**: `translate(organization, key, expr, fields)`는 `(Q, exact)`를 돌려줍니다. `exact=True`이면 DB 결과가 Python 평가(`conditions.evaluate`)와 같다는 뜻입니다.
-   - 기본 속성은 객체 레지스트리의 `columns`(속성 → ORM 경로)로 변환합니다. 문자·선택은 eq/ne/in/not_in/contains/starts_with/empty, 정수는 비교 연산, 사람(외래키)은 UUID 비교와 empty만 정확 변환합니다.
+   - 기본 속성은 객체 레지스트리의 `columns`(속성 → ORM 경로)로 변환합니다. 문자·선택은 eq/ne/in/not_in/empty, contains/starts_with는 값에 대소문자가 없을 때(숫자·한글·기호)만 정확 변환합니다(Python은 casefold로 비교하므로 'ß'·비ASCII 대소문자는 DB 결과와 다를 수 있어 DB로 좁히지 않음). 정수는 비교 연산, 사람(외래키)은 UUID 비교와 empty만 정확 변환합니다.
    - 확장 속성은 문자·참거짓을 `ObjectExtension.values` JSON 하위 질의(`Exists`)로, 정수는 검색 색인(`ObjectAttributeIndex.number_value`)으로 변환합니다. 일시 비교, 실수 eq, 소수, 관계 속성(`관계.속성`), 다른 속성 비교(`value_field`)는 정확하지 않은 것으로 표시하고 **넓은 조건**(참이 될 수 있는 행을 빠뜨리지 않음)으로만 씁니다.
    - `all`/`any`/`not`을 재귀로 결합합니다. `not`은 하위가 정확할 때만 부정하고, 아니면 전체(필터 없음)로 둡니다.
 2. **목록 실행(`object_lists.run_list`)**: 조건이 정확하고, 정렬 기준이 DB 열(기본 정수·일시·날짜·문자)이며, 구 방식 ROW 제한이 없을 때 `count`·`order_by`·`slice`를 DB에서 합니다. 아니면 넓은 조건으로 미리 거른 뒤 최대 1,000건을 Python으로 평가합니다(응답의 `database` 표시). 숨김 속성은 사용자 조건식 변환에서 빠지므로 숨긴 값으로 거르는 우회는 계속 막힙니다.
@@ -19,7 +19,7 @@ ADR-005 시점의 한계는 세 가지였습니다. (1) 목록 디자이너의 �
 
 ## 결과와 한계
 
-- 문자 확장 속성의 contains/starts_with, 실수 비교, 관계 속성 조건은 여전히 1,000건 Python 평가 경로를 탑니다. 필요하면 색인 열을 늘립니다.
+- 문자 확장 속성과 대소문자가 있는 기본 속성의 contains/starts_with, 실수·소수 비교(색인은 소수 10자리로 반올림하므로 범위를 1e-10 넓혀 사전 필터), 관계 속성 조건은 여전히 1,000건 Python 평가 경로를 탑니다. 필요하면 색인 열을 늘립니다.
 - 기존 상세 화면의 고정 항목에 대한 HIDDEN 기본 속성은 여전히 표시됩니다(손으로 만든 템플릿). 숨겨야 할 기본 속성은 역할별 데이터 범위나 화면 권한으로 다룹니다.
 - 서비스 요청·구매 요청·발주·CI·계약·릴리스의 인바운드 생성은 지원하지 않습니다(승인·카탈로그 양식·공급업체 등 선행 데이터 의존이 커서 화면 경로를 권장).
 - PostgreSQL에서 JSON 하위 질의 성능은 10만 건 규모 실측 전이라 [추정]입니다. 운영 데이터로 `EXPLAIN` 확인이 필요합니다.
