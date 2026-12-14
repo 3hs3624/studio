@@ -7,7 +7,7 @@
 <div class="table-wrap"><table><thead><tr><th>코드</th><th>이름</th><th>업무 필드 수</th><th>구성 버전</th><th>시스템 필드</th></tr></thead><tbody>
 {% for item in entity_list %}<tr><td><a href="{{ entity_base }}/{{ item.id }}">{{ item.code }}</a></td><td>{{ item.name }}</td><td>{{ item.draft_fields|length }}</td><td>{{ item.row_version }}</td><td>자동 제공 · 8개</td></tr>{% empty %}<tr><td colspan="5">등록된 엔티티가 없습니다. 새 엔티티를 생성하십시오.</td></tr>{% endfor %}</tbody></table></div></section>
 {% else %}<a href="{{ entity_base }}">← 엔티티 목록</a>
-<section class="panel plugin-panel"><details><summary>시스템 필드 · 자동 제공 8개 (읽기 전용)</summary><p class="muted">업무 필드와 별도로 서버에서 관리합니다. 생성 시 수정자·수정일도 기록합니다. 데이터 등록은 현재 추가 방식이며 기존 데이터의 수정·삭제는 지원하지 않습니다.</p>
+<section class="panel plugin-panel"><details><summary>시스템 필드 · 자동 제공 8개 (읽기 전용)</summary><p class="muted">업무 필드와 별도로 서버에서 관리합니다. 생성 시 수정자·수정일도 기록합니다. 데이터 수정은 애플리케이션(업무 앱) 화면에서 하며, 삭제는 지원하지 않습니다.</p>
 <div class="table-wrap"><table><thead><tr><th>필드 코드</th><th>이름</th><th>유형</th><th>관리</th></tr></thead><tbody>{% for field in system_fields %}<tr><td>{{ field.key }}</td><td>{{ field.label }}</td><td>{{ field.type }}</td><td>시스템 · 변경 불가</td></tr>{% endfor %}</tbody></table></div></details></section>
 <section class="panel plugin-panel"><h2>{% if entity %}{{ entity.code }} 초안 · 설정 버전 {{ entity.row_version }}{% else %}새 정의{% endif %}</h2>
 <form class="api-form" data-kind="entity-save" data-detail-base="{{ entity_base }}" data-version="{{ entity.row_version|default:0 }}" data-url="/api/v1/admin/entities">

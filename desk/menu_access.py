@@ -5,13 +5,14 @@ MENUS={
  'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations',),'integration.manage'),
  'notification-channels':('콘솔 · 알림 채널',('/console/notification-channels',),('/api/v1/notification-channels',),'integration.manage'),
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
- 'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
+ 'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
  'conditions':('콘솔 · 조건식',('/console/conditions',),('/api/v1/conditions',),'config.manage'),
  'automation':('콘솔 · 에스컬레이션·액션·템플릿',('/console/automation',),('/api/v1/automation',),'config.manage'),
  'screens':('콘솔 · 화면 관리',('/console/screens',),(),'workflow.manage'),
  'workflow-admin':('콘솔 · 워크플로우 관리',('/console/workflows',),('/api/v1/processes',),'workflow.manage'),
  'approval-lines':('콘솔 · 결재선 관리',('/console/approval-lines',),(),'workflow.manage'),
+ 'apps':('업무 앱',('/apps',),('/api/v1/apps',),''),
  'workflow-inbox':('워크플로우 업무·결재',('/processes',),('/api/v1/process-runs',),'workflow.use'),
  'service':('IT서비스 현황',('/systems/service',),(),''),
  'catalog':('서비스 카탈로그',('/catalog',),('/api/v1/catalog/items',),''),
@@ -46,7 +47,7 @@ MENUS={
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
  'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm'),('/api/v1/sla','/api/v1/timeliness'),'service.manage'),
 }
-PUBLIC={'workflow-inbox','service','catalog','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports'}
+PUBLIC={'workflow-inbox','service','catalog','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
 PROTECTED={'access','users','security','sso'}
 
 
@@ -95,7 +96,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','objects','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','properties','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy

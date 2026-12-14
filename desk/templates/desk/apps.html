@@ -1,0 +1,6 @@
+{% extends base_template %}{% block title %}업무 앱 · 통합 ITSM{% endblock %}{% block content %}
+<div class="page-heading"><div><h1>업무 앱</h1><p class="muted">애플리케이션 디자이너로 구성한 앱입니다. 사용 권한이 있는 앱만 표시합니다.</p></div></div>
+<section class="panel"><div class="table-wrap"><table><thead><tr><th>앱</th><th>설명</th><th>객체</th><th>구분</th></tr></thead><tbody>
+{% for app in apps %}<tr><td><a href="{% if app.kind == 'SYSTEM' %}{{ app.url }}{% else %}/apps/{{ app.code }}{% endif %}">{{ app.title }}</a></td><td>{{ app.description|default:'—' }}</td><td>{{ app.object.label_override|default:app.object.label }}</td><td>{% if app.kind == 'SYSTEM' %}업무 화면{% else %}생성 화면{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4" class="muted">사용할 수 있는 앱이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

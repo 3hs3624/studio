@@ -43,7 +43,9 @@ def data(a,p=None):
         result.update(manufacturer=a.manufacturer,serial_number=a.serial_number,
             custodian=s.person_data(a.custodian) if a.custodian else None)
     if p and manager(p):
-        result.update(portal_visible=a.portal_visible,allowed_actions=actions(a),can_update=a.status!='RETIRED')
+        from .statemachine import disabled
+        off=disabled(a.organization,'ASSET')
+        result.update(portal_visible=a.portal_visible,allowed_actions=[x for x in actions(a) if x not in off],can_update=a.status!='RETIRED')
         from .models import StockAsset
         try: row=a.stock_record
         except StockAsset.DoesNotExist: row=None

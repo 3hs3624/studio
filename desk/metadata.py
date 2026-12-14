@@ -25,7 +25,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES)
 
-CATALOG_VERSION = 3  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 5  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -96,7 +96,7 @@ def prop(organization, key):
     """Effective value of a system property for an organization (stored value, else the registered default)."""
     definition = PROPERTIES[key]
     raw = SystemProperty.objects.filter(organization=organization, key=key).values_list('value', flat=True).first()
-    if raw is None: return definition['default']
+    if raw is None or raw == '': return definition['default']
     value = _parse(definition, raw)
     return definition['default'] if value is None else value
 
@@ -108,7 +108,7 @@ def properties(organization):
         row = stored.get(key)
         rows.append(dict(key=key, label=d['label'], category=d['category'], type=d['type'], default=d['default'],
                          minimum=d.get('minimum'), maximum=d.get('maximum'), description=d['description'],
-                         value=prop(organization, key), customized=row is not None, version=row.row_version if row else 0,
+                         value=prop(organization, key), customized=bool(row and row.value != ''), version=row.row_version if row else 0,
                          updated_by=row.updated_by.display_name if row else None, updated_at=row.updated_at.isoformat() if row else None))
     return sorted(rows, key=lambda r: (r['category'], r['key']))
 
@@ -256,6 +256,10 @@ def sync(organization):
             seen.append(row.id); counts['attributes'] += changed
         _deactivate(MetaAttribute.objects.filter(object=obj).exclude(id__in=seen))
     _deactivate(MetaObject.objects.filter(organization=organization, kind='SYSTEM').exclude(id__in=[o.id for o in objects_by_key.values()]))
+    from .statemachine import sync as sync_transitions
+    counts['transitions'] = sync_transitions(organization, objects_by_key)
+    from .applications import sync as sync_apps
+    sync_apps(organization, counts)
     # CUSTOM objects: published entities (latest schema version).
     custom = []
     for entity in EntityDefinition.objects.filter(organization=organization):
@@ -342,12 +346,14 @@ def attribute_data(a):
 
 
 def object_data(organization, key):
+    from .statemachine import data as transition_data
     obj = get_object(organization, key)
     attributes = obj.attributes.select_related('domain').all()
     return dict(key=obj.key, label=label(obj), default_label=obj.label, description=obj.description, kind=obj.kind,
                 package=obj.package, storage=obj.storage, source=obj.source, table=obj.table, natural_key=obj.natural_key,
                 status_attribute=obj.status_attribute, active=obj.active, version=obj.row_version,
                 attributes=[attribute_data(a) for a in attributes],
+                transitions=[transition_data(t) for t in obj.transitions.all()],
                 relationships=[dict(key=r.key, label=r.label, target=r.target.key, many=r.many, source=r.source, source_name=r.source_name, active=r.active)
                                for r in obj.relationships.select_related('target')])
 
@@ -374,8 +380,11 @@ def authorize(actor, operation, target):
     elif operation == 'meta_attribute':
         key, _, attr = (target or '').partition(':')
         if not get_object(actor.organization, key).attributes.filter(key=attr).exists(): s.fail('NOT_FOUND', '속성을 찾을 수 없습니다.', 404)
-    elif operation == 'meta_apply':
+    elif operation in ('meta_apply', 'meta_app'):
         pass
+    elif operation == 'meta_transition':
+        key, _, action = (target or '').partition(':')
+        if not get_object(actor.organization, key).transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
     elif operation == 'meta_property':
         if target not in PROPERTIES: s.fail('NOT_FOUND', '등록되지 않은 시스템 속성입니다.', 404)
     else:
@@ -399,6 +408,12 @@ def mutate(actor, operation, data, request_id, target):
     if operation == 'meta_apply':
         from .physical import apply
         return apply(actor, data, request_id)
+    if operation == 'meta_transition':
+        from .statemachine import save
+        return save(actor, target, data, request_id)
+    if operation == 'meta_app':
+        from .applications import save
+        return save(actor, target, data, request_id)
     if operation in ('meta_object', 'meta_attribute'):
         s.check_fields(data, ['label_override', 'description', 'expected_version', 'reason'], ['label_override', 'description', 'expected_version', 'reason'])
         if operation == 'meta_object':
@@ -419,12 +434,12 @@ def mutate(actor, operation, data, request_id, target):
         row = SystemProperty.objects.select_for_update().filter(organization=org, key=target).first()
         _version(row, data)
         reason = s.text(data, 'reason', 500)
-        before = {'value': prop(org, target), 'customized': row is not None}
-        if data['value'] is None:  # reset to the registered default
-            if row:
+        before = {'value': prop(org, target), 'customized': bool(row and row.value != '')}
+        if data['value'] is None:  # reset to the registered default; the row stays so the version keeps increasing
+            if row and row.value != '':
+                row.value = ''; row.updated_by = actor; row.row_version += 1; row.save()
                 s.record(actor, row, 'SYSTEM_PROPERTY_RESET', request_id, before=before, after={'key': target, 'value': definition['default'], 'reason': reason})
-                row.delete()
-            return {'key': target, 'value': definition['default'], 'customized': False, 'version': 0}, 200
+            return {'key': target, 'value': definition['default'], 'customized': False, 'version': row.row_version if row else 0}, 200
         raw = data['value']
         if isinstance(raw, bool) or not isinstance(raw, (str, int)) or _parse(definition, raw) is None:
             limits = f" ({definition['minimum']}~{definition['maximum']})" if definition['type'] == 'integer' else ''

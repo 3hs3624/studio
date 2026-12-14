@@ -16,7 +16,7 @@ PLT-03·PLT-04·ITSM-07의 노코드 부분(확장 속성·도메인·조건부 
 
 ## 메타데이터 엔진 반영 현황 (2026-12-14)
 
-엔진 P0에서 Database Configuration(객체·속성·관계 카탈로그, 시스템/사용자 객체 구분), Domains(동의어 상태 도메인, 공통코드 기반 ALN 도메인), System Properties(조직 속성 5종 + 배포 설정 읽기 전용)를 구현했습니다. P1에서 구성 적용(실제 DDL: 확장 속성 컬럼, 사용자 객체 테이블, 검색 색인, 값 이관)을 구현했습니다. 상태 전이 설정, 화면 자동 생성, 패키지 이관은 P1~P5 예정입니다([계획](metadata-engine-plan.md), [ADR-011](adr/011-metadata-catalog-engine.md)).
+엔진 P0에서 Database Configuration(객체·속성·관계 카탈로그, 시스템/사용자 객체 구분), Domains(동의어 상태 도메인, 공통코드 기반 ALN 도메인), System Properties(조직 속성 5종 + 배포 설정 읽기 전용)를 구현했습니다. P1에서 구성 적용(실제 DDL: 확장 속성 컬럼, 사용자 객체 테이블, 검색 색인, 값 이관)을 구현했습니다. P2에서 상태 전이 설정(전이 사용 여부·역할·조건, [ADR-012](adr/012-configurable-state-machines.md))을 구현했습니다. P3에서 Application Designer(앱 카탈로그, 사용자 객체 앱의 목록·상세 화면 생성, 앱 보안, [ADR-013](adr/013-application-designer.md))를 구현했습니다. 패키지 이관은 P5 예정입니다([계획](metadata-engine-plan.md), [ADR-011](adr/011-metadata-catalog-engine.md)).
 
 ## 플랫폼 — 1단계
 

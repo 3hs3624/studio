@@ -206,13 +206,20 @@ def _iso(value):
     return value.isoformat() if value else None
 
 
+def _enabled(p, key, actions):
+    """Drop transitions an operator disabled in the configurable state machine (engine P2)."""
+    from .statemachine import disabled
+    off = disabled(p.organization, key) if actions else set()
+    return [a for a in actions if a not in off]
+
+
 def problem_actions(p, pr):
     if not staff(p): return []
     worker, manager = can_work(p, pr), change_manager(p)
     rules = {'START': pr.status == 'NEW' and worker, 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
              'RESOLVE': pr.status in ('ANALYSIS', 'KNOWN_ERROR') and worker, 'REOPEN': pr.status == 'RESOLVED' and worker,
              'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') and manager}
-    return [a for a, ok in rules.items() if ok]
+    return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok])
 
 
 def problem_data(p, pr, detail=False):
@@ -251,7 +258,7 @@ def change_actions(p, c):
         'CLOSE': c.status == 'REVIEW' and manager,
         'CANCEL': c.status in ('DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
     }
-    return [a for a, ok in rules.items() if ok]
+    return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok])
 
 
 def change_data(p, c, detail=False):
@@ -287,7 +294,7 @@ def release_actions(p, r):
     if not change_manager(p): return []
     rules = {'BUILD': r.status == 'PLANNING', 'DEPLOY': r.status == 'BUILD', 'CLOSE': r.status == 'DEPLOYMENT',
              'CANCEL': r.status in ('PLANNING', 'BUILD')}
-    return [a for a, ok in rules.items() if ok]
+    return _enabled(p, 'RELEASE', [a for a, ok in rules.items() if ok])
 
 
 def release_data(p, r, detail=False):

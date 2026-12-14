@@ -144,6 +144,9 @@ def can_transition(p, t, action):
     expected = TRANSITIONS.get(action)
     if not expected or t.status != expected[0]:
         return False
+    from .statemachine import disabled
+    if action in disabled(p.organization, 'INCIDENT'):
+        return False
     if action in ('CLOSE','REOPEN'):
         return t.requested_by_id == p.id or manager(p)
     return staff(p,t) and (t.assignee_id == p.id or manager(p))
@@ -237,6 +240,9 @@ def authorize_command(p, operation, target):
         authorize(p,operation,target);return
     if operation.startswith('meta_'):
         from .metadata import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('app_'):
+        from .applications import authorize
         authorize(p,operation,target);return
     if operation.startswith('auto_'):
         from .automation import authorize
@@ -334,6 +340,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         authorize_command(p,operation,target)
         from .object_security import command_signature
         command_signature(p,operation,data,target)
+        from .statemachine import guard
+        guard(p,operation,data,target)
         previous = IdempotencyRecord.objects.filter(organization=p.organization,actor=p,operation=op_key,key=key).first()
         if previous:
             if previous.request_hash != digest:
@@ -415,6 +423,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('app_'):
+        from .applications import mutate as application_mutate
+        return application_mutate(p,op,data,request_id,target)
     if op.startswith('auto_'):
         from .automation import mutate as automation_mutate
         return automation_mutate(p,op,data,request_id,target)

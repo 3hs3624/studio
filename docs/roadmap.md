@@ -78,4 +78,4 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 
 ## 메타데이터 엔진 전환 (2026-12-14~)
 
-사용자가 Maximo와 같은 메타데이터 엔진 구조로 전환을 지시했습니다. 단계 P0~P6과 진행 상태는 [엔진 전환 계획](metadata-engine-plan.md), 결정은 [ADR-011](adr/011-metadata-catalog-engine.md)에 있습니다. 저장 방식은 실제 DDL(구성 적용)로 확정했습니다. P0(카탈로그 기반)과 P1(구성 적용 DDL)을 구현했습니다.
+사용자가 Maximo와 같은 메타데이터 엔진 구조로 전환을 지시했습니다. 단계 P0~P6과 진행 상태는 [엔진 전환 계획](metadata-engine-plan.md), 결정은 [ADR-011](adr/011-metadata-catalog-engine.md)에 있습니다. 저장 방식은 실제 DDL(구성 적용)로 확정했습니다. P0(카탈로그 기반), P1(구성 적용 DDL), P2(설정형 상태 머신, [ADR-012](adr/012-configurable-state-machines.md)), P3(애플리케이션 디자이너, [ADR-013](adr/013-application-designer.md))를 구현했습니다.

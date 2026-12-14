@@ -211,6 +211,9 @@ def allowed_actions(p,t):
         actions.append('FULFILL')
     if t.status=='FULFILLED' and (owner or s.manager(p)):
         actions.append('CLOSE')
+    if actions:
+        from .statemachine import disabled
+        off=disabled(p.organization,'SERVICE_REQUEST');actions=[a for a in actions if a not in off]
     return actions
 
 def request_data(p,t,detail=True):

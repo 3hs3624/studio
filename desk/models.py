@@ -2057,3 +2057,52 @@ class ConfigApplyRun(Base):
     finished_at = models.DateTimeField(null=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=['APPLIED', 'FAILED', 'NOTHING']), name='config_apply_status')]
+
+
+class MetaStatusTransition(Base):
+    """Configurable state machine: one status transition of a catalog object (engine P2).
+
+    SYSTEM rows are registered from the business code (statemachine.TRANSITIONS). Operators may disable a
+    transition, restrict it to roles, guard it with a condition and rename it; they cannot add transitions
+    the business command does not implement."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='transitions')
+    action = models.CharField(max_length=40)
+    from_values = models.JSONField(default=list)
+    to_value = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    label_override = models.CharField(max_length=100, blank=True, default='')
+    roles = models.JSONField(default=list, blank=True)
+    condition = models.JSONField(null=True, blank=True)
+    system = models.BooleanField(default=True)
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object', 'action'], name='meta_transition_action')]
+        ordering = ['action']
+
+
+class MetaApp(Base):
+    """Application Designer: an application over a catalog object (engine P3).
+
+    SYSTEM apps are registered for the system objects and open their native screens. CUSTOM apps are
+    generated for custom objects: the list columns and detail sections are metadata, rendered by /apps/<code>."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    title = models.CharField(max_length=200)
+    description = models.CharField(max_length=500, blank=True, default='')
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='apps')
+    kind = models.CharField(max_length=10)  # SYSTEM | CUSTOM
+    url = models.CharField(max_length=200, blank=True, default='')  # SYSTEM: native list screen
+    list_columns = models.JSONField(default=list, blank=True)
+    sections = models.JSONField(default=list, blank=True)  # [{"title": str, "attributes": [key, ...]}]
+    roles = models.JSONField(default=list, blank=True)  # empty: entity.read / entity.write permissions
+    menu = models.BooleanField(default=True)
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='meta_app_code'),
+                       models.CheckConstraint(condition=Q(kind__in=['SYSTEM', 'CUSTOM']), name='meta_app_kind')]
+        ordering = ['code']
