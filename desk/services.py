@@ -205,6 +205,9 @@ def attach(p, t, data):
     return TicketResource.objects.create(organization=p.organization,ticket=t,**kwargs)
 
 def authorize_command(p, operation, target):
+    if operation.startswith(('sam_','rpt_','hr_')):
+        from importlib import import_module
+        import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[operation[:operation.index('_')+1]]).authorize(p,operation,target);return
     if operation.startswith('cmdb_'):
         from .cmdb import authorize as cmdb_authorize
         cmdb_authorize(p,operation,target);return
@@ -376,6 +379,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         return result,status
 
 def mutate(p, op, data, request_id, target, subtarget):
+    if op.startswith(('sam_','rpt_','hr_')):
+        from importlib import import_module
+        return import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[op[:op.index('_')+1]]).mutate(p,op,data,request_id,target)
     if op.startswith('cmdb_'):
         from .cmdb import mutate as cmdb_mutate
         return cmdb_mutate(p,op,data,request_id,target)

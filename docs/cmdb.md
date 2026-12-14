@@ -24,7 +24,7 @@
   "relations": [{"type": "RUNS_ON", "target_ci_no": "VM-01"}]}]
 ```
 
-3. 결과 건수: created, updated, unchanged, conflicts, relations, failed(행별 오류 최대 200개). 수집 관계도 화면과 같이 의존 순환(RUNS_ON·HOSTED_BY·DEPENDS_ON)을 만들면 그 관계만 건너뛰고 `RELATION_CYCLE` 오류를 남깁니다.
+3. 결과 건수: created, updated, unchanged, conflicts, relations, failed(행별 오류 최대 200개). 수집 관계도 화면과 같이 의존 순환(RUNS_ON·HOSTED_BY·DEPENDS_ON)을 만들면 그 관계만 건너뛰고 `RELATION_CYCLE` 오류를 남깁니다. 레코드에 `software: [{"name", "version"}]`가 있으면 그 CI의 설치 소프트웨어를 갱신하고 software 건수를 더합니다(SAM, [ADR-010](adr/010-sam-reports-hr-sync.md)).
 
 | 충돌 | 생기는 경우 | 반영(ACCEPT) | 기각(REJECT) |
 |---|---|---|---|

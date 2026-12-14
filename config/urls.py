@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api, cmdb_views, cmdb_api
+from desk import sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -119,6 +119,12 @@ urlpatterns = [
     path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
     path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
     path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),
+    path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('console/hr',sam_views.hr),
+    path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),
+    path('api/v1/sam/entitlements',sam_api.entitlements),path('api/v1/sam/entitlements/<uuid:id>',sam_api.entitlement),path('api/v1/sam/assignments',sam_api.assignments),
+    path('api/v1/sam/assignments/<uuid:id>/revoke',sam_api.revoke),path('api/v1/sam/position',sam_api.position),
+    path('api/v1/reports',sam_api.report_list),path('api/v1/reports/<uuid:id>',sam_api.report),path('api/v1/reports/<uuid:id>/run',sam_api.report_run),path('api/v1/reports/<uuid:id>/runs/<uuid:run>',sam_api.report_result),
+    path('api/v1/hr/sync',sam_api.hr),
     path('api/v1/cmdb/baselines',cmdb_api.baselines),path('api/v1/cmdb/baselines/<uuid:id>/compare',cmdb_api.baseline_compare),
     path('work/problems',change_views.problems),path('work/problems/<uuid:id>',change_views.problem),
     path('work/changes',change_views.changes),path('work/changes/<uuid:id>',change_views.change),
@@ -174,10 +180,15 @@ urlpatterns = [
     path('api/v1/procurement/orders',inventory_api.orders),path('api/v1/procurement/orders/<uuid:id>',inventory_api.order),
     path('api/v1/procurement/orders/<uuid:id>/actions',inventory_api.order_actions),
     path('api/v1/procurement/orders/<uuid:id>/receipts',inventory_api.receipts),
+    path('api/v1/procurement/orders/<uuid:id>/returns',inventory_api.returns),
+    path('api/v1/procurement/contracts/<uuid:id>/renew',inventory_api.contract_renew),
+    path('api/v1/procurement/costs',inventory_api.costs),
+    path('api/v1/inventory/counts',inventory_api.counts),path('api/v1/inventory/counts/<uuid:id>',inventory_api.count),
+    path('api/v1/inventory/counts/<uuid:id>/<str:action>',inventory_api.count_command),
     path('api/v1/procurement/asset-contracts',inventory_api.asset_contracts),
     path('api/v1/inventory/balances',inventory_api.balances),path('api/v1/inventory/movements',inventory_api.movements),
     path('api/v1/inventory/transfer',inventory_api.transfer),path('api/v1/inventory/issue',inventory_api.issue),
     path('procurement/requisitions',purchasing_views.requisitions),path('procurement/requisitions/<uuid:id>',purchasing_views.requisition),
     path('procurement/orders',purchasing_views.orders),path('procurement/orders/<uuid:id>',purchasing_views.order),
-    path('inventory',purchasing_views.inventory),path('inventory/movements',purchasing_views.movements),path('contracts',purchasing_views.contracts),
+    path('inventory',purchasing_views.inventory),path('inventory/counts',purchasing_views.counts),path('inventory/counts/<uuid:id>',purchasing_views.count),path('procurement/costs',purchasing_views.costs),path('inventory/movements',purchasing_views.movements),path('contracts',purchasing_views.contracts),
 ]

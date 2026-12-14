@@ -69,8 +69,8 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | B | 문제·알려진 오류(ITSM-11), 변경 요청·위험·승인·일정·동결·복구·검토(CHG-01~03), 릴리스(REL-01) | 8~11주 | 부분 구현 ([명세](change-management.md)) |
 | C | 노코드 잔여 한계: 기존 화면 데이터 제한, 목록 조건 DB 질의, 인바운드 생성 | 3~5주 | 구현([ADR-007](adr/007-condition-query-and-inbound-create.md)); 상세 화면 HIDDEN 기본 속성은 남은 한계 |
 | D | CMDB 대사(CFG-03)·영향 분석·기준선(CFG-04) | 5~7주 | 부분 구현 ([명세](cmdb.md), [ADR-008](adr/008-cmdb-reconciliation-impact-baseline.md)) |
-| E | 재고 실사(INV-02)·반품(PRC-02)·계약 만료(CTR-01)·비용 집계(FIN-01) | 3~4주 | 예정 |
-| F | SAM(SAM-01~03)·보고서(RPT-01)·인사·ERP 연동(INT-03) | 6~8주 | 예정 |
+| E | 재고 실사(INV-02)·반품(PRC-02)·계약 만료(CTR-01)·비용 집계(FIN-01) | 3~4주 | 부분 구현 ([ADR-009](adr/009-asset-lifecycle-completion.md)) |
+| F | SAM(SAM-01~03)·보고서(RPT-01)·인사·ERP 연동(INT-03) | 6~8주 | 부분 구현([ADR-010](adr/010-sam-reports-hr-sync.md)); ERP·SAML·직무 기반 역할 부여는 후속 |
 
 서비스요청의 부서 승인→접수/배정→조치→사용자 확인→종료 및 워크플로우 결재선·SLA/KPI는 구현했습니다. 외부 프로비저닝의 실제 현장 연계는 별도입니다. [표준 프로세스](service-request-standard-process.md)를 따릅니다.
 

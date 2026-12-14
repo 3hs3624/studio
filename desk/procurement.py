@@ -73,7 +73,8 @@ def master_data(obj,p):
     if isinstance(obj,Supplier):
         if buyer(p): result['contact']=obj.contact
     elif isinstance(obj,Contract):
-        result.update(supplier_id=str(obj.supplier_id),supplier=obj.supplier.name,starts_on=obj.starts_on.isoformat(),ends_on=obj.ends_on.isoformat())
+        from .lifecycle import contract_state
+        result.update(supplier_id=str(obj.supplier_id),supplier=obj.supplier.name,starts_on=obj.starts_on.isoformat(),ends_on=obj.ends_on.isoformat(),state=contract_state(obj))
         if buyer(p):
             committed=PurchaseOrder.objects.filter(contract=obj,status__in=['ORDERED','PART_RECEIVED','RECEIVED']).aggregate(total=Sum('total'))['total'] or Decimal(0)
             result.update(currency=obj.currency,amount=str(obj.amount),committed=str(committed),remaining=str(obj.amount-committed),notes=obj.notes)
@@ -96,7 +97,8 @@ def order_data(o,p):
         'status':o.status,'version':o.row_version,'created_at':o.created_at.isoformat(),
         'contract_code':o.contract.code if o.contract else None,'can_release':buyer(p) and o.status=='DRAFT',
         'can_cancel':buyer(p) and o.status in ['DRAFT','ORDERED'] and o.received_quantity==0,
-        'can_receive':stock_manager(p) and o.status in ['ORDERED','PART_RECEIVED']}
+        'can_receive':stock_manager(p) and o.status in ['ORDERED','PART_RECEIVED'],
+        'can_return':stock_manager(p) and o.status in ['PART_RECEIVED','RECEIVED'] and o.received_quantity>0}
     if buyer(p): result.update(currency=o.currency,unit_price=str(o.unit_price),total=str(o.total))
     return result
 
@@ -125,7 +127,8 @@ def master_permission(p,kind):
 
 def authorize(p,op,target):
     if op in ['buy_supplier','buy_contract','buy_order','buy_order_action']: require(p,'PROCUREMENT_MANAGER')
-    elif op in ['stock_room','stock_item','stock_transfer','stock_issue','buy_receipt']: require(p,'STOCK_MANAGER')
+    elif op in ['stock_room','stock_item','stock_transfer','stock_issue','buy_receipt','buy_return','stock_count_open','stock_count_record','stock_count_action']: require(p,'STOCK_MANAGER')
+    elif op=='buy_contract_renew': require(p,'PROCUREMENT_MANAGER')
     elif op=='buy_request':
         if not s.roles(p)&{'PROCUREMENT_MANAGER','SERVICE_MANAGER'}: s.fail('FORBIDDEN','구매 요청 권한이 없습니다.',403)
     elif op=='buy_decide': require(p,'PROCUREMENT_MANAGER')
@@ -133,9 +136,9 @@ def authorize(p,op,target):
         from .assets import require_manager
         require_manager(p)
     if op in ['buy_decide','buy_cancel_request']: get_request(p,target)
-    if op in ['buy_order_action','buy_receipt']:
+    if op in ['buy_order_action','buy_receipt','buy_return']:
         order=get_order(p,target)
-        if op=='buy_receipt' and order.requisition.item.tracking=='SERIALIZED': require(p,'ASSET_MANAGER')
+        if op in ['buy_receipt','buy_return'] and order.requisition.item.tracking=='SERIALIZED': require(p,'ASSET_MANAGER')
 
 def replay(p,op,payload,result):
     if op=='stock_transfer' and payload.get('asset_ids'): require(p,'ASSET_MANAGER')
@@ -144,6 +147,7 @@ def replay(p,op,payload,result):
         get_service_request(p,s.identifier(payload['service_request_id']))
     if op in ['buy_order','buy_order_action']:
         current=get_order(p,s.identifier(result['id']))
+        for field in ['can_return']: result[field]=order_data(current,p)[field]
         for field in ['can_release','can_cancel','can_receive']: result[field]=order_data(current,p)[field]
     return result
 
@@ -156,6 +160,13 @@ def mutate(p,op,data,request_id,target):
     if op=='buy_order_action': return order_action(p,data,request_id,target)
     if op=='buy_receipt': return receive(p,data,request_id,target)
     if op in ['stock_transfer','stock_issue']: return stock_action(p,op,data,request_id)
+    if op in ['buy_return','buy_contract_renew','stock_count_open','stock_count_record','stock_count_action']:
+        from . import lifecycle as lc
+        if op=='buy_return': return lc.supplier_return(p,data,request_id,target)
+        if op=='buy_contract_renew': return lc.renew_contract(p,data,request_id,target)
+        if op=='stock_count_open': return lc.open_count(p,data,request_id)
+        if op=='stock_count_record': return lc.record_count(p,data,request_id,target)
+        return lc.post_count(p,data,request_id,target)
     if op=='buy_asset_contract':
         from .assets import get_asset
         s.check_fields(data,['asset_id','contract_id','reason'],['asset_id','contract_id','reason'])

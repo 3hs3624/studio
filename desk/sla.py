@@ -229,13 +229,17 @@ def visible_notifications(p):
     qs=Notification.objects.filter(organization=p.organization,recipient=p)
     # TEMPLATE notifications were addressed to this recipient by an operator-configured rule; the
     # message itself only carries what the template rendered, and the link still checks visibility.
-    return qs if s.manager(p) else qs.filter(Q(kind='TEMPLATE')|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
+    # CONTRACT_EXPIRY notices stay visible only while the recipient still holds procurement.manage.
+    contract=Q(kind='CONTRACT_EXPIRY') if s.has_permission(p,'procurement.manage') else Q(pk__in=[])
+    # REPORT_READY notices: the link re-checks report access; the body only names the report and row count.
+    if s.manager(p): return qs.exclude(kind='CONTRACT_EXPIRY') if not s.has_permission(p,'procurement.manage') else qs
+    return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
 
 def notification_data(n):
     labels={'APPROVAL_REQUESTED':'승인 요청','APPROVAL_DECIDED':'승인 결과','REQUEST_READY':'처리 대기',
             'REQUEST_FULFILLED':'서비스 처리 완료','REQUEST_CANCELLED':'요청 취소'}
-    if n.kind=='TEMPLATE':
-        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':n.subject,
+    if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY'):
+        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비'}.get(n.kind,n.subject),
                 'ticket_url':n.link,'goal':'TEMPLATE','level':'INFO','body':n.body,'created_at':n.created_at.isoformat(),'read_at':n.read_at.isoformat() if n.read_at else None}
     sla=n.kind=='SLA'
     label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+('기한 초과' if n.alert.level=='BREACH' else '기한 임박')) if sla else labels[n.kind]

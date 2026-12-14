@@ -358,3 +358,49 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('h1')).to_have_text('E2E 기준선')
         expect(self.page.locator('main')).to_contain_text('추가 0 · 제거 0 · 변경 0')
         self.assert_clean()
+
+    def test_13_stock_count_and_contract_expiry(self):
+        self.login('stockadmin')
+        self.page.goto(self.url('/inventory/counts'))
+        form = self.page.locator('form[data-url="/api/v1/inventory/counts"]')
+        form.locator('[data-field=stockroom_id]').select_option(label='IT 중앙 창고')
+        form.locator('[data-field=reason]').fill('E2E 정기 실사')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        self.page.fill('input[aria-label="USB 케이블 실사 수량"]', '3')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/record"] button[type=submit]')
+        expect(self.page.locator('main')).to_contain_text('차이 1건')
+        action = self.page.locator('form[data-url$="/actions"]')
+        action.locator('[data-field=reason]').fill('E2E 반영')
+        with self.page.expect_navigation():
+            action.locator('button[type=submit]').click()
+        expect(self.page.locator('.page-heading .badge')).to_have_text('반영 완료')
+        self.page.goto(self.url('/inventory/movements'))
+        expect(self.page.locator('main')).to_contain_text('실사 조정 입고')
+        self.login('buyer')
+        self.page.goto(self.url('/contracts'))
+        expect(self.page.locator('main')).to_contain_text('만료 임박')
+        self.page.goto(self.url('/procurement/costs'))
+        expect(self.page.locator('main')).to_contain_text('데모 유지보수 계약')
+        self.assert_clean()
+
+    def test_14_license_position_and_report(self):
+        self.login('assetadmin')
+        self.page.goto(self.url('/work/licenses'))
+        expect(self.page.locator('main')).to_contain_text('Demo Soft Server OS')
+        expect(self.page.locator('main')).to_contain_text('부족')
+        self.page.goto(self.url('/reports'))
+        form = self.page.locator('form[data-url="/api/v1/reports"]')
+        form.locator('[data-field=code]').fill('E2E_ASSETS')
+        form.locator('[data-field=name]').fill('E2E 자산 현황')
+        form.locator('[data-field=dataset]').select_option('ASSETS_BY_STATUS')
+        form.locator('[data-field=reason]').fill('E2E 보고서')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        with self.page.expect_navigation():
+            self.page.click('text=E2E 자산 현황')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/run"] button[type=submit]')
+        expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
+        self.assert_clean()

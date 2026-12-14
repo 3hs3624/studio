@@ -82,3 +82,43 @@ def asset_contracts(request):
     qs=AssetContractLink.objects.filter(organization=request.actor.organization).select_related('asset','contract__supplier')
     return s.page(request.actor,qs,params,lambda obj:{'id':str(obj.id),'asset_no':obj.asset.asset_no,
         'asset_id':str(obj.asset_id),'contract':p.master_data(obj.contract,request.actor),'reason':obj.reason},'asset_contracts')
+
+
+# --- roadmap phase E (ADR-009): supplier returns, contract renewal, stock counts, costs ---
+@endpoint(['GET','POST'])
+def returns(request,id):
+    if request.method=='POST': return command(request,'buy_return',id)
+    from .models import SupplierReturn
+    obj=p.get_order(request.actor,id)
+    return {'items':[{'id':str(r.id),'reference':r.reference,'quantity':r.quantity,'stockroom':r.stockroom.name,'asset_ids':r.asset_ids,
+                      'reason':r.reason,'created_at':r.created_at.isoformat()} for r in SupplierReturn.objects.filter(order=obj).select_related('stockroom').order_by('-created_at')]}
+
+@endpoint(['POST'])
+def contract_renew(request,id): return command(request,'buy_contract_renew',id)
+
+@endpoint(['GET','POST'])
+def counts(request):
+    if request.method=='POST': return command(request,'stock_count_open')
+    from . import lifecycle as lc
+    p.require(request.actor,'STOCK_MANAGER')
+    params=query(request,['limit','cursor','status'])
+    qs=lc.count_query(request.actor)
+    if params.get('status'): qs=qs.filter(status=params['status'])
+    return s.page(request.actor,qs,params,lc.count_data,'stock_counts')
+
+@endpoint(['GET'])
+def count(request,id):
+    from . import lifecycle as lc
+    return lc.count_data(lc.get_count(request.actor,id),True)
+
+@endpoint(['POST'])
+def count_command(request,id,action):
+    ops={'record':'stock_count_record','actions':'stock_count_action'}
+    if action not in ops: s.fail('NOT_FOUND','지원하지 않는 작업입니다.',404)
+    return command(request,ops[action],id)
+
+@endpoint(['GET'])
+def costs(request):
+    from . import lifecycle as lc
+    query(request,[])
+    return lc.costs(request.actor)

@@ -20,7 +20,7 @@ class Command(BaseCommand):
         group=Group.objects.create(organization=org,name='IT 서비스 데스크',triage=True)
         configurations=[('employee','김요청',[]),('agent','박담당',['AGENT','RESOURCE_READER']),
                         ('manager','이서비스',['SERVICE_MANAGER','AGENT','RESOURCE_READER','ASSET_MANAGER','STOCK_MANAGER','CONFIGURATION_MANAGER']),
-                        ('assetadmin','최자산',['ASSET_MANAGER','RESOURCE_READER']),
+                        ('assetadmin','최자산',['ASSET_MANAGER','RESOURCE_READER','LICENSE_MANAGER']),
                         ('buyer','구매담당',['PROCUREMENT_MANAGER']),
                         ('stockadmin','재고담당',['STOCK_MANAGER','ASSET_MANAGER','RESOURCE_READER']),
                         ('orgadmin','정관리',['ORG_ADMIN'])]
@@ -68,4 +68,15 @@ class Command(BaseCommand):
         year=timezone.localdate().year
         execute(buyer,'buy_contract',{'code':'DEMO-CONTRACT','name':'데모 장비 구매 계약','supplier_id':supplier['id'],
             'starts_on':f'{year}-01-01','ends_on':f'{year+1}-12-31','currency':'KRW','amount':'100000000','notes':'합성 데이터'},'setup-contract',uuid.uuid4())
+        from datetime import timedelta
+        today=timezone.localdate()  # a maintenance contract ending in 20 days shows expiry state and notices
+        execute(buyer,'buy_contract',{'code':'DEMO-MAINT','name':'데모 유지보수 계약','supplier_id':supplier['id'],
+            'starts_on':(today-timedelta(days=345)).isoformat(),'ends_on':(today+timedelta(days=20)).isoformat(),'currency':'KRW','amount':'10000000','notes':'합성 데이터'},'setup-contract-maint',uuid.uuid4())
+        # SAM demo (phase F): one device-licensed product, a rule, installs on two servers and one entitlement.
+        from desk.sam import record_installs
+        assetadmin=Person.objects.get(organization=org,user__username='assetadmin')
+        product,_=execute(assetadmin,'sam_product',{'publisher':'Demo Soft','name':'Server OS','version':'','metric':'DEVICE','expected_version':0,'reason':'합성 데모 제품'},'setup-sam-product',uuid.uuid4())
+        execute(assetadmin,'sam_rule',{'pattern':'Demo Server OS','product_id':product['id'],'reason':'합성 데모 규칙'},'setup-sam-rule',uuid.uuid4())
+        for ci in (host,mail):record_installs(org,ci,[{'name':'Demo Server OS Standard','version':'2025'}],'DEMO')
+        execute(assetadmin,'sam_entitlement',{'product_id':product['id'],'quantity':1,'starts_on':f'{year}-01-01','expected_version':0,'reference':'DEMO-LIC-1','reason':'합성 데모 사용권'},'setup-sam-entitlement',uuid.uuid4())
         self.stdout.write(self.style.SUCCESS('Created local accounts: employee, agent, manager, assetadmin, buyer, stockadmin, orgadmin. Use your chosen password.'))

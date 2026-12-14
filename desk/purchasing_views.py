@@ -44,7 +44,9 @@ def order(request,id):
         obj=p.get_order(actor,id);c['order']=p.order_data(obj,actor)
         from .objects import panel
         c['object_panel']=panel(actor,'PURCHASE_ORDER',obj)
-        c.update(receipts=[p.receipt_data(r) for r in obj.goodsreceipt_set.select_related('stockroom').order_by('-created_at')])
+        c.update(receipts=[p.receipt_data(r) for r in obj.goodsreceipt_set.select_related('stockroom').order_by('-created_at')],
+                 supplier_returns=obj.returns.select_related('stockroom','returned_by').order_by('-created_at'),
+                 returnable_assets=StockAsset.objects.filter(receipt__order=obj,stockroom__isnull=False,asset__status='STOCK').select_related('asset','stockroom'))
         if c['is_stock_manager']: c['stockrooms']=Stockroom.objects.filter(organization=c['org'])
     return render_page(request,'purchase-order-detail.html',build)
 
@@ -84,3 +86,28 @@ def contracts(request):
         if c['is_asset_manager']: c['assets']=Asset.objects.filter(organization=c['org']).order_by('asset_no')
         c['contracts_all']=qs
     return render_page(request,'contracts.html',build)
+
+
+# --- roadmap phase E (ADR-009) ---
+@login_required
+def counts(request):
+    def build(c,actor):
+        from . import lifecycle as lc
+        if not c['is_stock_manager']: s.fail('FORBIDDEN','재고 관리자 권한이 필요합니다.',403)
+        c.update(counts=[lc.count_data(x) for x in lc.count_query(actor).order_by('-created_at')[:50]],
+                 stockrooms=Stockroom.objects.filter(organization=c['org']))
+    return render_page(request,'stock-counts.html',build)
+
+@login_required
+def count(request,id):
+    def build(c,actor):
+        from . import lifecycle as lc
+        c['count']=lc.count_data(lc.get_count(actor,id),True)
+    return render_page(request,'stock-count-detail.html',build)
+
+@login_required
+def costs(request):
+    def build(c,actor):
+        from . import lifecycle as lc
+        c['costs']=lc.costs(actor)
+    return render_page(request,'procurement-costs.html',build)
