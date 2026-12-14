@@ -90,15 +90,6 @@ document.querySelectorAll('.api-form').forEach(form => {
     } else if (kind === 'plugin-preview' || kind === 'plugin-issue') {
       const data={};form.querySelectorAll('[data-plugin-input]').forEach(input=>{data[input.dataset.pluginInput]=input.value;});
       Object.assign(payload,{manifest_digest:form.dataset.digest,input:data});
-    } else if (kind === 'create') {
-      Object.assign(payload, {title: inputs.get('title'), description: inputs.get('description'), impact: number('impact'), urgency: number('urgency')});
-    } else if (kind === 'assign') {
-      const [group_id, assignee_id] = inputs.get('assignment').split(':');
-      Object.assign(payload, {group_id, assignee_id});
-    } else if (kind === 'transition') {
-      Object.assign(payload, {action: inputs.get('action'), reason: inputs.get('reason'), resolution: inputs.get('resolution')});
-    } else if (kind === 'comment') {
-      Object.assign(payload, {body: inputs.get('body'), visibility: inputs.get('visibility')});
     } else if (kind === 'roles') {
       payload.roles = inputs.getAll('roles');payload.reason=inputs.get('reason');
     } else if (kind === 'account' || kind === 'revoke-sessions') {
@@ -159,11 +150,6 @@ document.querySelectorAll('.api-form').forEach(form => {
         }
       }
     }
-    if ((kind === 'attach' || kind === 'create') && inputs.get('resource')) {
-      const [resource_type, resource_id] = inputs.get('resource').split(':');
-      if (kind === 'create') payload.resources = [{resource_type, resource_id}];
-      else Object.assign(payload, {resource_type, resource_id});
-    }
     const serialized = JSON.stringify(payload);
     const fingerprint=['user-create','user-save','user-reset'].includes(kind)?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(serialized)))).map(v=>v.toString(16).padStart(2,'0')).join(''):serialized;
     if (kind === 'plugin-preview' || form.dataset.payload !== fingerprint) {
@@ -208,7 +194,6 @@ document.querySelectorAll('.api-form').forEach(form => {
       else if (kind === 'user-create') location.assign('/console/users/'+result.id+'?tab=security');
       else if (kind === 'code-group') location.assign('/console/codes/'+result.id);
       else if (kind === 'entity-save') location.assign((form.dataset.detailBase || '/console/entities') + '/' + result.id);
-      else if (kind === 'create') location.assign('/portal/incidents/' + result.id);
       else if (kind === 'request-create') location.assign('/portal/requests/' + result.id);
       else location.reload();
     } catch (err) {

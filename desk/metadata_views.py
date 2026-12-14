@@ -138,10 +138,10 @@ def system_list(request, key, mode=None):
 
 
 @login_required
-def system_record(request, key, id):
+def system_record(request, key, id, mode=None):
     from . import app_runtime
     def build(c, p):
-        c.update(app_runtime.detail_page(p, key, id, request.GET.dict()), _template='system-record.html')
+        c.update(app_runtime.detail_page(p, key, id, request.GET.dict(), mode), _template='system-record.html')
     return _runtime(request, build)
 
 

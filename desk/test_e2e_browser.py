@@ -123,7 +123,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('[name=title]', title)
         self.page.fill('[name=description]', '브라우저 E2E에서 접수한 장애입니다.')
         self.page.select_option('[name=impact]', index=1)
-        self.submit('main form')
+        with self.page.expect_navigation(url='**/portal/incidents/*-*'):  # generated create screen (ADR-017)
+            self.page.click('main form[data-config-form] button.primary')
         match = UUID_PATH.search(self.page.url)
         self.assertIsNotNone(match, self.page.url)
         return match.group(0)[1:]
@@ -131,10 +132,26 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def transition(self, user, incident_id, action, **fields):
         self.login(user)
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.select_option('[name=action]', action)
+        self.act(action, **fields)
+
+    def act(self, action, **fields):
+        """Run a generated screen action dialog (details[data-action])."""
+        self.page.click(f'details[data-action={action}] summary')
+        form = self.page.locator(f'details[data-action={action}] form')
         for name, value in fields.items():
-            self.page.fill(f'[name={name}]', value)
-        self.submit('form[data-kind=transition]')
+            form.locator(f'[name={name}]').fill(value)
+        with self.page.expect_navigation():
+            form.locator('button').click()
+
+    def command(self, key, selects=None, fills=None):
+        """Submit a generated screen command dialog ([data-command])."""
+        form = self.page.locator(f'[data-command={key}] form')
+        for name, value in (selects or {}).items():
+            form.locator(f'[name={name}]').select_option(**value)
+        for name, value in (fills or {}).items():
+            form.locator(f'[name={name}]').fill(value)
+        with self.page.expect_navigation():
+            form.locator('button').click()
 
     # -- flows -----------------------------------------------------------
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
@@ -153,16 +170,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.select_option('[name=assignment]', index=1)
-        self.submit('form[data-kind=assign]')
+        self.command('assign', selects={'assignment': {'index': 1}})
         expect(self.page.locator('main')).to_contain_text('배정')
         self.transition('agent', incident_id, 'START')
         self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')
         expect(self.page.locator('main')).to_contain_text('해결')
         self.login('employee')
         self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
-        self.page.select_option('[name=action]', 'CLOSE')
-        self.submit('form[data-kind=transition]')
+        self.act('CLOSE')
         expect(self.page.locator('main')).to_contain_text('종료')
         self.assert_clean()
 
@@ -170,12 +185,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident('댓글 공개 범위 확인')
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.fill('[name=body]', '내부 메모: 요청자에게 보이면 안 됨')
-        self.page.select_option('[name=visibility]', 'INTERNAL')
-        self.submit('form[data-kind=comment]')
-        self.page.fill('[name=body]', '공개 안내: 확인 중입니다')
-        self.page.select_option('[name=visibility]', 'PUBLIC')
-        self.submit('form[data-kind=comment]')
+        self.command('comment', selects={'visibility': {'value': 'INTERNAL'}}, fills={'body': '내부 메모: 요청자에게 보이면 안 됨'})
+        self.command('comment', selects={'visibility': {'value': 'PUBLIC'}}, fills={'body': '공개 안내: 확인 중입니다'})
         self.login('employee')
         self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
         main = self.page.locator('main')
@@ -333,39 +344,56 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_11_change_request_submit_approve_schedule(self):
+        """Generated change screens (ADR-017): register, submit, request approval, decide."""
         from datetime import timedelta
         from django.utils import timezone
         self.login('agent')
-        self.page.goto(self.url('/work/changes'))
-        form = self.page.locator('form[data-url="/api/v1/changes"]')
+        self.page.goto(self.url('/work/changes/new'))
+        form = self.page.locator('main form[data-config-form]').first
         form.locator('[data-field=title]').fill('E2E 방화벽 정책 변경')
         form.locator('[data-field=description]').fill('신규 서비스 포트 개방')
         form.locator('[data-field=ci_ids]').select_option(index=0)
         form.locator('[data-field=implementation_plan]').fill('정책 추가')
         form.locator('[data-field=backout_plan]').fill('정책 삭제')
         form.locator('[data-field=test_plan]').fill('포트 점검')
-        with self.page.expect_navigation():
-            form.locator('button[type=submit]').click()
+        with self.page.expect_navigation(url='**/work/changes/*-*'):
+            form.locator('button').click()
         change_url = self.page.url
         self.assertIsNotNone(UUID_PATH.search(change_url), change_url)
-        with self.page.expect_navigation():
-            self.page.click('form[data-action=SUBMIT] button[type=submit]')
+        self.act('SUBMIT')
         expect(self.page.locator('.page-heading .badge')).to_have_text('평가')
         self.login('manager')
         self.page.goto(change_url)
-        approval = self.page.locator('form[data-action=REQUEST_APPROVAL]')
+        self.page.click('details[data-action=REQUEST_APPROVAL] summary')
+        approval = self.page.locator('details[data-action=REQUEST_APPROVAL] form')
         approval.locator('[data-field=approver_ids]').select_option(index=0)
         start = timezone.localtime() - timedelta(hours=1)
         approval.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
         approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
         with self.page.expect_navigation():
-            approval.locator('button[type=submit]').click()
+            approval.locator('button').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('승인 대기')
-        with self.page.expect_navigation():
-            self.page.click('form[data-form=decision] button[type=submit]')
+        self.command('decide')
         expect(self.page.locator('.page-heading .badge')).to_have_text('일정 확정')
         self.page.goto(self.url('/work/changes'))
         expect(self.page.locator('main')).to_contain_text('E2E 방화벽 정책 변경')
+        expect(self.page.locator('[data-section="변경 일정 (오늘부터 14일)"]')).to_contain_text('E2E 방화벽 정책 변경')
+        # Problem and release screens are generated too: register both, then put the change into the release.
+        self.page.goto(self.url('/work/problems/new'))
+        form = self.page.locator('main form[data-config-form]').first
+        form.locator('[data-field=title]').fill('E2E 반복 방화벽 장애')
+        form.locator('[data-field=description]').fill('주 2회 차단')
+        with self.page.expect_navigation(url='**/work/problems/*-*'):
+            form.locator('button').click()
+        self.act('START')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('원인 분석')
+        self.page.goto(self.url('/work/releases/new'))
+        form = self.page.locator('main form[data-config-form]').first
+        form.locator('[data-field=name]').fill('E2E 12월 릴리스')
+        with self.page.expect_navigation(url='**/work/releases/*-*'):
+            form.locator('button').click()
+        self.command('add_change', selects={'change_id': {'index': 1}})
+        expect(self.page.locator('[data-section="포함 변경"]')).to_contain_text('E2E 방화벽 정책 변경')
         self.assert_clean()
 
     def test_12_cmdb_impact_relation_and_baseline(self):

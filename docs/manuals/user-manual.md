@@ -645,6 +645,10 @@ UI-DELIVERY_OVERVIEW-E017 · 선택 항목 — a; 링크 이동: 선택 항목
 
 ### 부록 UI-DETAIL · 장애 상세
 
+2026-12-14부터 장애 목록(/portal/incidents, /work/incidents), 접수(/portal/incidents/new), 상세는 애플리케이션 디자이너 생성 화면입니다([ADR-017](../adr/017-generated-system-screens.md)). 상태 변경은 상세 오른쪽 "업무 처리"의 동작별 대화상자(대기·재개방은 사유, 해결 완료는 해결 내용 필수), 배정·자산/CI 연결·연결 해제·댓글은 각 대화상자에서 합니다. 아래 UI-DETAIL·UI-LIST·UI-NEW 요소 목록은 전환 전 화면 기준입니다.
+
+2026-12-14부터 변경 관리 목록(/work/changes), 등록(/work/changes/new), 상세도 생성 화면입니다. 등록은 초안으로 저장되고, 상세 오른쪽 "변경 처리"에서 평가 요청(제출), 승인 요청(승인자·작업 일정 입력), 일정 확정, 착수, 완료(결과 입력), 사후 검토·종료를 진행합니다. 승인자는 같은 화면의 "승인 결정"에서 승인 또는 반려(의견 필수)합니다. 문제 관리(/work/problems, 등록 /work/problems/new)와 릴리스 관리(/work/releases, 등록 /work/releases/new는 변경 관리자)도 같은 방식으로 상세 오른쪽 대화상자에서 처리합니다.
+
 경로: /portal/incidents/<uuid:id>, /work/incidents/<uuid:id>
 
 UI-DETAIL-E001 · ← 목록으로 — a; 링크 이동: /work /portal /incidents
