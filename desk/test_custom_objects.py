@@ -96,3 +96,21 @@ class CustomObjectTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(run.data['vendor'], 'Flow')
         self.client.force_login(self.admin.user)
         self.assertIn('워크플로우', self.client.get(f"/apps/VRISK/{created['id']}").content.decode())
+
+    def test_review_fixes_redaction_context_and_choices(self):
+        created = self.record(score=1, secret='s1')
+        base = f'/api/v1/object-config/{KEY}/restriction'
+        # condition on a base attribute (created_by) must see the full object context
+        self.config(base, code='MINE_SECRET', kind='HIDDEN', attribute='secret', roles=[], condition={'field': 'created_by', 'op': 'eq', 'value': str(self.admin.id)}, active=True)
+        self.client.force_login(self.admin.user)
+        self.assertNotIn('secret', self.client.get(f"/api/v1/apps/VRISK/records/{created['id']}").json()['values'])
+        saved = self.ok(self.post(self.admin, f"/api/v1/apps/VRISK/records/{created['id']}", dict(values={'vendor': 'ACME 2'}, expected_version=1)))
+        self.assertNotIn('secret', saved['values'])  # update response is redacted too
+        self.assertEqual(EntityRecord.objects.get(id=created['id']).values['secret'], 's1')
+        # choice membership is enforced on object writes (actions, values endpoint)
+        EntitySchemaVersion.objects.create(organization=self.org, entity=EntityDefinition.objects.get(code='VENDOR_RISK'), version=2, name='공급사 위험',
+            fields=[{'key': 'vendor', 'label': '공급사', 'type': 'text', 'required': True}, {'key': 'grade', 'label': '등급', 'type': 'choice', 'options': ['A', 'B'], 'required': False}],
+            schema_digest='y', published_by=self.admin, reason='게시', request_id=uuid.uuid4())
+        bad = self.post(self.admin, f"/api/v1/objects/{KEY}/{created['id']}/values", dict(values={'grade': 'Z'}, expected_version=2))
+        self.assertEqual(bad.status_code, 422, bad.content.decode())
+        self.ok(self.post(self.admin, f"/api/v1/objects/{KEY}/{created['id']}/values", dict(values={'grade': 'A'}, expected_version=2)))

@@ -201,7 +201,7 @@ def records(person, app, query='', page=1):
     items = rows.order_by('-created_at', '-id')[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
     from .objects import hidden_keys
     def shown(r):
-        hidden = hidden_keys(person, app.object.key, r, r.values)
+        hidden = hidden_keys(person, app.object.key, r)  # full object context (base attributes included)
         return [None if c['key'] in hidden else _display(schema_fields.get(c['key']), r.values.get(c['key'])) for c in columns]
     return dict(columns=columns, total=total, page=page, pages=pages,
                 rows=[dict(id=str(r.id), url=f'/apps/{app.code}/{r.id}', values=shown(r)) for r in items])
@@ -214,7 +214,7 @@ def record(person, app, record_id):
     entity_of(app)
     row = visible(person, app.object.key, s.identifier(record_id))
     data = record_data(row)
-    hidden = hidden_keys(person, app.object.key, row, row.values)
+    hidden = hidden_keys(person, app.object.key, row)
     data['values'] = {k: v for k, v in data['values'].items() if k not in hidden}
     return row, data
 
@@ -222,7 +222,7 @@ def record(person, app, record_id):
 def restrictions(person, app, row):
     """(hidden, read-only) attribute keys for this reader of this record."""
     from .object_security import restricted_attributes
-    return restricted_attributes(person, app.object.key, row, row.values) if row is not None else (set(), set())
+    return restricted_attributes(person, app.object.key, row) if row is not None else (set(), set())
 
 
 def layout(app, values=None, hidden=(), locked=()):
@@ -271,4 +271,7 @@ def mutate(person, operation, data, request_id, target):
         s.fail('READ_ONLY_FIELD', '읽기 전용이거나 볼 수 없는 항목은 바꿀 수 없습니다.', 403)
     if isinstance(changes, dict) and hidden:
         data = dict(data, values={k: v for k, v in changes.items() if k not in hidden})
-    return entity_service.update_record(person, entity_of(app), record_id, data, request_id)
+    result, status = entity_service.update_record(person, entity_of(app), record_id, data, request_id)
+    row.refresh_from_db()
+    hidden = restrictions(person, app, row)[0]  # the response is a read: redact like GET
+    return dict(result, values={k: v for k, v in result['values'].items() if k not in hidden}), status

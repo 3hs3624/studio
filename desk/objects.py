@@ -494,7 +494,10 @@ def _store_record(actor, key, record, updates, definitions, expected, source, re
     before = dict(record.values)
     merged = dict(before)
     for name, value in updates.items():
-        cleaned = validate_value(actor.organization, definitions[name], value)
+        field = definitions[name]
+        cleaned = validate_value(actor.organization, field, value)
+        if cleaned is not None and field['type'] in ('choice', 'code') and not field.get('code_group_id') and cleaned not in (field.get('options') or []):
+            s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 사용 가능한 선택지가 아닙니다.")  # same rule as entity_service.validate_values
         if cleaned is None: merged.pop(name, None)
         else: merged[name] = cleaned
     record.values, record.updated_by, record.updated_at, record.row_version = merged, actor, timezone.now(), record.row_version + 1
