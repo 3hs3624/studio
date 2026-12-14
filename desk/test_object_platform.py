@@ -94,7 +94,14 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.agent.user)
         self.assertEqual(self.client.get(f'/api/v1/objects/INCIDENT/{ticket.id}/values').status_code, 404)  # ROW restriction
         self.assertEqual(self.client.get(f'/work/incidents/{ticket.id}').status_code, 404)
+        # phase C: the hand-built incident list, its API and search apply the ROW restriction too
+        self.assertNotContains(self.client.get('/work/incidents'), ticket.number)
+        self.client.force_login(self.employee.user)  # requester has no AGENT role: the rule does not apply
+        self.assertEqual(self.client.get(f'/api/v1/incidents/{ticket.id}').status_code, 200)
+        self.client.force_login(self.agent.user)
         other = self.in_progress()
+        queue = [r['id'] for r in self.client.get('/api/v1/incidents?scope=queue').json()['items']]
+        self.assertIn(str(other.id), queue); self.assertNotIn(str(ticket.id), queue)
         self.ok(self.post(self.agent, f'/api/v1/objects/INCIDENT/{other.id}/values', dict(values={'note': 'a'}, expected_version=0)))
         other.refresh_from_db()
         self.ok(self.post(self.agent, f'/api/v1/incidents/{other.id}/transitions', dict(action='RESOLVE', resolution='r', expected_version=other.row_version)))
@@ -137,7 +144,7 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(self.ok(self.post(self.admin, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team'}, dry_run=True, reason='x')))['counts']['not_found'], 3)
         RoleGrant.objects.create(organization=self.org, person=self.manager, role='SOLUTION_OPERATOR')
         dry = self.ok(self.post(self.manager, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team', 'score': 'score'}, dry_run=True, reason='이관')))
-        self.assertEqual(dry['counts'], dict(updated=1, unchanged=0, not_found=1, failed=1, rows=3))
+        self.assertEqual(dry['counts'], dict(updated=1, unchanged=0, created=0, not_found=1, failed=1, rows=3))
         self.assertFalse(ObjectExtension.objects.exists())
         self.assertEqual(self.post(self.employee, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team'}, reason='x')).status_code, 403)
         result = self.ok(self.post(self.manager, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team', 'score': 'score'}, reason='이관')))
@@ -145,10 +152,50 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(ObjectExtension.objects.get(object_id=first.id).values, {'owner_team': 'Network', 'score': 5})
         self.assertFalse(ObjectExtension.objects.filter(object_id=second.id).exists())  # invalid row rolled back on its own
         self.assertEqual(ObjectImport.objects.filter(dry_run=False).count(), 1)
-        counts = object_inbound.api_sink(SimpleNamespace(organization=self.org), {'items': [{'ref': second.number, 'team': 'Ops'}]},
+        counts = object_inbound.api_sink(SimpleNamespace(id='job-1', organization=self.org), {'items': [{'ref': second.number, 'team': 'Ops'}]},
                                          {'object_key': 'INCIDENT', 'items_path': 'items', 'external_key_path': 'ref', 'record_mapping': {'owner_team': {'path': 'team'}}}, self.manager)
         self.assertEqual(counts['updated'], 1)
         self.assertEqual(ObjectExtension.objects.get(object_id=second.id).values, {'owner_team': 'Ops'})
+
+    def test_inbound_creates_missing_objects_through_business_commands(self):
+        self.attribute('owner_team')
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='SOLUTION_OPERATOR')
+        existing = self.in_progress()
+        csv = ('number,title,description,impact,urgency,team\n'
+               f'{existing.number},,,,,Network\n'
+               ',프린터 고장,3층 프린터,2,2,Apps\n'
+               ',설명 없음,,2,9,Apps\n'
+               'INC-NOPE,유령,x,1,1,Ghost\n')
+        create = {'title': 'title', 'description': 'description', 'impact': 'impact', 'urgency': 'urgency'}
+        self.assertEqual(self.post(self.manager, '/api/v1/object-config/CONTRACT/import', dict(csv='code\nX\n', match_column='code', mapping={}, create={'code': 'title'}, reason='x')).status_code, 422)
+        self.assertEqual(self.post(self.manager, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={}, create={'title': 'status'}, reason='x')).status_code, 422)
+        before = Ticket.objects.count()
+        dry = self.ok(self.post(self.manager, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team'}, create=create, dry_run=True, reason='이관')))
+        self.assertEqual(dry['counts'], dict(updated=1, unchanged=0, created=1, not_found=1, failed=1, rows=4))
+        self.assertEqual(Ticket.objects.count(), before)
+        result = self.ok(self.post(self.manager, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={'team': 'owner_team'}, create=create, reason='이관')))
+        self.assertEqual(result['counts']['created'], 1)
+        made = Ticket.objects.get(title='프린터 고장')
+        self.assertEqual((made.requested_by, made.incident.priority), (self.manager, 3))
+        self.assertEqual(ObjectExtension.objects.get(object_id=made.id).values, {'owner_team': 'Apps'})
+        self.assertTrue(AuditEvent.objects.filter(action='INCIDENT_CREATED', entity_id=made.id).exists())
+        self.assertTrue(StatusHistory.objects.filter(ticket=made).exists())
+        # the create command runs with the importer's own rights: an employee importer is refused before parsing
+        self.assertEqual(self.post(self.employee, '/api/v1/object-config/INCIDENT/import', dict(csv=csv, match_column='number', mapping={}, create=create, reason='x')).status_code, 403)
+        job = SimpleNamespace(id='job-7', organization=self.org)
+        settings = {'object_key': 'INCIDENT', 'items_path': 'items', 'record_mapping': {'owner_team': {'path': 'team'}},
+                    'create_mapping': {'title': {'path': 'subject'}, 'description': {'path': 'body'}, 'impact': {'path': 'impact', 'default': 3}, 'urgency': {'path': 'urgency', 'default': 3}}}
+        counts = object_inbound.api_sink(job, {'items': [{'subject': '모니터 깜빡임', 'body': '2층', 'team': 'Desk'}]}, settings, self.manager)
+        self.assertEqual(counts['created'], 1)
+        made = Ticket.objects.get(title='모니터 깜빡임')
+        self.assertEqual((made.incident.priority, ObjectExtension.objects.get(object_id=made.id).values), (5, {'owner_team': 'Desk'}))
+        # Blank optional text cells (asset model) are sent as '' rather than dropped.
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='ASSET_MANAGER')
+        asset_csv = 'asset_no,name,model,location\nNEW-1,신규 노트북,,본사\n'
+        result = self.ok(self.post(self.manager, '/api/v1/object-config/ASSET/import', dict(csv=asset_csv, match_column='asset_no', mapping={}, create={'name': 'name', 'model': 'model', 'location': 'location'}, reason='이관')))
+        self.assertEqual(result['counts']['created'], 1, result)
+        from .models import Asset
+        self.assertEqual(Asset.objects.get(asset_no='NEW-1').model, '')
 
     def test_workflow_node_changes_object_status(self):
         self.attribute('note')

@@ -251,13 +251,20 @@ def _sortable(value):
 
 
 def run_list(actor, definition, search='', page=1):
-    """Rows of a designed list for this reader: visible objects only, restrictions applied."""
+    """Rows of a designed list for this reader: visible objects only, restrictions applied.
+
+    The list condition is translated to a database filter (condition_query). When the translation is
+    exact and the sort key is a sortable base column, the database counts, sorts and pages, so the list
+    covers every matching object. Otherwise the database narrows the candidates as far as it safely can
+    and Python evaluates the condition on up to MAX_LIST_SCAN candidates (`truncated` tells the reader)."""
     from .objects import spec, readable_values, fields
-    from .object_security import row_hidden, has_row_restrictions
+    from .object_security import row_hidden, has_row_restrictions, hidden_candidates
     from .conditions import evaluate
+    from .condition_query import translate, sort_column
     key = definition.object_key
-    available = {f['key']: f for f in fields(actor.organization, key) + relation_fields(actor.organization, key)}
-    query = visible_query(actor, key).order_by('-created_at')
+    base_and_ext = fields(actor.organization, key)
+    available = {f['key']: f for f in base_and_ext + relation_fields(actor.organization, key)}
+    query = visible_query(actor, key)
     needle = (search or '').strip()
     if needle:
         if len(needle) > 100: s.fail('INVALID_SEARCH', '검색어는 100자 이내입니다.')
@@ -265,20 +272,42 @@ def run_list(actor, definition, search='', page=1):
         matched = Q(id__in=ObjectAttributeIndex.objects.filter(organization=actor.organization, object_key=key, text_value__contains=needle.lower()).values('object_id'))
         for name in text_fields: matched |= Q(**{name + '__icontains': needle})
         query = query.filter(matched)
-    candidates = list(query[:MAX_LIST_SCAN])
-    needs_relations = any('.' in c for c in definition.columns) or '.' in definition.sort_key or bool(definition.condition)
-    restricted = has_row_restrictions(actor, key)
-    rows = []
-    for obj in candidates:
+    # Attributes that may be hidden from this reader must not drive a database filter (it would reveal them).
+    hidden = hidden_candidates(actor, key)
+    readable = [f for f in base_and_ext if f['key'] not in hidden]
+    condition_q, exact = translate(actor.organization, key, definition.condition, readable)
+    query = query.filter(condition_q)
+    order = sort_column(key, definition.sort_key, readable, definition.sort_desc)
+    # ROW restrictions are already applied by the object's query (row_filter); only legacy inexact ones need Python.
+    legacy_rows = has_row_restrictions(actor, key)
+    columns = [dict(key=c, label=available[c]['label'], type=available[c]['type']) for c in definition.columns]
+    needs_relations = any('.' in c for c in definition.columns)
+    size = definition.page_size
+    page = max(1, int(page or 1))
+
+    def row_data(obj):
         data = readable_values(actor, key, obj)
         if needs_relations: data.update(relation_values(actor.organization, key, obj, actor))
-        if restricted and row_hidden(actor, key, obj): continue
-        if definition.condition and not evaluate(definition.condition, data, list(available.values())): continue
-        rows.append((obj, data))
-    rows.sort(key=lambda item: _sortable(item[1].get(definition.sort_key)), reverse=definition.sort_desc)
-    total = len(rows)
-    page = max(1, int(page or 1)); size = definition.page_size
-    window = rows[(page - 1) * size: page * size]
-    columns = [dict(key=c, label=available[c]['label'], type=available[c]['type']) for c in definition.columns]
-    return dict(columns=columns, total=total, page=page, pages=max(1, -(-total // size)), truncated=len(candidates) == MAX_LIST_SCAN,
+        return data
+
+    if exact and order is not None and not legacy_rows:
+        total = query.count()
+        window = [(obj, row_data(obj)) for obj in query.order_by(order, '-id')[(page - 1) * size: page * size]]
+        truncated = False
+    else:
+        candidates = list(query.order_by('-created_at')[:MAX_LIST_SCAN])
+        needs = needs_relations or '.' in definition.sort_key or (bool(definition.condition) and not exact)
+        rows = []
+        for obj in candidates:
+            data = readable_values(actor, key, obj)
+            if needs: data.update(relation_values(actor.organization, key, obj, actor))
+            if legacy_rows and row_hidden(actor, key, obj): continue
+            if definition.condition and not exact and not evaluate(definition.condition, data, list(available.values())): continue
+            rows.append((obj, data))
+        rows.sort(key=lambda item: _sortable(item[1].get(definition.sort_key)), reverse=definition.sort_desc)
+        total = len(rows)
+        window = rows[(page - 1) * size: page * size]
+        truncated = len(candidates) == MAX_LIST_SCAN
+    return dict(columns=columns, total=total, page=page, pages=max(1, -(-total // size)), truncated=truncated,
+                database=exact and order is not None and not legacy_rows,
                 rows=[dict(id=str(obj.id), url=spec(key)['url'](obj), values=[data.get(c) for c in definition.columns]) for obj, data in window])

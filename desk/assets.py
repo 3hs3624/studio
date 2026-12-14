@@ -16,6 +16,8 @@ def require_manager(p):
 
 def query(p):
     qs=Asset.objects.filter(organization=p.organization).select_related('custodian','stock_record')
+    from .object_security import row_filter
+    qs=row_filter(p,'ASSET',qs)
     from .data_access import restrict
     return restrict(p,'assets',qs if full_reader(p) else qs.filter(Q(portal_visible=True)|Q(custodian=p)),'custodian')
 
