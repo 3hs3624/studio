@@ -214,7 +214,8 @@ urlpatterns = [
     path('api/v1/procurement/asset-contracts',inventory_api.asset_contracts),
     path('api/v1/inventory/balances',inventory_api.balances),path('api/v1/inventory/movements',inventory_api.movements),
     path('api/v1/inventory/transfer',inventory_api.transfer),path('api/v1/inventory/issue',inventory_api.issue),
-    path('procurement/requisitions',purchasing_views.requisitions),path('procurement/requisitions/<uuid:id>',purchasing_views.requisition),
-    path('procurement/orders',purchasing_views.orders),path('procurement/orders/<uuid:id>',purchasing_views.order),
+    path('procurement/requisitions',metadata_views.system_list,{'key':'PURCHASE_REQUISITION'}),path('procurement/requisitions/new',metadata_views.system_new,{'key':'PURCHASE_REQUISITION'}),
+    path('procurement/requisitions/<uuid:id>',metadata_views.system_record,{'key':'PURCHASE_REQUISITION'}),
+    path('procurement/orders',metadata_views.system_list,{'key':'PURCHASE_ORDER'}),path('procurement/orders/<uuid:id>',metadata_views.system_record,{'key':'PURCHASE_ORDER'}),
     path('inventory',purchasing_views.inventory),path('inventory/counts',purchasing_views.counts),path('inventory/counts/<uuid:id>',purchasing_views.count),path('procurement/costs',purchasing_views.costs),path('inventory/movements',purchasing_views.movements),path('contracts',metadata_views.system_list,{'key':'CONTRACT'}),path('contracts/new',metadata_views.system_new,{'key':'CONTRACT'}),path('contracts/<uuid:id>',metadata_views.system_record,{'key':'CONTRACT'}),
 ]

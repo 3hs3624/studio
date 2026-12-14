@@ -973,6 +973,8 @@ UI-PROCESS_INBOX-E038 · 다음 — a; 링크 이동: ?scope=선택 항목&page=
 
 ### 부록 UI-PURCHASE_ORDER_DETAIL · 발주 상세
 
+2026-12-14부터 구매 요청(/procurement/requisitions, 작성은 /procurement/requisitions/new)과 발주(/procurement/orders) 목록·상세는 애플리케이션 디자이너 생성 화면입니다([ADR-017](../adr/017-generated-system-screens.md)). 승인·발주 초안·요청 취소·입고·반품은 상세 오른쪽 대화상자, 발주 확정·취소는 "발주 처리" 동작에서 실행합니다. 장비 입고는 한 줄에 `자산번호,일련번호`를 입력합니다. 아래 요소 목록(UI-PURCHASE_*)은 전환 전 화면 기준입니다.
+
 경로: /procurement/orders, /procurement/orders/<uuid:id>
 
 UI-PURCHASE_ORDER_DETAIL-E001 · ← 발주 목록 — a; 링크 이동: /procurement/orders

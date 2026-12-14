@@ -16,6 +16,7 @@ business rules in the existing business functions and commands; this module only
 SCREENS registers, per object, how to query, read, and act. Adding an object here and pointing its
 routes at the views in metadata_views moves it to generated screens; the fixed template is then removed.
 """
+import json
 from django.db.models import Q
 
 from . import services as s
@@ -235,7 +236,138 @@ def _contract():
     )
 
 
-SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract}
+def _people_line(data):
+    return f"{display(data.get('requester')) or '—'} · 승인자 {display(data.get('approver')) or '—'}"
+
+
+def _requisition():
+    from . import procurement
+    from .models import StockItem, Supplier, Contract
+    currencies = [dict(value=c, label=c) for c in ('KRW', 'USD', 'EUR')]
+
+    def serialize(o, p):
+        d = procurement.requisition_data(o, p)
+        d['people_line'] = _people_line(d)
+        d['can_cancel'] = o.requester_id == p.id and o.status in ('PENDING', 'APPROVED')
+        return d
+
+    def create_choices(p):
+        from .catalog import request_query
+        from .permissions import people_with
+        return {'items': [dict(value=str(i.id), label=f'{i.code} · {i.name}') for i in StockItem.objects.filter(organization=p.organization).order_by('code')],
+                'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'procurement.manage').exclude(id=p.id)],
+                'sources': [dict(value=str(t.id), label=f'{t.title} · {t.requested_by.display_name}')
+                            for t in request_query(p, 'queue').filter(status='IN_PROGRESS').select_related('requested_by')],
+                'currencies': currencies}
+
+    def order_choices(p, obj):
+        return {'suppliers': [dict(value=str(v.id), label=v.name) for v in Supplier.objects.filter(organization=p.organization).order_by('name')],
+                'contracts': [dict(value=str(c.id), label=f'{c.code} · {c.name}') for c in Contract.objects.filter(organization=p.organization).order_by('code')]}
+    money = lambda v, d: f"{d.get('currency', '')} {v}".strip()
+    return dict(
+        object='PURCHASE_REQUISITION', base='/procurement/requisitions', eyebrow='PURCHASING', title='구매 요청 · 승인',
+        description='구매 수량과 예산을 승인받은 뒤 발주로 전환하십시오.', links=[('/procurement/orders', '발주 목록 →')],
+        list_title='요청 목록', empty='표시할 구매 요청이 없습니다.', page_scope='purchase_requests',
+        query=procurement.request_query, serialize=serialize, get=procurement.get_request,
+        search=lambda q: Q(item__name__icontains=q), search_label='품목',
+        list_columns=['item', 'quantity', 'max_total', 'approver', 'status'], link_sub='requester',
+        value_labels={'max_unit_price': money, 'max_total': money},
+        heading=dict(eyebrow_text='PURCHASE REQUEST', title='item', subtitle='people_line', badge='status'),
+        sections=[dict(title='요청 내용', attributes=['quantity', 'max_unit_price', 'max_total', 'reason'])],
+        tabs=lambda: {},
+        commands=[
+            dict(key='decide', label='구매 결정 저장', title='구매 승인', url='/api/v1/procurement/requisitions/{id}/decision', when=lambda p, d: d.get('can_decide'), version=True,
+                 fields=[dict(key='decision', label='결정', type='select', options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='반려')], required=True),
+                         dict(key='reason', label='결정 사유 · 반려 시 필수', type='textarea')]),
+            dict(key='order', label='발주 초안 생성', title='발주 초안 작성', url='/api/v1/procurement/orders', when=lambda p, d: d.get('can_order'), version=True,
+                 hidden={'requisition_id': '{id}'}, choices=order_choices, redirect='/procurement/orders/',
+                 fields=[dict(key='supplier_id', label='공급업체', type='select', choices='suppliers', required=True),
+                         dict(key='contract_id', label='계약 · 선택', type='select', choices='contracts', null_empty=True),
+                         dict(key='unit_price', label='발주 단가', type='number', required=True, help='승인 단가 한도를 넘을 수 없습니다.')]),
+            dict(key='cancel', label='요청 취소', title='구매 요청 취소', url='/api/v1/procurement/requisitions/{id}/cancel', when=lambda p, d: d.get('can_cancel'), version=True,
+                 fields=[dict(key='reason', label='취소 사유', type='textarea', required=True)]),
+        ],
+        create=dict(allowed=lambda p: bool(s.roles(p) & {'PROCUREMENT_MANAGER', 'SERVICE_MANAGER'}), url='/api/v1/procurement/requisitions', title='구매 요청 작성',
+                    eyebrow='PURCHASING', button='구매 요청', link='+ 구매 요청', description='승인자는 본인이 아닌 구매 관리자를 지정합니다.', choices=create_choices,
+                    fields=[dict(key='item_id', label='품목', type='select', choices='items', required=True),
+                            dict(key='quantity', label='수량', type='integer', required=True),
+                            dict(key='currency', label='통화', type='select', choices='currencies', required=True),
+                            dict(key='max_unit_price', label='승인 요청 단가 한도', type='number', required=True),
+                            dict(key='approver_id', label='구매 승인자', type='select', choices='approvers', required=True),
+                            dict(key='source_request_id', label='관련 서비스 요청 · 선택', type='select', choices='sources', null_empty=True),
+                            dict(key='reason', label='구매 사유', type='textarea', required=True)]),
+    )
+
+
+def _order():
+    from . import procurement
+    from .models import Stockroom, StockAsset
+    labels = {'RELEASE': '발주 확정', 'CANCEL': '발주 취소'}
+
+    def serialize(o, p):
+        d = procurement.order_data(o, p)
+        d['serialized'] = d['item']['tracking'] == 'SERIALIZED'
+        d['source_line'] = f"{d['supplier']} · {d.get('contract_code') or '계약 없음'}"
+        d['allowed_actions'] = [a for a, ok in (('RELEASE', d['can_release']), ('CANCEL', d['can_cancel'])) if ok]
+        return d
+
+    def tabs():
+        def receipts(p, obj, params):
+            rows = [procurement.receipt_data(r) for r in obj.goodsreceipt_set.select_related('stockroom').order_by('-created_at')]
+            return dict(kind='timeline', empty='아직 입고 기록이 없습니다.',
+                        items=[dict(title=f"{r['reference']} · {r['quantity']}개", at=r['created_at'], actor=r['stockroom'],
+                                    links=[dict(url=f"/assets/{a['id']}", label=f"{a['asset_no']} →") for a in r['assets']]) for r in rows])
+
+        def returns(p, obj, params):
+            rows = obj.returns.select_related('stockroom', 'returned_by').order_by('-created_at')
+            if not rows: return None
+            return dict(kind='timeline', empty='', items=[dict(title=f'{r.reference} · {r.quantity}개', at=r.created_at.isoformat(),
+                                                             actor=f'{r.stockroom.name} · {r.returned_by.display_name}', text=r.reason) for r in rows])
+        return {'receipts': ('입고 이력', receipts), 'returns': ('반품 이력', returns)}
+
+    def choices(p, obj):
+        return {'stockrooms': [dict(value=str(r.id), label=r.name) for r in Stockroom.objects.filter(organization=p.organization).order_by('name')],
+                'returnable': [dict(value=str(r.asset_id), label=f'{r.asset.asset_no} · {r.stockroom.name}')
+                               for r in StockAsset.objects.filter(receipt__order=obj, stockroom__isnull=False, asset__status='STOCK').select_related('asset', 'stockroom')]}
+    money = lambda v, d: f"{d.get('currency', '')} {v}".strip()
+    reason = dict(key='reason', label='사유', type='textarea', required=True)
+    return dict(
+        object='PURCHASE_ORDER', base='/procurement/orders', eyebrow='PURCHASE ORDERS', title='발주 · 입고',
+        description='확정된 발주의 입고 잔량과 부분 입고를 관리합니다.', links=[('/procurement/requisitions', '구매 요청 →')],
+        list_title='발주 목록', empty='표시할 발주가 없습니다.', page_scope='purchase_orders',
+        query=procurement.order_query, serialize=serialize, get=procurement.get_order,
+        search=lambda q: Q(number__icontains=q) | Q(supplier__name__icontains=q), search_label='발주번호 · 공급업체',
+        list_columns=['item', 'supplier', 'quantity', 'received_quantity', 'status', 'total'], link_sub='number',
+        value_labels={'unit_price': money, 'total': money},
+        heading=dict(eyebrow='number', title='item', subtitle='source_line', badge='status'),
+        sections=[dict(title='발주 현황', attributes=['quantity', 'received_quantity', 'remaining_quantity', 'unit_price', 'total']),
+                  dict(title='반품 이력', related='returns'), dict(title='입고 이력', related='receipts')],
+        tabs=tabs, choices=choices,
+        actions=dict(url='/api/v1/procurement/orders/{id}/actions', field='action', allowed='allowed_actions', label='발주 처리', labels=labels,
+                     inputs={'RELEASE': [reason], 'CANCEL': [reason]}),
+        commands=[
+            dict(key='receive', label='입고 확정', title='부분 입고 등록', url='/api/v1/procurement/orders/{id}/receipts', when=lambda p, d: d.get('can_receive'), version=True,
+                 blocked=lambda p, d: '일련번호 장비 입고에는 자산 관리자 권한도 필요합니다.' if d['serialized'] and 'ASSET_MANAGER' not in s.roles(p) else None,
+                 choices=choices, constants=lambda p, d: {} if d['serialized'] else {'serials': []},
+                 fields=[dict(key='stockroom_id', label='입고 창고', type='select', choices='stockrooms', required=True),
+                         dict(key='quantity', label='이번 입고 수량', type='integer', required=True),
+                         dict(key='reference', label='입고 참조번호', type='text', required=True),
+                         dict(key='serials', label='개별 장비 · 한 줄에 자산번호,일련번호', type='lines', columns='asset_no,serial_number', required=True, when='serialized',
+                              help='수량과 같은 개수의 새 자산이 생성됩니다. 한 번에 최대 100개입니다.'),
+                         dict(key='reason', label='입고 사유', type='textarea', required=True)]),
+            dict(key='return', label='반품 등록', title='공급업체 반품', url='/api/v1/procurement/orders/{id}/returns', when=lambda p, d: d.get('can_return'), version=True,
+                 note='입고된 수량을 공급업체로 돌려보냅니다. 반품한 만큼 발주 잔량이 다시 열려 대체품을 입고할 수 있습니다. 장비는 개별 자산을 고르며 반품한 자산은 폐기 상태가 됩니다(자산 관리자 권한 필요).',
+                 choices=choices,
+                 fields=[dict(key='stockroom_id', label='보관 창고', type='select', choices='stockrooms', required=True),
+                         dict(key='quantity', label='반품 수량', type='integer', required=True),
+                         dict(key='reference', label='반품 번호', type='text', required=True),
+                         dict(key='asset_ids', label='반품 자산', type='multiselect', choices='returnable', when='serialized'),
+                         dict(key='reason', label='사유', type='text', required=True)]),
+        ],
+    )
+
+
+SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order}
 
 
 def screen(key):
@@ -296,11 +428,16 @@ def values(person, key, obj, sc):
 def cell(data, ext, key, kinds, status, empty=None, value_labels=None):
     if key in data:
         if value_labels and key in value_labels and data[key] not in (None, ''): return value_labels[key](data[key], data)
-        return display(data[key], 'status' if key == 'status' else kinds.get(key, 'text'), status) or (empty or {}).get(key)
+        shown = display(data[key], 'status' if key == 'status' else kinds.get(key, 'text'), status)
+        return shown if shown is not None else (empty or {}).get(key)
     return display(ext.get(key), kinds.get(key, 'text'))
 
 
 # ---- pages ----
+
+def _dash(value):
+    return '—' if value is None or value == '' else value
+
 
 def _withheld(person, key):
     """Base attributes the business rules keep from this reader (columns are dropped, not shown empty)."""
@@ -330,7 +467,7 @@ def list_page(person, key, params):
 
     def row(obj):
         data, ext = values(person, key, obj, sc)
-        return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=data.get(sc.get('link_sub')) if sc.get('link_sub') else None,
+        return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') else None,
                     status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=cell(data, ext, k, kinds, status, None, sc.get('value_labels'))) for k in cols])
     result = s.page(person, qs, params, row, sc['page_scope'])
     filters = [dict(value=v, label=status.get(v, v)) for v in flt['values']] if flt else []
@@ -374,7 +511,7 @@ def detail_page(person, key, ident, params):
             if content: sections.append(dict(title=section.get('title') or title, related=content))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
-            pairs = [(names.get(k, k), cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')) or '—') for k in section['attributes'] if k in data or k in ext]
+            pairs = [(names.get(k, k), _dash(cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
             if pairs: sections.append(dict(title=section['title'], pairs=pairs))
     actions = []
     spec = sc.get('actions')
@@ -390,14 +527,17 @@ def detail_page(person, key, ident, params):
                 item = dict(f, value=data.get(f['default']) if f.get('default') else None)
                 if f.get('choices'): item['options'] = choices[f['choices']]
                 rendered.append(item)
-            label = (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
+            label = (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             actions.append(dict(action=action, label=label, inputs=rendered))
     commands = []
     for command in sc.get('commands', []):
         if not command['when'](person, data): continue
-        options = command['choices'](person, obj) if command.get('choices') else {}
-        fields = [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields']]
-        commands.append(dict(command, url=command['url'].format(id=obj.id), inputs=fields,
+        blocked = command['blocked'](person, data) if command.get('blocked') else None
+        options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
+        fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
+        constants = command['constants'](person, data) if command.get('constants') else {}
+        commands.append(dict(command, url=command['url'].format(id=obj.id), inputs=[] if blocked else fields, blocked=blocked,
+                             constants=json.dumps(constants) if constants else '',
                              hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()]))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):

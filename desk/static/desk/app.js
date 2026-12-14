@@ -152,25 +152,6 @@ document.querySelectorAll('.api-form').forEach(form => {
       Object.assign(payload,{code:inputs.get('code'),name:inputs.get('name'),location:inputs.get('location')});
     } else if (kind === 'stock-item') {
       for(const key of ['code','name','tracking','manufacturer','model'])payload[key]=inputs.get(key);
-    } else if (kind === 'purchase-request') {
-      Object.assign(payload,{item_id:inputs.get('item_id'),quantity:number('quantity'),currency:inputs.get('currency'),
-        max_unit_price:inputs.get('max_unit_price'),approver_id:inputs.get('approver_id'),reason:inputs.get('reason')});
-      if(inputs.get('source_request_id'))payload.source_request_id=inputs.get('source_request_id');
-    } else if (kind === 'purchase-decision') {
-      Object.assign(payload,{decision:inputs.get('decision'),reason:inputs.get('reason')});
-    } else if (kind === 'purchase-cancel-request') {
-      payload.reason=inputs.get('reason');
-    } else if (kind === 'purchase-order') {
-      Object.assign(payload,{requisition_id:form.dataset.requisition,supplier_id:inputs.get('supplier_id'),
-        contract_id:inputs.get('contract_id')||null,unit_price:inputs.get('unit_price')});
-    } else if (kind === 'purchase-order-action') {
-      Object.assign(payload,{action:inputs.get('action'),reason:inputs.get('reason')});
-    } else if (kind === 'purchase-receipt') {
-      Object.assign(payload,{stockroom_id:inputs.get('stockroom_id'),reference:inputs.get('reference'),
-        quantity:number('quantity'),reason:inputs.get('reason'),serials:[]});
-      if(form.dataset.tracking==='SERIALIZED')payload.serials=inputs.get('serials').split(/\n/).filter(line=>line.trim()).map(line=>{
-        const parts=line.split(',');return {asset_no:parts[0]?.trim(),serial_number:parts[1]?.trim()};
-      });
     } else if (kind === 'stock-transfer' || kind === 'stock-issue') {
       const option=form.querySelector('[name="balance"]').selectedOptions[0];
       Object.assign(payload,{item_id:option.dataset.item,source_id:option.dataset.source,expected_source_version:Number(option.dataset.version),
@@ -241,8 +222,6 @@ document.querySelectorAll('.api-form').forEach(form => {
       else if (kind === 'entity-save') location.assign((form.dataset.detailBase || '/console/entities') + '/' + result.id);
       else if (kind === 'create') location.assign('/portal/incidents/' + result.id);
       else if (kind === 'request-create') location.assign('/portal/requests/' + result.id);
-      else if (kind === 'purchase-request') location.assign('/procurement/requisitions/' + result.id);
-      else if (kind === 'purchase-order') location.assign('/procurement/orders/' + result.id);
       else location.reload();
     } catch (err) {
       error.textContent = err.message || '연결을 확인하고 다시 시도하십시오.';
