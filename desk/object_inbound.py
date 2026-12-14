@@ -26,8 +26,9 @@ MAX_ERRORS = 200
 CREATORS = {
     'INCIDENT': dict(operation='create', key_field=None,
                      fields=dict(title='text', description='text', impact='integer', urgency='integer')),
-    'ASSET': dict(operation='asset_create', key_field='asset_no', reason=True, defaults=dict(portal_visible=False),
-                  fields=dict(name='text', model='text', location='text', manufacturer='text', serial_number='text', portal_visible='boolean')),
+    'ASSET': dict(operation='asset_create', key_field='asset_no', reason=True, defaults=dict(portal_visible=False, model=''),
+                  fields=dict(name='text', model='text', location='text', manufacturer='text', serial_number='text', portal_visible='boolean'),
+                  blank=('model', 'location', 'manufacturer', 'serial_number')),
     'PROBLEM': dict(operation='prb_create', key_field=None,
                     fields=dict(title='text', description='text', priority='integer', group_id='text')),
     'CHANGE': dict(operation='chg_create', key_field=None,
@@ -50,6 +51,8 @@ def _create(actor, key, code, base, idempotency, request_id, reason):
     definition = CREATORS[key]
     payload = dict(definition.get('defaults', {}))
     payload.update({k: v for k, v in base.items() if v is not None})
+    # Optional text inputs the command requires as keys: a blank CSV cell becomes '' rather than missing.
+    payload.update({k: '' for k in definition.get('blank', ()) if k in base and base[k] is None})
     if definition['key_field']: payload[definition['key_field']] = code
     elif code: return None
     if definition.get('reason'): payload['reason'] = reason

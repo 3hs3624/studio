@@ -189,6 +189,13 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(counts['created'], 1)
         made = Ticket.objects.get(title='모니터 깜빡임')
         self.assertEqual((made.incident.priority, ObjectExtension.objects.get(object_id=made.id).values), (5, {'owner_team': 'Desk'}))
+        # Blank optional text cells (asset model) are sent as '' rather than dropped.
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='ASSET_MANAGER')
+        asset_csv = 'asset_no,name,model,location\nNEW-1,신규 노트북,,본사\n'
+        result = self.ok(self.post(self.manager, '/api/v1/object-config/ASSET/import', dict(csv=asset_csv, match_column='asset_no', mapping={}, create={'name': 'name', 'model': 'model', 'location': 'location'}, reason='이관')))
+        self.assertEqual(result['counts']['created'], 1, result)
+        from .models import Asset
+        self.assertEqual(Asset.objects.get(asset_no='NEW-1').model, '')
 
     def test_workflow_node_changes_object_status(self):
         self.attribute('note')

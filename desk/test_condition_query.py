@@ -16,7 +16,7 @@ EXPRESSIONS = [
     {'field': 'status', 'op': 'in', 'value': ['NEW', 'RESOLVED']},
     {'field': 'status', 'op': 'not_in', 'value': ['NEW']},
     {'field': 'title', 'op': 'contains', 'value': '메일'},
-    {'field': 'title', 'op': 'starts_with', 'value': 'vpn'},
+    {'field': 'title', 'op': 'starts_with', 'value': 'vpn'},        # inexact: cased value, casefold in Python
     {'field': 'priority', 'op': 'lte', 'value': 2},
     {'field': 'priority', 'op': 'between', 'value': [2, 4]},
     {'field': 'priority', 'op': 'ne', 'value': 3},
@@ -77,8 +77,27 @@ class ConditionQueryTests(Fixtures, TestCase):
 
     def test_single_conditions_agree_with_python_evaluation(self):
         exactness = [self.check(expr) for expr in EXPRESSIONS]
+        inexact = {i for i, expr in enumerate(EXPRESSIONS) if expr.get('op') == 'starts_with' and expr['value'] == 'vpn'}
         self.assertEqual(exactness[-2:], [False, False])
-        self.assertTrue(all(exactness[:-2]))
+        self.assertTrue(all(e for i, e in enumerate(exactness[:-2]) if i not in inexact))
+        self.assertFalse(any(exactness[i] for i in inexact))
+
+    def test_decimal_index_rounding_does_not_drop_matches(self):
+        ObjectAttribute.objects.create(organization=self.org, object_key='INCIDENT', key='cost', label='cost', type='decimal', options={'precision': 20, 'scale': 12}, updated_by=self.admin)
+        t = Ticket.objects.filter(organization=self.org).first()
+        ext = ObjectExtension.objects.filter(object_id=t.id).first()
+        values = {**(ext.values if ext else {}), 'cost': '1.00000000001'}
+        if ext: ext.values = values; ext.save()
+        else: ObjectExtension.objects.create(organization=self.org, object_key='INCIDENT', object_id=t.id, values=values, updated_by=self.admin)
+        reindex(self.org, 'INCIDENT', t.id, values)
+        for op, value in (('eq', '1.00000000001'), ('gt', '1.000000000005'), ('lte', '1.00000000001'), ('between', ['1.00000000001', '2'])):
+            self.check({'field': 'cost', 'op': op, 'value': value})
+
+    def test_casefold_text_matches_are_not_narrowed_by_the_database(self):
+        t = Ticket.objects.filter(organization=self.org).first()
+        Ticket.objects.filter(id=t.id).update(title='Straße 공사')
+        self.assertFalse(self.check({'field': 'title', 'op': 'contains', 'value': 'STRASSE'}))
+        self.assertTrue(self.check({'field': 'title', 'op': 'contains', 'value': '공사'}))
 
     def test_compound_conditions_agree(self):
         for left, right in itertools.combinations(EXPRESSIONS[::3], 2):

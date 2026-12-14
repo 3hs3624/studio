@@ -87,8 +87,13 @@ def _base_leaf(path, ftype, op, value):
             return (~Q(**{f'{path}__in': items}) | Q(**{f'{path}__isnull': True})) if items else Q(), True
         if op == 'empty': return Q(**{f'{path}__isnull': True}) | Q(**{path: ''}), True
         if op == 'not_empty': return Q(**{f'{path}__isnull': False}) & ~Q(**{path: ''}), True
-        if op == 'contains': return Q(**{f'{path}__icontains': value}), True
-        if op == 'starts_with': return Q(**{f'{path}__istartswith': value}), True
+        if op in ('contains', 'starts_with'):
+            # evaluate() compares casefold() strings. Database case-insensitive LIKE folds differently
+            # (e.g. 'ß' vs 'SS', non-ASCII on SQLite), so only caseless values (digits, Hangul, symbols)
+            # are pushed down, case-sensitively and exactly; anything else is evaluated in Python.
+            if isinstance(value, str) and value == value.casefold() == value.upper():
+                return Q(**{f'{path}__{"contains" if op == "contains" else "startswith"}': value}), True
+            return Q(), False
         return Q(), False
     if ftype in INT_TYPES:
         present = Q(**{f'{path}__isnull': False})
@@ -111,16 +116,23 @@ def _base_leaf(path, ftype, op, value):
 def _ext_leaf(organization, key, attribute, ftype, op, value):
     if ftype in NUMERIC_EXT and op in ('gt', 'gte', 'lt', 'lte', 'between', 'eq'):
         if ftype == 'integer' and op != 'between' and type(value) is not int: return NONE, True
+        # The index keeps 10 fractional digits, so a stored value may be rounded by up to half a unit of
+        # 1e-10. Integers compare exactly; other numbers use bounds widened by one unit (a safe superset)
+        # and are re-checked in Python.
+        exact = ftype == 'integer'
+        eps = Decimal(0) if exact else Decimal('1e-10')
         if op == 'between':
             low, high = (_decimal(v) for v in value)
             if low is None or high is None: return NONE, True
-            return Q(_index_number(organization, key, attribute, '__gte', low)) & Q(_index_number(organization, key, attribute, '__lte', high)), ftype != 'decimal'
+            return Q(_index_number(organization, key, attribute, '__gte', low - eps)) & Q(_index_number(organization, key, attribute, '__lte', high + eps)), exact
         number = _decimal(value)
         if number is None: return NONE, True
-        lookup = '' if op == 'eq' else f'__{op}'
-        # Integer values compare exactly through the index. evaluate() treats 5 and 5.0 as different for
-        # `number` eq, and decimal attributes may carry more scale than the index keeps: pre-filter only.
-        return Q(_index_number(organization, key, attribute, lookup, number)), ftype == 'integer' or (ftype == 'number' and op != 'eq')
+        if exact:
+            return Q(_index_number(organization, key, attribute, '' if op == 'eq' else f'__{op}', number)), True
+        if op == 'eq':
+            return Q(_index_number(organization, key, attribute, '__gte', number - eps)) & Q(_index_number(organization, key, attribute, '__lte', number + eps)), False
+        if op in ('gt', 'gte'): return Q(_index_number(organization, key, attribute, '__gte', number - eps)), False
+        return Q(_index_number(organization, key, attribute, '__lte', number + eps)), False
     if ftype == 'boolean' and op in ('eq', 'ne'):
         if not isinstance(value, bool): return (NONE if op == 'eq' else Q()), True
         q = Q(_ext_value(organization, key, attribute, '', value))
