@@ -5,7 +5,7 @@ MENUS={
  'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations',),'integration.manage'),
  'notification-channels':('콘솔 · 알림 채널',('/console/notification-channels',),('/api/v1/notification-channels',),'integration.manage'),
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
- 'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
+ 'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
  'conditions':('콘솔 · 조건식',('/console/conditions',),('/api/v1/conditions',),'config.manage'),
  'automation':('콘솔 · 에스컬레이션·액션·템플릿',('/console/automation',),('/api/v1/automation',),'config.manage'),

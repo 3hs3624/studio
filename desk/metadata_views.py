@@ -102,3 +102,19 @@ def app_record(request, code, id=None):
             if panel and not panel['binding'] and not panel['actions']: panel = None
         c.update(app=app, record=data, sections=sections, can_write=applications.can_open(p, app, write=True), object_panel=panel, _template='app-record.html')
     return _runtime(request, build)
+
+
+@login_required
+def packages_console(request):
+    """Migration Manager: export the configuration as a package and import one (engine P5, ADR-015)."""
+    from . import packages
+    from .metadata import PACKAGES
+    def build(c, p):
+        rows = packages.components(p.organization)
+        counts = {}
+        for kind, _, obj, _ in rows:
+            counts.setdefault(packages._package_of(obj), {}).setdefault(kind, 0)
+            counts[packages._package_of(obj)][kind] += 1
+        c.update(package_rows=[dict(code=code, name=name, counts=sorted(counts.get(code, {}).items())) for code, name in PACKAGES.items()],
+                 component_total=len(rows))
+    return _render(request, 'packages.html', build)
