@@ -91,7 +91,14 @@ def app_record(request, code, id=None):
     def build(c, p):
         app = applications.get_app(p, code)
         row, data = applications.record(p, app, id) if id else (None, None)
-        sections, schema = applications.layout(app, data['values'] if data else {})
+        hidden, locked = applications.restrictions(p, app, row)
+        sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked)
         if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
-        c.update(app=app, record=data, sections=sections, can_write=applications.can_open(p, app, write=True), _template='app-record.html')
+        panel = None
+        if row is not None:
+            from .objects import panel as object_panel
+            panel = object_panel(p, app.object.key, row)
+            if panel: panel = dict(panel, fields=[], groups=[])  # values are edited in the generated form; keep workflow and actions
+            if panel and not panel['binding'] and not panel['actions']: panel = None
+        c.update(app=app, record=data, sections=sections, can_write=applications.can_open(p, app, write=True), object_panel=panel, _template='app-record.html')
     return _runtime(request, build)

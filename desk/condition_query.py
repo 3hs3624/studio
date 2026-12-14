@@ -171,6 +171,8 @@ def _ext_leaf(organization, key, attribute, ftype, op, value):
     if physical:
         handled = _physical_leaf(organization, physical, ftype, op, value)
         if handled is not None: return handled
+    from .objects import is_custom
+    if is_custom(key): return Q(), False  # values live on the record: Python re-check (exact once the table is applied)
     if ftype in NUMERIC_EXT and op in ('gt', 'gte', 'lt', 'lte', 'between', 'eq'):
         if ftype == 'integer' and op != 'between' and type(value) is not int: return NONE, True
         # The index keeps 10 fractional digits, so a stored value may be rounded by up to half a unit of

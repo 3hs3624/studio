@@ -34,11 +34,11 @@ def _version(row, data):
     if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '구성이 변경되었습니다. 다시 확인하십시오.', 409)
 
 
-def _object_key(data, row):
+def _object_key(actor, data, row):
     from .objects import spec
     key = data.get('object_key') or ''
     if not key: s.fail('INVALID_OBJECT', '대상 업무 객체를 선택하십시오.')
-    spec(key)
+    spec(key, actor.organization)
     if row and row.object_key != key: s.fail('IMMUTABLE_OBJECT', '대상 객체는 변경할 수 없습니다.')
     return key
 
@@ -68,7 +68,7 @@ def validate_recipients(actor, key, raw):
 
 def validate_template(actor, data, row):
     from .objects import fields
-    key = _object_key(data, row)
+    key = _object_key(actor, data, row)
     known = {f['key'] for f in fields(actor.organization, key, relations=True)} | SPECIAL
     subject = s.text(data, 'subject', 200); body = s.text(data, 'body', 4000)
     unknown = sorted({m for m in PLACEHOLDER.findall(subject + '\n' + body) if m not in known})
@@ -156,7 +156,7 @@ def validate_action(actor, data, row):
     from .models import ActionDefinition, CommTemplate
     from .objects import attributes, validate_value, attribute_field
     from .object_actions import validate_inputs
-    key = _object_key(data, row)
+    key = _object_key(actor, data, row)
     kind = data.get('kind')
     if kind not in ACTION_KINDS: s.fail('INVALID_ACTION', '지원하는 액션 유형을 선택하십시오.')
     if row and row.kind != kind: s.fail('IMMUTABLE_ACTION', '액션 유형은 변경할 수 없습니다.')
@@ -230,7 +230,7 @@ def validate_escalation(actor, data, row):
     from .models import ActionDefinition, CommTemplate
     from .objects import fields
     from .conditions import validate as validate_condition
-    key = _object_key(data, row)
+    key = _object_key(actor, data, row)
     object_fields = fields(actor.organization, key, relations=True)
     condition = data.get('condition')
     normalized = validate_condition(condition, object_fields, actor) if condition else None

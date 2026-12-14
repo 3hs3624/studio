@@ -191,7 +191,7 @@ def validate(actor,kind,raw):
     object_key=raw.get('object_key','')
     if object_key:
         from .objects import spec as object_spec
-        object_spec(object_key)
+        object_spec(object_key,actor.organization)
     common_screen=version(actor,raw['screen_version_id'],'SCREEN',True) if raw.get('screen_version_id') else None
     fields=fields_validate(raw.get('fields',common_screen.graph['fields'] if common_screen else []),actor);nodes=raw['nodes'];start=raw['start']
     if common_screen:

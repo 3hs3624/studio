@@ -215,20 +215,87 @@ OBJECTS = {
 }
 
 
-def spec(key):
+CUSTOM_PREFIX = 'ENT_'
+_CUSTOM = {}
+
+
+def is_custom(key):
+    return isinstance(key, str) and key.startswith(CUSTOM_PREFIX)
+
+
+def _custom_spec(key):
+    """Custom catalog object (published entity, engine P4): records are EntityRecord rows of that entity code."""
+    code = key[len(CUSTOM_PREFIX):]
+    from .models import EntityRecord
+
+    def query(p):
+        from .entity_service import records_query
+        from .object_security import row_filter
+        return row_filter(p, key, records_query(p).filter(entity__code=code))
+
+    def get(p, ident):
+        obj = query(p).filter(id=ident).first()
+        if not obj: s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
+        return obj
+
+    def write(p, obj):
+        from .data_access import can_write as scope_allows
+        from .permissions import allowed
+        return allowed(p, 'entity.write') and scope_allows(p, 'entities', obj, 'created_by')
+
+    def url(obj):
+        from .models import MetaApp
+        app = MetaApp.objects.filter(organization_id=obj.organization_id, object__key=key, kind='CUSTOM', active=True).order_by('code').first()
+        return f'/apps/{app.code}/{obj.id}' if app else f'/console/entities/{obj.entity_id}'
+
+    return dict(label=code, model=EntityRecord, filter={'entity__code': code}, get=get, write=write, url=url, query=query, custom=True,
+                columns=dict(created_at='created_at', updated_at='updated_at', created_by='created_by_id', updated_by='updated_by_id'),
+                natural=None, search=[],
+                base=[('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)),
+                      ('updated_by', '수정자', 'person', lambda o: _id(o.updated_by_id)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+                people={'creator': 'created_by_id', 'updater': 'updated_by_id'})
+
+
+def spec(key, organization=None):
+    """Object registry entry. System objects come from OBJECTS; custom objects (ENT_<code>) from published
+    entities. Pass `organization` where the key comes from input, so an unknown custom object is refused."""
+    if is_custom(key) and re.fullmatch(r'ENT_[A-Z][A-Z0-9_]{0,39}', key):
+        if organization is not None:
+            from .models import EntitySchemaVersion
+            if not EntitySchemaVersion.objects.filter(organization=organization, entity__code=key[len(CUSTOM_PREFIX):]).exists():
+                s.fail('UNKNOWN_OBJECT', '게시된 사용자 객체를 선택하십시오.', 404)
+        if key not in _CUSTOM: _CUSTOM[key] = _custom_spec(key)
+        return _CUSTOM[key]
     if not isinstance(key, str) or key not in OBJECTS: s.fail('UNKNOWN_OBJECT', '지원하는 업무 객체를 선택하십시오.', 404)
     return OBJECTS[key]
 
 
-def catalogue():
-    return [dict(key=key, label=value['label']) for key, value in OBJECTS.items()]
+def catalogue(organization=None):
+    result = [dict(key=key, label=value['label']) for key, value in OBJECTS.items()]
+    if organization is not None:
+        from .models import MetaObject
+        result += [dict(key=o.key, label=o.label_override or o.label) for o in MetaObject.objects.filter(organization=organization, kind='CUSTOM', active=True).order_by('key')]
+    return result
 
 
 def base_fields(key):
     return [dict(key=k, label=label, type=type_, required=False, base=True) for k, label, type_, _ in spec(key)['base']]
 
 
+def _schema_attributes(organization, key):
+    """Fields of a custom object's latest published schema, shaped like ObjectAttribute rows (references excluded)."""
+    from types import SimpleNamespace
+    from .models import EntitySchemaVersion
+    schema = EntitySchemaVersion.objects.filter(organization=organization, entity__code=key[len(CUSTOM_PREFIX):]).order_by('-version').first()
+    if not schema: return []
+    plain = ('key', 'label', 'type', 'required')
+    return [SimpleNamespace(key=f['key'], label=f.get('label') or f['key'], type=f.get('type', 'text'), required=bool(f.get('required')), active=True, position=i,
+                            options={k: v for k, v in f.items() if k not in plain and k not in ('target_entity_id', 'relationship')})
+            for i, f in enumerate(schema.fields) if f.get('type') != 'reference']
+
+
 def attributes(organization, key, active=True):
+    if is_custom(key): return _schema_attributes(organization, key)
     query = ObjectAttribute.objects.filter(organization=organization, object_key=key)
     return list(query.filter(active=True) if active else query)
 
@@ -269,8 +336,8 @@ def extension(organization, key, obj_id):
 def values(organization, key, obj, relations=False):
     """Base and extension values keyed by attribute key; used by screens, workflows and conditions."""
     result = {k: getter(obj) for k, _, _, getter in spec(key)['base']}
-    row = extension(organization, key, obj.id)
     active = {a.key for a in attributes(organization, key)}
+    row = obj if is_custom(key) else extension(organization, key, obj.id)
     if row: result.update({k: v for k, v in row.values.items() if k in active})
     if relations:
         from .object_lists import relation_values
@@ -389,6 +456,7 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     """Merge validated extension values. `expected` is the extension row version (0 = none yet)."""
     definitions = {a.key: attribute_field(a) for a in attributes(actor.organization, key)}
     if not isinstance(updates, dict) or set(updates) - set(definitions): s.fail('INVALID_VALUES', '사용 중인 확장 속성만 입력하십시오.')
+    if is_custom(key): return _store_record(actor, key, obj, updates, definitions, expected, source, request_id)
     row = ObjectExtension.objects.select_for_update().filter(organization=actor.organization, object_key=key, object_id=obj.id).first()
     current = row.row_version if row else 0
     if expected is not None and expected != current: s.fail('VERSION_CONFLICT', '확장 속성이 변경되었습니다. 다시 확인하십시오.', 409)
@@ -416,6 +484,27 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     s.record(actor, obj, 'OBJECT_ATTRIBUTES_CHANGED', request_id or uuid.uuid4(), before={'fields': changed},
              after={'object_key': key, 'fields': changed, 'source': source, 'version': row.row_version})
     return row
+
+
+def _store_record(actor, key, record, updates, definitions, expected, source, request_id):
+    """Custom objects keep their values on the entity record itself (versioned, audited, written through)."""
+    from django.utils import timezone
+    record = type(record).objects.select_for_update().get(pk=record.pk)
+    if expected is not None and expected != record.row_version: s.fail('VERSION_CONFLICT', '데이터가 변경되었습니다. 다시 확인하십시오.', 409)
+    before = dict(record.values)
+    merged = dict(before)
+    for name, value in updates.items():
+        cleaned = validate_value(actor.organization, definitions[name], value)
+        if cleaned is None: merged.pop(name, None)
+        else: merged[name] = cleaned
+    record.values, record.updated_by, record.updated_at, record.row_version = merged, actor, timezone.now(), record.row_version + 1
+    record.save(update_fields=['values', 'updated_by', 'updated_at', 'row_version'])
+    from .physical import update_entity
+    update_entity(record)
+    changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))
+    s.record(actor, record, 'OBJECT_ATTRIBUTES_CHANGED', request_id or uuid.uuid4(), before={'fields': changed},
+             after={'object_key': key, 'fields': changed, 'source': source, 'version': record.row_version})
+    return record
 
 
 # ---- workflow on any object ----
@@ -464,13 +553,15 @@ def write_from_workflow(actor, run, attribute, value):
 def authorize(actor, operation, target):
     from .permissions import require
     from .security_policy import require_recent
+    if operation in ('obj_attribute', 'obj_relation', 'obj_import') and is_custom(target):
+        s.fail('UNSUPPORTED_FOR_CUSTOM', '사용자 객체의 속성·관계·가져오기는 엔티티 관리에서 정의합니다.', 409)
     if operation in ('obj_attribute', 'obj_screen', 'obj_signature', 'obj_restriction', 'obj_list', 'obj_relation'):
-        require(actor, 'config.manage'); require_recent(actor); spec(target)
+        require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
     elif operation == 'obj_import':
         # Bulk change: configuration permission, then every row still goes through the object's write permission.
-        require(actor, 'config.manage'); require_recent(actor); spec(target)
+        require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
     elif operation == 'obj_workflow':
-        require(actor, 'workflow.manage'); require_recent(actor); spec(target)
+        require(actor, 'workflow.manage'); require_recent(actor); spec(target, actor.organization)
     elif operation in ('obj_values', 'obj_start', 'obj_action'):
         from .object_security import require_signature
         key, ident = parse_target(target)

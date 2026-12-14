@@ -74,7 +74,8 @@ class MetadataCatalogTests(NoCodeHelpers, Fixtures, TestCase):
         metadata.ensure(self.org)
         row.refresh_from_db(); self.assertFalse(row.active)
         detail = self.get(self.admin, '/console/objects/ENT_VENDOR_RISK')
-        self.assertRedirects(detail, f'/console/entities/{entity.id}', fetch_redirect_response=False)
+        self.assertEqual(detail.status_code, 200)  # custom objects are configured here since engine P4 (fields stay in the entity)
+        self.assertNotIn('확장 속성 추가', detail.content.decode())
 
     def test_label_overrides_apply_to_no_code_fields_and_survive_sync(self):
         detail = self.ok(self.get(self.admin, '/api/v1/metadata/objects/INCIDENT'))
