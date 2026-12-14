@@ -221,7 +221,8 @@ def execute(d, trigger):
         if not owner.active or not owner.user.is_active: s.fail('OWNER_INACTIVE', '보고서 소유자 계정이 중지되었습니다.')
         if not can_read(owner, d.dataset): s.fail('FORBIDDEN', '보고서 소유자에게 데이터셋 권한이 없습니다.')
         columns, rows = DATASETS[d.dataset][2](owner, _params(d.dataset, d.params))
-        rows = [[v if isinstance(v, (int, float, str)) or v is None else str(v) for v in row] for row in rows[:MAX_ROWS]]
+        from .metadata import prop
+        rows = [[v if isinstance(v, (int, float, str)) or v is None else str(v) for v in row] for row in rows[:min(MAX_ROWS, prop(d.organization, 'report.max_rows'))]]
         return ReportRun.objects.create(organization=d.organization, definition=d, actor=owner, trigger=trigger, status='OK', columns=columns, rows=rows, row_count=len(rows))
     except s.BusinessError as exc:
         return ReportRun.objects.create(organization=d.organization, definition=d, actor=owner, trigger=trigger, status='FAILED', error=exc.message[:300])

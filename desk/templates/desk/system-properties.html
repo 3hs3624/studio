@@ -1,0 +1,10 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>시스템 속성</h1><p class="muted">조직 단위로 바꿀 수 있는 운영 설정입니다. 저장 즉시 적용되며 값을 비우고 저장하면 기본값으로 되돌립니다. 변경은 사유와 함께 감사 기록에 남습니다.</p></div></div>
+<section class="panel"><h2>조직 속성</h2><div class="table-wrap"><table><thead><tr><th>분류</th><th>속성</th><th>현재 값</th><th>기본값</th><th>허용 범위</th><th>변경</th></tr></thead><tbody>
+{% for p in properties %}<tr><td>{{ p.category }}</td><td><strong>{{ p.label }}</strong><br><code>{{ p.key }}</code><br><small class="muted">{{ p.description }}</small></td><td>{{ p.value }}{% if p.customized %} · 조직 설정{% endif %}</td><td>{{ p.default }}</td><td>{% if p.minimum is not None %}{{ p.minimum }} ~ {{ p.maximum }}{% else %}—{% endif %}</td>
+<td><form data-config-form data-url="/api/v1/system-properties/{{ p.key }}" data-reload="1" class="inline-form">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<label>값<input data-field="value" data-null-empty value="{% if p.customized %}{{ p.value }}{% endif %}" placeholder="기본값 {{ p.default }}" maxlength="500" aria-label="{{ p.label }} 값"></label>
+<label>사유<input data-field="reason" required maxlength="500" aria-label="{{ p.label }} 변경 사유"></label><input type="hidden" data-field="expected_version" data-number value="{{ p.version }}">
+<button class="secondary" type="submit">저장</button></form></td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h2>배포 설정 (읽기 전용)</h2><p class="muted">환경변수로 정하는 값입니다. 비밀값은 표시하지 않으며 변경은 배포 절차(<code>docs/development.md</code>)를 따릅니다.</p><div class="table-wrap"><table><thead><tr><th>설정</th><th>이름</th><th>값</th></tr></thead><tbody>{% for d in deployment %}<tr><td><code>{{ d.key }}</code></td><td>{{ d.label }}</td><td>{{ d.value }}</td></tr>{% endfor %}</tbody></table></div></section>
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

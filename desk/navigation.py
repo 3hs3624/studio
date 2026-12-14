@@ -56,7 +56,7 @@ def console_navigation(path, context):
     actor=context['actor']
     can_configure=allowed(actor,'console.access')
     rows = [
-        ('업무 구성', [('업무 객체 구성','/console/objects',allowed(actor,'config.manage')),('조건식','/console/conditions',allowed(actor,'config.manage')),('에스컬레이션 · 액션 · 템플릿','/console/automation',allowed(actor,'config.manage')),('화면 관리','/console/screens',allowed(actor,'workflow.manage')),('워크플로우 관리','/console/workflows',allowed(actor,'workflow.manage')),('결재선 관리','/console/approval-lines',allowed(actor,'workflow.manage')),('엔티티 관리', '/console/entities', allowed(actor,'entity.read')),
+        ('업무 구성', [('데이터베이스 구성','/console/objects',allowed(actor,'config.manage')),('도메인','/console/domains',allowed(actor,'config.manage')),('시스템 속성','/console/properties',allowed(actor,'config.manage')),('조건식','/console/conditions',allowed(actor,'config.manage')),('에스컬레이션 · 액션 · 템플릿','/console/automation',allowed(actor,'config.manage')),('화면 관리','/console/screens',allowed(actor,'workflow.manage')),('워크플로우 관리','/console/workflows',allowed(actor,'workflow.manage')),('결재선 관리','/console/approval-lines',allowed(actor,'workflow.manage')),('엔티티 관리', '/console/entities', allowed(actor,'entity.read')),
                      ('서비스 카탈로그', '/console/catalog', context['is_service_manager'])]),
         ('플랫폼 운영', [('API · 데이터 연계','/console/integrations',allowed(actor,'integration.manage')),('알림 채널','/console/notification-channels',allowed(actor,'integration.manage')),('플러그인 관리', '/console/plugins', allowed(actor,'plugin.read'))]),
         ('서비스 기준', [('SLA · 업무 달력', '/console/sla', context['is_service_manager']),('SLM · 적기처리율','/console/slm',context['is_service_manager'])]),

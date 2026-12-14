@@ -113,7 +113,7 @@ def apply_records(actor, key, records, dry_run=False, create=None, batch='', req
     return counts, errors
 
 
-def parse_csv(text, match_column, mapping, definitions, create_mapping=None, create=None):
+def parse_csv(text, match_column, mapping, definitions, create_mapping=None, create=None, max_rows=MAX_ROWS):
     if not isinstance(text, str) or not text.strip() or len(text) > 1_000_000: s.fail('INVALID_FILE', 'CSV 내용은 1MB 이내여야 합니다.')
     reader = csv.DictReader(io.StringIO(text.lstrip('﻿')))
     header = reader.fieldnames or []
@@ -123,7 +123,7 @@ def parse_csv(text, match_column, mapping, definitions, create_mapping=None, cre
     if missing: s.fail('INVALID_FILE', 'CSV 머리글에 없는 열: ' + ', '.join(missing))
     records = []
     for number, row in enumerate(reader, start=2):
-        if len(records) >= MAX_ROWS: s.fail('TOO_MANY_ROWS', f'한 번에 {MAX_ROWS}행까지 가져올 수 있습니다.')
+        if len(records) >= max_rows: s.fail('TOO_MANY_ROWS', f'한 번에 {max_rows}행까지 가져올 수 있습니다.')
         code = (row.get(match_column) or '').strip()
         if not code and not (create and not create['key_field']): continue
         if not code and not any((row.get(c) or '').strip() for c in [*mapping, *create_mapping]): continue
@@ -173,7 +173,8 @@ def import_csv(actor, key, data, request_id):
     dry_run = data.get('dry_run', False)
     if type(dry_run) is not bool: s.fail('INVALID_MAPPING', '검증만 실행 여부를 확인하십시오.')
     reason = s.text(data, 'reason', 500)
-    records = parse_csv(data['csv'], match_column, mapping, definitions, create_mapping, create)
+    from .metadata import prop
+    records = parse_csv(data['csv'], match_column, mapping, definitions, create_mapping, create, prop(actor.organization, 'import.max_rows'))
     counts, errors = apply_records(actor, key, records, dry_run, create=create, batch=request_id, request_id=request_id, reason=reason)
     counts['rows'] = len(records)
     log = ObjectImport.objects.create(organization=actor.organization, object_key=key, source='CSV', actor=actor, dry_run=dry_run, counts=counts, errors=errors)

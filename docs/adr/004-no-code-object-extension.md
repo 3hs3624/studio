@@ -1,6 +1,6 @@
 # ADR-004 · 고정 업무 객체의 노코드 확장 방식
 
-- 상태: 채택 (2026-12-13)
+- 상태: 채택 (2026-12-13), 결정 1은 [ADR-011](011-metadata-catalog-engine.md)로 대체 (2026-12-14)
 - 관련: `docs/no-code-platform-plan.md`, `docs/no-code-platform.md`
 
 ## 배경
