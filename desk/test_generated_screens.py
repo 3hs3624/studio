@@ -191,3 +191,21 @@ class GeneratedContractScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(page.context['create']['fields'][2]['options'], [dict(value=str(self.supplier.id), label='공급사A')])
         self.assertEqual([f['title'] for f in page.context['extra_forms']], ['공급업체 등록'])
         self.get(self.agent, '/contracts/new', 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedContractRelatedVisibilityTests(NoCodeHelpers, __import__('desk.test_procurement', fromlist=['SupplyFixtures']).SupplyFixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_supply()
+
+    def test_related_orders_follow_row_restrictions(self):
+        order = self.draft(self.approve(self.request_purchase()))
+        self.client.force_login(self.buyer.user)
+        orders = lambda: next(s for s in self.client.get(f'/contracts/{self.contract.id}').context['sections'] if s['title'] == '발주')['related']['rows']
+        self.assertEqual([r[0] for r in orders()], [order['number']])
+        self.ok(self.post(self.admin, '/api/v1/object-config/PURCHASE_ORDER/restriction', dict(code='HIDE_PO', kind='ROW', roles=['PROCUREMENT_MANAGER'],
+                                                                                               condition={'field': 'number', 'op': 'eq', 'value': order['number']},
+                                                                                               active=True, expected_version=0, reason='제한')))
+        self.client.force_login(self.buyer.user)
+        self.assertEqual(orders(), [])

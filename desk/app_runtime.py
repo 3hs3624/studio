@@ -174,20 +174,21 @@ def _contract():
         def linked_assets(p, obj, params):
             from . import assets
             if not assets.full_reader(p) and not procurement.buyer(p): return None
-            rows = AssetContractLink.objects.filter(contract=obj).select_related('asset').order_by('asset__asset_no')
+            rows = AssetContractLink.objects.filter(contract=obj, asset__in=assets.query(p)).select_related('asset').order_by('asset__asset_no')
             return dict(kind='table', columns=['자산번호', '자산 이름', '상태'], empty='연결된 자산이 없습니다.',
                         rows=[[l.asset.asset_no, l.asset.name, status_labels(p.organization, 'ASSET').get(l.asset.status, l.asset.status)] for l in rows])
 
         def orders(p, obj, params):
             if not procurement.buyer(p): return None
-            rows = PurchaseOrder.objects.filter(contract=obj).order_by('-created_at')[:50]
+            rows = procurement.order_query(p).filter(contract=obj).order_by('-created_at')[:50]
             return dict(kind='table', columns=['발주번호', '상태', '금액'], empty='이 계약으로 낸 발주가 없습니다.',
                         rows=[[o.number, status_labels(p.organization, 'PURCHASE_ORDER').get(o.status, o.status), f'{o.currency} {o.total}'] for o in rows])
 
         def renewals(p, obj, params):
             pairs = []
-            before = ContractRenewal.objects.filter(contract=obj).select_related('previous').first()
-            after = ContractRenewal.objects.filter(previous=obj).select_related('contract').first()
+            visible = _contract_query(p)
+            before = ContractRenewal.objects.filter(contract=obj, previous__in=visible).select_related('previous').first()
+            after = ContractRenewal.objects.filter(previous=obj, contract__in=visible).select_related('contract').first()
             if before: pairs.append(('이전 계약', f'{before.previous.code} · {before.previous.name}'))
             if after: pairs.append(('후속 계약', f'{after.contract.code} · {after.contract.name}'))
             return dict(kind='pairs', pairs=pairs) if pairs else None

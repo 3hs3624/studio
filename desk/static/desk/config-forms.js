@@ -1,6 +1,7 @@
 // JSON command forms for no-code configuration consoles and object extension panels.
 // [data-field] scalar (checkbox -> bool, select[multiple] -> list of values, [data-number] -> int, [data-null-empty] -> null when blank),
 // [data-url-template] with {id} replaced by the [data-url-param] select (target chosen in the form),
+// [data-redirect] URL prefix after success (+ result[data-redirect-field], default code or id),
 // [data-method] HTTP method (default POST), select option [data-extra] JSON merged into the payload when chosen,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
@@ -46,7 +47,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       const result=await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
       if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}
-      else if(form.dataset.redirect)location.assign(form.dataset.redirect+(result.code||result.id||''));else location.reload();
+      else if(form.dataset.redirect)location.assign(form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''));else location.reload();
     }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
   });
 });})();
