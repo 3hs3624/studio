@@ -1,0 +1,14 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>구성 패키지</h1><p class="muted">조직의 구성(엔티티, 확장 속성, 조건식, 액션, 에스컬레이션, 템플릿, 목록, 보안 제한, 상태 전이, 앱, 시스템 속성)을 패키지로 내보내고 다른 조직·환경에 가져옵니다. 가져오기는 각 구성 요소를 운영자 화면과 같은 명령으로 실행하며, 하나라도 실패하면 전부 되돌립니다.</p></div><a class="secondary" href="/console/objects">데이터베이스 구성</a></div>
+<section class="panel"><h2>내보내기</h2><p class="muted">현재 구성 요소 {{ component_total }}개. 워크플로·화면 정의, 사용자·역할 부여, 업무 데이터는 포함하지 않습니다.</p>
+<div class="table-wrap"><table><thead><tr><th>패키지</th><th>구성 요소</th><th>내보내기</th></tr></thead><tbody>
+<tr><td>전체</td><td>{{ component_total }}개</td><td><a href="/api/v1/metadata/packages?download=1">JSON 내려받기</a></td></tr>
+{% for p in package_rows %}<tr><td>{{ p.code }} · {{ p.name }}</td><td>{% for kind, n in p.counts %}{{ kind }} {{ n }}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td><td>{% if p.counts %}<a href="/api/v1/metadata/packages?package={{ p.code }}&download=1">JSON 내려받기</a>{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="panel form-panel"><h2>가져오기</h2><p class="muted">내려받은 패키지 JSON을 붙여 넣습니다. 먼저 "검증만"으로 결과를 확인한 뒤 적용하십시오. 같은 구성 요소는 "변경 없음"으로 건너뜁니다.</p>
+<form data-config-form data-url="/api/v1/metadata/packages/import" data-result="#package-result">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<label>패키지 JSON<textarea data-json="manifest" rows="10" required></textarea></label>
+<div class="form-row"><label class="check"><input type="checkbox" data-field="dry_run" checked>검증만 (적용하지 않음)</label><label>사유<input data-field="reason" required maxlength="500"></label></div>
+<div class="form-footer"><button class="primary" type="submit">가져오기 실행</button></div></form>
+<pre id="package-result" hidden></pre></section>
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

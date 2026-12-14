@@ -749,3 +749,25 @@ def app_record(request,code,id):
     from .applications import get_app,record
     query(request,[])
     return record(request.actor,get_app(request.actor,code),id)[1]
+
+
+# ---- configuration packages (engine P5, ADR-015) ----
+
+@endpoint(['GET'])
+def metadata_packages(request):
+    from .permissions import require
+    from . import packages
+    require(request.actor,'config.manage')
+    params=query(request,['package','download'])
+    selected=[p for p in params.get('package','').split(',') if p] or None
+    manifest=packages.export(request.actor.organization,selected)
+    if params.get('download')=='1':
+        response=HttpResponse(packages.dumps(manifest),content_type='application/json; charset=utf-8')
+        response['Content-Disposition']='attachment; filename="studio-package-%s.json"'%('-'.join(manifest['packages']).lower())
+        return response
+    return manifest
+
+
+@endpoint(['POST'])
+def metadata_package_import(request):
+    return command(request,'pkg_import')

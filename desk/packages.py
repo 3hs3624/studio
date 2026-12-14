@@ -1,0 +1,299 @@
+"""Configuration packages: export and import of the metadata catalog (engine phase P5, ADR-015).
+
+Maximo moves configuration between environments with Migration Manager packages. Studio exports an
+organization's configuration as a JSON manifest of components and imports it into another organization
+(or environment) by replaying each component through the same business command that an operator would
+use, so every validation, permission check and audit record applies.
+
+- Components are ordered so dependencies come first: code groups, entities, attributes, relationships,
+  conditions, templates, actions, escalations, lists, signatures, restrictions, transitions, apps, properties.
+- Organization-specific identifiers are exported symbolically: code groups by code (`@code:<CODE>`) and
+  entity references by entity code (`@entity:<CODE>`). People and custom roles are not translated; a
+  component that names one that does not exist fails validation and is reported.
+- Import is all or nothing: every component runs in one transaction; with dry_run, or when any component
+  fails, everything is rolled back and the per-component results are returned.
+- A component equal to the current configuration is reported as unchanged and not replayed.
+
+Not included (stated in ADR-015): workflow and screen definitions, users and role grants, business data.
+"""
+import json
+import uuid
+
+from django.db import transaction
+from django.utils import timezone
+
+from . import services as s
+
+FORMAT = 'studio-package'
+FORMAT_VERSION = 1
+ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'template', 'action', 'escalation',
+         'list', 'signature', 'restriction', 'transition', 'app', 'property']
+MAX_COMPONENTS = 2000
+
+
+# ---- symbolic references ----
+
+def _code_ref(organization, group_id):
+    from .models import CommonCodeGroup
+    group = CommonCodeGroup.objects.filter(organization=organization, id=group_id).first() if group_id else None
+    return '@code:' + group.code if group else None
+
+
+def _entity_ref(organization, entity_id):
+    from .models import EntityDefinition
+    entity = EntityDefinition.objects.filter(organization=organization, id=entity_id).first() if entity_id else None
+    return '@entity:' + entity.code if entity else None
+
+
+def _resolve(actor, value, prefix):
+    """'@code:X' / '@entity:X' -> id in the importing organization (fails with the missing code)."""
+    from .models import CommonCodeGroup, EntityDefinition
+    if not isinstance(value, str) or not value.startswith(prefix): return value
+    code = value[len(prefix):]
+    model = CommonCodeGroup if prefix == '@code:' else EntityDefinition
+    row = model.objects.filter(organization=actor.organization, code=code).first()
+    if not row: s.fail('PACKAGE_REFERENCE', f'참조 대상 {value}이(가) 없습니다. 패키지에 포함하거나 먼저 만드십시오.', 422)
+    return str(row.id)
+
+
+def _strip(expr):
+    """Condition references are re-expanded on save: export only the reference, not its snapshot."""
+    if isinstance(expr, dict):
+        if 'ref' in expr: return {'ref': expr['ref']}
+        return {k: _strip(v) for k, v in expr.items()}
+    if isinstance(expr, list): return [_strip(v) for v in expr]
+    return expr
+
+
+def _symbolic_field(organization, field):
+    field = dict(field)
+    if field.get('code_group_id'): field['code_group_id'] = _code_ref(organization, field['code_group_id'])
+    if field.get('target_entity_id'): field['target_entity_id'] = _entity_ref(organization, field['target_entity_id'])
+    return field
+
+
+# ---- export ----
+
+def _package_of(key):
+    from .metadata import OBJECT_PACKAGES
+    if not key: return 'CORE'
+    if key.startswith('ENT_'): return 'CUSTOM'
+    return OBJECT_PACKAGES.get(key, 'CORE')
+
+
+def components(organization):
+    """Every exportable component of the organization, as (kind, key, object_key, data)."""
+    from .models import (CommonCodeGroup, EntityDefinition, ObjectAttribute, ObjectRelationship, ConditionDefinition, CommTemplate,
+                         ActionDefinition, Escalation, ObjectList, ObjectSignature, DataRestriction, MetaStatusTransition, MetaApp, SystemProperty)
+    from .entity_service import latest
+    from .metadata import ensure
+    ensure(organization)
+    result = []
+    used_groups = set()
+    for entity in EntityDefinition.objects.filter(organization=organization).order_by('code'):
+        schema = latest(entity)
+        if not schema: continue
+        fields = [_symbolic_field(organization, f) for f in schema.fields]
+        used_groups |= {f['code_group_id'] for f in schema.fields if f.get('code_group_id')}
+        result.append(('entity', entity.code, 'ENT_' + entity.code, dict(code=entity.code, name=schema.name, fields=fields, junction=schema.junction or {})))
+    for a in ObjectAttribute.objects.filter(organization=organization).order_by('object_key', 'key'):
+        options = {k: v for k, v in a.options.items() if k != 'code_group_id'}
+        data = dict(key=a.key, label=a.label, type=a.type, required=a.required, active=a.active, options=options, position=a.position)
+        if a.options.get('code_group_id'):
+            data['code_group_id'] = _code_ref(organization, a.options['code_group_id']); used_groups.add(a.options['code_group_id'])
+        result.append(('attribute', f'{a.object_key}.{a.key}', a.object_key, data))
+    for group in CommonCodeGroup.objects.filter(organization=organization, id__in=used_groups).order_by('code'):
+        items = [dict(code=i.code, label=i.label, description=i.description, sort_order=i.sort_order, active=i.active) for i in group.items.order_by('sort_order', 'code')]
+        result.append(('code_group', group.code, '', dict(code=group.code, name=group.name, description=group.description, active=group.active, items=items)))
+    for r in ObjectRelationship.objects.filter(organization=organization).order_by('object_key', 'key'):
+        result.append(('relationship', f'{r.object_key}.{r.key}', r.object_key, dict(key=r.key, name=r.name, target_key=r.target_key, source=r.source, source_name=r.source_name, active=r.active)))
+    for c in ConditionDefinition.objects.filter(organization=organization).order_by('code'):
+        result.append(('condition', c.code, c.object_key, dict(code=c.code, name=c.name, description=c.description, object_key=c.object_key, expression=_strip(c.expression), active=c.active)))
+    for t in CommTemplate.objects.filter(organization=organization).order_by('code'):
+        result.append(('template', t.code, t.object_key, dict(code=t.code, name=t.name, object_key=t.object_key, subject=t.subject, body=t.body, recipients=t.recipients, active=t.active)))
+    actions = list(ActionDefinition.objects.filter(organization=organization).order_by('code'))
+    for a in sorted(actions, key=lambda a: (a.kind == 'GROUP', a.code)):  # group members first
+        result.append(('action', a.code, a.object_key, dict(code=a.code, name=a.name, object_key=a.object_key, kind=a.kind, params=a.params, invocable=a.invocable, dialog=a.dialog, active=a.active)))
+    for e in Escalation.objects.filter(organization=organization).order_by('code'):
+        data = dict(code=e.code, name=e.name, object_key=e.object_key, interval_minutes=e.interval_minutes, points=e.definition.get('points', []), active=e.active)
+        if e.definition.get('condition'): data['condition'] = _strip(e.definition['condition'])
+        result.append(('escalation', e.code, e.object_key, data))
+    for l in ObjectList.objects.filter(organization=organization).order_by('code'):
+        data = dict(code=l.code, name=l.name, columns=l.columns, sort_key=l.sort_key, sort_desc=l.sort_desc, page_size=l.page_size, active=l.active)
+        if l.condition: data['condition'] = _strip(l.condition)
+        result.append(('list', l.code, l.object_key, data))
+    for g in ObjectSignature.objects.filter(organization=organization).order_by('object_key', 'option'):
+        data = dict(option=g.option, roles=g.roles, active=g.active)
+        if g.condition: data['condition'] = _strip(g.condition)
+        result.append(('signature', f'{g.object_key}.{g.option}', g.object_key, data))
+    for r in DataRestriction.objects.filter(organization=organization).order_by('code'):
+        data = dict(code=r.code, kind=r.kind, attribute=r.attribute, roles=r.roles, active=r.active)
+        if r.condition: data['condition'] = _strip(r.condition)
+        result.append(('restriction', r.code, r.object_key, data))
+    for t in MetaStatusTransition.objects.filter(organization=organization).select_related('object').order_by('object__key', 'action'):
+        if t.active and not t.roles and not t.condition and not t.label_override: continue  # registered default: nothing to carry
+        result.append(('transition', f'{t.object.key}.{t.action}', t.object.key,
+                       dict(active=t.active, label_override=t.label_override, roles=t.roles, condition=_strip(t.condition) if t.condition else None)))
+    for app in MetaApp.objects.filter(organization=organization).select_related('object').order_by('code'):
+        data = dict(object=app.object.key, title=app.title, description=app.description, roles=app.roles, menu=app.menu, active=app.active)
+        if app.kind == 'CUSTOM': data.update(list_columns=app.list_columns, sections=app.sections)
+        result.append(('app', app.code, app.object.key, data))
+    for p in SystemProperty.objects.filter(organization=organization).exclude(value='').order_by('key'):
+        result.append(('property', p.key, '', dict(value=p.value)))
+    result.sort(key=lambda c: (ORDER.index(c[0]), c[1]))
+    return result
+
+
+def export(organization, packages=None):
+    """Manifest of the organization's configuration, optionally limited to business packages (e.g. ITSM)."""
+    from .metadata import CATALOG_VERSION, PACKAGES
+    if packages:
+        unknown = set(packages) - set(PACKAGES) - {'CORE', 'CUSTOM'}
+        if unknown: s.fail('INVALID_PACKAGE', '알 수 없는 패키지: ' + ', '.join(sorted(unknown)), 422)
+    rows = components(organization)
+    if packages:
+        keep = set(packages)
+        rows = [r for r in rows if _package_of(r[2]) in keep or r[0] == 'code_group']
+        groups = {v.get('code_group_id') for _, _, _, v in rows if v.get('code_group_id')}
+        groups |= {f.get('code_group_id') for k, _, _, v in rows if k == 'entity' for f in v['fields'] if f.get('code_group_id')}
+        rows = [r for r in rows if r[0] != 'code_group' or '@code:' + r[1] in groups]
+    return dict(format=FORMAT, version=FORMAT_VERSION, catalog_version=CATALOG_VERSION, exported_at=timezone.now().isoformat(),
+                packages=sorted(packages) if packages else ['ALL'],
+                components=[dict(kind=k, key=key, object_key=obj, package=_package_of(obj), data=data) for k, key, obj, data in rows])
+
+
+# ---- import ----
+
+def _current(organization):
+    return {(k, key): data for k, key, _, data in components(organization)}
+
+
+def _step(actor, kind, key, data, object_key=''):
+    """(operation, target, payload) that applies one component through its business command."""
+    from .models import (CommonCodeGroup, EntityDefinition, ObjectAttribute, ObjectRelationship, ConditionDefinition, CommTemplate,
+                         ActionDefinition, Escalation, ObjectList, ObjectSignature, DataRestriction, MetaStatusTransition, MetaApp, SystemProperty)
+    org = actor.organization
+    payload = dict(data)
+    version = lambda row: row.row_version if row else 0
+    if kind == 'code_group':
+        group = CommonCodeGroup.objects.filter(organization=org, code=data['code']).first()
+        items = payload.pop('items', [])
+        return [('code_group', str(group.id) if group else None, dict(payload, expected_version=version(group))), ('code_items', data['code'], dict(items=items))]
+    if kind == 'entity':
+        entity = EntityDefinition.objects.filter(organization=org, code=data['code']).first()
+        fields = []
+        for f in data['fields']:
+            f = dict(f)
+            if f.get('code_group_id'): f['code_group_id'] = _resolve(actor, f['code_group_id'], '@code:')
+            if f.get('target_entity_id'): f['target_entity_id'] = _resolve(actor, f['target_entity_id'], '@entity:')
+            fields.append(f)
+        return [('entity_save', None, dict(code=data['code'], name=data['name'], fields=fields, junction=data.get('junction') or {}, expected_version=version(entity))),
+                ('entity_publish', data['code'], {})]
+    if kind in ('attribute', 'relationship', 'signature', 'transition'): object_key = key.split('.', 1)[0]
+    if kind == 'attribute':
+        row = ObjectAttribute.objects.filter(organization=org, object_key=object_key, key=data['key']).first()
+        if payload.get('code_group_id'): payload['code_group_id'] = _resolve(actor, payload['code_group_id'], '@code:')
+        return [('obj_attribute', object_key, dict(payload, expected_version=version(row)))]
+    if kind == 'relationship':
+        row = ObjectRelationship.objects.filter(organization=org, object_key=object_key, key=data['key']).first()
+        return [('obj_relation', object_key, dict(payload, expected_version=version(row)))]
+    if kind == 'condition':
+        row = ConditionDefinition.objects.filter(organization=org, code=data['code']).first()
+        return [('cond_save', None, dict(payload, expected_version=version(row)))]
+    if kind in ('template', 'action', 'escalation'):
+        model = {'template': CommTemplate, 'action': ActionDefinition, 'escalation': Escalation}[kind]
+        row = model.objects.filter(organization=org, code=data['code']).first()
+        return [('auto_' + kind, None, dict(payload, expected_version=version(row)))]
+    if kind in ('list', 'restriction'):
+        model = ObjectList if kind == 'list' else DataRestriction
+        row = model.objects.filter(organization=org, code=data['code']).first()
+        if not object_key: s.fail('INVALID_PACKAGE', f'{key}: 대상 객체(object_key)가 필요합니다.', 422)
+        return [('obj_list' if kind == 'list' else 'obj_restriction', object_key, dict(payload, expected_version=version(row)))]
+    if kind == 'signature':
+        row = ObjectSignature.objects.filter(organization=org, object_key=object_key, option=data['option']).first()
+        return [('obj_signature', object_key, dict(payload, expected_version=version(row)))]
+    if kind == 'transition':
+        action = key.split('.', 1)[1]
+        row = MetaStatusTransition.objects.filter(organization=org, object__key=object_key, action=action).first()
+        if not row: s.fail('NOT_FOUND', f'상태 전이 {key}가 이 버전에 없습니다.', 404)
+        payload = {k: v for k, v in payload.items() if not (k == 'condition' and v is None)}
+        return [('meta_transition', key.replace('.', ':', 1), dict(payload, expected_version=row.row_version))]
+    if kind == 'app':
+        row = MetaApp.objects.filter(organization=org, code=key).first()
+        if row and row.kind == 'SYSTEM': payload.pop('object', None)
+        return [('meta_app', key, dict(payload, expected_version=version(row)))]
+    if kind == 'property':
+        row = SystemProperty.objects.filter(organization=org, key=key).first()
+        return [('meta_property', key, dict(value=data['value'], expected_version=version(row)))]
+    s.fail('INVALID_PACKAGE', f'지원하지 않는 구성 요소 유형입니다: {kind}', 422)
+
+
+def _run(actor, operation, target, payload, request_id, reason):
+    from .models import CommonCodeGroup, EntityDefinition
+    if operation == 'code_items':  # target is the group code; the group may have been created by the previous step
+        group = CommonCodeGroup.objects.get(organization=actor.organization, code=target)
+        target, payload = str(group.id), dict(payload, expected_version=group.row_version)
+    if operation == 'entity_publish':
+        target = str(EntityDefinition.objects.get(organization=actor.organization, code=target).id)
+        payload = dict(expected_version=EntityDefinition.objects.get(id=target).row_version)
+    payload = dict(payload, reason=reason)
+    s.authorize_command(actor, operation, target)
+    s.mutate(actor, operation, payload, request_id, target, None)
+
+
+def validate_manifest(manifest):
+    if not isinstance(manifest, dict) or manifest.get('format') != FORMAT or manifest.get('version') != FORMAT_VERSION:
+        s.fail('INVALID_PACKAGE', f'{FORMAT} 형식 버전 {FORMAT_VERSION}의 패키지가 필요합니다.', 422)
+    items = manifest.get('components')
+    if not isinstance(items, list) or len(items) > MAX_COMPONENTS: s.fail('INVALID_PACKAGE', f'구성 요소는 {MAX_COMPONENTS}개 이하의 목록입니다.', 422)
+    for item in items:
+        if not isinstance(item, dict) or item.get('kind') not in ORDER or not isinstance(item.get('key'), str) or not isinstance(item.get('data'), dict):
+            s.fail('INVALID_PACKAGE', '구성 요소 형식(kind, key, data)을 확인하십시오.', 422)
+    return sorted(items, key=lambda i: ORDER.index(i['kind']))
+
+
+def apply(actor, data, request_id):
+    """Import a manifest (command pkg_import). Returns per-component results; nothing is kept on dry_run or any failure."""
+    s.check_fields(data, ['manifest', 'dry_run', 'reason'], ['manifest', 'reason'])
+    reason = s.text(data, 'reason', 500)
+    dry_run = data.get('dry_run', False)
+    if type(dry_run) is not bool: s.fail('INVALID_INPUT', '검증만 실행 여부를 확인하십시오.')
+    items = validate_manifest(data['manifest'])
+    current = _current(actor.organization)
+    results, failed = [], 0
+    with transaction.atomic():
+        for item in items:
+            kind, key = item['kind'], item['key']
+            if current.get((kind, key)) == item['data']:
+                results.append(dict(kind=kind, key=key, status='UNCHANGED')); continue
+            try:
+                with transaction.atomic():
+                    for operation, target, payload in _step(actor, kind, key, item['data'], item.get('object_key') or ''):
+                        _run(actor, operation, target, payload, uuid.uuid4(), reason)
+                results.append(dict(kind=kind, key=key, status='UPDATED' if (kind, key) in current else 'CREATED'))
+            except s.BusinessError as exc:
+                failed += 1
+                results.append(dict(kind=kind, key=key, status='FAILED', code=exc.code, message=exc.message))
+        counts = {status: sum(1 for r in results if r['status'] == status) for status in ('CREATED', 'UPDATED', 'UNCHANGED', 'FAILED')}
+        applied = not dry_run and not failed
+        if applied:
+            org = actor.organization
+            s.record(actor, org, 'PACKAGE_IMPORTED', request_id, after=dict(packages=data['manifest'].get('packages'), counts=counts, reason=reason))
+        else:
+            transaction.set_rollback(True)
+    return dict(applied=applied, dry_run=dry_run, counts=counts, results=results), 200
+
+
+def authorize(actor, operation, target):
+    from .permissions import require
+    from .security_policy import require_recent
+    if operation != 'pkg_import': s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
+    require(actor, 'config.manage'); require_recent(actor)
+
+
+def mutate(actor, operation, data, request_id, target):
+    return apply(actor, data, request_id)
+
+
+def dumps(manifest):
+    return json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=False)
