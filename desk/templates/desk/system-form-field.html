@@ -1,0 +1,6 @@
+{% load desk_tags %}<label>{{ f.label }}{% if f.required %} *{% endif %}
+{% if f.type == 'textarea' %}<textarea name="{{ f.key }}" data-field="{{ f.key }}" rows="3" maxlength="10000" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
+{% elif f.type == 'checkbox' %}<input type="checkbox" name="{{ f.key }}" data-field="{{ f.key }}" {% if f.value %}checked{% endif %}>
+{% elif f.type == 'select' %}<select name="{{ f.key }}" data-field="{{ f.key }}" {% if f.null_empty %}data-null-empty{% endif %} {% if f.required %}required{% endif %}><option value="">{% if f.required %}선택{% else %}선택 안 함{% endif %}</option>{% for o in f.options %}<option value="{{ o.value }}" {% if o.extra %}data-extra="{{ o.extra|json_attr }}"{% endif %}>{{ o.label }}</option>{% endfor %}</select>
+{% else %}<input name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" maxlength="200" {% if f.required %}required{% endif %} {% if f.readonly %}readonly{% endif %}>{% endif %}
+{% if f.help %}<small class="muted">{{ f.help }}</small>{% endif %}</label>

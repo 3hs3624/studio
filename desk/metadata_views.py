@@ -47,7 +47,14 @@ def app_designer(request, code=None):
         if code and not app: s.fail('NOT_FOUND', '앱을 찾을 수 없습니다.', 404)
         import json
         dump = lambda v: json.dumps(v, ensure_ascii=False)
-        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(app.list_columns), sections=dump(app.sections), roles=dump(app.roles)) if app else None,
+        from . import app_runtime
+        generated = bool(app and app.kind == 'SYSTEM' and app_runtime.generated(app.object.key))
+        columns, sections = (app.list_columns, app.sections) if app else ([], [])
+        if generated:
+            sc = app_runtime.screen(app.object.key)
+            columns, sections = app_runtime.columns_of(app, sc), app_runtime.sections_of(app, sc)
+        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles)) if app else None,
+                 generated=generated, related_keys=app_runtime.related_keys(app.object.key) if generated else [],
                  app_attributes=applications.attributes(app) if app else [],
                  custom_objects=MetaObject.objects.filter(organization=p.organization, kind='CUSTOM', active=True).order_by('key'))
     return _render(request, 'app-designer.html', build)
@@ -118,3 +125,29 @@ def packages_console(request):
         c.update(package_rows=[dict(code=code, name=name, counts=sorted(counts.get(code, {}).items())) for code, name in PACKAGES.items()],
                  component_total=len(rows))
     return _render(request, 'packages.html', build)
+
+
+# ---- generated SYSTEM application screens (ADR-017) ----
+
+@login_required
+def system_list(request, key):
+    from . import app_runtime
+    def build(c, p):
+        c.update(app_runtime.list_page(p, key, request.GET.dict()), _template='system-list.html')
+    return _runtime(request, build)
+
+
+@login_required
+def system_record(request, key, id):
+    from . import app_runtime
+    def build(c, p):
+        c.update(app_runtime.detail_page(p, key, id, request.GET.dict()), _template='system-record.html')
+    return _runtime(request, build)
+
+
+@login_required
+def system_new(request, key):
+    from . import app_runtime
+    def build(c, p):
+        c.update(app_runtime.create_page(p, key), _template='system-new.html')
+    return _runtime(request, build)

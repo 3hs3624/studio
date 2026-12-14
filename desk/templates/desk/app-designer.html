@@ -8,12 +8,13 @@
 <input type="hidden" data-field="expected_version" data-number value="0"><label>생성 사유<input data-field="reason" required maxlength="500"></label>
 <div class="form-footer"><button class="primary" type="submit">앱 생성</button></div></form>{% else %}<p class="muted">사용 중인 사용자 객체가 없습니다. <a href="/console/entities">엔티티 관리</a>에서 엔티티를 게시하십시오.</p>{% endif %}</section>
 {% if app %}<section class="panel form-panel"><h2>{{ app.code }} · {{ app.title }}</h2>
-<p class="muted">객체 {{ app.object.key }} · {% if app.kind == 'SYSTEM' %}시스템 앱: 업무 화면 <a href="{{ app.url }}">{{ app.url }}</a>을 엽니다. 제목·메뉴 표시·허용 역할·사용 여부만 설정합니다.{% else %}생성 화면 <a href="/apps/{{ app.code }}">/apps/{{ app.code }}</a>{% endif %}</p>
-{% if app.kind == 'CUSTOM' %}<h3>속성</h3><p>{% for a in app_attributes %}<code>{{ a.key }}</code> {{ a.label_override|default:a.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<p class="muted">객체 {{ app.object.key }} · {% if generated %}시스템 앱 · 생성 화면 <a href="{{ app.url }}">{{ app.url }}</a>. 목록 컬럼과 상세 섹션(속성 또는 관련 표)을 설정합니다. 업무 규칙과 처리 동작은 객체의 업무 명령을 따릅니다.{% elif app.kind == 'SYSTEM' %}시스템 앱: 업무 화면 <a href="{{ app.url }}">{{ app.url }}</a>을 엽니다. 제목·메뉴 표시·허용 역할·사용 여부만 설정합니다.{% else %}생성 화면 <a href="/apps/{{ app.code }}">/apps/{{ app.code }}</a>{% endif %}</p>
+{% if app.kind == 'CUSTOM' or generated %}<h3>속성</h3><p>{% for a in app_attributes %}<code>{{ a.key }}</code> {{ a.label_override|default:a.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 <form data-config-form data-url="/api/v1/metadata/apps/{{ app.code }}" data-reload="1">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
 <div class="form-row"><label>제목<input data-field="title" maxlength="200" required value="{{ app.title }}"></label><label>설명<input data-field="description" maxlength="500" value="{{ app.description }}"></label></div>
-{% if app.kind == 'CUSTOM' %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 12개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
-<label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}], 최대 10개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
+{% if generated %}<p class="muted">관련 표: {% for k in related_keys %}<code>{{ k }}</code>{% if not forloop.last %} · {% endif %}{% endfor %} · 섹션에 {"title": "제목", "related": "키"}로 배치합니다.</p>{% endif %}
+{% if app.kind == 'CUSTOM' or generated %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 12개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
+<label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}]{% if generated %} 또는 {"title": "제목", "related": "키"}{% endif %}, 최대 10개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
 <label>허용 역할 JSON 목록 <small>비우면 엔티티 읽기·쓰기 권한</small><textarea data-json="roles" rows="1">{{ app_json.roles }}</textarea></label>
 <div class="form-row"><label class="check"><input type="checkbox" data-field="menu" {% if app.menu %}checked{% endif %}>업무 앱 메뉴에 표시</label><label class="check"><input type="checkbox" data-field="active" {% if app.active %}checked{% endif %}>사용</label></div>
 <input type="hidden" data-field="expected_version" data-number value="{{ app.row_version }}"><label>변경 사유<input data-field="reason" required maxlength="500"></label>

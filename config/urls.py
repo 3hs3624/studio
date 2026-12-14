@@ -164,7 +164,7 @@ urlpatterns = [
     path('api/v1/releases/<uuid:id>/<str:action>',change_api.release_command),
     path('work/incidents',views.listing,{'work':True}),
     path('work/incidents/<uuid:id>',views.detail,{'work':True}),
-    path('assets',asset_views.listing),path('assets/new',asset_views.new),path('assets/<uuid:id>',asset_views.detail),
+    path('assets',metadata_views.system_list,{'key':'ASSET'}),path('assets/new',metadata_views.system_new,{'key':'ASSET'}),path('assets/<uuid:id>',metadata_views.system_record,{'key':'ASSET'}),
     path('my-assets',asset_views.mine),
     path('cis',views.inventory,{'ci':True}),path('cis/<uuid:id>',views.inventory,{'ci':True}),path('admin/access',views.admin_access),
     path('api/v1/me',api.me),path('api/v1/incidents',api.incidents),

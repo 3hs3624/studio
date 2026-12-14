@@ -1,0 +1,17 @@
+{% extends base_template %}{% load static desk_tags %}{% block title %}{{ heading.title }} · {{ app.title }} · 통합 ITSM{% endblock %}{% block content %}<a class="back" href="{{ sc.base }}">← {{ sc.list_title }}</a>
+<div class="page-heading" data-generated-app="{{ app.code }}"><div><p class="eyebrow">{{ heading.eyebrow|default_if_none:'' }}</p><h1>{{ heading.title }}</h1><p class="muted">{{ heading.subtitle|default_if_none:'' }}</p></div>{% if heading.badge %}<span class="badge {{ heading.badge }}">{{ heading.badge_label }}</span>{% endif %}</div>
+<div class="detail-grid"><div>
+{% if notice %}<div class="hint-card"><h2>{{ notice.0 }}</h2><p>{{ notice.1 }}</p></div>{% endif %}
+{% for section in sections %}<section class="panel form-panel" data-section="{{ section.title }}"><h2>{{ section.title }}</h2>
+{% if section.pairs %}<dl>{% for label, value in section.pairs %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+{% elif section.related.kind == 'pairs' %}<dl>{% for label, value in section.related.pairs %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% if section.related.note %}<p class="sla-footnote">{{ section.related.note }}</p>{% endif %}
+{% elif section.related.kind == 'table' %}<div class="table-wrap"><table><thead><tr>{% for c in section.related.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for r in section.related.rows %}<tr>{% for v in r %}<td>{{ v|default_if_none:'—' }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% elif section.related.kind == 'timeline' %}<ol class="timeline">{% for h in section.related.items %}<li><strong>{{ h.title }}</strong><span>{{ h.at|local_time }}{% if h.actor %} · {{ h.actor }}{% endif %}</span>{% if h.text %}<p>{{ h.text|linebreaksbr }}</p>{% endif %}{% if h.detail %}<p>{{ h.detail }}</p>{% endif %}{% if h.link %}<a class="back" href="{{ h.link.url }}">{{ h.link.label }}</a>{% endif %}</li>{% empty %}<li class="muted">{{ section.related.empty }}</li>{% endfor %}</ol>{% if section.related.next_cursor %}<a class="next" href="?cursor={{ section.related.next_cursor|urlencode }}">다음 →</a>{% endif %}{% endif %}
+</section>{% endfor %}
+{% if edit %}<section class="panel form-panel"><h2>{{ edit.title }}</h2><form data-config-form data-method="{{ edit.method }}" data-url="{{ edit.url }}">{% csrf_token %}<div class="form-error error" role="alert" tabindex="-1" hidden></div>
+{% for f in edit.fields %}{% include 'desk/system-form-field.html' %}{% endfor %}<input type="hidden" data-field="expected_version" data-number value="{{ version }}"><button class="secondary full">{{ edit.button }}</button></form></section>{% endif %}
+</div>
+{% if actions %}<aside><section class="panel form-panel" data-actions><h2>{{ action_spec.label }}</h2>{% for a in actions %}<details data-action="{{ a.action }}"><summary>{{ a.label }}</summary><form data-config-form data-url="{{ action_spec.url }}">{% csrf_token %}<div class="form-error error" role="alert" tabindex="-1" hidden></div>
+<input type="hidden" data-field="{{ action_spec.field }}" value="{{ a.action }}">{% for f in a.inputs %}{% include 'desk/system-form-field.html' %}{% endfor %}<input type="hidden" data-field="expected_version" data-number value="{{ version }}"><button class="primary full">{{ a.label }}</button></form></details>{% endfor %}{% if action_spec.note %}<p class="sla-footnote">{{ action_spec.note }}</p>{% endif %}</section></aside>{% endif %}</div>
+{% include 'desk/object-panel.html' %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}
