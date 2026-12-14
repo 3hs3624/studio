@@ -612,8 +612,347 @@ def _incident():
     )
 
 
+def _change():
+    from datetime import timedelta
+    from django.utils import timezone
+    from . import change_control as cc
+    from .models import ChangeFreeze, ConfigurationItem, Group, Person, CHANGE_TYPES
+    from .templatetags.desk_tags import change_label, local_time
+
+    def local(value):
+        from django.utils.dateparse import parse_datetime
+        return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%dT%H:%M') if value else ''
+
+    def serialize(o, p):
+        d = cc.change_data(p, o, True)
+        d['heading_line'] = f"{d['number']} · {change_label(d['type'])} 변경"
+        bits = [f"요청 {display(d['requested_by'])}", d['group']['name']]
+        if d.get('assignee'): bits.append(f"담당 {display(d['assignee'])}")
+        if d.get('problem'): bits.append(f"원인 문제 {d['problem']['number']}")
+        if d.get('release'): bits.append(f"릴리스 {d['release']['number']}")
+        d['subtitle'] = ' · '.join(bits)
+        d['planned_start_local'], d['planned_end_local'] = local(d['planned_start']), local(d['planned_end'])
+        o._screen_data = d
+        return d
+
+    def query(p):
+        cc.require_staff(p)
+        return cc.change_query(p)
+
+    def get(p, ident):
+        cc.require_staff(p)
+        return cc.get_change(p, ident)
+
+    def tabs():
+        def risk(p, obj, params):
+            d = obj._screen_data
+            pairs = [('위험도', f"{change_label(d['risk'])} (영향도 {d['impact']} × 발생 가능성 {d['likelihood']}, 대상 CI {len(d['cis'])}개, CMDB 의존 포함 영향 CI {d['affected_cis']}개)"),
+                     ('작업 예정', f"{local_time(d['planned_start'])} ~ {local_time(d['planned_end'])}")]
+            if d.get('actual_start'): pairs.append(('실제 작업', f"{local_time(d['actual_start'])} ~ {local_time(d['actual_end'])}"))
+            if d.get('outcome'):
+                pairs.append(('결과', ' · '.join(x for x in [change_label(d['outcome']), '복구 수행' if d.get('backout_performed') else '', d.get('outcome_notes') or ''] if x)))
+            if d.get('review_notes'): pairs.append(('사후 검토', d['review_notes']))
+            if d.get('conflict_override'): pairs.append(('일정 충돌 승인', d['conflict_override']))
+            if d.get('freezes'): pairs.append(('동결 기간과 겹침', ', '.join(f"{f['name']} ({local_time(f['starts_at'])} ~ {local_time(f['ends_at'])})" for f in d['freezes'])))
+            if d.get('conflicts'): pairs.append(('같은 구성항목 일정 충돌', ', '.join(f"{x['number']} ({change_label(x['status'])})" for x in d['conflicts'])))
+            return dict(kind='pairs', pairs=pairs)
+
+        def plan(p, obj, params):
+            d = obj._screen_data
+            return dict(kind='pairs', pairs=[('변경 내용', d['description']), ('작업 계획', d['implementation_plan'] or '—'),
+                                             ('복구 계획', d['backout_plan'] or '—'), ('시험 계획', d['test_plan'] or '—')])
+
+        def approvals(p, obj, params):
+            d = obj._screen_data
+            if not d['approvals']: return None
+            return dict(kind='timeline', empty='', note=f"{d['approval_round']}차 승인",
+                        items=[dict(title=f"{display(a['approver'])} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
+
+        def cis(p, obj, params):
+            return dict(kind='timeline', empty='대상 구성항목이 없습니다.',
+                        items=[dict(title=f"{c['ci_no']} · {c['name']}", link=dict(url=f"/cis/{c['id']}", label='CI 보기 →')) for c in obj._screen_data['cis']])
+
+        def history(p, obj, params):
+            return dict(kind='timeline', empty='이력이 없습니다.',
+                        items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
+                               for h in cc.history_rows(p, 'CHANGE', obj)])
+
+        def links(p, obj, params):
+            d = obj._screen_data
+            items = []
+            if d.get('problem'): items.append(dict(title=f"원인 문제 {d['problem']['number']}", link=dict(url=f"/work/problems/{d['problem']['id']}", label='문제 보기 →')))
+            if d.get('release'): items.append(dict(title=f"릴리스 {d['release']['number']}", link=dict(url=f"/work/releases/{d['release']['id']}", label='릴리스 보기 →')))
+            for x in d.get('conflicts') or []: items.append(dict(title=f"충돌 변경 {x['number']}", link=dict(url=f"/work/changes/{x['id']}", label='변경 보기 →')))
+            return dict(kind='timeline', empty='', items=items) if items else None
+        return {'risk': ('위험 · 일정', risk), 'plan': ('변경 내용 · 계획', plan), 'approvals': ('승인 현황', approvals),
+                'cis': ('대상 구성항목', cis), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
+
+    def choices(p, obj):
+        from .permissions import people_with
+        linked = {c['id'] for c in obj._screen_data['cis']}
+        members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
+        return {'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name')],
+                'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
+                'add_cis': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300] if str(c.id) not in linked],
+                'linked_cis': [dict(value=c['id'], label=f"{c['ci_no']} · {c['name']}") for c in obj._screen_data['cis']]}
+
+    def create_choices(p):
+        return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'problems': [dict(value=str(x.id), label=f'{x.number} · {x.title}') for x in cc.problem_query(p).exclude(status__in=['CLOSED', 'CANCELLED']).order_by('-created_at')[:100]],
+                'cis': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]]}
+
+    def list_extras(p):
+        start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        scheduled, frozen = cc.schedule(p, start)
+        rows = [['동결', f.name, local_time(f.starts_at), local_time(f.ends_at)] for f in frozen]
+        rows += [[change_label(x.status), f'{x.number} · {x.title}', local_time(x.planned_start), local_time(x.planned_end)] for x in scheduled]
+        sections = [dict(title='변경 일정 (오늘부터 14일)', related=dict(kind='table', columns=['구분', '내용', '시작', '종료'], rows=rows, empty='예정된 변경과 동결 기간이 없습니다.'))]
+        commands = []
+        if cc.change_manager(p):
+            freezes = ChangeFreeze.objects.filter(organization=p.organization).order_by('-starts_at')[:20]
+            sections.append(dict(title='변경 동결 기간', related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
+                                                                      rows=[[f.name, f'{local_time(f.starts_at)} ~ {local_time(f.ends_at)}', '적용' if f.active else '중지'] for f in freezes])))
+            commands.append(dict(key='freeze', label='동결 기간 등록', title='변경 동결 기간 등록', url='/api/v1/change-freezes', constants=json.dumps({'expected_version': 0}),
+                                 inputs=[dict(key='name', label='이름', type='text', required=True), dict(key='starts_at', label='시작', type='datetime', required=True),
+                                         dict(key='ends_at', label='종료', type='datetime', required=True), dict(key='reason', label='사유', type='text', required=True),
+                                         dict(key='active', label='적용', type='checkbox', value=True)]))
+        return dict(sections=sections, commands=commands)
+    levels = [dict(value='1', label='낮음'), dict(value='2', label='보통'), dict(value='3', label='높음')]
+    schedule = [dict(key='planned_start', label='작업 시작', type='datetime', default='planned_start_local'), dict(key='planned_end', label='작업 종료', type='datetime', default='planned_end_local'),
+                dict(key='override_reason', label='일정 충돌 시 진행 사유 (변경 관리자)', type='text')]
+    reason = dict(key='reason', label='사유', type='text')
+    return dict(
+        object='CHANGE', base='/work/changes', eyebrow='CHANGE MANAGEMENT', title='변경 관리',
+        description='변경 요청의 위험 평가, 승인, 작업 일정, 결과와 사후 검토를 관리합니다. 실제 배포 실행은 연계 도구에서 수행합니다.',
+        links=[('/work/releases', '릴리스 →')], list_extras=list_extras,
+        list_title='변경 목록', empty='등록된 변경 요청이 없습니다.', page_scope='change_page',
+        query=query, serialize=serialize, list_serialize=lambda o, p: cc.change_data(p, o), get=get,
+        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
+        filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED', 'REJECTED', 'CANCELLED'],
+                      field='status', error='상태를 확인하십시오.', labels=change_label),
+                 dict(param='type', label='유형', values=list(CHANGE_TYPES), field='type', error='유형을 확인하십시오.', labels=change_label),
+                 dict(param='risk', label='위험도', values=['LOW', 'MEDIUM', 'HIGH'], field='risk', error='위험도를 확인하십시오.', labels=change_label)],
+        list_columns=['title', 'type', 'risk', 'status', 'planned_start', 'group', 'assignee'], link_sub='number',
+        value_labels={'type': lambda v, d: change_label(v), 'risk': lambda v, d: change_label(v), 'status': lambda v, d: change_label(v),
+                      'planned_start': lambda v, d: local_time(v)},
+        heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
+        sections=[dict(title='위험 · 일정', related='risk'), dict(title='변경 내용 · 계획', related='plan'), dict(title='승인 현황', related='approvals'),
+                  dict(title='대상 구성항목', related='cis'), dict(title='관련 기록', related='links'), dict(title='상태 이력', related='history')],
+        tabs=tabs, choices=choices,
+        actions=dict(url='/api/v1/changes/{id}/actions', field='action', allowed='allowed_actions', label='변경 처리',
+                     labels={'SUBMIT': '평가 요청(제출)', 'REQUEST_APPROVAL': '승인 요청', 'SCHEDULE': '일정 확정(표준 변경)', 'RESCHEDULE': '일정 변경',
+                             'START': '작업 착수', 'COMPLETE': '작업 완료 · 결과 등록', 'CLOSE': '사후 검토 · 종료', 'CANCEL': '변경 취소'},
+                     inputs={'SUBMIT': [reason], 'START': [reason],
+                             'REQUEST_APPROVAL': [dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True), *schedule, reason],
+                             'SCHEDULE': [*schedule, reason], 'RESCHEDULE': [*schedule, dict(reason, label='사유 (필수)', required=True)],
+                             'COMPLETE': [dict(key='outcome', label='결과', type='select', options=[dict(value='SUCCESSFUL', label='성공'), dict(value='PARTIAL', label='부분 성공'), dict(value='FAILED', label='실패')], required=True, no_blank=True),
+                                          dict(key='backout_performed', label='복구(백아웃) 수행', type='checkbox'),
+                                          dict(key='outcome_notes', label='결과 설명 (실패·부분 성공 시 필수)', type='textarea'), reason],
+                             'CLOSE': [dict(key='review_notes', label='사후 검토 의견 (실패·부분 성공·긴급 변경은 필수)', type='textarea'), reason],
+                             'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
+        edit=dict(when='can_edit', method='POST', url='/api/v1/changes/{id}/update', title='계획 · 일정 수정', button='수정 저장',
+                  fields=[dict(key='type', label='유형', type='select', options=[dict(value=t, label=change_label(t)) for t in CHANGE_TYPES], required=True, no_blank=True),
+                          dict(key='impact', label='영향도', type='select', options=levels, required=True, no_blank=True, number=True),
+                          dict(key='likelihood', label='발생 가능성', type='select', options=levels, required=True, no_blank=True, number=True),
+                          dict(key='implementation_plan', label='작업 계획', type='textarea'), dict(key='backout_plan', label='복구 계획', type='textarea'),
+                          dict(key='test_plan', label='시험 계획', type='textarea'),
+                          dict(key='planned_start', label='작업 시작 예정', type='datetime', source='planned_start_local'),
+                          dict(key='planned_end', label='작업 종료 예정', type='datetime', source='planned_end_local')]),
+        commands=[
+            dict(key='decide', label='결정 저장', title='승인 결정', url='/api/v1/changes/{id}/decision', when=lambda p, d: d.get('can_decide'), version=True,
+                 fields=[dict(key='decision', label='결정', type='select', options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='반려')], required=True, no_blank=True),
+                         dict(key='reason', label='의견 (반려 시 필수)', type='text')]),
+            dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/changes/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
+                 fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', null_empty=True)]),
+            dict(key='add_ci', label='추가', title='구성항목 추가', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
+                 fields=[dict(key='ci_id', label='구성항목', type='select', choices='add_cis', required=True)]),
+            dict(key='remove_ci', label='제외', title='구성항목 제외', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit') and d.get('cis'), version=True,
+                 choices=choices, constants=lambda p, d: {'remove': True},
+                 fields=[dict(key='ci_id', label='구성항목', type='select', choices='linked_cis', required=True)]),
+        ],
+        create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/changes', title='변경 요청 등록', eyebrow='CHANGE MANAGEMENT', button='초안 저장', link='+ 변경 요청',
+                    description='초안으로 저장한 뒤 상세 화면에서 평가 요청(제출)합니다.', choices=create_choices,
+                    fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='변경 내용 · 사유', type='textarea', required=True),
+                            dict(key='type', label='유형', type='select', no_blank=True, required=True,
+                                 options=[dict(value='NORMAL', label='일반 · CAB 승인'), dict(value='STANDARD', label='표준 · 사전 승인'), dict(value='EMERGENCY', label='긴급 · 신속 승인')]),
+                            dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+                            dict(key='likelihood', label='발생 가능성', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+                            dict(key='group_id', label='담당 그룹', type='select', choices='groups', required=True, no_blank=True),
+                            dict(key='problem_id', label='원인 문제 · 선택', type='select', choices='problems', null_empty=True),
+                            dict(key='ci_ids', label='대상 구성항목 (복수 선택)', type='multiselect', choices='cis'),
+                            dict(key='implementation_plan', label='작업 계획', type='textarea'), dict(key='backout_plan', label='복구(백아웃) 계획', type='textarea'),
+                            dict(key='test_plan', label='시험 계획', type='textarea')]),
+    )
+
+
+
+def _problem():
+    from . import change_control as cc
+    from .models import Group, Person
+    from .templatetags.desk_tags import change_label, state_label
+
+    def serialize(o, p):
+        d = cc.problem_data(p, o, True)
+        bits = [f"P{d['priority']}", d['group']['name']]
+        if d.get('assignee'): bits.append(display(d['assignee']))
+        bits.append(f"등록 {display(d['created_by'])}")
+        d['subtitle'] = ' · '.join(bits)
+        o._screen_data = d
+        return d
+
+    def query(p):
+        cc.require_staff(p)
+        return cc.problem_query(p)
+
+    def get(p, ident):
+        cc.require_staff(p)
+        return cc.get_problem(p, ident)
+
+    def tabs():
+        def content(p, obj, params):
+            d = obj._screen_data
+            return dict(kind='pairs', pairs=[('현상 · 영향', d['description']), ('근본 원인', d['root_cause'] or '—'),
+                                             ('임시 해결책', d['workaround'] or '—'), ('해결 내용', d['resolution'] or '—')])
+
+        def incidents(p, obj, params):
+            return dict(kind='timeline', empty='연결된 장애가 없습니다.',
+                        items=[dict(title=f"{i['number']} · {i['title']} · {state_label(i['status'])}", link=dict(url=f"/work/incidents/{i['id']}", label='장애 보기 →'))
+                               for i in obj._screen_data['incidents']])
+
+        def changes(p, obj, params):
+            return dict(kind='timeline', empty='연결된 변경이 없습니다. 변경 관리에서 이 문제를 원인으로 지정해 등록하십시오.',
+                        items=[dict(title=' · '.join(x for x in [c['number'], c['title'], change_label(c['status']), change_label(c['outcome']) if c.get('outcome') else ''] if x),
+                                    link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →')) for c in obj._screen_data['changes']])
+
+        def history(p, obj, params):
+            return dict(kind='timeline', empty='이력이 없습니다.',
+                        items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
+                               for h in cc.history_rows(p, 'PROBLEM', obj)])
+        return {'content': ('문제 내용', content), 'incidents': ('관련 장애', incidents), 'changes': ('변경 요청', changes), 'history': ('상태 이력', history)}
+
+    def choices(p, obj):
+        members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
+        incidents = s.ticket_query(p, True).exclude(status='CLOSED').exclude(problem_links__problem=obj).order_by('-created_at')[:100]
+        return {'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
+                'incidents': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in incidents]}
+
+    def create_choices(p):
+        return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]}
+    priorities = [dict(value=str(n), label=f'P{n} · {l}') for n, l in [(1, '매우 높음'), (2, '높음'), (3, '보통'), (4, '낮음'), (5, '매우 낮음')]]
+    reason = dict(key='reason', label='사유', type='text')
+    required_reason = dict(reason, label='사유 (필수)', required=True)
+    return dict(
+        object='PROBLEM', base='/work/problems', eyebrow='PROBLEM MANAGEMENT', title='문제 관리',
+        description='반복되거나 영향이 큰 장애의 근본 원인을 분석하고, 알려진 오류와 임시 해결책을 관리합니다.',
+        links=[('/work/changes', '변경 관리 →')], list_title='문제 목록', empty='등록된 문제가 없습니다.', page_scope='problem_page',
+        query=query, serialize=serialize, list_serialize=lambda o, p: cc.problem_data(p, o), get=get,
+        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
+        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED', 'CANCELLED'],
+                      field='status', error='상태를 확인하십시오.', labels=change_label)],
+        list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        value_labels={'status': lambda v, d: change_label(v), 'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
+        heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
+        sections=[dict(title='문제 내용', related='content'), dict(title='관련 장애', related='incidents'),
+                  dict(title='변경 요청', related='changes'), dict(title='상태 이력', related='history')],
+        tabs=tabs, choices=choices,
+        actions=dict(url='/api/v1/problems/{id}/actions', field='action', allowed='allowed_actions', label='문제 처리',
+                     labels={'START': '분석 시작', 'KNOWN_ERROR': '알려진 오류로 등록', 'RESOLVE': '해결', 'REOPEN': '재분석', 'CLOSE': '종료', 'CANCEL': '취소'},
+                     inputs={'START': [reason], 'CLOSE': [reason], 'REOPEN': [required_reason], 'CANCEL': [required_reason],
+                             'KNOWN_ERROR': [dict(key='root_cause', label='근본 원인', type='textarea', required=True),
+                                             dict(key='workaround', label='임시 해결책', type='textarea', required=True), reason],
+                             'RESOLVE': [dict(key='resolution', label='해결 내용', type='textarea', required=True), reason]}),
+        commands=[
+            dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/problems/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
+                 fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', null_empty=True)]),
+            dict(key='link_incident', label='연결', title='장애 연결', url='/api/v1/problems/{id}/incidents', when=lambda p, d: d.get('can_link'), version=True, choices=choices,
+                 fields=[dict(key='ticket_id', label='장애', type='select', choices='incidents', required=True)]),
+        ],
+        create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/problems', title='문제 등록', eyebrow='PROBLEM MANAGEMENT', button='문제 등록', link='+ 문제 등록',
+                    description='등록 후 상세 화면에서 원인 분석을 시작합니다.', choices=create_choices,
+                    fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='현상 · 영향', type='textarea', required=True),
+                            dict(key='priority', label='우선순위', type='select', options=priorities, value='3', required=True, no_blank=True, number=True),
+                            dict(key='group_id', label='담당 그룹', type='select', choices='groups', required=True, no_blank=True)]),
+    )
+
+
+def _release():
+    from . import change_control as cc
+    from .templatetags.desk_tags import change_label, local_time
+
+    def serialize(o, p):
+        d = cc.release_data(p, o, True)
+        d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"
+        o._screen_data = d
+        return d
+
+    def query(p):
+        cc.require_staff(p)
+        return cc.release_query(p)
+
+    def get(p, ident):
+        cc.require_staff(p)
+        return cc.get_release(p, ident)
+
+    def tabs():
+        def description(p, obj, params):
+            d = obj._screen_data
+            return dict(kind='pairs', pairs=[('설명', d['description'])]) if d.get('description') else None
+
+        def changes(p, obj, params):
+            return dict(kind='table', columns=['변경', '상태', '위험도', '작업 예정'], empty='포함된 변경이 없습니다.',
+                        rows=[[f"{c['number']} · {c['title']}", change_label(c['status']), change_label(c['risk']), local_time(c['planned_start'])]
+                              for c in obj._screen_data['changes']])
+
+        def history(p, obj, params):
+            return dict(kind='timeline', empty='이력이 없습니다.',
+                        items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
+                               for h in cc.history_rows(p, 'RELEASE', obj)])
+
+        def links(p, obj, params):
+            items = [dict(title=f"{c['number']} · {c['title']}", link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →')) for c in obj._screen_data['changes']]
+            return dict(kind='timeline', empty='', items=items) if items else None
+        return {'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
+
+    def choices(p, obj):
+        candidates = cc.change_query(p).filter(release__isnull=True, status__in=cc.OPEN_CHANGE).order_by('-created_at')[:100]
+        return {'candidates': [dict(value=str(c.id), label=f'{c.number} · {c.title} ({change_label(c.status)})') for c in candidates],
+                'included': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data['changes']]}
+    reason = dict(key='reason', label='사유', type='text')
+    return dict(
+        object='RELEASE', base='/work/releases', eyebrow='RELEASE MANAGEMENT', title='릴리스 관리',
+        description='여러 변경을 하나의 배포 묶음으로 계획하고, 모든 변경이 승인된 뒤에만 배포 단계로 넘깁니다.',
+        links=[('/work/changes', '변경 관리 →')], list_title='릴리스 목록', empty='등록된 릴리스가 없습니다.', page_scope='release_page',
+        query=query, serialize=serialize, list_serialize=lambda o, p: cc.release_data(p, o), get=get,
+        search=lambda q: Q(name__icontains=q) | Q(number__icontains=q), search_label='번호 · 이름',
+        filters=[dict(param='status', label='상태', values=['PLANNING', 'BUILD', 'DEPLOYMENT', 'CLOSED', 'CANCELLED'],
+                      field='status', error='상태를 확인하십시오.', labels=change_label)],
+        list_columns=['name', 'status', 'change_count', 'planned_start', 'owner'], link_sub='number',
+        computed={'change_count': ('포함 변경', lambda d: d['change_count'])},
+        value_labels={'status': lambda v, d: change_label(v), 'planned_start': lambda v, d: local_time(v)},
+        heading=dict(eyebrow='number', title='name', subtitle='subtitle', badge='status'),
+        sections=[dict(title='설명', related='description'), dict(title='포함 변경', related='changes'),
+                  dict(title='관련 기록', related='links'), dict(title='상태 이력', related='history')],
+        tabs=tabs, choices=choices,
+        actions=dict(url='/api/v1/releases/{id}/actions', field='action', allowed='allowed_actions', label='릴리스 처리',
+                     labels={'BUILD': '빌드 단계로', 'DEPLOY': '배포 단계로', 'CLOSE': '릴리스 종료', 'CANCEL': '릴리스 취소'},
+                     inputs={'BUILD': [reason], 'DEPLOY': [reason], 'CLOSE': [reason], 'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
+        commands=[
+            dict(key='add_change', label='추가', title='변경 추가', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
+                 fields=[dict(key='change_id', label='변경', type='select', choices='candidates', required=True)]),
+            dict(key='remove_change', label='제외', title='변경 제외', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit') and d.get('changes'), version=True,
+                 choices=choices, constants=lambda p, d: {'remove': True},
+                 fields=[dict(key='change_id', label='변경', type='select', choices='included', required=True)]),
+        ],
+        create=dict(allowed=lambda p: cc.change_manager(p), url='/api/v1/releases', title='릴리스 등록', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
+                    description='등록 후 상세 화면에서 포함할 변경을 추가합니다.',
+                    fields=[dict(key='name', label='이름', type='text', required=True), dict(key='description', label='설명', type='textarea'),
+                            dict(key='planned_start', label='배포 시작 예정', type='datetime', null_empty=True),
+                            dict(key='planned_end', label='배포 종료 예정', type='datetime', null_empty=True)]),
+    )
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _service_request, 'INCIDENT': _incident}
+           'SERVICE_REQUEST': _service_request, 'INCIDENT': _incident, 'CHANGE': _change,
+           'PROBLEM': _problem, 'RELEASE': _release}
 
 
 def screen(key):
@@ -700,11 +1039,14 @@ def list_page(person, key, params, mode=None):
         sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'], create_base=sc['base'],
                   **{k: view[k] for k in ('base', 'list_title') if k in view})
     qs = sc['query'](person)
-    flt = sc.get('filter')
-    selected = params.get(flt['param'], '') if flt else ''
-    if selected:
-        if selected not in flt['values']: s.fail('INVALID_STATUS', flt['error'], 400)
-        qs = qs.filter(**{flt['field']: selected})
+    controls = []
+    for flt in sc.get('filters') or ([sc['filter']] if sc.get('filter') else []):
+        chosen = params.get(flt['param'], '')
+        if chosen:
+            if chosen not in flt['values']: s.fail('INVALID_STATUS', flt['error'], 400)
+            qs = qs.filter(**{flt['field']: chosen})
+        controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels')))
+    selected = controls[0]['selected'] if controls else ''
     q = params.get('q', '')[:200]
     if q: qs = qs.filter(sc['search'](q))
     from .objects import fields
@@ -721,15 +1063,20 @@ def list_page(person, key, params, mode=None):
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') else None,
                     status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=computed[k][1](data) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
     result = s.page(person, qs, params, row, sc['page_scope'])
-    filters = [dict(value=v, label=status.get(v, v)) for v in flt['values']] if flt else []
+    for c in controls:
+        c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v)) for v in c['values']]
+    from urllib.parse import urlencode
+    extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
     return dict(sc=sc, app=app, columns=[dict(key=k, label=computed[k][0] if k in computed else names.get(k, k)) for k in cols], items=result['items'],
-                next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=filters,
+                next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=controls[0]['options'] if controls else [],
+                controls=controls, filter_query=urlencode([('q', q)] + [(c['param'], c['selected']) for c in controls]),
+                extra_sections=extras['sections'], extra_commands=extras['commands'],
                 can_create=bool(sc.get('create') and sc['create']['allowed'](person)))
 
 
 def _field_value(field, data):
     if 'value' in field: return field['value']
-    return data.get(field['key'])
+    return data.get(field.get('source') or field['key'])
 
 
 def _form_fields(fields, data):

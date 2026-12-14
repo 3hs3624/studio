@@ -35,7 +35,11 @@ class ApplicationTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertIn('CHANGE', codes)
         app = MetaApp.objects.get(organization=self.org, code='INCIDENT')
         problem = MetaApp.objects.get(organization=self.org, code='PROBLEM')  # layouts only for generated screens (ADR-017)
-        response = self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', sections=[{'title': 'x', 'attributes': []}], expected_version=problem.row_version, reason='x'))
+        from unittest.mock import patch
+        from . import app_runtime
+        with patch.dict(app_runtime.SCREENS):
+            del app_runtime.SCREENS['PROBLEM']  # every system object has a generated screen now; keep the guard covered
+            response = self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', sections=[{'title': 'x', 'attributes': []}], expected_version=problem.row_version, reason='x'))
         self.assertEqual(response.status_code, 422)
         saved = self.ok(self.post(self.admin, '/api/v1/metadata/apps/INCIDENT', dict(title='장애 처리 앱', menu=False, expected_version=app.row_version, reason='이름')))
         self.assertEqual((saved['title'], saved['menu']), ('장애 처리 앱', False))

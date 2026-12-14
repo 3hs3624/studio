@@ -344,39 +344,56 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_11_change_request_submit_approve_schedule(self):
+        """Generated change screens (ADR-017): register, submit, request approval, decide."""
         from datetime import timedelta
         from django.utils import timezone
         self.login('agent')
-        self.page.goto(self.url('/work/changes'))
-        form = self.page.locator('form[data-url="/api/v1/changes"]')
+        self.page.goto(self.url('/work/changes/new'))
+        form = self.page.locator('main form[data-config-form]').first
         form.locator('[data-field=title]').fill('E2E 방화벽 정책 변경')
         form.locator('[data-field=description]').fill('신규 서비스 포트 개방')
         form.locator('[data-field=ci_ids]').select_option(index=0)
         form.locator('[data-field=implementation_plan]').fill('정책 추가')
         form.locator('[data-field=backout_plan]').fill('정책 삭제')
         form.locator('[data-field=test_plan]').fill('포트 점검')
-        with self.page.expect_navigation():
-            form.locator('button[type=submit]').click()
+        with self.page.expect_navigation(url='**/work/changes/*-*'):
+            form.locator('button').click()
         change_url = self.page.url
         self.assertIsNotNone(UUID_PATH.search(change_url), change_url)
-        with self.page.expect_navigation():
-            self.page.click('form[data-action=SUBMIT] button[type=submit]')
+        self.act('SUBMIT')
         expect(self.page.locator('.page-heading .badge')).to_have_text('평가')
         self.login('manager')
         self.page.goto(change_url)
-        approval = self.page.locator('form[data-action=REQUEST_APPROVAL]')
+        self.page.click('details[data-action=REQUEST_APPROVAL] summary')
+        approval = self.page.locator('details[data-action=REQUEST_APPROVAL] form')
         approval.locator('[data-field=approver_ids]').select_option(index=0)
         start = timezone.localtime() - timedelta(hours=1)
         approval.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
         approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
         with self.page.expect_navigation():
-            approval.locator('button[type=submit]').click()
+            approval.locator('button').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('승인 대기')
-        with self.page.expect_navigation():
-            self.page.click('form[data-form=decision] button[type=submit]')
+        self.command('decide')
         expect(self.page.locator('.page-heading .badge')).to_have_text('일정 확정')
         self.page.goto(self.url('/work/changes'))
         expect(self.page.locator('main')).to_contain_text('E2E 방화벽 정책 변경')
+        expect(self.page.locator('[data-section="변경 일정 (오늘부터 14일)"]')).to_contain_text('E2E 방화벽 정책 변경')
+        # Problem and release screens are generated too: register both, then put the change into the release.
+        self.page.goto(self.url('/work/problems/new'))
+        form = self.page.locator('main form[data-config-form]').first
+        form.locator('[data-field=title]').fill('E2E 반복 방화벽 장애')
+        form.locator('[data-field=description]').fill('주 2회 차단')
+        with self.page.expect_navigation(url='**/work/problems/*-*'):
+            form.locator('button').click()
+        self.act('START')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('원인 분석')
+        self.page.goto(self.url('/work/releases/new'))
+        form = self.page.locator('main form[data-config-form]').first
+        form.locator('[data-field=name]').fill('E2E 12월 릴리스')
+        with self.page.expect_navigation(url='**/work/releases/*-*'):
+            form.locator('button').click()
+        self.command('add_change', selects={'change_id': {'index': 1}})
+        expect(self.page.locator('[data-section="포함 변경"]')).to_contain_text('E2E 방화벽 정책 변경')
         self.assert_clean()
 
     def test_12_cmdb_impact_relation_and_baseline(self):

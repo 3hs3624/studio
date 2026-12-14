@@ -1,4 +1,5 @@
 """Generated SYSTEM application screens (ADR-017): equivalence with the business layer, designer, actions."""
+import json
 from django.test import TestCase, override_settings
 from .tests import Fixtures
 from .test_objects import NoCodeHelpers
@@ -79,8 +80,8 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual([c['label'] for c in listing.context['columns']], ['자산번호', '자산 이름', 'OWNER_TEAM'])
         detail = self.page(self.manager, f'/assets/{self.asset.id}')
         self.assertEqual([s['title'] for s in detail.context['sections']], ['요약', '이력'])
-        problem = MetaApp.objects.get(organization=self.org, code='PROBLEM')  # no generated screen yet
-        self.assertEqual(self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', list_columns=['status'], expected_version=problem.row_version, reason='x')).status_code, 422)
+        problem = MetaApp.objects.get(organization=self.org, code='PROBLEM')  # PROBLEM is generated too (2026-12-14): its columns are checked
+        self.assertEqual(self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', list_columns=['nope'], expected_version=problem.row_version, reason='x')).status_code, 422)
         console = self.page(self.admin, '/console/apps/ASSET')
         self.assertContains(console, '관련 표'); self.assertContains(console, 'history')
 
@@ -405,3 +406,81 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(requester.context['actions'], [])
         self.assertContains(requester, '서비스 처리 목표')
         self.get(self.peer, f"/portal/incidents/{t['id']}", 404)
+
+
+from .test_change_control import ChangeControlTests as _CC, iso  # noqa: E402
+
+
+class GeneratedChangeScreenTests(Fixtures, TestCase):
+    """Change screens come from the CHANGE spec (ADR-017); API helpers are borrowed from the change control tests."""
+    setUpTestData = classmethod(_CC.setUpTestData.__func__)
+    call, new_change, act = _CC.call, _CC.new_change, _CC.act
+
+    def test_list_follows_change_query_filters_and_calendar(self):
+        from . import change_control as cc
+        c = self.new_change()
+        self.client.force_login(self.manager.user)
+        page = self.client.get('/work/changes')
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual([r['id'] for r in page.context['items']], [str(x.id) for x in cc.change_query(self.manager).order_by('-created_at', '-id')[:25]])
+        self.assertContains(page, 'href="/work/changes/new"')
+        self.assertEqual([s['title'] for s in page.context['extra_sections']], ['변경 일정 (오늘부터 14일)', '변경 동결 기간'])
+        self.assertEqual([x['key'] for x in page.context['extra_commands']], ['freeze'])
+        filtered = self.client.get('/work/changes?status=APPROVAL')
+        self.assertEqual(filtered.context['items'], [])
+        self.assertEqual(self.client.get('/work/changes?status=BOGUS').status_code, 400)
+        self.client.force_login(self.agent.user)
+        agent = self.client.get('/work/changes')
+        self.assertEqual(agent.context['extra_commands'], [])
+        self.assertIn(c['id'], [r['id'] for r in agent.context['items']])
+        self.client.force_login(self.employee.user)
+        self.assertEqual(self.client.get('/work/changes').status_code, 403)
+        self.assertEqual(self.client.get(f"/work/changes/{c['id']}").status_code, 403)
+
+    def test_detail_actions_and_commands_follow_state(self):
+        c = self.new_change()
+        self.client.force_login(self.agent.user)
+        page = self.client.get(f"/work/changes/{c['id']}")
+        self.assertEqual([a['action'] for a in page.context['actions']], c['allowed_actions'])
+        self.assertEqual({x['key'] for x in page.context['commands']}, {'assign', 'add_ci', 'remove_ci'})
+        self.assertIsNotNone(page.context['edit'])
+        c = self.act(self.agent, c, 'SUBMIT')
+        c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(-1), planned_end=iso(3))
+        self.client.force_login(self.cab.user)
+        page = self.client.get(f"/work/changes/{c['id']}")
+        decide = next(x for x in page.context['commands'] if x['key'] == 'decide')
+        self.assertEqual(decide['url'], f"/api/v1/changes/{c['id']}/decision")
+        self.assertContains(page, '승인 현황')
+        self.assertContains(page, self.ci.name)
+        self.client.force_login(self.agent.user)
+        self.assertNotIn('decide', [x['key'] for x in self.client.get(f"/work/changes/{c['id']}").context['commands']])
+
+    def test_problem_and_release_screens_follow_state_and_roles(self):
+        t = _CC.incident(self)  # assigned to the agent's group, so it is in the agent's work queue
+        pr = self.call(self.agent, '/api/v1/problems', {'title': '반복 장애', 'description': 'x', 'group_id': str(self.group.id)}, 201)
+        self.client.force_login(self.agent.user)
+        listing = self.client.get('/work/problems')
+        self.assertEqual([r['id'] for r in listing.context['items']], [pr['id']])
+        self.assertContains(listing, 'href="/work/problems/new"')
+        detail = self.client.get(f"/work/problems/{pr['id']}")
+        self.assertEqual([a['action'] for a in detail.context['actions']], pr['allowed_actions'])
+        link = next(x for x in detail.context['commands'] if x['key'] == 'link_incident')
+        self.assertIn(t['id'], [o['value'] for o in link['inputs'][0]['options']])
+        self.assertEqual(self.client.get('/work/releases').status_code, 200)
+        self.assertNotContains(self.client.get('/work/releases'), 'href="/work/releases/new"')  # release registration is for change managers
+        c = self.new_change()
+        r = self.call(self.manager, '/api/v1/releases', {'name': '12월 릴리스'}, 201)
+        self.client.force_login(self.manager.user)
+        self.assertContains(self.client.get('/work/releases'), 'href="/work/releases/new"')
+        page = self.client.get(f"/work/releases/{r['id']}")
+        add = next(x for x in page.context['commands'] if x['key'] == 'add_change')
+        self.assertIn(c['id'], [o['value'] for o in add['inputs'][0]['options']])
+        self.assertNotIn('remove_change', [x['key'] for x in page.context['commands']])
+        r = self.call(self.manager, f"/api/v1/releases/{r['id']}/changes", {'change_id': c['id'], 'expected_version': r['version']})
+        page = self.client.get(f"/work/releases/{r['id']}")
+        remove = next(x for x in page.context['commands'] if x['key'] == 'remove_change')
+        self.assertEqual(json.loads(remove['constants']), {'remove': True})
+        self.assertContains(page, '메일 서버 패치')
+        self.client.force_login(self.employee.user)
+        self.assertEqual(self.client.get(f"/work/releases/{r['id']}").status_code, 403)
+        self.assertEqual(self.client.get('/work/problems/new').status_code, 403)
