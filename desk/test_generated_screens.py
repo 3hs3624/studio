@@ -84,6 +84,22 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         console = self.page(self.admin, '/console/apps/ASSET')
         self.assertContains(console, '관련 표'); self.assertContains(console, 'history')
 
+    def test_hidden_base_values_are_not_in_the_edit_form_and_are_kept(self):
+        Asset.objects.filter(id=self.asset.id).update(manufacturer='ACME', serial_number='SN-1', status='STOCK')
+        self.ok(self.post(self.admin, '/api/v1/object-config/ASSET/restriction', dict(code='NO_SERIAL', kind='HIDDEN', attribute='serial_number', roles=['SERVICE_MANAGER'],
+                                                                                      active=True, expected_version=0, reason='숨김')))
+        page = self.page(self.manager, f'/assets/{self.asset.id}')
+        self.assertNotIn('serial_number', [f['key'] for f in page.context['edit']['fields']]); self.assertNotContains(page, 'SN-1')
+        self.asset.refresh_from_db()
+        self.client.force_login(self.manager.user)
+        import json, uuid, time
+        session = self.client.session; session['recent_auth_at'] = int(time.time()); session.save()
+        response = self.client.put(f'/api/v1/assets/{self.asset.id}', json.dumps(dict(name='새 이름', model='', manufacturer='ACME', portal_visible=True, reason='이름 변경',
+                                   expected_version=self.asset.row_version)), content_type='application/json', HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()))
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        self.asset.refresh_from_db()
+        self.assertEqual((self.asset.name, self.asset.serial_number), ('새 이름', 'SN-1'))
+
     def test_extension_attributes_follow_data_restrictions(self):
         self.attribute('owner_team', object_key='ASSET')
         self.ok(self.post(self.manager, f'/api/v1/objects/ASSET/{self.asset.id}/values', dict(values={'owner_team': 'NET-SECRET'}, expected_version=0)))

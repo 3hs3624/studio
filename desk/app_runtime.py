@@ -288,7 +288,9 @@ def detail_page(person, key, ident, params):
             actions.append(dict(action=action, label=label, inputs=rendered))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
-        edit = dict(sc['edit'], fields=_form_fields(sc['edit']['fields'], data), url=sc['edit']['url'].format(id=obj.id))
+        from .objects import hidden_keys
+        hidden = hidden_keys(person, key, obj)  # a hidden value is neither shown nor sent back (the command keeps it)
+        edit = dict(sc['edit'], fields=_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), url=sc['edit']['url'].format(id=obj.id))
     from .objects import panel
     notice = (sc.get('notices') or {}).get(data.get('status'))
     return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
