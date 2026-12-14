@@ -87,6 +87,30 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(self.post(self.foreign, '/api/v1/metadata/packages/import', dict(manifest={'format': 'x'}, reason='x')).status_code, 422)
         self.assertEqual(self.post(self.employee, '/api/v1/metadata/packages/import', dict(manifest=manifest, reason='x')).status_code, 403)
 
+    def test_dependencies_within_a_kind_import_in_any_order(self):
+        self.attribute('score', 'integer')
+        self.config('/api/v1/automation/actions', code='Z_MEMBER', name='멤버', object_key='INCIDENT', kind='SET_ATTRIBUTE', params={'attribute': 'score', 'value': 1}, active=True)
+        self.config('/api/v1/automation/actions', code='A_GROUP', name='그룹', object_key='INCIDENT', kind='GROUP', params={'actions': ['Z_MEMBER']}, active=True)
+        manifest = packages.export(self.org)
+        keys = [c['key'] for c in manifest['components'] if c['kind'] == 'action']
+        self.assertEqual(keys, ['A_GROUP', 'Z_MEMBER'])  # the group sorts before its member
+        result = self.importing(self.foreign, manifest=manifest, reason='이관')
+        self.assertTrue(result['applied'], result)
+        self.assertEqual(ActionDefinition.objects.get(organization=self.other_org, code='A_GROUP').params, {'actions': ['Z_MEMBER']})
+
+    def test_changed_condition_refreshes_consumer_snapshots(self):
+        self.build_source()
+        manifest = packages.export(self.org)
+        self.assertTrue(self.importing(self.foreign, manifest=manifest, reason='이관')['applied'])
+        changed = {'field': 'score', 'op': 'gte', 'value': 8}
+        for c in manifest['components']:
+            if c['kind'] == 'condition' and c['key'] == 'HIGH': c['data'] = dict(c['data'], expression=changed)
+        result = self.importing(self.foreign, manifest=manifest, reason='조건 변경')
+        statuses = {(r['kind'], r['key']): r['status'] for r in result['results']}
+        self.assertEqual((statuses[('condition', 'HIGH')], statuses[('escalation', 'LATE')]), ('UPDATED', 'UPDATED'), result)
+        self.assertEqual(statuses[('action', 'MARK')], 'UNCHANGED')
+        self.assertEqual(Escalation.objects.get(organization=self.other_org, code='LATE').definition['condition']['snapshot'], changed)
+
     def test_console_page(self):
         self.build_source()
         self.client.force_login(self.admin.user)

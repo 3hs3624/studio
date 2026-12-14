@@ -168,6 +168,26 @@ def _current(organization):
     return {(k, key): data for k, key, _, data in components(organization)}
 
 
+def _refs(expr):
+    """Library condition codes referenced anywhere in a component's data."""
+    if isinstance(expr, dict):
+        found = {expr['ref']} if isinstance(expr.get('ref'), str) else set()
+        for value in expr.values(): found |= _refs(value)
+        return found
+    if isinstance(expr, list): return set().union(*(_refs(v) for v in expr)) if expr else set()
+    return set()
+
+
+def _stale_conditions(items, current):
+    """Condition codes the package changes, directly or through a condition they reference."""
+    conditions = {i['key']: i['data'] for i in items if i['kind'] == 'condition'}
+    stale = {code for code, data in conditions.items() if current.get(('condition', code)) != data}
+    while True:
+        more = {code for code, data in conditions.items() if code not in stale and _refs(data) & stale}
+        if not more: return stale
+        stale |= more
+
+
 def _step(actor, kind, key, data, object_key=''):
     """(operation, target, payload) that applies one component through its business command."""
     from .models import (CommonCodeGroup, EntityDefinition, ObjectAttribute, ObjectRelationship, ConditionDefinition, CommTemplate,
@@ -260,20 +280,40 @@ def apply(actor, data, request_id):
     if type(dry_run) is not bool: s.fail('INVALID_INPUT', '검증만 실행 여부를 확인하십시오.')
     items = validate_manifest(data['manifest'])
     current = _current(actor.organization)
-    results, failed = [], 0
+    stale = _stale_conditions(items, current)
+    results, pending = [None] * len(items), []
     with transaction.atomic():
-        for item in items:
+        for index, item in enumerate(items):
             kind, key = item['kind'], item['key']
-            if current.get((kind, key)) == item['data']:
-                results.append(dict(kind=kind, key=key, status='UNCHANGED')); continue
-            try:
-                with transaction.atomic():
-                    for operation, target, payload in _step(actor, kind, key, item['data'], item.get('object_key') or ''):
-                        _run(actor, operation, target, payload, uuid.uuid4(), reason)
-                results.append(dict(kind=kind, key=key, status='UPDATED' if (kind, key) in current else 'CREATED'))
-            except s.BusinessError as exc:
+            # A consumer stores a snapshot of each referenced library condition, so it is re-saved whenever
+            # the package changes one of those conditions, even if its own definition is the same.
+            if current.get((kind, key)) == item['data'] and not (_refs(item['data']) & stale):
+                results[index] = dict(kind=kind, key=key, status='UNCHANGED')
+            else:
+                pending.append(index)
+        # Components may depend on others of the same kind (a GROUP action on its members, an entity
+        # reference, a library condition used by another): retry failed ones while each pass makes progress.
+        errors = {}
+        while pending:
+            retry = []
+            for index in pending:
+                item = items[index]
+                kind, key = item['kind'], item['key']
+                try:
+                    with transaction.atomic():
+                        for operation, target, payload in _step(actor, kind, key, item['data'], item.get('object_key') or ''):
+                            _run(actor, operation, target, payload, uuid.uuid4(), reason)
+                    results[index] = dict(kind=kind, key=key, status='UPDATED' if (kind, key) in current else 'CREATED')
+                except s.BusinessError as exc:
+                    errors[index] = exc; retry.append(index)
+            if len(retry) == len(pending): break
+            pending = retry
+        failed = 0
+        for index in pending:
+            if results[index] is None:
                 failed += 1
-                results.append(dict(kind=kind, key=key, status='FAILED', code=exc.code, message=exc.message))
+                item, exc = items[index], errors[index]
+                results[index] = dict(kind=item['kind'], key=item['key'], status='FAILED', code=exc.code, message=exc.message)
         counts = {status: sum(1 for r in results if r['status'] == status) for status in ('CREATED', 'UPDATED', 'UNCHANGED', 'FAILED')}
         applied = not dry_run and not failed
         if applied:
