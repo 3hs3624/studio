@@ -57,6 +57,9 @@ def require_reader(p):
     if not reader(p): s.fail('FORBIDDEN', '구성항목 조회 권한이 필요합니다.', 403)
 
 
+DEPENDENCY_TYPES = ('RUNS_ON', 'HOSTED_BY', 'DEPENDS_ON')
+
+
 def ci_query(p):
     """CIs the actor may see in CMDB screens: resource readers and managers see the organization's CIs."""
     from .object_security import row_filter
@@ -109,8 +112,10 @@ def ci_data(p, ci, detail=False):
     if detail:
         data['attributes'] = [{'key': k, 'value': v, 'source': ci.attribute_sources.get(k, '')} for k, v in sorted(ci.attributes.items())]
         data['core_sources'] = {k: ci.attribute_sources.get(k, '') for k in CORE}
-        data['outgoing'] = [relation_data(r) for r in CIRelation.objects.filter(source=ci).select_related('target').order_by('type', 'target__ci_no')]
-        data['incoming'] = [relation_data(r) for r in CIRelation.objects.filter(target=ci).select_related('source').order_by('type', 'source__ci_no')]
+        # The other end of a relation is shown only when the reader may see that CI (ROW restrictions).
+        visible = ci_query(p).values('id')
+        data['outgoing'] = [relation_data(r) for r in CIRelation.objects.filter(source=ci, target_id__in=visible).select_related('target').order_by('type', 'target__ci_no')]
+        data['incoming'] = [relation_data(r) for r in CIRelation.objects.filter(target=ci, source_id__in=visible).select_related('source').order_by('type', 'source__ci_no')]
         data['open_conflicts'] = ReconciliationConflict.objects.filter(ci=ci, status='OPEN').count()
         data['can_manage'] = manager(p)
     return data
@@ -232,7 +237,7 @@ def save_relation(p, data, request_id, target):
     existing = CIRelation.objects.filter(source=source, target=dest, type=data['type']).first()
     if data['action'] == 'ADD':
         if existing: s.fail('DUPLICATE_RELATION', '이미 있는 관계입니다.', 409)
-        if data['type'] in ('RUNS_ON', 'HOSTED_BY', 'DEPENDS_ON') and dest.id in _walk(p.organization, [source.id], 'impacted', MAX_DEPTH)[0]:
+        if data['type'] in DEPENDENCY_TYPES and dest.id in _walk(p.organization, [source.id], 'impacted', MAX_DEPTH)[0]:
             s.fail('RELATION_CYCLE', '의존 관계가 순환합니다.', 409)
         row = CIRelation.objects.create(organization=p.organization, source=source, target=dest, type=data['type'], created_by=p)
         s.record(p, row, 'CI_RELATION_ADDED', request_id, after={'source': source.ci_no, 'target': dest.ci_no, 'type': row.type, 'reason': reason})
@@ -343,7 +348,8 @@ def apply_record(run, record, ci=None, counts=None, errors=None, label=''):
         for attribute, value in values.items():
             current = _value(ci, attribute)
             if current == value or (attribute in CORE and value in (None, '') and not current): continue
-            owner = ci.attribute_sources.get(attribute)
+            # CIs created before per-attribute ownership (pre-0028) fall back to the CI's source (MANUAL).
+            owner = ci.attribute_sources.get(attribute) or ci.source
             if current in (None, '') or incoming_priority <= _priority(org, owner, cache):
                 _set(ci, attribute, value, code); changed = True
             elif _conflict(run, ci, 'ATTRIBUTE', record, attribute, current, value):
@@ -360,6 +366,10 @@ def apply_record(run, record, ci=None, counts=None, errors=None, label=''):
         dest = _survivor(dest) if dest else None
         if not dest or dest.id == ci.id:
             if len(errors) < MAX_ERRORS: errors.append({'row': label, 'code': 'RELATION_TARGET', 'message': f"관계 대상 {rel['target_ci_no']}을(를) 찾을 수 없습니다."})
+            continue
+        if rel['type'] in DEPENDENCY_TYPES and not CIRelation.objects.filter(source=ci, target=dest, type=rel['type']).exists() \
+                and dest.id in _walk(org, [ci.id], 'impacted', MAX_DEPTH)[0]:
+            if len(errors) < MAX_ERRORS: errors.append({'row': label, 'code': 'RELATION_CYCLE', 'message': f"{ci.ci_no} → {dest.ci_no} 의존 관계가 순환합니다."})
             continue
         _, made = CIRelation.objects.get_or_create(organization=org, source=ci, target=dest, type=rel['type'], defaults={'origin': code})
         if made: counts['relations'] = counts.get('relations', 0) + 1
@@ -565,7 +575,10 @@ def compare(p, baseline, other=None, limit=500):
     """Differences from `baseline` to `other` (another baseline) or to the current configuration."""
     old = baseline.snapshot
     new = other.snapshot if other else _snapshot(p.organization)
-    old_cis, new_cis = old.get('cis', {}), new.get('cis', {})
+    # Only CIs the reader may see now (ROW restrictions) appear in the comparison, relations included.
+    visible = {str(i) for i in ci_query(p).values_list('id', flat=True)}
+    old_cis = {k: v for k, v in old.get('cis', {}).items() if k in visible}
+    new_cis = {k: v for k, v in new.get('cis', {}).items() if k in visible}
     added = [dict(id=k, **new_cis[k]) for k in new_cis.keys() - old_cis.keys()]
     removed = [dict(id=k, **old_cis[k]) for k in old_cis.keys() - new_cis.keys()]
     changed = []
@@ -580,7 +593,8 @@ def compare(p, baseline, other=None, limit=500):
                                        [{'field': 'attributes.' + a, 'before': before.get('attributes', {}).get(a), 'after': after.get('attributes', {}).get(a)} for a in attrs]})
     names = {**{k: v['ci_no'] for k, v in old_cis.items()}, **{k: v['ci_no'] for k, v in new_cis.items()}}
     def rel(r): return {'source': names.get(r[0], r[0]), 'target': names.get(r[1], r[1]), 'type': r[2]}
-    old_rel, new_rel = {tuple(r) for r in old.get('relations', [])}, {tuple(r) for r in new.get('relations', [])}
+    old_rel = {tuple(r) for r in old.get('relations', []) if r[0] in visible and r[1] in visible}
+    new_rel = {tuple(r) for r in new.get('relations', []) if r[0] in visible and r[1] in visible}
     rel_added, rel_removed = sorted(new_rel - old_rel), sorted(old_rel - new_rel)
     by_no = lambda x: x.get('ci_no', '')
     return {'baseline': baseline_data(baseline), 'against': baseline_data(other) if other else 'CURRENT',

@@ -173,6 +173,41 @@ class CmdbTests(Fixtures, TestCase):
         self.client.force_login(self.employee.user)
         self.assertIn(self.client.get('/work/cmdb').status_code, (302, 403))
 
+    def test_row_restricted_cis_are_hidden_in_relations_and_baseline_compare(self):
+        visible = ConfigurationItem.objects.create(organization=self.org, ci_no='VIS', name='공개', type='WEB')
+        first = self.call(self.cfg, '/api/v1/cmdb/baselines', dict(name='기준'), 201)
+        hidden = ConfigurationItem.objects.create(organization=self.org, ci_no='HID', name='비공개', type='SECRET')
+        self.relate(visible, hidden)
+        self.client.force_login(self.admin.user)
+        response = self.client.post('/api/v1/object-config/CI/restriction', data=json.dumps(dict(code='HIDE_SECRET', kind='ROW', roles=['RESOURCE_READER'],
+                                    condition={'field': 'type', 'op': 'eq', 'value': 'SECRET'}, active=True, expected_version=0, reason='제한')),
+                                    content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        self.call(self.agent, f'/api/v1/cmdb/cis/{hidden.id}', expected=404, method='get')
+        detail = self.call(self.agent, f'/api/v1/cmdb/cis/{visible.id}', method='get')
+        self.assertEqual(detail['outgoing'], [])
+        self.assertEqual(len(self.call(self.cfg, f'/api/v1/cmdb/cis/{visible.id}', method='get')['outgoing']), 1)
+        diff = self.call(self.agent, f"/api/v1/cmdb/baselines/{first['id']}/compare", method='get')
+        self.assertNotIn('HID', json.dumps(diff, ensure_ascii=False))
+        self.assertEqual((diff['counts']['added'], diff['counts']['relations_added']), (0, 0))
+
+    def test_imported_relations_cannot_close_a_dependency_cycle(self):
+        self.source('SCAN', 10)
+        self.reconcile('SCAN', [{'ci_no': 'A', 'name': 'A', 'type': 'APP'}, {'ci_no': 'B', 'name': 'B', 'type': 'APP', 'relations': []}])
+        a, b = ConfigurationItem.objects.get(ci_no='A'), ConfigurationItem.objects.get(ci_no='B')
+        self.relate(a, b)
+        result = self.reconcile('SCAN', [{'ci_no': 'B', 'name': 'B', 'type': 'APP', 'relations': [{'type': 'DEPENDS_ON', 'target_ci_no': 'A'}]}])
+        self.assertEqual(result['counts']['relations'], 0)
+        self.assertEqual(result['errors'][0]['code'], 'RELATION_CYCLE')
+        self.assertFalse(CIRelation.objects.filter(source=b, target=a).exists())
+
+    def test_pre_migration_values_are_owned_by_the_ci_source(self):
+        legacy = ConfigurationItem.objects.create(organization=self.org, ci_no='OLD-1', name='수기 이름', type='SERVER', source='MANUAL', attribute_sources={})
+        self.source('SCAN', 10)
+        result = self.reconcile('SCAN', [{'ci_no': 'OLD-1', 'name': '수집 이름', 'type': 'SERVER'}])
+        self.assertEqual(result['counts']['conflicts'], 1)
+        legacy.refresh_from_db(); self.assertEqual(legacy.name, '수기 이름')
+
     def test_integration_sink_runs_reconciliation(self):
         self.source('SCAN', 20)
         job = SimpleNamespace(id='j', organization=self.org)

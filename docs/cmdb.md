@@ -15,7 +15,7 @@
 
 ## 수집 출처와 대사
 
-1. 출처 등록: 코드, 이름, 우선순위(1~999, 작을수록 우선). MANUAL은 예약어이며 사람이 화면에서 고친 값은 항상 우선합니다.
+1. 출처 등록: 코드, 이름, 우선순위(1~999, 작을수록 우선). MANUAL은 예약어이며 사람이 화면에서 고친 값은 항상 우선합니다. 0028 이전부터 있던 CI는 속성별 소유자가 없으므로 CI의 출처(MANUAL)를 소유자로 보아, 수집 값이 다르면 덮어쓰지 않고 속성 충돌로 올립니다.
 2. 대사 실행: `POST /api/v1/cmdb/reconcile {source, records, dry_run, reason}` 또는 연동 관리 Webhook 설정에 `cmdb_source`(+`items_path`)를 지정. 레코드 형식:
 
 ```json
@@ -24,7 +24,7 @@
   "relations": [{"type": "RUNS_ON", "target_ci_no": "VM-01"}]}]
 ```
 
-3. 결과 건수: created, updated, unchanged, conflicts, relations, failed(행별 오류 최대 200개).
+3. 결과 건수: created, updated, unchanged, conflicts, relations, failed(행별 오류 최대 200개). 수집 관계도 화면과 같이 의존 순환(RUNS_ON·HOSTED_BY·DEPENDS_ON)을 만들면 그 관계만 건너뛰고 `RELATION_CYCLE` 오류를 남깁니다.
 
 | 충돌 | 생기는 경우 | 반영(ACCEPT) | 기각(REJECT) |
 |---|---|---|---|
@@ -34,7 +34,7 @@
 
 ## 기준선
 
-`/work/cmdb` "기준선"에서 현재 구성을 저장하고, 기준선 화면에서 현재 구성 또는 다른 기준선과 비교합니다. API: `POST /api/v1/cmdb/baselines {name, note}`, `GET /api/v1/cmdb/baselines/<id>/compare?with=current|<id>`.
+`/work/cmdb` "기준선"에서 현재 구성을 저장하고, 기준선 화면에서 현재 구성 또는 다른 기준선과 비교합니다. API: `POST /api/v1/cmdb/baselines {name, note}`, `GET /api/v1/cmdb/baselines/<id>/compare?with=current|<id>`. CI 상세의 관계와 기준선 비교 결과는 조회자의 ROW 데이터 제한으로 보이지 않는 CI(와 그 관계)를 빼고 보여 줍니다.
 
 ## 변경 관리 연계
 
