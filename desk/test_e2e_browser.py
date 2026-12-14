@@ -213,12 +213,32 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('업무용 노트북')
         with self.page.expect_navigation():
             self.page.click(f'main a[href*="{match.group(0)[1:]}"]')
-        self.page.select_option('[name=decision]', 'APPROVE')
-        reason = self.page.locator('form[data-kind=request-decision] [name=reason]')
-        if reason.count():
-            reason.fill('업무상 필요 확인')
-        self.submit('form[data-kind=request-decision]')
-        expect(self.page.locator('form[data-kind=request-decision]')).to_have_count(0)
+        decide = self.page.locator('[data-command=decide] form')  # generated request screen (ADR-017)
+        decide.locator('[data-field=decision]').select_option('APPROVE')
+        decide.locator('[data-field=reason]').fill('업무상 필요 확인')
+        with self.page.expect_navigation():
+            decide.locator('button').click()
+        expect(self.page.locator('[data-command=decide]')).to_have_count(0)
+        expect(self.page.locator('.page-heading .badge')).not_to_have_text('승인 대기')
+        # handler assigns, starts, then issues a stock asset from the request (target chosen in the dialog)
+        import uuid
+        from desk.models import Person, Ticket
+        from desk import services as s
+        manager = Person.objects.get(user__username='manager')
+        ticket = Ticket.objects.get(id=match.group(0)[1:])
+        self.assertEqual(ticket.status, 'APPROVED')
+        ticket = Ticket.objects.get(id=ticket.id)
+        s.execute(manager, 'req_assign', {'assignee_id': str(manager.id), 'expected_version': ticket.row_version}, uuid.uuid4().hex, uuid.uuid4(), ticket.id)
+        ticket.refresh_from_db()
+        s.execute(manager, 'req_action', {'action': 'START', 'reason': 'E2E', 'expected_version': ticket.row_version}, uuid.uuid4().hex, uuid.uuid4(), ticket.id)
+        self.page.reload()
+        issue = self.page.locator('[data-command=issue] form')
+        issue.locator('[name=asset_id]').select_option(index=1)
+        issue.locator('[name=location]').fill('본사 3층')
+        issue.locator('[name=reason]').fill('E2E 요청 지급')
+        with self.page.expect_navigation():
+            issue.locator('button').click()
+        expect(self.page.locator('[data-section="자산 지급·반납"]')).to_contain_text('지급')
         self.assert_clean()
 
     def test_06_asset_registration(self):

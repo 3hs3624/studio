@@ -1109,6 +1109,8 @@ UI-PURCHASE_REQUESTS-E017 · 다음 페이지 → — a; 링크 이동: ?cursor=
 
 ### 부록 UI-REQUEST_ASSETS · 서비스요청 자산 연결
 
+2026-12-14부터 서비스 요청 목록(/portal/requests, /work/requests, /approvals)과 상세(/portal/requests/<id>)는 애플리케이션 디자이너 생성 화면입니다([ADR-017](../adr/017-generated-system-screens.md)). 승인 결정·담당자 배정·처리 동작·자산 지급·댓글은 상세 오른쪽 대화상자에서, SLA 합의와 재신청은 "바로 가기"에서 엽니다. 아래 UI-REQUEST_* 요소 목록은 전환 전 화면 기준입니다.
+
 경로: /portal/requests/<uuid:id>
 
 UI-REQUEST_ASSETS-E001 · 선택 항목 — a; 링크 이동: /assets/선택 항목

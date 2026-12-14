@@ -130,10 +130,10 @@ def packages_console(request):
 # ---- generated SYSTEM application screens (ADR-017) ----
 
 @login_required
-def system_list(request, key):
+def system_list(request, key, mode=None):
     from . import app_runtime
     def build(c, p):
-        c.update(app_runtime.list_page(p, key, request.GET.dict()), _template='system-list.html')
+        c.update(app_runtime.list_page(p, key, request.GET.dict(), mode), _template='system-list.html')
     return _runtime(request, build)
 
 

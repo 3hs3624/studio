@@ -243,62 +243,6 @@ def catalog_detail(request,id):
         return HttpResponse(exc.message,status=exc.status)
 
 @login_required
-def request_listing(request,work=False,approvals=False):
-    from . import catalog
-    from .models import REQUEST_STATUSES
-    try:
-        c=context(request)
-        if work and not c['can_work']:
-            s.fail('FORBIDDEN','처리 권한이 없습니다.',403)
-        qs=catalog.request_query(c['actor'],'visible' if c['is_admin'] and not work else 'queue' if work else 'mine')
-        if approvals:
-            qs=catalog.pending_approval_requests(c['actor'])
-        state=request.GET.get('status','')
-        if state:
-            if state not in REQUEST_STATUSES:
-                s.fail('INVALID_STATUS','요청 상태를 확인하십시오.',400)
-            qs=qs.filter(status=state)
-        c.update(s.page(c['actor'],qs,request.GET.dict(),lambda t:catalog.request_data(c['actor'],t,False),'approvals' if approvals else 'request_queue' if work else 'requests'))
-        c.update(work=work,approvals=approvals,selected_status=state,states=REQUEST_STATUSES)
-        return render(request,'desk/request-list.html',c)
-    except s.BusinessError as exc:
-        return HttpResponse(exc.message,status=exc.status)
-
-@login_required
-def request_detail(request,id):
-    from . import catalog
-    try:
-        c=context(request)
-        p=c['actor'];t=catalog.get_request(p,id)
-        data=catalog.request_data(p,t)
-        from .objects import panel
-        c['object_panel']=panel(p,'SERVICE_REQUEST',t)
-        answers=[]
-        for field in data['fields']:
-            value=data['values'].get(field['key'],'—')
-            if type(value) is bool:
-                value='예' if value else '아니오'
-            answers.append({'label':field['label'],'value':value})
-        comments=Comment.objects.filter(ticket=t).select_related('author').order_by('created_at')
-        if not catalog.request_staff(p,t):
-            comments=comments.filter(visibility='PUBLIC')
-        assignments=[]
-        if data['can_assign']:
-            for member in Membership.objects.filter(group=t.group,group__active=True,person__active=True,person__user__is_active=True).select_related('person'):
-                if 'AGENT' in s.roles(member.person):
-                    assignments.append(member.person)
-        c.update(ticket=data,answers=answers,comments=comments,assignments=assignments,
-                 activity=StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at'))
-        from .assets import manager as asset_manager, query as asset_query
-        c['can_issue_asset']=asset_manager(p) and catalog.request_staff(p,t) and t.status=='IN_PROGRESS'
-        if c['can_issue_asset']:
-            c['stock_assets']=asset_query(p).filter(status='STOCK')
-            if 'STOCK_MANAGER' not in s.roles(p): c['stock_assets']=c['stock_assets'].filter(stock_record__isnull=True)
-        return render(request,'desk/request-detail.html',c)
-    except s.BusinessError as exc:
-        return HttpResponse(exc.message,status=exc.status)
-
-@login_required
 def catalog_manage(request):
     from . import catalog
     from .models import CatalogVersion

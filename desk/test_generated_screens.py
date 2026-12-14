@@ -269,3 +269,80 @@ class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procur
         receive = self.get(self.stock, f"/procurement/orders/{released['id']}").context['commands'][0]
         serials = next(f for f in receive['inputs'] if f['key'] == 'serials')
         self.assertEqual((serials['type'], serials['columns']), ('lines', 'asset_no,serial_number')); self.assertEqual(receive['constants'], '')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_catalog', fromlist=['CatalogFixtures']).CatalogFixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_catalog()
+        RoleGrant.objects.create(organization=cls.org, person=cls.agent, role='ASSET_MANAGER')
+
+    def call(self, p, op, data, target=None):
+        import uuid
+        from . import services as s
+        return s.execute(p, op, data, uuid.uuid4().hex, uuid.uuid4(), uuid.UUID(target) if target else None)[0]
+
+    def submit(self, **values):
+        from .test_catalog import VALUES
+        return self.call(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': dict(VALUES, **values)})
+
+    def get(self, person, url, status=200):
+        self.client.force_login(person.user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status, response.content.decode()[:300])
+        return response
+
+    def keys(self, response):
+        return [c['key'] for c in response.context['commands']]
+
+    def test_work_lists_match_the_business_queries(self):
+        from . import catalog
+        pending = self.submit()
+        cases = [(self.employee, '/portal/requests', catalog.request_query(self.employee, 'mine')),
+                 (self.manager, '/work/requests', catalog.request_query(self.manager, 'queue')),
+                 (self.peer, '/approvals', catalog.pending_approval_requests(self.peer)),
+                 (self.admin, '/portal/requests', catalog.request_query(self.admin, 'visible'))]
+        for person, url, qs in cases:
+            page = self.get(person, url)
+            self.assertEqual([r['id'] for r in page.context['items']], [str(t.id) for t in qs.order_by('-created_at', '-id')[:25]], url)
+        self.assertEqual(self.get(self.peer, '/approvals').context['sc']['title'], '승인함')
+        self.assertEqual(self.get(self.admin, '/portal/requests').context['sc']['title'], '전체 서비스 요청')
+        self.assertContains(self.get(self.employee, '/portal/requests'), '미배정')
+        self.get(self.employee, '/work/requests', 403)
+        self.assertIn(str(pending['id']), [r['id'] for r in self.get(self.peer, '/approvals').context['items']])
+
+    def test_detail_answers_dialogs_and_comment_visibility(self):
+        r = self.submit(remote=False, quantity=0)
+        approver = self.get(self.peer, f"/portal/requests/{r['id']}")
+        self.assertEqual(self.keys(approver), ['decide', 'comment'])
+        answers = dict(next(s for s in approver.context['sections'] if s['title'] == '신청 내용')['related']['pairs'])
+        self.assertEqual((answers['원격 근무'], answers['수량'], answers['희망일']), ('아니오', 0, '—'))
+        r = self.call(self.peer, 'req_decision', {'decision': 'APPROVE', 'reason': '확인', 'expected_version': r['version']}, r['id'])
+        manager = self.get(self.manager, f"/portal/requests/{r['id']}")
+        self.assertIn('assign', self.keys(manager))
+        assignees = next(c for c in manager.context['commands'] if c['key'] == 'assign')['inputs'][0]['options']
+        self.assertIn(str(self.agent.id), [o['value'] for o in assignees])
+        r = self.call(self.manager, 'req_assign', {'assignee_id': str(self.agent.id), 'expected_version': r['version']}, r['id'])
+        r = self.call(self.agent, 'req_action', {'action': 'START', 'reason': '시작', 'expected_version': r['version']}, r['id'])
+        self.call(self.agent, 'req_comment', {'body': '내부-메모-비밀', 'visibility': 'INTERNAL', 'expected_version': r['version']}, r['id'])
+        agent = self.get(self.agent, f"/portal/requests/{r['id']}")
+        self.assertContains(agent, '내부-메모-비밀')
+        self.assertEqual([a['label'] for a in agent.context['actions']], ['처리 완료'])
+        issue = next(c for c in agent.context['commands'] if c['key'] == 'issue')
+        self.assertEqual(issue['url_template'], '/api/v1/assets/{id}/actions')
+        self.assertIn('"service_request_id"', issue['constants'])
+        visibility = next(f for f in next(c for c in agent.context['commands'] if c['key'] == 'comment')['inputs'] if f['key'] == 'visibility')['options']
+        self.assertEqual([o['value'] for o in visibility], ['PUBLIC', 'INTERNAL'])
+        requester = self.get(self.employee, f"/portal/requests/{r['id']}")
+        self.assertNotContains(requester, '내부-메모-비밀')
+        self.assertEqual(self.keys(requester), ['comment'])
+        history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
+        self.assertEqual([h['title'] for h in history][-1], '처리 중')
+
+    def test_hidden_status_does_not_break_the_detail(self):
+        r = self.submit()
+        self.ok(self.post(self.admin, '/api/v1/object-config/SERVICE_REQUEST/restriction', dict(code='NO_STATUS', kind='HIDDEN', attribute='status', roles=['SERVICE_MANAGER'],
+                                                                                           active=True, expected_version=0, reason='숨김')))
+        page = self.get(self.manager, f"/portal/requests/{r['id']}")
+        self.assertNotIn('issue', self.keys(page))

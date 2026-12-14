@@ -2,6 +2,7 @@
 // [data-field] scalar (checkbox -> bool, select[multiple] -> list of values, [data-number] -> int, [data-null-empty] -> null when blank),
 // [data-url-template] with {id} replaced by the [data-url-param] select (target chosen in the form),
 // [data-redirect] URL prefix after success (+ result[data-redirect-field], default code or id),
+// select[data-url-param] chooses the target ({id} in [data-url-template]) and also merges its option [data-extra],
 // [data-method] HTTP method (default POST), select option [data-extra] JSON merged into the payload when chosen,
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
@@ -30,6 +31,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
         else payload[name]=el.value;
         if(el.tagName==='SELECT'&&!el.multiple&&el.selectedOptions[0]?.dataset.extra)Object.assign(payload,JSON.parse(el.selectedOptions[0].dataset.extra));
       });
+      form.querySelectorAll('select[data-url-param]').forEach(el=>{const extra=el.selectedOptions[0]?.dataset.extra;if(extra)Object.assign(payload,JSON.parse(extra));});
       form.querySelectorAll('[data-lines]').forEach(el=>{const cols=el.dataset.columns.split(',');
         payload[el.dataset.lines]=el.value.split(/\n/).filter(line=>line.trim()).map(line=>{const parts=line.split(',');return Object.fromEntries(cols.map((c,i)=>[c,(parts[i]||'').trim()]));});});
       form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
