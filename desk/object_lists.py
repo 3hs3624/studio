@@ -131,7 +131,7 @@ def save_relationship(actor, key, data, request_id):
     row = ObjectRelationship.objects.select_for_update().filter(organization=actor.organization, object_key=key, key=code).first()
     expected = data['expected_version']
     if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '관계 정의가 변경되었습니다. 다시 확인하십시오.', 409)
-    target = data['target_key']; spec(target)
+    target = data['target_key']; spec(target, actor.organization)
     source = data['source']; name = data['source_name']
     if source == 'BUILTIN':
         builtin = BUILTIN.get(key, {}).get(name)

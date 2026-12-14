@@ -228,6 +228,8 @@ def create_record(actor, payload, request_id, target):
              after={'entity_id':str(entity.id), 'schema_version_id':str(schema.id), 'field_keys':list(values)})
     from .data_access import can_write
     if not can_write(actor,'entities',record,'created_by'):s.fail('FORBIDDEN','이 엔티티의 등록 범위를 벗어났습니다.',403)
+    from .objects import created, CUSTOM_PREFIX
+    created(actor, CUSTOM_PREFIX + entity.code, record)  # engine P4: custom objects start bound workflows like system objects
     return record_data(record), 201
 
 

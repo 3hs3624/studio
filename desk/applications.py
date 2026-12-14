@@ -173,8 +173,8 @@ def _display(field, value):
 
 
 def _search(person, app, entity, query):
-    from .entity_service import records_query
-    rows = records_query(person).filter(entity=entity)
+    from .objects import spec
+    rows = spec(app.object.key)['query'](person)  # data scope and ROW restrictions (engine P4)
     if not query: return rows
     from .physical import qn
     obj = app.object
@@ -199,20 +199,33 @@ def records(person, app, query='', page=1):
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page = min(max(1, page), pages)
     items = rows.order_by('-created_at', '-id')[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
+    from .objects import hidden_keys
+    def shown(r):
+        hidden = hidden_keys(person, app.object.key, r)  # full object context (base attributes included)
+        return [None if c['key'] in hidden else _display(schema_fields.get(c['key']), r.values.get(c['key'])) for c in columns]
     return dict(columns=columns, total=total, page=page, pages=pages,
-                rows=[dict(id=str(r.id), url=f'/apps/{app.code}/{r.id}', values=[_display(schema_fields.get(c['key']), r.values.get(c['key'])) for c in columns])
-                      for r in items])
+                rows=[dict(id=str(r.id), url=f'/apps/{app.code}/{r.id}', values=shown(r)) for r in items])
 
 
 def record(person, app, record_id):
-    from .entity_service import records_query, record_data
-    entity = entity_of(app)
-    row = records_query(person).filter(entity=entity, id=s.identifier(record_id)).first()
-    if not row: s.fail('NOT_FOUND', '데이터를 찾을 수 없습니다.', 404)
-    return row, record_data(row)
+    """A visible record with values the reader may not see removed (ROW/HIDDEN restrictions, engine P4)."""
+    from .entity_service import record_data
+    from .objects import visible, hidden_keys
+    entity_of(app)
+    row = visible(person, app.object.key, s.identifier(record_id))
+    data = record_data(row)
+    hidden = hidden_keys(person, app.object.key, row)
+    data['values'] = {k: v for k, v in data['values'].items() if k not in hidden}
+    return row, data
 
 
-def layout(app, values=None):
+def restrictions(person, app, row):
+    """(hidden, read-only) attribute keys for this reader of this record."""
+    from .object_security import restricted_attributes
+    return restricted_attributes(person, app.object.key, row) if row is not None else (set(), set())
+
+
+def layout(app, values=None, hidden=(), locked=()):
     """Detail sections with field definitions and current values for rendering the generated form."""
     schema_fields, schema = fields(app)
     labels = {a.key: a.label_override or a.label for a in attributes(app)}
@@ -221,9 +234,9 @@ def layout(app, values=None):
     for section in app.sections:
         items = [dict(key=k, label=labels.get(k, k), type=schema_fields[k].get('type', 'text'), required=bool(schema_fields[k].get('required')),
                       options=schema_fields[k].get('options') or [], value=values.get(k), display=_display(schema_fields[k], values.get(k)),
-                      editable=schema_fields[k].get('type') != 'reference',
+                      editable=schema_fields[k].get('type') != 'reference' and k not in locked,
                       raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '')
-                 for k in section['attributes'] if k in schema_fields]
+                 for k in section['attributes'] if k in schema_fields and k not in hidden]
         if items: sections.append(dict(title=section['title'], items=items))
     return sections, schema
 
@@ -248,4 +261,17 @@ def mutate(person, operation, data, request_id, target):
         return dict(result, code=f"{app.code}/{result['id']}"), status
     code, _, record_id = target.partition(':')
     app = get_app(person, code, write=True)
-    return entity_service.update_record(person, entity_of(app), record_id, data, request_id)
+    from .objects import visible
+    from .object_security import require_signature
+    row = visible(person, app.object.key, s.identifier(record_id))
+    require_signature(person, app.object.key, 'EDIT_ATTRIBUTES', row)
+    hidden, locked = restrictions(person, app, row)
+    changes = data.get('values') if isinstance(data, dict) else None
+    if isinstance(changes, dict) and any(k in hidden | locked and changes[k] != row.values.get(k) for k in changes):
+        s.fail('READ_ONLY_FIELD', '읽기 전용이거나 볼 수 없는 항목은 바꿀 수 없습니다.', 403)
+    if isinstance(changes, dict) and hidden:
+        data = dict(data, values={k: v for k, v in changes.items() if k not in hidden})
+    result, status = entity_service.update_record(person, entity_of(app), record_id, data, request_id)
+    row.refresh_from_db()
+    hidden = restrictions(person, app, row)[0]  # the response is a read: redact like GET
+    return dict(result, values={k: v for k, v in result['values'].items() if k not in hidden}), status

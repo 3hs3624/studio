@@ -17,4 +17,5 @@
 {% if record %}<input type="hidden" data-field="expected_version" data-number value="{{ record.row_version }}">{% endif %}
 {% if can_write %}<div class="form-footer"><button class="primary" type="submit">{% if record %}저장{% else %}등록{% endif %}</button></div>{% endif %}
 </fieldset></form>
+{% include 'desk/object-panel.html' %}
 <script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

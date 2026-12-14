@@ -231,7 +231,8 @@ def mutate(actor, operation, data, request_id, target):
     if row and row.object_key != object_key: s.fail('IMMUTABLE_OBJECT', '조건식의 대상 객체는 변경할 수 없습니다.')
     fields = None
     if object_key:
-        from .objects import fields as object_fields
+        from .objects import fields as object_fields, spec as object_spec
+        object_spec(object_key, actor.organization)
         fields = object_fields(actor.organization, object_key, relations=True)
     if type(data['active']) is not bool: s.fail('INVALID_CONDITION', '사용 여부를 확인하십시오.')
     expression = validate(data['expression'], fields, actor, _refs=(code,))

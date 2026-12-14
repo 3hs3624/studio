@@ -572,10 +572,8 @@ def object_configuration(request,key=None):
         c.update(object_rows=rows,selected_key=key,pending_ddl=physical.pending(org),apply_runs=physical.runs(org,5))
         if key:
             catalog=metadata.get_object(org,key,False)
-            if catalog.kind=='CUSTOM':
-                from django.shortcuts import redirect
-                return redirect('/console/entities/'+catalog.source)
-            spec=objects.spec(key)
+            spec=objects.spec(key,org)
+            c['is_custom']=catalog.kind=='CUSTOM'  # fields come from the entity; workflow, security, lists and screens apply (engine P4)
             c.update(catalog=catalog,catalog_label=metadata.label(catalog),
                      catalog_attributes=[metadata.attribute_data(a) for a in catalog.attributes.select_related('domain')],
                      transitions=[statemachine.data(t) for t in catalog.transitions.all()],
@@ -621,7 +619,7 @@ def condition_library(request,code=None):
         rows=ConditionDefinition.objects.filter(organization=actor.organization).order_by('code')
         selected=rows.filter(code=code).first() if code else None
         if code and not selected and code!='new':return HttpResponse('조건식을 찾을 수 없습니다.',status=404)
-        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(),
+        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(actor.organization),
                  expression_text=json.dumps(selected.expression,ensure_ascii=False,indent=2) if selected else '{\n  "all": [\n    {"field": "priority", "op": "lte", "value": 2}\n  ]\n}',
                  usages=conditions.usages(actor.organization,selected.code) if selected else [],
                  operators=sorted(conditions.OPS))
@@ -650,7 +648,7 @@ def automation_console(request,tab='escalations'):
             current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
                      'actions':lambda r:dict(kind=r.kind,params=r.params,invocable=r.invocable,dialog=r.dialog),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
         else:current=samples[tab]
-        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(),
+        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(actor.organization),
                  automation_json=json.dumps(current,ensure_ascii=False,indent=2),
                  escalation_logs=EscalationLog.objects.filter(escalation=selected).order_by('-fired_at')[:50] if tab=='escalations' and selected else [])
         return render(request,'desk/automation.html',c)
