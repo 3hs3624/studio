@@ -277,7 +277,7 @@ def run_list(actor, definition, search='', page=1):
     readable = [f for f in base_and_ext if f['key'] not in hidden]
     condition_q, exact = translate(actor.organization, key, definition.condition, readable)
     query = query.filter(condition_q)
-    order = sort_column(key, definition.sort_key, readable, definition.sort_desc)
+    order = sort_column(key, definition.sort_key, readable, definition.sort_desc, actor.organization)
     # ROW restrictions are already applied by the object's query (row_filter); only legacy inexact ones need Python.
     legacy_rows = has_row_restrictions(actor, key)
     columns = [dict(key=c, label=available[c]['label'], type=available[c]['type']) for c in definition.columns]

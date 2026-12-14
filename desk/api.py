@@ -697,3 +697,12 @@ def system_properties(request):
 @endpoint(['POST'])
 def system_property(request,key):
     return command(request,'meta_property',key)
+
+@endpoint(['GET','POST'])
+def metadata_apply(request):
+    """Apply Configuration Changes: GET lists pending DDL work, POST applies it."""
+    from . import physical
+    if request.method=='POST':return command(request,'meta_apply')
+    org=_config_reader(request)
+    return {'pending': physical.pending(org), 'runs': [dict(id=str(r.id), status=r.status, counts=r.counts, statements=r.statements, reason=r.reason,
+            actor=r.actor.display_name, created_at=r.created_at.isoformat()) for r in physical.runs(org)]}

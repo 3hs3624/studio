@@ -568,7 +568,8 @@ def object_configuration(request,key=None):
         bindings={row.object_key:row for row in ObjectProcessBinding.objects.filter(organization=org).select_related('version__definition')}
         from . import metadata
         rows=[dict(item,screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in metadata.object_rows(org)]
-        c.update(object_rows=rows,selected_key=key)
+        from . import physical
+        c.update(object_rows=rows,selected_key=key,pending_ddl=physical.pending(org),apply_runs=physical.runs(org,5))
         if key:
             catalog=metadata.get_object(org,key,False)
             if catalog.kind=='CUSTOM':

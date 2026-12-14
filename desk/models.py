@@ -1937,6 +1937,7 @@ class MetaObject(Base):
     source = models.CharField(max_length=100)
     natural_key = models.CharField(max_length=40, blank=True, default='')
     status_attribute = models.CharField(max_length=40, blank=True, default='')
+    table = models.CharField(max_length=63, blank=True, default='')
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
@@ -1997,6 +1998,8 @@ class MetaAttribute(Base):
     position = models.PositiveIntegerField(default=0)
     system = models.BooleanField(default=False)
     searchable = models.BooleanField(default=False)
+    applied = models.BooleanField(default=False)  # physical column exists (Apply Configuration Changes)
+    options = models.JSONField(default=dict, blank=True)  # column shape: decimal precision/scale
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2040,3 +2043,17 @@ class SystemProperty(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'key'], name='system_property_key')]
+
+
+class ConfigApplyRun(Base):
+    """Apply Configuration Changes: one run of catalog DDL (columns, tables, indexes) with the statements it executed."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    status = models.CharField(max_length=10)
+    statements = models.JSONField(default=list)
+    counts = models.JSONField(default=dict)
+    error = models.CharField(max_length=500, blank=True, default='')
+    reason = models.CharField(max_length=500)
+    finished_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['APPLIED', 'FAILED', 'NOTHING']), name='config_apply_status')]

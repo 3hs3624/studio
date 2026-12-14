@@ -5,8 +5,9 @@ has (incidents, assets, purchasing ...). This registry describes them; operators
 extension attributes, bind a designed screen and bind a workflow without code.
 
 Rules (ADR-004):
-- No runtime DDL. Extension values live in ObjectExtension.values and are validated against the
-  attribute definitions with the shared data-type catalogue.
+- Extension values are validated against the attribute definitions with the shared data-type catalogue
+  and stored in ObjectExtension.values; once Apply Configuration Changes created the physical column
+  (ADR-011, desk/physical.py) every write also updates that column.
 - Base attributes (status, assignee ...) are read-only to the no-code layer. Business commands
   keep their invariants; workflows, screens and actions only write extension attributes.
 - Every read goes through the object's existing visibility function, every write through its
@@ -343,6 +344,12 @@ def validate_attribute(actor, key, data, existing):
     plain = {k: v for k, v in options.items() if k != 'code_group_id'}
     s.check_fields(plain, ['max_length', 'precision', 'scale', 'minimum', 'maximum', 'description', 'default', 'default_function'])
     result = metadata(dict(plain, type=data['type'], label=s.text(data, 'label', 100)))
+    if existing and data['type'] == 'decimal':
+        from .models import MetaAttribute
+        shape = (result.get('precision', 18), result.get('scale', 2))
+        applied = MetaAttribute.objects.filter(organization=actor.organization, object__key=key, key=code, applied=True).first()
+        if applied and (applied.options.get('precision', 18), applied.options.get('scale', 2)) != shape:
+            s.fail('IMMUTABLE_TYPE', '구성 적용으로 컬럼이 만들어진 고정소수 속성의 정밀도·소수 자리는 바꿀 수 없습니다.')
     if domain is not None:
         if data['type'] != 'text': s.fail('INVALID_DOMAIN', '공통코드 도메인은 문자 속성에만 연결합니다.')
         group = CommonCodeGroup.objects.filter(organization=actor.organization, id=s.identifier(domain), active=True).first()
@@ -401,6 +408,8 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
         if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 항목을 입력하십시오.')
     if not row: row = ObjectExtension(organization=actor.organization, object_key=key, object_id=obj.id, row_version=0, updated_by=actor)
     row.values = merged; row.updated_by = actor; row.row_version += 1; row.save()
+    from .physical import write_object
+    write_object(actor.organization, key, obj.id, merged)
     from .object_lists import reindex
     reindex(actor.organization, key, obj.id, merged)
     changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))

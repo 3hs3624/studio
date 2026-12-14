@@ -25,7 +25,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES)
 
-CATALOG_VERSION = 1  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 3  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -142,7 +142,7 @@ def _system_definitions():
                                    status=name == 'status' and key in STATUS_DOMAINS))
         result.append(dict(key=key, label=item['label'], package=OBJECT_PACKAGES.get(key, 'CORE'),
                            source=f'{model._meta.app_label}.{model.__name__}' + (''.join(f'[{k}={v}]' for k, v in item['filter'].items())),
-                           natural=item.get('natural') or '', attributes=attributes))
+                           natural=item.get('natural') or '', table=model._meta.db_table, attributes=attributes))
     return result
 
 
@@ -156,6 +156,13 @@ def _stamp(queryset, *fields):
     aggregates = {'n': Count('id')}
     for f in fields: aggregates[f] = Max(f) if not f.startswith('sum_') else Sum(f[4:])
     return {k: (v.isoformat() if hasattr(v, 'isoformat') else v) for k, v in queryset.aggregate(**aggregates).items()}
+
+
+def _shape(type_, options):
+    """Column shape options kept on the catalog attribute (decimal precision/scale, ADR-011)."""
+    if type_ != 'decimal': return {}
+    options = options or {}
+    return dict(precision=options.get('precision', 18), scale=options.get('scale', 2))
 
 
 def fingerprint(organization):
@@ -231,7 +238,7 @@ def sync(organization):
     for item in _system_definitions():
         obj, changed = _upsert(MetaObject, dict(organization=organization, key=item['key']),
                                dict(label=item['label'], kind='SYSTEM', package=item['package'], storage='NATIVE', source=item['source'],
-                                    natural_key=item['natural'], status_attribute='status' if item['key'] in status_domains else '', active=True))
+                                    natural_key=item['natural'], status_attribute='status' if item['key'] in status_domains else '', table=item['table'], active=True))
         objects_by_key[item['key']] = obj; counts['objects'] += changed
         seen = []
         for a in item['attributes']:
@@ -243,8 +250,8 @@ def sync(organization):
         for ext in ObjectAttribute.objects.filter(organization=organization, object_key=item['key']):
             domain = aln.get(str(ext.options.get('code_group_id'))) if ext.options.get('code_group_id') else None
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=ext.key),
-                                   dict(organization=organization, label=ext.label, type=ext.type, persistence='EXTENSION', column='',
-                                        required=ext.required, domain=domain, position=1000 + ext.position, system=False,
+                                   dict(organization=organization, label=ext.label, type=ext.type, persistence='EXTENSION',
+                                        options=_shape(ext.type, ext.options), required=ext.required, domain=domain, position=1000 + ext.position, system=False,
                                         searchable=True, active=ext.active))
             seen.append(row.id); counts['attributes'] += changed
         _deactivate(MetaAttribute.objects.filter(object=obj).exclude(id__in=seen))
@@ -263,7 +270,7 @@ def sync(organization):
             domain = aln.get(str(f.get('code_group_id'))) if f.get('code_group_id') else None
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=f['key']),
                                    dict(organization=organization, label=f.get('label') or f['key'], type=f.get('type', 'text'), persistence='ENTITY',
-                                        column='', required=bool(f.get('required')), domain=domain, position=position * 10, system=False,
+                                        options=_shape(f.get('type', 'text'), f), required=bool(f.get('required')), domain=domain, position=position * 10, system=False,
                                         searchable=False, active=True))
             seen.append(row.id); counts['attributes'] += changed
         _deactivate(MetaAttribute.objects.filter(object=obj).exclude(id__in=seen))
@@ -330,7 +337,7 @@ def domain_data(domain, values=True):
 
 def attribute_data(a):
     return dict(key=a.key, label=label(a), default_label=a.label, description=a.description, type=a.type, persistence=a.persistence,
-                column=a.column, required=a.required, domain=a.domain.code if a.domain_id else None, system=a.system,
+                column=a.column, applied=a.applied, required=a.required, domain=a.domain.code if a.domain_id else None, system=a.system,
                 searchable=a.searchable, active=a.active, version=a.row_version)
 
 
@@ -338,7 +345,7 @@ def object_data(organization, key):
     obj = get_object(organization, key)
     attributes = obj.attributes.select_related('domain').all()
     return dict(key=obj.key, label=label(obj), default_label=obj.label, description=obj.description, kind=obj.kind,
-                package=obj.package, storage=obj.storage, source=obj.source, natural_key=obj.natural_key,
+                package=obj.package, storage=obj.storage, source=obj.source, table=obj.table, natural_key=obj.natural_key,
                 status_attribute=obj.status_attribute, active=obj.active, version=obj.row_version,
                 attributes=[attribute_data(a) for a in attributes],
                 relationships=[dict(key=r.key, label=r.label, target=r.target.key, many=r.many, source=r.source, source_name=r.source_name, active=r.active)
@@ -367,6 +374,8 @@ def authorize(actor, operation, target):
     elif operation == 'meta_attribute':
         key, _, attr = (target or '').partition(':')
         if not get_object(actor.organization, key).attributes.filter(key=attr).exists(): s.fail('NOT_FOUND', '속성을 찾을 수 없습니다.', 404)
+    elif operation == 'meta_apply':
+        pass
     elif operation == 'meta_property':
         if target not in PROPERTIES: s.fail('NOT_FOUND', '등록되지 않은 시스템 속성입니다.', 404)
     else:
@@ -387,6 +396,9 @@ def _overrides(row, data):
 
 def mutate(actor, operation, data, request_id, target):
     org = actor.organization
+    if operation == 'meta_apply':
+        from .physical import apply
+        return apply(actor, data, request_id)
     if operation in ('meta_object', 'meta_attribute'):
         s.check_fields(data, ['label_override', 'description', 'expected_version', 'reason'], ['label_override', 'description', 'expected_version', 'reason'])
         if operation == 'meta_object':

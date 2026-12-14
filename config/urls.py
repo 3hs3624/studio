@@ -42,6 +42,7 @@ urlpatterns = [
     path('console/objects/<str:key>',views.object_configuration),
     path('api/v1/object-config/<str:key>',api.object_config),
     path('api/v1/metadata/objects',api.metadata_objects),
+    path('api/v1/metadata/apply',api.metadata_apply),
     path('api/v1/metadata/objects/<str:key>',api.metadata_object),
     path('api/v1/metadata/objects/<str:key>/attributes/<str:attr>',api.metadata_attribute),
     path('api/v1/metadata/domains',api.metadata_domains),
