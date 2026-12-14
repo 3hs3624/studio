@@ -451,7 +451,7 @@ def _service_request():
     def links(p, d):
         out = []
         if s.manager(p): out.append((f"/console/slm/agreements/{d['id']}", 'SLA 합의 시각·기한 관리'))
-        if d['requested_by'] and d['requested_by']['id'] == str(p.id) and d['status'] in ('REJECTED', 'CANCELLED'):
+        if (d.get('requested_by') or {}).get('id') == str(p.id) and d.get('status') in ('REJECTED', 'CANCELLED'):
             out.append((f"/catalog/items/{d['catalog_item_id']}?resubmission_of={d['id']}", '다시 신청하기 →'))
         return out
     reason = dict(key='reason', label='처리 내용 · 취소 사유', type='textarea')
@@ -478,7 +478,7 @@ def _service_request():
                          dict(key='reason', label='결정 사유 · 반려 시 필수', type='textarea')]),
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/requests/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
                  fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', required=True)]),
-            dict(key='issue', label='요청에 연결해 지급', title='자산 지급', url='', url_template='/api/v1/assets/{id}/actions', when=lambda p, d: d['status'] == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p),
+            dict(key='issue', label='요청에 연결해 지급', title='자산 지급', url='', url_template='/api/v1/assets/{id}/actions', when=lambda p, d: d.get('status') == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p),
                  note=lambda p, d: f"수령자: {display(d['requested_by'])}. 자산 지급 후에도 서비스 요청 완료는 별도로 기록합니다.", choices=choices,
                  constants=lambda p, d: {'action': 'ISSUE', 'person_id': d['requested_by']['id'], 'service_request_id': d['id'], 'expected_request_version': d['version']},
                  fields=[dict(key='asset_id', label='지급할 자산', type='select', choices='stock_assets', required=True, url_param=True),
@@ -617,6 +617,23 @@ def _form_fields(fields, data):
     return out
 
 
+def _command(person, obj, data, command):
+    if not command['when'](person, data): return None
+    blocked = command['blocked'](person, data) if command.get('blocked') else None
+    options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
+    fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
+    constants = command['constants'](person, data) if command.get('constants') else {}
+    return dict(command, url=command['url'].format(id=obj.id), inputs=[] if blocked else fields, blocked=blocked,
+                note=command['note'](person, data) if callable(command.get('note')) else command.get('note'),
+                constants=json.dumps(constants) if constants else '',
+                hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()])
+
+
+def _links(person, sc, data):
+    try: return sc['record_links'](person, data) if sc.get('record_links') else []
+    except KeyError: return []
+
+
 def detail_page(person, key, ident, params):
     sc = screen(key)
     app = app_for(person, key)
@@ -658,15 +675,11 @@ def detail_page(person, key, ident, params):
             actions.append(dict(action=action, label=label, inputs=rendered))
     commands = []
     for command in sc.get('commands', []):
-        if not command['when'](person, data): continue
-        blocked = command['blocked'](person, data) if command.get('blocked') else None
-        options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
-        fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
-        constants = command['constants'](person, data) if command.get('constants') else {}
-        commands.append(dict(command, url=command['url'].format(id=obj.id), inputs=[] if blocked else fields, blocked=blocked,
-                             note=command['note'](person, data) if callable(command.get('note')) else command.get('note'),
-                             constants=json.dumps(constants) if constants else '',
-                             hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()]))
+        try:
+            built = _command(person, obj, data, command)
+        except KeyError:  # an attribute the command needs is hidden from this reader (data restriction): no dialog
+            continue
+        if built: commands.append(built)
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -681,7 +694,7 @@ def detail_page(person, key, ident, params):
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None),
                 notice=notice, sections=sections, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
-                record_links=sc['record_links'](person, data) if sc.get('record_links') else [],
+                record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
 
 

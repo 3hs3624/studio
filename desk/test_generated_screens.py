@@ -339,3 +339,10 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual(self.keys(requester), ['comment'])
         history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
         self.assertEqual([h['title'] for h in history][-1], '처리 중')
+
+    def test_hidden_status_does_not_break_the_detail(self):
+        r = self.submit()
+        self.ok(self.post(self.admin, '/api/v1/object-config/SERVICE_REQUEST/restriction', dict(code='NO_STATUS', kind='HIDDEN', attribute='status', roles=['SERVICE_MANAGER'],
+                                                                                           active=True, expected_version=0, reason='숨김')))
+        page = self.get(self.manager, f"/portal/requests/{r['id']}")
+        self.assertNotIn('issue', self.keys(page))
