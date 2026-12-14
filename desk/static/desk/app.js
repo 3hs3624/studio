@@ -136,18 +136,6 @@ document.querySelectorAll('.api-form').forEach(form => {
         const type=input.dataset.answerType;
         payload.values[input.dataset.answer]=type==='integer' ? Number(input.value) : type==='boolean' ? input.value==='true' : input.value;
       });
-    } else if (kind === 'request-assign') {
-      payload.assignee_id=inputs.get('assignee_id');
-    } else if (kind === 'request-decision') {
-      Object.assign(payload,{decision:inputs.get('decision'),reason:inputs.get('reason')});
-    } else if (kind === 'request-action') {
-      Object.assign(payload,{action:inputs.get('action'),reason:inputs.get('reason')});
-    } else if (kind === 'request-asset-issue') {
-      const option=form.querySelector('[name="asset_id"]').selectedOptions[0];
-      form.dataset.url='/api/v1/assets/'+option.value+'/actions';
-      Object.assign(payload,{action:'ISSUE',person_id:form.dataset.recipient,location:inputs.get('location'),
-        reason:inputs.get('reason'),expected_version:Number(option.dataset.version),
-        service_request_id:form.dataset.requestId,expected_request_version:Number(form.dataset.requestVersion)});
     } else if (kind === 'stockroom') {
       Object.assign(payload,{code:inputs.get('code'),name:inputs.get('name'),location:inputs.get('location')});
     } else if (kind === 'stock-item') {

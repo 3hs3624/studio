@@ -213,12 +213,13 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('업무용 노트북')
         with self.page.expect_navigation():
             self.page.click(f'main a[href*="{match.group(0)[1:]}"]')
-        self.page.select_option('[name=decision]', 'APPROVE')
-        reason = self.page.locator('form[data-kind=request-decision] [name=reason]')
-        if reason.count():
-            reason.fill('업무상 필요 확인')
-        self.submit('form[data-kind=request-decision]')
-        expect(self.page.locator('form[data-kind=request-decision]')).to_have_count(0)
+        decide = self.page.locator('[data-command=decide] form')  # generated request screen (ADR-017)
+        decide.locator('[data-field=decision]').select_option('APPROVE')
+        decide.locator('[data-field=reason]').fill('업무상 필요 확인')
+        with self.page.expect_navigation():
+            decide.locator('button').click()
+        expect(self.page.locator('[data-command=decide]')).to_have_count(0)
+        expect(self.page.locator('.page-heading .badge')).not_to_have_text('승인 대기')
         self.assert_clean()
 
     def test_06_asset_registration(self):

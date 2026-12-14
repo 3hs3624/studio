@@ -367,7 +367,131 @@ def _order():
     )
 
 
-SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order}
+def _asset_manager(p):
+    from .assets import manager
+    return manager(p)
+
+
+def _service_request():
+    from . import catalog
+    from .models import REQUEST_STATUSES, Comment, StatusHistory, Membership
+    from .templatetags.desk_tags import state_label, asset_label
+
+    def serialize(o, p):
+        d = catalog.request_data(p, o)
+        d['requester_line'] = f"{display(d.get('requested_by')) or '—'} · 양식 v{d.get('catalog_version')}"
+        o._screen_data = d
+        return d
+
+    def work_query(p):
+        if not (s.group_ids(p) or s.manager(p)): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
+        return catalog.request_query(p, 'queue')
+    admin = lambda p: 'ORG_ADMIN' in s.roles(p)
+    portal_desc = '서비스 신청부터 처리 완료까지 진행 상황을 확인하십시오.'
+    modes = {
+        'portal': dict(title=lambda p: '전체 서비스 요청' if admin(p) else '내 서비스 요청', description=portal_desc,
+                       query=lambda p: catalog.request_query(p, 'visible' if admin(p) else 'mine'), page_scope='requests'),
+        'work': dict(title=lambda p: '서비스 요청 처리', description=portal_desc, query=work_query, page_scope='request_queue'),
+        'approvals': dict(title=lambda p: '승인함', description='지정된 승인 요청을 확인하고 승인·반려하십시오.',
+                          query=catalog.pending_approval_requests, page_scope='approvals'),
+    }
+
+    def tabs():
+        def answers(p, obj, params):
+            d = obj._screen_data
+            pairs = [(f['label'], _dash(display(d['values'].get(f['key'])))) for f in d['fields']]
+            return dict(kind='pairs', pairs=pairs, empty='추가 입력 항목이 없습니다.',
+                        link=dict(url=f"/portal/requests/{d['resubmission_of']}", label='이전 요청 확인 →') if d.get('resubmission_of') else None)
+
+        def workflow(p, obj, params):
+            d = obj._screen_data
+            if not d.get('process_run_id'): return None
+            return dict(kind='pairs', pairs=[('진행 상태', d.get('process_status'))], note='신청 시 고정된 버전으로 진행합니다.',
+                        link=dict(url=f"/processes/{d['process_run_id']}", label='업무·결재 진행 화면 →'))
+
+        def assets(p, obj, params):
+            d = obj._screen_data
+            if not d['asset_events'] and not _can_issue(p, obj): return None
+            return dict(kind='timeline', empty='연결된 자산 지급·반납 기록이 없습니다.',
+                        items=[dict(title=e['name'], at=e['created_at'], actor=f"{e['asset_no']} · {asset_label(e['action'])}",
+                                    link=dict(url=f"/assets/{e['asset_id']}", label='자산 보기 →') if e['can_view'] else None) for e in d['asset_events']])
+
+        def approval(p, obj, params):
+            a = obj._screen_data.get('approval')
+            if not a: return None
+            pairs = [('지정 승인자', display(a['approver'])), ('승인 상태', '승인 대기' if a['status'] == 'PENDING' else state_label(a['status']))]
+            if a.get('reason'): pairs.append(('결정 사유', a['reason']))
+            return dict(kind='pairs', pairs=pairs)
+
+        def comments(p, obj, params):
+            rows = Comment.objects.filter(ticket=obj).select_related('author').order_by('created_at')
+            if not catalog.request_staff(p, obj): rows = rows.filter(visibility='PUBLIC')
+            return dict(kind='timeline', empty='아직 댓글이 없습니다.',
+                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor='내부 댓글' if c.visibility == 'INTERNAL' else None, text=c.body) for c in rows])
+
+        def history(p, obj, params):
+            rows = StatusHistory.objects.filter(ticket=obj).select_related('actor').order_by('created_at')
+            return dict(kind='timeline', empty='처리 이력이 없습니다.',
+                        items=[dict(title=state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None, text=h.reason) for h in rows])
+        return {'workflow': ('적용 워크플로우', workflow), 'answers': ('신청 내용', answers), 'assets': ('자산 지급·반납', assets),
+                'approval': ('승인 정보', approval), 'comments': ('대화', comments), 'history': ('처리 이력', history)}
+
+    def _can_issue(p, obj):
+        return _asset_manager(p) and catalog.request_staff(p, obj) and obj.status == 'IN_PROGRESS'
+
+    def choices(p, obj):
+        from .assets import query as asset_query
+        members = Membership.objects.filter(group=obj.group, group__active=True, person__active=True, person__user__is_active=True).select_related('person')
+        stock = asset_query(p).filter(status='STOCK')
+        if 'STOCK_MANAGER' not in s.roles(p): stock = stock.filter(stock_record__isnull=True)
+        return {'assignees': [dict(value=str(m.person.id), label=m.person.display_name) for m in members if 'AGENT' in s.roles(m.person)],
+                'visibility': [dict(value='PUBLIC', label='공개 · 요청자에게 표시')] + ([dict(value='INTERNAL', label='내부 · 처리 담당자만 표시')] if catalog.request_staff(p, obj) else []),
+                'stock_assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}', extra={'expected_version': a.row_version}) for a in stock] if _can_issue(p, obj) else []}
+
+    def links(p, d):
+        out = []
+        if s.manager(p): out.append((f"/console/slm/agreements/{d['id']}", 'SLA 합의 시각·기한 관리'))
+        if d['requested_by'] and d['requested_by']['id'] == str(p.id) and d['status'] in ('REJECTED', 'CANCELLED'):
+            out.append((f"/catalog/items/{d['catalog_item_id']}?resubmission_of={d['id']}", '다시 신청하기 →'))
+        return out
+    reason = dict(key='reason', label='처리 내용 · 취소 사유', type='textarea')
+    return dict(
+        object='SERVICE_REQUEST', base='/portal/requests', eyebrow='SERVICE REQUESTS', title='서비스 요청', description=portal_desc,
+        links=[('/catalog', '+ 서비스 신청')], modes=modes,
+        list_title='요청 목록', empty='표시할 요청이 없습니다.', page_scope='requests',
+        query=lambda p: catalog.request_query(p, 'mine'), serialize=serialize, list_serialize=lambda o, p: catalog.request_data(p, o, False),
+        get=catalog.get_request, search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
+        filter=dict(param='status', label='요청 상태', values=REQUEST_STATUSES, field='status', error='요청 상태를 확인하십시오.'),
+        list_columns=['title', 'status', 'assignee', 'group', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        value_labels={'created_at': lambda v, d: v[:10]},
+        heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
+        sections=[dict(title='적용 워크플로우', related='workflow'), dict(title='신청 내용', related='answers'), dict(title='자산 지급·반납', related='assets'),
+                  dict(title='승인 정보', related='approval'), dict(title='담당 정보', attributes=['group', 'assignee']),
+                  dict(title='대화', related='comments'), dict(title='처리 이력', related='history')],
+        tabs=tabs, choices=choices, record_links=links,
+        actions=dict(url='/api/v1/requests/{id}/actions', field='action', allowed='allowed_actions', label='요청 처리',
+                     labels={'START': '처리 시작', 'FULFILL': '처리 완료', 'CLOSE': '확인 · 종료', 'CANCEL': '신청 취소'},
+                     inputs={'START': [reason], 'FULFILL': [reason], 'CLOSE': [reason], 'CANCEL': [reason]}),
+        commands=[
+            dict(key='decide', label='결정 저장', title='승인 결정', url='/api/v1/requests/{id}/decision', when=lambda p, d: d.get('can_decide'), version=True,
+                 fields=[dict(key='decision', label='승인 결정', type='select', options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='반려')], required=True, no_blank=True),
+                         dict(key='reason', label='결정 사유 · 반려 시 필수', type='textarea')]),
+            dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/requests/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
+                 fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', required=True)]),
+            dict(key='issue', label='요청에 연결해 지급', title='자산 지급', url='', url_template='/api/v1/assets/{id}/actions', when=lambda p, d: d['status'] == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p),
+                 note=lambda p, d: f"수령자: {display(d['requested_by'])}. 자산 지급 후에도 서비스 요청 완료는 별도로 기록합니다.", choices=choices,
+                 constants=lambda p, d: {'action': 'ISSUE', 'person_id': d['requested_by']['id'], 'service_request_id': d['id'], 'expected_request_version': d['version']},
+                 fields=[dict(key='asset_id', label='지급할 자산', type='select', choices='stock_assets', required=True, url_param=True),
+                         dict(key='location', label='지급 후 위치', type='text', required=True), dict(key='reason', label='지급 사유', type='textarea', required=True)]),
+            dict(key='comment', label='댓글 등록', title='댓글 작성', url='/api/v1/requests/{id}/comments', when=lambda p, d: True, version=True, choices=choices,
+                 fields=[dict(key='body', label='댓글', type='textarea', required=True),
+                         dict(key='visibility', label='공개 범위', type='select', choices='visibility', required=True, no_blank=True)]),
+        ],
+    )
+
+
+SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
+           'SERVICE_REQUEST': _service_request}
 
 
 def screen(key):
@@ -411,9 +535,9 @@ def labels(person, key):
 
 # ---- values ----
 
-def values(person, key, obj, sc):
+def values(person, key, obj, sc, listing=False):
     """Business serializer values plus extension attributes the reader may see."""
-    data = sc['serialize'](obj, person)
+    data = (sc.get('list_serialize') if listing and sc.get('list_serialize') else sc['serialize'])(obj, person)
     from .objects import values as object_values, hidden_keys
     hidden = hidden_keys(person, key, obj)
     try: ext = object_values(person.organization, key, obj)
@@ -446,9 +570,12 @@ def _withheld(person, key):
     return restricted[0] if restricted and not restricted[1](person) else set()
 
 
-def list_page(person, key, params):
+def list_page(person, key, params, mode=None):
     sc = screen(key)
     app = app_for(person, key)
+    view = sc['modes'][mode] if mode else None
+    if view:  # one application, several work lists (Maximo: saved queries / start centre portlets)
+        sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'])
     qs = sc['query'](person)
     flt = sc.get('filter')
     selected = params.get(flt['param'], '') if flt else ''
@@ -466,9 +593,9 @@ def list_page(person, key, params):
     badge = sc['heading'].get('badge')
 
     def row(obj):
-        data, ext = values(person, key, obj, sc)
+        data, ext = values(person, key, obj, sc, listing=True)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') else None,
-                    status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=cell(data, ext, k, kinds, status, None, sc.get('value_labels'))) for k in cols])
+                    status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
     result = s.page(person, qs, params, row, sc['page_scope'])
     filters = [dict(value=v, label=status.get(v, v)) for v in flt['values']] if flt else []
     return dict(sc=sc, app=app, columns=[dict(key=k, label=names.get(k, k)) for k in cols], items=result['items'],
@@ -537,6 +664,7 @@ def detail_page(person, key, ident, params):
         fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
         constants = command['constants'](person, data) if command.get('constants') else {}
         commands.append(dict(command, url=command['url'].format(id=obj.id), inputs=[] if blocked else fields, blocked=blocked,
+                             note=command['note'](person, data) if callable(command.get('note')) else command.get('note'),
                              constants=json.dumps(constants) if constants else '',
                              hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()]))
     edit = None
@@ -553,6 +681,7 @@ def detail_page(person, key, ident, params):
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None),
                 notice=notice, sections=sections, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
+                record_links=sc['record_links'](person, data) if sc.get('record_links') else [],
                 object_panel=panel(person, key, obj))
 
 
