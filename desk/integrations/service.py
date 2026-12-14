@@ -57,7 +57,7 @@ def input_values(settings,raw):
 
 def validate(actor,definition_,raw):
     if not isinstance(raw,dict):s.fail('INVALID_API','API 설정 객체가 필요합니다.')
-    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id','object_key','create_mapping']
+    keys=['url','method','headers','input_fields','request_mapping','response_mapping','timeout','retries','target_idempotency','effect','credential_id','allowed_roles','allowed_workflows','body_template','graphql_document','soap_action','soap_version','xml_template','accept_any_json','entity_id','items_path','record_mapping','external_key_path','write_mode','documentation','schema_version_id','object_key','create_mapping','cmdb_source']
     s.check_fields(raw,keys,['input_fields','response_mapping'])
     settings=dict(raw);settings['input_fields']=typed_fields(raw['input_fields'])
     try:
@@ -118,6 +118,12 @@ def validate(actor,definition_,raw):
     if raw.get('object_key'):
         from ..object_inbound import validate_api_target
         settings=validate_api_target(actor,raw,settings)
+    if raw.get('cmdb_source'):
+        from ..models import DiscoverySource
+        if raw.get('object_key') or raw.get('entity_id'):s.fail('INVALID_DATA_TARGET','CMDB 출처와 다른 데이터 대상은 함께 지정할 수 없습니다.')
+        code=str(raw['cmdb_source']).upper()
+        if not DiscoverySource.objects.filter(organization=actor.organization,code=code,active=True).exists():s.fail('INVALID_DATA_TARGET','사용 중인 CMDB 수집 출처를 지정하십시오.')
+        settings['cmdb_source']=code
     return settings,credential
 
 def authorize(actor,operation,target):
@@ -256,6 +262,9 @@ def build_request(job,inputs):
     return method,url,headers,body
 
 def sink(job,data,settings,actor):
+    if settings.get('cmdb_source'):
+        from ..cmdb import integration_sink
+        return integration_sink(job,data,settings,actor)
     if settings.get('object_key'):
         from ..object_inbound import api_sink
         return api_sink(job,data,settings,actor)

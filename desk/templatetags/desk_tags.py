@@ -28,7 +28,7 @@ def asset_label(value):
 @register.filter
 def role_label(value):
     return {'SERVICE_MANAGER':'서비스 관리자','AGENT':'처리 담당자','ORG_ADMIN':'시스템 관리자','DEVELOPER':'개발자','SOLUTION_OPERATOR':'솔루션 운영자',
-            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자'}.get(value,value)
+            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자'}.get(value,value)
 
 @register.filter
 def purchase_label(value):
@@ -48,3 +48,10 @@ def change_label(value):
     from desk.change_views import STATUS_LABELS, TYPE_LABELS, RISK_LABELS
     return {**STATUS_LABELS, **TYPE_LABELS, **RISK_LABELS, 'SUCCESSFUL': '성공', 'FAILED': '실패', 'PARTIAL': '부분 성공',
             'PENDING': '대기', 'APPROVED': '승인'}.get(value, value)
+
+
+@register.filter
+def cmdb_label(value):
+    return {'ACTIVE': '운영', 'INACTIVE': '미사용', 'RETIRED': '폐기', 'MERGED': '병합됨', 'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌',
+            'DUPLICATE': '중복 의심', 'DEPENDS_ON': '의존', 'RUNS_ON': '실행 기반', 'USES': '사용', 'HOSTED_BY': '호스팅', 'CONNECTS_TO': '연결',
+            'MANUAL': '수동 입력'}.get(value, value)

@@ -1,10 +1,10 @@
 import uuid
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
+from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
 STATUSES = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED']
 REQUEST_STATUSES = ['TRANSFERRED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -105,8 +105,19 @@ class ConfigurationItem(Base):
     type = models.CharField(max_length=80)
     status = models.CharField(max_length=40, default='ACTIVE')
     portal_visible = models.BooleanField(default=False)
+    # CMDB (roadmap phase D): identification keys, discovered attributes and the source that owns each one.
+    serial_number = models.CharField(max_length=200, blank=True, default='')
+    asset = models.ForeignKey(Asset, null=True, blank=True, on_delete=models.PROTECT, related_name='cis')
+    attributes = models.JSONField(default=dict, blank=True)
+    attribute_sources = models.JSONField(default=dict, blank=True)
+    source = models.CharField(max_length=40, default='MANUAL')
+    merged_into = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='merged_from')
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True, null=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'ci_no'], name='ci_org_number')]
+        constraints = [models.UniqueConstraint(fields=['organization', 'ci_no'], name='ci_org_number'),
+                       models.CheckConstraint(condition=Q(status__in=['ACTIVE', 'INACTIVE', 'RETIRED', 'MERGED']), name='ci_status'),
+                       models.CheckConstraint(condition=Q(status='MERGED', merged_into__isnull=False) | (~Q(status='MERGED') & Q(merged_into__isnull=True)), name='ci_merged_target')]
 
 class Ticket(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
@@ -1629,3 +1640,82 @@ class ChangeFreeze(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='change_freeze_window')]
+
+
+# --- CMDB reconciliation, impact analysis and baselines (roadmap phase D, ADR-008) ---
+CI_RELATION_TYPES = ['DEPENDS_ON', 'RUNS_ON', 'USES', 'HOSTED_BY', 'CONNECTS_TO']
+
+
+class CIRelation(Base):
+    """Directed relation: `source` relies on `target`, so a failure of the target impacts the source.
+
+    CONNECTS_TO is the only symmetric type and propagates impact both ways.
+    """
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    source = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='outgoing')
+    target = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='incoming')
+    type = models.CharField(max_length=20)
+    origin = models.CharField(max_length=40, default='MANUAL')
+    created_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['source', 'target', 'type'], name='ci_relation_unique'),
+                       models.CheckConstraint(condition=Q(type__in=CI_RELATION_TYPES), name='ci_relation_type'),
+                       models.CheckConstraint(condition=~Q(source=F('target')), name='ci_relation_not_self')]
+
+
+class DiscoverySource(Base):
+    """A data source for CIs. Lower priority numbers win; manual edits use priority 0 and always win."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    priority = models.PositiveSmallIntegerField(default=50)
+    active = models.BooleanField(default=True)
+    row_version = models.PositiveIntegerField(default=1)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='discovery_source_code'),
+                       models.CheckConstraint(condition=Q(priority__range=(1, 999)), name='discovery_source_priority')]
+
+
+class ReconciliationRun(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    source = models.ForeignKey(DiscoverySource, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT)
+    dry_run = models.BooleanField(default=False)
+    counts = models.JSONField(default=dict)
+    errors = models.JSONField(default=list)
+
+
+RECONCILIATION_KINDS = ['AMBIGUOUS', 'ATTRIBUTE', 'DUPLICATE']
+
+
+class ReconciliationConflict(Base):
+    """A discovered value the reconciler would not apply on its own; a configuration manager decides."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    run = models.ForeignKey(ReconciliationRun, on_delete=models.PROTECT, related_name='conflicts')
+    source = models.ForeignKey(DiscoverySource, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12)
+    ci = models.ForeignKey(ConfigurationItem, null=True, on_delete=models.PROTECT, related_name='conflicts')
+    attribute = models.CharField(max_length=80, blank=True)
+    current_value = models.JSONField(null=True)
+    incoming_value = models.JSONField(null=True)
+    record = models.JSONField(default=dict)
+    candidates = models.JSONField(default=list)
+    status = models.CharField(max_length=10, default='OPEN')
+    resolved_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    resolved_at = models.DateTimeField(null=True)
+    resolution = models.TextField(blank=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=RECONCILIATION_KINDS), name='reconciliation_kind'),
+                       models.CheckConstraint(condition=Q(status__in=['OPEN', 'ACCEPTED', 'REJECTED']), name='reconciliation_status')]
+
+
+class CIBaseline(Base):
+    """An immutable snapshot of CIs and relations used to compare configuration over time."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=200)
+    note = models.TextField(blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT)
+    snapshot = models.JSONField(default=dict)
+    counts = models.JSONField(default=dict)

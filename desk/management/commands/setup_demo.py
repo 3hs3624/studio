@@ -19,7 +19,7 @@ class Command(BaseCommand):
         org=Organization.objects.create(name='Studio 데모 조직')
         group=Group.objects.create(organization=org,name='IT 서비스 데스크',triage=True)
         configurations=[('employee','김요청',[]),('agent','박담당',['AGENT','RESOURCE_READER']),
-                        ('manager','이서비스',['SERVICE_MANAGER','AGENT','RESOURCE_READER','ASSET_MANAGER','STOCK_MANAGER']),
+                        ('manager','이서비스',['SERVICE_MANAGER','AGENT','RESOURCE_READER','ASSET_MANAGER','STOCK_MANAGER','CONFIGURATION_MANAGER']),
                         ('assetadmin','최자산',['ASSET_MANAGER','RESOURCE_READER']),
                         ('buyer','구매담당',['PROCUREMENT_MANAGER']),
                         ('stockadmin','재고담당',['STOCK_MANAGER','ASSET_MANAGER','RESOURCE_READER']),
@@ -31,7 +31,14 @@ class Command(BaseCommand):
                 RoleGrant.objects.create(organization=org,person=person,role=role)
             if 'AGENT' in roles:
                 Membership.objects.create(organization=org,person=person,group=group)
-        ConfigurationItem.objects.create(organization=org,ci_no='CI-001',name='사내 네트워크',type='NETWORK',portal_visible=True)
+        network=ConfigurationItem.objects.create(organization=org,ci_no='CI-001',name='사내 네트워크',type='NETWORK',portal_visible=True)
+        # Synthetic CMDB topology for impact analysis: mail service -> mail server -> VM host -> network
+        from desk.models import CIRelation
+        host=ConfigurationItem.objects.create(organization=org,ci_no='CI-002',name='가상화 호스트',type='SERVER')
+        mail=ConfigurationItem.objects.create(organization=org,ci_no='CI-003',name='메일 서버',type='SERVER')
+        service=ConfigurationItem.objects.create(organization=org,ci_no='CI-004',name='사내 메일 서비스',type='SERVICE',portal_visible=True)
+        for source,target,kind in [(host,network,'DEPENDS_ON'),(mail,host,'RUNS_ON'),(service,mail,'DEPENDS_ON')]:
+            CIRelation.objects.create(organization=org,source=source,target=target,type=kind)
         calendar=BusinessCalendar.objects.create(organization=org,name='평일 업무시간',timezone='Asia/Seoul',
                     weekdays=[0,1,2,3,4],starts_at='09:00',ends_at='18:00',holidays=[])
         for priority,response,resolution in [(1,15,60),(2,30,240),(3,60,480),(4,120,1440),(5,240,2400)]:

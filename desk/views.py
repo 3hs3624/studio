@@ -42,7 +42,7 @@ def context(request):
     from .models import RequestApproval
     p=s.actor_for(request.user)
     p._recent_auth=request.session.get('recent_auth_at',0)
-    c = {'actor':p,'roles':s.roles(p),'org':p.organization,'can_work':bool(s.group_ids(p)) or s.manager(p),'can_change':s.has_permission(p,'change.manage') or s.has_permission(p,'service.work'),
+    c = {'actor':p,'roles':s.roles(p),'org':p.organization,'can_work':bool(s.group_ids(p)) or s.manager(p),'can_change':s.has_permission(p,'change.manage') or s.has_permission(p,'service.work'),'can_cmdb':s.has_permission(p,'resource.read') or s.has_permission(p,'cmdb.manage'),
             'is_admin':'ORG_ADMIN' in s.roles(p),'is_service_manager':s.manager(p),
             'is_asset_manager':'ASSET_MANAGER' in s.roles(p),
             'is_buyer':'PROCUREMENT_MANAGER' in s.roles(p),'is_stock_manager':'STOCK_MANAGER' in s.roles(p),
