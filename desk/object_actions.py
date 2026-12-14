@@ -119,6 +119,8 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     payload['expected_version'] = obj.row_version
     if field: payload[field] = action
     s.authorize_command(actor, operation, obj.id)
+    from .statemachine import guard
+    guard(actor, operation, payload, obj.id)  # no-code actions and workflows obey the configured state machine too
     result, _ = s.mutate(actor, operation, payload, request_id or uuid.uuid4(), obj.id, None)
     obj.refresh_from_db()
     return result

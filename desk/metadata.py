@@ -96,7 +96,7 @@ def prop(organization, key):
     """Effective value of a system property for an organization (stored value, else the registered default)."""
     definition = PROPERTIES[key]
     raw = SystemProperty.objects.filter(organization=organization, key=key).values_list('value', flat=True).first()
-    if raw is None: return definition['default']
+    if raw is None or raw == '': return definition['default']
     value = _parse(definition, raw)
     return definition['default'] if value is None else value
 
@@ -108,7 +108,7 @@ def properties(organization):
         row = stored.get(key)
         rows.append(dict(key=key, label=d['label'], category=d['category'], type=d['type'], default=d['default'],
                          minimum=d.get('minimum'), maximum=d.get('maximum'), description=d['description'],
-                         value=prop(organization, key), customized=row is not None, version=row.row_version if row else 0,
+                         value=prop(organization, key), customized=bool(row and row.value != ''), version=row.row_version if row else 0,
                          updated_by=row.updated_by.display_name if row else None, updated_at=row.updated_at.isoformat() if row else None))
     return sorted(rows, key=lambda r: (r['category'], r['key']))
 
@@ -434,12 +434,12 @@ def mutate(actor, operation, data, request_id, target):
         row = SystemProperty.objects.select_for_update().filter(organization=org, key=target).first()
         _version(row, data)
         reason = s.text(data, 'reason', 500)
-        before = {'value': prop(org, target), 'customized': row is not None}
-        if data['value'] is None:  # reset to the registered default
-            if row:
+        before = {'value': prop(org, target), 'customized': bool(row and row.value != '')}
+        if data['value'] is None:  # reset to the registered default; the row stays so the version keeps increasing
+            if row and row.value != '':
+                row.value = ''; row.updated_by = actor; row.row_version += 1; row.save()
                 s.record(actor, row, 'SYSTEM_PROPERTY_RESET', request_id, before=before, after={'key': target, 'value': definition['default'], 'reason': reason})
-                row.delete()
-            return {'key': target, 'value': definition['default'], 'customized': False, 'version': 0}, 200
+            return {'key': target, 'value': definition['default'], 'customized': False, 'version': row.row_version if row else 0}, 200
         raw = data['value']
         if isinstance(raw, bool) or not isinstance(raw, (str, int)) or _parse(definition, raw) is None:
             limits = f" ({definition['minimum']}~{definition['maximum']})" if definition['type'] == 'integer' else ''

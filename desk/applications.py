@@ -222,7 +222,7 @@ def layout(app, values=None):
         items = [dict(key=k, label=labels.get(k, k), type=schema_fields[k].get('type', 'text'), required=bool(schema_fields[k].get('required')),
                       options=schema_fields[k].get('options') or [], value=values.get(k), display=_display(schema_fields[k], values.get(k)),
                       editable=schema_fields[k].get('type') != 'reference',
-                      raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') == 'json' else '')
+                      raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '')
                  for k in section['attributes'] if k in schema_fields]
         if items: sections.append(dict(title=section['title'], items=items))
     return sections, schema

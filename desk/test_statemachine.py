@@ -84,3 +84,16 @@ class StateMachineTests(NoCodeHelpers, Fixtures, TestCase):
         from .change_control import _enabled
         self.configure('CANCEL', key='CHANGE', active=False)
         self.assertEqual(_enabled(self.manager, 'CHANGE', ['SUBMIT', 'CANCEL']), ['SUBMIT'])
+
+    def test_nested_status_changes_from_actions_and_workflows_are_guarded(self):
+        from .object_actions import change_status
+        from .services import BusinessError
+        ticket = self.assigned()
+        self.configure('START', active=False)
+        with self.assertRaises(BusinessError) as caught:
+            change_status(self.agent, 'INCIDENT', ticket, 'START', {})
+        self.assertEqual(caught.exception.code, 'TRANSITION_DISABLED')
+        self.configure('START', active=True, roles=['CHANGE_MANAGER'])
+        with self.assertRaises(BusinessError) as caught:
+            change_status(self.agent, 'INCIDENT', ticket, 'START', {})
+        self.assertEqual(caught.exception.code, 'TRANSITION_FORBIDDEN')

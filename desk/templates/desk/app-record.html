@@ -11,7 +11,7 @@
 {% elif f.type == 'textarea' %}<textarea data-value="{{ f.key }}" data-type="text" rows="3" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
 {% elif f.type == 'integer' or f.type == 'number' %}<input type="number" step="any" data-value="{{ f.key }}" data-type="{{ f.type }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'date' %}<input type="date" data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
-{% elif f.type == 'json' %}<textarea data-value="{{ f.key }}" data-type="json" rows="2">{{ f.raw }}</textarea>
+{% elif f.type == 'json' or f.type == 'entityset' %}<textarea data-value="{{ f.key }}" data-type="json" rows="2">{{ f.raw }}</textarea>
 {% else %}<input data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>{% endif %}
 </label>{% endfor %}</div></section>{% empty %}<section class="panel"><p class="muted">배치된 속성이 없습니다. 애플리케이션 디자이너에서 섹션을 구성하십시오.</p></section>{% endfor %}
 {% if record %}<input type="hidden" data-field="expected_version" data-number value="{{ record.row_version }}">{% endif %}

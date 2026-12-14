@@ -108,8 +108,12 @@ class MetadataCatalogTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(metadata.prop(self.org, 'change.max_approvers'), 3)
         self.assertEqual(metadata.prop(self.other_org, 'change.max_approvers'), 5)
         self.assertEqual(self.post(self.admin, path, dict(value='4', expected_version=0, reason='경합')).status_code, 409)
-        self.ok(self.post(self.admin, path, dict(value=None, expected_version=1, reason='기본값')))
-        self.assertFalse(SystemProperty.objects.filter(organization=self.org, key='change.max_approvers').exists())
+        reset = self.ok(self.post(self.admin, path, dict(value=None, expected_version=1, reason='기본값')))
+        self.assertEqual((reset['value'], reset['customized'], reset['version']), (5, False, 2))
+        self.assertEqual(metadata.prop(self.org, 'change.max_approvers'), 5)
+        # a stale form from before the reset must not overwrite (version keeps increasing across resets)
+        self.assertEqual(self.post(self.admin, path, dict(value='2', expected_version=1, reason='오래된 화면')).status_code, 409)
+        self.assertEqual(self.ok(self.post(self.admin, path, dict(value='2', expected_version=2, reason='재설정')))['version'], 3)
         self.assertEqual(set(AuditEvent.objects.filter(action__startswith='SYSTEM_PROPERTY_').values_list('action', flat=True)), {'SYSTEM_PROPERTY_CHANGED', 'SYSTEM_PROPERTY_RESET'})
 
     def test_property_limits_reach_business_rules(self):

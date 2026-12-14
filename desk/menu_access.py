@@ -96,7 +96,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','objects','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','properties','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy
