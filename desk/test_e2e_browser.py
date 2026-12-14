@@ -123,7 +123,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('[name=title]', title)
         self.page.fill('[name=description]', '브라우저 E2E에서 접수한 장애입니다.')
         self.page.select_option('[name=impact]', index=1)
-        self.submit('main form')
+        with self.page.expect_navigation(url='**/portal/incidents/*-*'):  # generated create screen (ADR-017)
+            self.page.click('main form[data-config-form] button.primary')
         match = UUID_PATH.search(self.page.url)
         self.assertIsNotNone(match, self.page.url)
         return match.group(0)[1:]
@@ -131,10 +132,26 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def transition(self, user, incident_id, action, **fields):
         self.login(user)
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.select_option('[name=action]', action)
+        self.act(action, **fields)
+
+    def act(self, action, **fields):
+        """Run a generated screen action dialog (details[data-action])."""
+        self.page.click(f'details[data-action={action}] summary')
+        form = self.page.locator(f'details[data-action={action}] form')
         for name, value in fields.items():
-            self.page.fill(f'[name={name}]', value)
-        self.submit('form[data-kind=transition]')
+            form.locator(f'[name={name}]').fill(value)
+        with self.page.expect_navigation():
+            form.locator('button').click()
+
+    def command(self, key, selects=None, fills=None):
+        """Submit a generated screen command dialog ([data-command])."""
+        form = self.page.locator(f'[data-command={key}] form')
+        for name, value in (selects or {}).items():
+            form.locator(f'[name={name}]').select_option(**value)
+        for name, value in (fills or {}).items():
+            form.locator(f'[name={name}]').fill(value)
+        with self.page.expect_navigation():
+            form.locator('button').click()
 
     # -- flows -----------------------------------------------------------
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
@@ -153,16 +170,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.select_option('[name=assignment]', index=1)
-        self.submit('form[data-kind=assign]')
+        self.command('assign', selects={'assignment': {'index': 1}})
         expect(self.page.locator('main')).to_contain_text('배정')
         self.transition('agent', incident_id, 'START')
         self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')
         expect(self.page.locator('main')).to_contain_text('해결')
         self.login('employee')
         self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
-        self.page.select_option('[name=action]', 'CLOSE')
-        self.submit('form[data-kind=transition]')
+        self.act('CLOSE')
         expect(self.page.locator('main')).to_contain_text('종료')
         self.assert_clean()
 
@@ -170,12 +185,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident('댓글 공개 범위 확인')
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.page.fill('[name=body]', '내부 메모: 요청자에게 보이면 안 됨')
-        self.page.select_option('[name=visibility]', 'INTERNAL')
-        self.submit('form[data-kind=comment]')
-        self.page.fill('[name=body]', '공개 안내: 확인 중입니다')
-        self.page.select_option('[name=visibility]', 'PUBLIC')
-        self.submit('form[data-kind=comment]')
+        self.command('comment', selects={'visibility': {'value': 'INTERNAL'}}, fills={'body': '내부 메모: 요청자에게 보이면 안 됨'})
+        self.command('comment', selects={'visibility': {'value': 'PUBLIC'}}, fills={'body': '공개 안내: 확인 중입니다'})
         self.login('employee')
         self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
         main = self.page.locator('main')

@@ -98,59 +98,6 @@ def home(request):
     return render(request,'desk/portal.html',c)
 
 @login_required
-def listing(request,work=False):
-    try:
-        c=context(request)
-        p=c['actor']
-        if work and not c['can_work']:
-            return HttpResponse('처리 권한이 없습니다.',status=403)
-        qs=s.ticket_query(p,work)
-        state=request.GET.get('status','')
-        if state:
-            qs=qs.filter(status=state)
-        c.update(s.page(p,qs,{'scope':'queue' if work else 'mine',**request.GET.dict()},lambda t:s.ticket_data(p,t,False),'incidents'))
-        c.update(work=work,selected_status=state,total=qs.count())
-        return render(request,'desk/list.html',c)
-    except s.BusinessError as exc:
-        return HttpResponse(exc.message,status=exc.status)
-
-@login_required
-def new_incident(request):
-    c=context(request)
-    p=c['actor']
-    c.update(assets=s.resources_query(p,Asset),cis=s.resources_query(p,ConfigurationItem))
-    return render(request,'desk/new.html',c)
-
-@login_required
-def detail(request,id,work=False):
-    try:
-        c=context(request)
-        p=c['actor']
-        t=s.get_ticket(p,id)
-        comments=Comment.objects.filter(ticket=t).select_related('author').order_by('created_at')
-        internal=s.staff(p,t)
-        if not internal:
-            comments=comments.filter(visibility='PUBLIC')
-        groups=Group.objects.filter(organization=p.organization,active=True)
-        if not s.manager(p):
-            groups=groups.filter(id=t.group_id)
-        assignments=[]
-        for group in groups:
-            for membership in Membership.objects.filter(group=group,person__active=True,person__user__is_active=True).select_related('person'):
-                if 'AGENT' in s.roles(membership.person):
-                    assignments.append({'group_id':str(group.id),'person_id':str(membership.person_id),
-                                        'label':group.name+' / '+membership.person.display_name})
-        c.update(ticket=s.ticket_data(p,t),comments=comments,internal=internal,assignments=assignments,
-                 activity=StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at'),
-                 assets=s.resources_query(p,Asset),cis=s.resources_query(p,ConfigurationItem),work=work)
-        c['has_transitions']=any(a!='ASSIGN' for a in c['ticket']['allowed_actions'])
-        from .objects import panel
-        c['object_panel']=panel(p,'INCIDENT',t)
-        return render(request,'desk/detail.html',c)
-    except s.BusinessError as exc:
-        return HttpResponse(exc.message,status=exc.status)
-
-@login_required
 def admin_access(request):
     try:
         c=context(request)

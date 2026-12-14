@@ -490,8 +490,130 @@ def _service_request():
     )
 
 
+def _incident():
+    from .models import Comment, StatusHistory, Group, Membership, Asset, ConfigurationItem
+    from .templatetags.desk_tags import state_label, sla_label
+
+    def serialize(o, p):
+        d = s.ticket_data(p, o)
+        d['requester_line'] = f"{display(d.get('requested_by')) or '—'} · {d['created_at'][:10]}"
+        d['staff'] = s.staff(p, o)
+        d['transition_actions'] = [a for a in d['allowed_actions'] if a != 'ASSIGN']
+        o._screen_data = d
+        return d
+
+    def work_query(p):
+        if not (s.group_ids(p) or s.manager(p)): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
+        return s.ticket_query(p, True)
+    modes = {
+        'portal': dict(title=lambda p: '내 장애 요청', description='장애를 접수하고 처리 상황을 확인하십시오.', query=lambda p: s.ticket_query(p, False),
+                       page_scope='incidents', base='/portal/incidents', list_title='요청 목록'),
+        'work': dict(title=lambda p: '서비스 데스크', description='담당 업무를 확인하고 서비스 복구를 진행하십시오.', query=work_query,
+                     page_scope='incidents', base='/work/incidents', list_title='업무 큐'),
+    }
+
+    def sla_due(d):
+        sla = d.get('sla')
+        if not sla: return '미적용'
+        r = sla['resolution']
+        from .templatetags.desk_tags import local_time
+        return f"{sla_label(r['state'])} · {local_time(r['due_at'])}" if r.get('due_at') else sla_label(r['state'])
+
+    def tabs():
+        def content(p, obj, params):
+            d = obj._screen_data
+            pairs = [('상세 내용', d['description'])]
+            if d.get('resolution'): pairs.append(('해결 내용', d['resolution']))
+            if d['staff'] and d.get('pending_reason'): pairs.append(('내부 대기 사유', d['pending_reason']))
+            return dict(kind='pairs', pairs=pairs)
+
+        def sla(p, obj, params):
+            return dict(kind='template', template='desk/sla-card.html', ticket=obj._screen_data)
+
+        def resources(p, obj, params):
+            rows = obj._screen_data['resources']
+            return dict(kind='table', columns=['유형', '이름'], empty='연결된 항목이 없습니다.',
+                        rows=[['자산' if r['resource_type'] == 'ASSET' else 'CI', r['name']] for r in rows])
+
+        def comments(p, obj, params):
+            rows = Comment.objects.filter(ticket=obj).select_related('author').order_by('created_at')
+            if not obj._screen_data['staff']: rows = rows.filter(visibility='PUBLIC')
+            return dict(kind='timeline', empty='아직 댓글이 없습니다.',
+                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor='내부 댓글' if c.visibility == 'INTERNAL' else None, text=c.body) for c in rows])
+
+        def history(p, obj, params):
+            internal = obj._screen_data['staff']
+            rows = StatusHistory.objects.filter(ticket=obj).select_related('actor').order_by('created_at')
+            return dict(kind='timeline', empty='상태 이력이 없습니다.',
+                        items=[dict(title=state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None,
+                                    text=h.reason if internal else None) for h in rows])
+        return {'content': ('장애 내용', content), 'sla': ('서비스 처리 목표', sla), 'resources': ('관련 자산 · CI', resources),
+                'comments': ('대화와 처리 기록', comments), 'history': ('상태 이력', history)}
+
+    def resource_options(p):
+        return ([dict(value=f'ASSET:{a.id}', label=f'자산 · {a.name}', extra={'resource_type': 'ASSET', 'resource_id': str(a.id)}) for a in s.resources_query(p, Asset)] +
+                [dict(value=f'CI:{c.id}', label=f'CI · {c.name}', extra={'resource_type': 'CI', 'resource_id': str(c.id)}) for c in s.resources_query(p, ConfigurationItem)])
+
+    def choices(p, obj):
+        groups = Group.objects.filter(organization=p.organization, active=True)
+        if not s.manager(p): groups = groups.filter(id=obj.group_id)
+        assignees = []
+        for g in groups:
+            for m in Membership.objects.filter(group=g, person__active=True, person__user__is_active=True).select_related('person'):
+                if 'AGENT' in s.roles(m.person):
+                    assignees.append(dict(value=f'{g.id}:{m.person_id}', label=f'{g.name} / {m.person.display_name}', extra={'group_id': str(g.id), 'assignee_id': str(m.person_id)}))
+        staff = s.staff(p, obj)
+        return {'assignees': assignees, 'resources': resource_options(p) if staff else [],
+                'linked': [dict(value=r['link_id'], label=f"{'자산' if r['resource_type'] == 'ASSET' else 'CI'} · {r['name']}") for r in obj._screen_data['resources']],
+                'visibility': [dict(value='PUBLIC', label='공개 · 요청자에게 표시')] + ([dict(value='INTERNAL', label='내부 · 담당자만 표시')] if staff else [])}
+
+    def create_choices(p):
+        return {'resources': [dict(o, extra={'resources': [o['extra']]}) for o in resource_options(p)], 'levels': None}
+    impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
+    urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
+    reason = dict(key='reason', label='사유 · 대기·재개방 시 필수', type='textarea')
+    editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED')
+    return dict(
+        object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 접수하고 처리 상황을 확인하십시오.',
+        modes=modes, list_title='요청 목록', empty='표시할 장애가 없습니다.', page_scope='incidents',
+        query=lambda p: s.ticket_query(p, False), serialize=serialize, list_serialize=lambda o, p: s.ticket_data(p, o, False), get=s.get_ticket,
+        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
+        filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED'], field='status', error='장애 상태를 확인하십시오.'),
+        list_columns=['title', 'status', 'priority', 'assignee', 'group', 'sla_due', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        computed={'sla_due': ('SLA 해결 기한', sla_due)}, value_labels={'created_at': lambda v, d: v[:10]},
+        heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
+        sections=[dict(title='장애 내용', related='content'), dict(title='서비스 처리 목표', related='sla'),
+                  dict(title='담당 정보', attributes=['group', 'assignee', 'priority']), dict(title='관련 자산 · CI', related='resources'),
+                  dict(title='대화와 처리 기록', related='comments'), dict(title='상태 이력', related='history')],
+        tabs=tabs, choices=choices,
+        actions=dict(url='/api/v1/incidents/{id}/transitions', field='action', allowed='transition_actions', label='업무 처리',
+                     labels={'START': '처리 시작', 'WAIT': '대기로 전환', 'RESUME': '처리 재개', 'RESOLVE': '해결 완료', 'CLOSE': '해결 확인 · 종료', 'REOPEN': '재개방'},
+                     inputs={'START': [reason], 'WAIT': [dict(reason, label='대기 사유', required=True)], 'RESUME': [reason],
+                             'RESOLVE': [dict(key='resolution', label='해결 내용', type='textarea', required=True), reason],
+                             'CLOSE': [reason], 'REOPEN': [dict(reason, label='재개방 사유', required=True)]}),
+        commands=[
+            dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/incidents/{id}/assign', when=lambda p, d: 'ASSIGN' in d['allowed_actions'], version=True, choices=choices,
+                 fields=[dict(key='assignment', label='담당 그룹 / 담당자', type='select', choices='assignees', required=True, extra_only=True)]),
+            dict(key='attach', label='연결', title='자산 · CI 연결', url='/api/v1/incidents/{id}/resources', when=editable, version=True, choices=choices,
+                 fields=[dict(key='resource', label='대상', type='select', choices='resources', required=True, extra_only=True)]),
+            dict(key='detach', label='연결 해제', title='연결 해제', url='', url_template='/api/v1/incidents/{ticket}/resources/{id}', method='DELETE',
+                 when=lambda p, d: editable(p, d) and d['resources'], version=True, choices=choices,
+                 fields=[dict(key='link', label='연결 항목', type='select', choices='linked', required=True, url_param=True)]),
+            dict(key='comment', label='댓글 등록', title='댓글 작성', url='/api/v1/incidents/{id}/comments', when=lambda p, d: True, version=True, choices=choices,
+                 fields=[dict(key='body', label='댓글', type='textarea', required=True),
+                         dict(key='visibility', label='공개 범위', type='select', choices='visibility', required=True, no_blank=True)]),
+        ],
+        create=dict(allowed=lambda p: True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
+                    description='발생한 현상을 알려주시면 담당자가 확인하겠습니다. 우선순위는 영향도와 긴급도를 기준으로 자동 계산됩니다.', choices=create_choices,
+                    fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='상세 내용', type='textarea', required=True),
+                            dict(key='impact', label='영향도', type='select', options=impact, required=True, no_blank=True, number=True),
+                            dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, no_blank=True, number=True),
+                            dict(key='resource', label='관련 자산 또는 CI · 선택', type='select', choices='resources', extra_only=True)]),
+    )
+
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _service_request}
+           'SERVICE_REQUEST': _service_request, 'INCIDENT': _incident}
 
 
 def screen(key):
@@ -575,7 +697,8 @@ def list_page(person, key, params, mode=None):
     app = app_for(person, key)
     view = sc['modes'][mode] if mode else None
     if view:  # one application, several work lists (Maximo: saved queries / start centre portlets)
-        sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'])
+        sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'], create_base=sc['base'],
+                  **{k: view[k] for k in ('base', 'list_title') if k in view})
     qs = sc['query'](person)
     flt = sc.get('filter')
     selected = params.get(flt['param'], '') if flt else ''
@@ -588,17 +711,18 @@ def list_page(person, key, params, mode=None):
     meta = {f['key']: f for f in fields(person.organization, key)}
     names = labels(person, key)
     status = status_labels(person.organization, key)
-    cols = [k for k in columns_of(app, sc) if k in meta and k not in _withheld(person, key)]
+    computed = sc.get('computed') or {}
+    cols = [k for k in columns_of(app, sc) if (k in meta or k in computed) and k not in _withheld(person, key)]
     kinds = {k: meta[k]['type'] for k in meta}
     badge = sc['heading'].get('badge')
 
     def row(obj):
         data, ext = values(person, key, obj, sc, listing=True)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') else None,
-                    status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
+                    status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=computed[k][1](data) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
     result = s.page(person, qs, params, row, sc['page_scope'])
     filters = [dict(value=v, label=status.get(v, v)) for v in flt['values']] if flt else []
-    return dict(sc=sc, app=app, columns=[dict(key=k, label=names.get(k, k)) for k in cols], items=result['items'],
+    return dict(sc=sc, app=app, columns=[dict(key=k, label=computed[k][0] if k in computed else names.get(k, k)) for k in cols], items=result['items'],
                 next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=filters,
                 can_create=bool(sc.get('create') and sc['create']['allowed'](person)))
 
@@ -623,7 +747,8 @@ def _command(person, obj, data, command):
     options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
     fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
     constants = command['constants'](person, data) if command.get('constants') else {}
-    return dict(command, url=command['url'].format(id=obj.id), inputs=[] if blocked else fields, blocked=blocked,
+    return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
+                inputs=[] if blocked else fields, blocked=blocked,
                 note=command['note'](person, data) if callable(command.get('note')) else command.get('note'),
                 constants=json.dumps(constants) if constants else '',
                 hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()])
@@ -634,8 +759,9 @@ def _links(person, sc, data):
     except KeyError: return []
 
 
-def detail_page(person, key, ident, params):
+def detail_page(person, key, ident, params, mode=None):
     sc = screen(key)
+    if mode and sc['modes'][mode].get('base'): sc = dict(sc, base=sc['modes'][mode]['base'], list_title=sc['modes'][mode].get('list_title', sc['list_title']))
     app = app_for(person, key)
     obj = sc['get'](person, ident)
     data, ext = values(person, key, obj, sc)

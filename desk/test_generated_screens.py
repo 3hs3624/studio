@@ -79,8 +79,8 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual([c['label'] for c in listing.context['columns']], ['자산번호', '자산 이름', 'OWNER_TEAM'])
         detail = self.page(self.manager, f'/assets/{self.asset.id}')
         self.assertEqual([s['title'] for s in detail.context['sections']], ['요약', '이력'])
-        incident = MetaApp.objects.get(organization=self.org, code='INCIDENT')
-        self.assertEqual(self.post(self.admin, '/api/v1/metadata/apps/INCIDENT', dict(title='장애', list_columns=['status'], expected_version=incident.row_version, reason='x')).status_code, 422)
+        problem = MetaApp.objects.get(organization=self.org, code='PROBLEM')  # no generated screen yet
+        self.assertEqual(self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', list_columns=['status'], expected_version=problem.row_version, reason='x')).status_code, 422)
         console = self.page(self.admin, '/console/apps/ASSET')
         self.assertContains(console, '관련 표'); self.assertContains(console, 'history')
 
@@ -346,3 +346,62 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
                                                                                            active=True, expected_version=0, reason='숨김')))
         page = self.get(self.manager, f"/portal/requests/{r['id']}")
         self.assertNotIn('issue', self.keys(page))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_fixtures()
+
+    def write(self, p, path, data, status=200, method='post'):
+        import json, uuid
+        self.client.force_login(p.user)
+        response = getattr(self.client, method)(path, data=json.dumps(data), content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
+        self.assertEqual(response.status_code, status, response.content.decode())
+        return response.json() if status != 204 else {}
+
+    def get(self, person, url, status=200):
+        self.client.force_login(person.user)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status, response.content.decode()[:300])
+        return response
+
+    def create(self):
+        return self.write(self.employee, '/api/v1/incidents', {'title': '접속 장애', 'description': '연결 안 됨', 'impact': 3, 'urgency': 2}, 201)
+
+    def test_lists_follow_ticket_queries_and_create_link(self):
+        from . import services as s
+        self.create()
+        for person, url, work in [(self.employee, '/portal/incidents', False), (self.manager, '/work/incidents', True)]:
+            page = self.get(person, url)
+            self.assertEqual([r['id'] for r in page.context['items']], [str(t.id) for t in s.ticket_query(person, work).order_by('-created_at', '-id')[:25]])
+            self.assertContains(page, 'href="/portal/incidents/new"')
+        work = self.get(self.manager, '/work/incidents')
+        self.assertTrue(all(r['url'].startswith('/work/incidents/') for r in work.context['items']))
+        self.assertIn('SLA 해결 기한', [c['label'] for c in work.context['columns']])
+        self.get(self.employee, '/work/incidents', 403)
+        new = self.get(self.employee, '/portal/incidents/new')
+        resources = next(f for f in new.context['create']['fields'] if f['key'] == 'resource')
+        self.assertTrue(resources['extra_only'])
+        self.assertIn({'resources': [{'resource_type': 'ASSET', 'resource_id': str(self.asset.id)}]}, [o['extra'] for o in resources['options']])
+
+    def test_detail_dialogs_follow_roles(self):
+        t = self.create()
+        manager = self.get(self.manager, f"/work/incidents/{t['id']}")
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['assign', 'attach', 'comment'])  # service manager is staff
+        option = manager.context['commands'][0]['inputs'][0]['options'][0]
+        self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
+        t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})
+        t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/transitions", {'action': 'START', 'expected_version': t['version']})
+        t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/resources", {'resource_type': 'ASSET', 'resource_id': str(self.asset.id), 'expected_version': t['version']})
+        agent = self.get(self.agent, f"/work/incidents/{t['id']}")
+        self.assertEqual([a['action'] for a in agent.context['actions']], ['WAIT', 'RESOLVE'])
+        detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
+        self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
+        self.assertContains(agent, 'Public laptop')
+        requester = self.get(self.employee, f"/portal/incidents/{t['id']}")
+        self.assertEqual([c['key'] for c in requester.context['commands']], ['comment'])
+        self.assertEqual(requester.context['actions'], [])
+        self.assertContains(requester, '서비스 처리 목표')
+        self.get(self.peer, f"/portal/incidents/{t['id']}", 404)
