@@ -14,12 +14,20 @@ use, so every validation, permission check and audit record applies.
   fails, everything is rolled back and the per-component results are returned.
 - A component equal to the current configuration is reported as unchanged and not replayed.
 
-Not included (stated in ADR-015): workflow and screen definitions, users and role grants, business data.
+Workflow, approval and screen definitions (ADR-016) travel as their published graph with symbolic references
+(`@process:<CODE>`, `@api:<CODE>`, `@user:<username>`, `@group:<CODE>`, `@dept:<CODE>`). Importing one saves
+the draft and publishes it as a new version of the target's definition; running instances keep their version.
+Publishing needs an independent review, so an import that changes any of them requires a package review of the
+same manifest by another person with workflow.review. Object screen/workflow bindings and the service request
+binding follow by process code.
+
+Not included: running workflow instances, users and role grants, integration credentials, business data.
 """
 import json
 import uuid
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
@@ -27,7 +35,10 @@ from . import services as s
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'template', 'action', 'escalation',
-         'list', 'signature', 'restriction', 'transition', 'app', 'property']
+         'list', 'signature', 'restriction', 'transition', 'app', 'property',
+         'process', 'object_screen', 'object_workflow', 'process_binding']
+PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
+VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
 MAX_COMPONENTS = 2000
 
 
@@ -72,6 +83,91 @@ def _symbolic_field(organization, field):
     return field
 
 
+def _code_refs(value):
+    """'@code:<CODE>' references anywhere in a component's data."""
+    if isinstance(value, str): return {value} if value.startswith('@code:') else set()
+    if isinstance(value, dict): value = list(value.values())
+    if isinstance(value, list): return set().union(set(), *(_code_refs(v) for v in value))
+    return set()
+
+
+def _process_ref(organization, version_id):
+    from .models import ProcessVersion
+    row = ProcessVersion.objects.filter(organization=organization, id=version_id).select_related('definition').first() if version_id else None
+    return '@process:' + row.definition.code if row else version_id
+
+
+def _api_ref(organization, version_id):
+    from .models import IntegrationVersion
+    row = IntegrationVersion.objects.filter(organization=organization, id=version_id).select_related('definition').first() if version_id else None
+    return '@api:' + row.definition.code if row else version_id
+
+
+SELECTOR_REFS = {'USER': '@user:', 'GROUP': '@group:', 'DEPARTMENT': '@dept:'}
+
+
+def _selector_ref(organization, kind, value):
+    from .models import Person, Group, Department
+    if kind == 'USER':
+        row = Person.objects.filter(organization=organization, id=value).select_related('user').first()
+        return '@user:' + row.user.username if row else value
+    row = (Group if kind == 'GROUP' else Department).objects.filter(organization=organization, id=value).first()
+    return SELECTOR_REFS[kind] + row.code if row else value
+
+
+def _symbolic_graph(organization, value):
+    """Published process graph with organization identifiers replaced by codes."""
+    if isinstance(value, list): return [_symbolic_graph(organization, v) for v in value]
+    if not isinstance(value, dict): return value
+    out = {}
+    for k, v in value.items():
+        if k in VERSION_KEYS and isinstance(v, str): out[k] = _process_ref(organization, v)
+        elif k == 'api_version_id' and isinstance(v, str): out[k] = _api_ref(organization, v)
+        elif k == 'code_group_id' and v: out[k] = _code_ref(organization, v) or v
+        elif k == 'target_entity_id' and v: out[k] = _entity_ref(organization, v) or v
+        else: out[k] = _symbolic_graph(organization, v)
+    if out.get('kind') in SELECTOR_REFS and isinstance(out.get('ids'), list):
+        out['ids'] = [_selector_ref(organization, out['kind'], i) for i in out['ids']]
+    return out
+
+
+def _resolve_graph(actor, value):
+    """Inverse of _symbolic_graph in the importing organization; a missing target fails (and is retried)."""
+    from .models import ProcessDefinition, IntegrationDefinition, Person, Group, Department
+    org = actor.organization
+    if isinstance(value, list): return [_resolve_graph(actor, v) for v in value]
+    if isinstance(value, str):
+        if value.startswith('@process:'):
+            row = ProcessDefinition.objects.filter(organization=org, code=value[9:], published__isnull=False).first()
+            if not row: s.fail('PACKAGE_REFERENCE', f'게시된 정의 {value}이(가) 없습니다.', 422)
+            return str(row.published_id)
+        if value.startswith('@api:'):
+            row = IntegrationDefinition.objects.filter(organization=org, code=value[5:], published__isnull=False).first()
+            if not row: s.fail('PACKAGE_REFERENCE', f'게시된 API {value}이(가) 없습니다.', 422)
+            return str(row.published_id)
+        if value.startswith('@code:') or value.startswith('@entity:'):
+            return _resolve(actor, value, '@code:' if value.startswith('@code:') else '@entity:')
+        for prefix, (model, field) in {'@user:': (Person, 'user__username'), '@group:': (Group, 'code'), '@dept:': (Department, 'code')}.items():
+            if value.startswith(prefix):
+                row = model.objects.filter(organization=org, active=True, **{field: value[len(prefix):]}).first()
+                if not row: s.fail('PACKAGE_REFERENCE', f'할당 대상 {value}이(가) 이 조직에 없습니다.', 422)
+                return str(row.id)
+        return value
+    if not isinstance(value, dict): return value
+    return {k: _resolve_graph(actor, v) for k, v in value.items()}
+
+
+def _process_data(definition):
+    return dict(kind=definition.kind, name=definition.name, active=definition.active,
+                graph=_symbolic_graph(definition.organization, definition.published.graph))
+
+
+def _binding_ref(version, current=None):
+    """'@process:CODE' while the binding follows the published version; otherwise pinned to its version number."""
+    ref = '@process:' + version.definition.code
+    return ref if version.definition.published_id == version.id else f'{ref}#{version.version}'
+
+
 # ---- export ----
 
 def _package_of(key):
@@ -102,9 +198,6 @@ def components(organization):
         if a.options.get('code_group_id'):
             data['code_group_id'] = _code_ref(organization, a.options['code_group_id']); used_groups.add(a.options['code_group_id'])
         result.append(('attribute', f'{a.object_key}.{a.key}', a.object_key, data))
-    for group in CommonCodeGroup.objects.filter(organization=organization, id__in=used_groups).order_by('code'):
-        items = [dict(code=i.code, label=i.label, description=i.description, sort_order=i.sort_order, active=i.active) for i in group.items.order_by('sort_order', 'code')]
-        result.append(('code_group', group.code, '', dict(code=group.code, name=group.name, description=group.description, active=group.active, items=items)))
     for r in ObjectRelationship.objects.filter(organization=organization).order_by('object_key', 'key'):
         result.append(('relationship', f'{r.object_key}.{r.key}', r.object_key, dict(key=r.key, name=r.name, target_key=r.target_key, source=r.source, source_name=r.source_name, active=r.active)))
     for c in ConditionDefinition.objects.filter(organization=organization).order_by('code'):
@@ -140,6 +233,19 @@ def components(organization):
         result.append(('app', app.code, app.object.key, data))
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
+    from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
+    for d in ProcessDefinition.objects.filter(organization=organization, published__isnull=False).select_related('published').order_by('code'):
+        result.append(('process', d.code, d.published.graph.get('object_key') or '', _process_data(d)))
+    for b in ObjectScreen.objects.filter(organization=organization).select_related('version__definition').order_by('object_key'):
+        result.append(('object_screen', b.object_key, b.object_key, dict(process=_binding_ref(b.version))))
+    for b in ObjectProcessBinding.objects.filter(organization=organization).select_related('version__definition').order_by('object_key'):
+        result.append(('object_workflow', b.object_key, b.object_key, dict(process=_binding_ref(b.version), auto_start=b.auto_start, active=b.active)))
+    for b in ProcessBinding.objects.filter(organization=organization).select_related('version__definition').order_by('menu_key'):
+        result.append(('process_binding', b.menu_key, '', dict(process=_binding_ref(b.version))))
+    codes = {ref[6:] for row in result for ref in _code_refs(row[3])}
+    for group in CommonCodeGroup.objects.filter(organization=organization).filter(Q(id__in=used_groups) | Q(code__in=codes)).order_by('code'):
+        items = [dict(code=i.code, label=i.label, description=i.description, sort_order=i.sort_order, active=i.active) for i in group.items.order_by('sort_order', 'code')]
+        result.append(('code_group', group.code, '', dict(code=group.code, name=group.name, description=group.description, active=group.active, items=items)))
     result.sort(key=lambda c: (ORDER.index(c[0]), c[1]))
     return result
 
@@ -154,8 +260,7 @@ def export(organization, packages=None):
     if packages:
         keep = set(packages)
         rows = [r for r in rows if _package_of(r[2]) in keep or r[0] == 'code_group']
-        groups = {v.get('code_group_id') for _, _, _, v in rows if v.get('code_group_id')}
-        groups |= {f.get('code_group_id') for k, _, _, v in rows if k == 'entity' for f in v['fields'] if f.get('code_group_id')}
+        groups = {ref for r in rows if r[0] != 'code_group' for ref in _code_refs(r[3])}
         rows = [r for r in rows if r[0] != 'code_group' or '@code:' + r[1] in groups]
     return dict(format=FORMAT, version=FORMAT_VERSION, catalog_version=CATALOG_VERSION, exported_at=timezone.now().isoformat(),
                 packages=sorted(packages) if packages else ['ALL'],
@@ -176,6 +281,41 @@ def _refs(expr):
         return found
     if isinstance(expr, list): return set().union(*(_refs(v) for v in expr)) if expr else set()
     return set()
+
+
+def _process_refs(value):
+    """Definition codes named as '@process:<CODE>' (optionally '#<version>') anywhere in a component's data."""
+    if isinstance(value, str): return {value[9:].partition('#')[0]} if value.startswith('@process:') else set()
+    if isinstance(value, dict): value = list(value.values())
+    if isinstance(value, list): return set().union(set(), *(_process_refs(v) for v in value))
+    return set()
+
+
+def _stale_processes(items, current):
+    """Definitions the package republishes: changed ones and, transitively, those that reference them."""
+    graphs = {i['key']: i['data'] for i in items if i['kind'] == 'process'}
+    stale = {code for code, data in graphs.items() if current.get(('process', code)) != data}
+    while True:
+        more = {code for code, data in graphs.items() if code not in stale and _process_refs(data) & stale}
+        if not more: return stale
+        stale |= more
+
+
+def _dependencies_first(items, pending):
+    """Pending definitions ordered so a referenced definition publishes before the ones that use it."""
+    processes = [i for i in pending if items[i]['kind'] == 'process']
+    if len(processes) < 2: return pending
+    by_code = {items[i]['key']: i for i in processes}
+    ordered, seen = [], set()
+
+    def visit(index, path=()):
+        if index in seen or index in path: return
+        for code in sorted(_process_refs(items[index]['data'])):
+            if code in by_code: visit(by_code[code], path + (index,))
+        seen.add(index); ordered.append(index)
+    for index in processes: visit(index)
+    slots = iter(ordered)
+    return [next(slots) if items[i]['kind'] == 'process' else i for i in pending]
 
 
 def _stale_conditions(items, current):
@@ -248,6 +388,44 @@ def _step(actor, kind, key, data, object_key=''):
     s.fail('INVALID_PACKAGE', f'지원하지 않는 구성 요소 유형입니다: {kind}', 422)
 
 
+def _apply_process(actor, key, data, reason, reviewer, request_id):
+    """Save the imported graph as the draft, then publish it as a new version reviewed by the package reviewer."""
+    from .models import ProcessDefinition
+    from . import process_engine as engine
+    if not isinstance(data.get('graph'), dict) or data.get('kind') not in ('WORKFLOW', 'APPROVAL', 'SCREEN'):
+        s.fail('INVALID_PACKAGE', f'{key}: 정의 유형과 그래프를 확인하십시오.', 422)
+    graph = _resolve_graph(actor, data['graph'])
+    row = ProcessDefinition.objects.filter(organization=actor.organization, code=key).first()
+    if row and row.kind != data['kind']: s.fail('IMMUTABLE_CODE', f'{key}: 대상 조직의 정의 유형이 다릅니다.', 409)
+    _run(actor, 'flow_save', str(row.id) if row else None,
+         dict(kind=data['kind'], code=key, name=data['name'], graph=graph, active=data['active'], expected_version=row.row_version if row else 0), request_id, reason)
+    row = ProcessDefinition.objects.get(organization=actor.organization, code=key)
+    if row.validation_errors: s.fail('INVALID_GRAPH', f'{key}: ' + '; '.join(row.validation_errors), 422)
+    checked = engine.validate(actor, row.kind, row.draft)
+    engine.publish_version(actor, row, checked, engine.digest(checked), reviewer, reason, request_id, source='PACKAGE')
+
+
+def _apply_binding(actor, kind, key, data, reason, request_id):
+    from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
+    ref = data.get('process')
+    if not isinstance(ref, str) or not ref.startswith('@process:'): s.fail('INVALID_PACKAGE', f'{key}: 연결할 정의 코드가 필요합니다.', 422)
+    code, _, pinned = ref[9:].partition('#')
+    definition = ProcessDefinition.objects.filter(organization=actor.organization, code=code, published__isnull=False).first()
+    if not definition: s.fail('PACKAGE_REFERENCE', f'게시된 정의 @process:{code}이(가) 없습니다.', 422)
+    version = definition.versions.filter(version=int(pinned)).first() if pinned.isdigit() else definition.published
+    if not version: s.fail('PACKAGE_REFERENCE', f'{ref} 버전이 대상 조직에 없습니다.', 422)
+    model = {'object_screen': ObjectScreen, 'object_workflow': ObjectProcessBinding, 'process_binding': ProcessBinding}[kind]
+    row = model.objects.filter(organization=actor.organization, **({'menu_key': key} if kind == 'process_binding' else {'object_key': key})).first()
+    payload = dict(version_id=str(version.id), expected_version=row.row_version if row else 0)
+    if kind == 'object_workflow': payload.update(auto_start=data.get('auto_start'), active=data.get('active'))
+    _run(actor, {'object_screen': 'obj_screen', 'object_workflow': 'obj_workflow', 'process_binding': 'flow_bind'}[kind], key, payload, request_id, reason)
+
+
+def manifest_digest(manifest):
+    import hashlib
+    return hashlib.sha256(json.dumps(manifest.get('components'), sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+
+
 def _run(actor, operation, target, payload, request_id, reason):
     from .models import CommonCodeGroup, EntityDefinition
     if operation == 'code_items':  # target is the group code; the group may have been created by the previous step
@@ -279,18 +457,36 @@ def apply(actor, data, request_id):
     dry_run = data.get('dry_run', False)
     if type(dry_run) is not bool: s.fail('INVALID_INPUT', '검증만 실행 여부를 확인하십시오.')
     items = validate_manifest(data['manifest'])
+    digest = manifest_digest(data['manifest'])
     current = _current(actor.organization)
     stale = _stale_conditions(items, current)
+    changed_processes = _stale_processes(items, current)
     results, pending = [None] * len(items), []
     with transaction.atomic():
         for index, item in enumerate(items):
             kind, key = item['kind'], item['key']
             # A consumer stores a snapshot of each referenced library condition, so it is re-saved whenever
             # the package changes one of those conditions, even if its own definition is the same.
+            # Bindings and consumers name a definition by code: when the package republishes it, they are
+            # re-applied so they point at the new version.
+            if kind in PROCESS_KINDS and _process_refs(item['data']) & changed_processes - {key if kind == 'process' else None}:
+                pending.append(index); continue
+            if kind == 'process' and key in changed_processes: pending.append(index); continue
             if current.get((kind, key)) == item['data'] and not (_refs(item['data']) & stale):
                 results[index] = dict(kind=kind, key=key, status='UNCHANGED')
             else:
                 pending.append(index)
+        pending = _dependencies_first(items, pending)
+        # Publishing a workflow, approval or screen definition needs an independent review: here, a package
+        # review of this exact manifest by another person (ADR-016). A dry run validates without one.
+        review = None
+        if any(items[i]['kind'] == 'process' for i in pending):
+            from .models import PackageReview
+            review = PackageReview.objects.filter(organization=actor.organization, digest=digest, consumed_at__isnull=True).exclude(reviewer=actor).select_related('reviewer__user').order_by('-created_at').first()
+            if review and not _can_review(review.reviewer): review = None
+            if not review and not dry_run:
+                s.fail('PACKAGE_REVIEW_REQUIRED', '워크플로·화면 정의를 게시하려면 다른 검토자가 이 패키지를 먼저 검토해야 합니다.', 409)
+        reviewer = review.reviewer if review else actor
         # Components may depend on others of the same kind (a GROUP action on its members, an entity
         # reference, a library condition used by another): retry failed ones while each pass makes progress.
         errors = {}
@@ -301,8 +497,11 @@ def apply(actor, data, request_id):
                 kind, key = item['kind'], item['key']
                 try:
                     with transaction.atomic():
-                        for operation, target, payload in _step(actor, kind, key, item['data'], item.get('object_key') or ''):
-                            _run(actor, operation, target, payload, uuid.uuid4(), reason)
+                        if kind == 'process': _apply_process(actor, key, item['data'], reason, reviewer, uuid.uuid4())
+                        elif kind in PROCESS_KINDS: _apply_binding(actor, kind, key, item['data'], reason, uuid.uuid4())
+                        else:
+                            for operation, target, payload in _step(actor, kind, key, item['data'], item.get('object_key') or ''):
+                                _run(actor, operation, target, payload, uuid.uuid4(), reason)
                     results[index] = dict(kind=kind, key=key, status='UPDATED' if (kind, key) in current else 'CREATED')
                 except s.BusinessError as exc:
                     errors[index] = exc; retry.append(index)
@@ -318,21 +517,41 @@ def apply(actor, data, request_id):
         applied = not dry_run and not failed
         if applied:
             org = actor.organization
-            s.record(actor, org, 'PACKAGE_IMPORTED', request_id, after=dict(packages=data['manifest'].get('packages'), counts=counts, reason=reason))
+            if review: review.consumed_at = timezone.now(); review.save(update_fields=['consumed_at'])
+            s.record(actor, org, 'PACKAGE_IMPORTED', request_id, after=dict(packages=data['manifest'].get('packages'), counts=counts, reason=reason,
+                                                                         digest=digest, review=str(review.id) if review else None))
         else:
             transaction.set_rollback(True)
-    return dict(applied=applied, dry_run=dry_run, counts=counts, results=results), 200
+    needs_review = any(items[i]['kind'] == 'process' and results[i]['status'] != 'UNCHANGED' for i in range(len(items)))
+    return dict(applied=applied, dry_run=dry_run, counts=counts, results=results, digest=digest,
+                review_required=needs_review, reviewed=bool(review)), 200
+
+
+def _can_review(person):
+    from .permissions import allowed
+    return person.active and person.user.is_active and allowed(person, 'workflow.review')
+
+
+def review(actor, data, request_id):
+    """Independent review of a manifest (command pkg_review); the import of that exact manifest may then publish definitions."""
+    from .models import PackageReview
+    s.check_fields(data, ['manifest', 'reason'], ['manifest', 'reason'])
+    validate_manifest(data['manifest'])
+    digest = manifest_digest(data['manifest'])
+    row = PackageReview.objects.create(organization=actor.organization, digest=digest, reviewer=actor, reason=s.text(data, 'reason', 500))
+    s.record(actor, row, 'PACKAGE_REVIEWED', request_id, after=dict(digest=digest, components=len(data['manifest']['components']), reason=row.reason))
+    return dict(id=str(row.id), digest=digest), 201
 
 
 def authorize(actor, operation, target):
     from .permissions import require
     from .security_policy import require_recent
-    if operation != 'pkg_import': s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
-    require(actor, 'config.manage'); require_recent(actor)
+    if operation not in ('pkg_import', 'pkg_review'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
+    require(actor, 'workflow.review' if operation == 'pkg_review' else 'config.manage'); require_recent(actor)
 
 
 def mutate(actor, operation, data, request_id, target):
-    return apply(actor, data, request_id)
+    return (review if operation == 'pkg_review' else apply)(actor, data, request_id)
 
 
 def dumps(manifest):

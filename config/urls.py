@@ -49,6 +49,7 @@ urlpatterns = [
     path('api/v1/metadata/apps/<str:code>',api.metadata_app),
     path('api/v1/metadata/packages',api.metadata_packages),
     path('api/v1/metadata/packages/import',api.metadata_package_import),
+    path('api/v1/metadata/packages/review',api.metadata_package_review),
     path('console/packages',metadata_views.packages_console),
     path('api/v1/apps',api.apps),
     path('api/v1/apps/<str:code>/records',api.app_records),

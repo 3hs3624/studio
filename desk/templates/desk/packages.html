@@ -11,4 +11,10 @@
 <div class="form-row"><label class="check"><input type="checkbox" data-field="dry_run" checked>검증만 (적용하지 않음)</label><label>사유<input data-field="reason" required maxlength="500"></label></div>
 <div class="form-footer"><button class="primary" type="submit">가져오기 실행</button></div></form>
 <pre id="package-result" hidden></pre></section>
+<section class="panel form-panel"><h2>패키지 검토</h2><p class="muted">워크플로·결재선·화면 정의를 바꾸는 패키지는 가져오는 사람과 다른 검토자(워크플로우 독립 검토 권한)가 같은 JSON을 먼저 검토해야 적용됩니다. 가져오면 정의가 새 버전으로 게시되고, 진행 중인 건은 기존 버전으로 계속 처리됩니다.</p>
+<form data-config-form data-url="/api/v1/metadata/packages/review" data-result="#package-review-result">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<label>패키지 JSON<textarea data-json="manifest" rows="6" required></textarea></label>
+<label>검토 의견<input data-field="reason" required maxlength="500"></label>
+<div class="form-footer"><button class="primary" type="submit">검토 완료 기록</button></div></form>
+<pre id="package-review-result" hidden></pre></section>
 <script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

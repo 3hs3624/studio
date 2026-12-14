@@ -2106,3 +2106,14 @@ class MetaApp(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='meta_app_code'),
                        models.CheckConstraint(condition=Q(kind__in=['SYSTEM', 'CUSTOM']), name='meta_app_kind')]
         ordering = ['code']
+
+
+class PackageReview(Base):
+    """Independent review of a configuration package (ADR-016): required before an import publishes workflow definitions."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64)
+    reviewer = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    reason = models.CharField(max_length=500)
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    class Meta:
+        indexes = [models.Index(fields=['organization', 'digest'], name='package_review_digest')]
