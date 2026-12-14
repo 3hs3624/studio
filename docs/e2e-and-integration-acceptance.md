@@ -1,0 +1,60 @@
+# 브라우저 E2E와 실연동 인수 시험 (로드맵 A단계)
+
+기준일: 2026-12-13. 자동 테스트(단위·API)만으로 확인하지 못하던 두 가지, 즉 실제 브라우저에서의 화면 동작과 실제 IdP·메신저·SMTP 연결을 확인하는 절차입니다. 특정 AI 도구에 의존하지 않으며 아래 명령만으로 재현합니다.
+
+## 1. 브라우저 E2E
+
+`desk/test_e2e_browser.py`는 Django live server에 Playwright(Chromium)로 접속해 `setup_demo`와 같은 합성 데이터로 화면을 직접 조작합니다. `E2E=1`과 `requirements-e2e.txt`가 없으면 건너뛰므로 일반 `manage.py test`에는 브라우저가 필요 없습니다.
+
+```bash
+pip install -r requirements.txt -r requirements-e2e.txt
+python -m playwright install --with-deps chromium     # 최초 1회
+E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
+```
+
+이미 같은 버전 Chromium이 설치된 환경은 `PLAYWRIGHT_BROWSERS_PATH`로 위치를 지정할 수 있습니다. CI는 `browser-e2e` 작업에서 같은 명령을 실행합니다.
+
+| 번호 | 시나리오 | 확인 내용 |
+|---|---|---|
+| 01 | 로그인 | 틀린 비밀번호 거부, 데모 계정 로그인 |
+| 02 | 장애 수명주기 | 직원 접수 → 관리자 배정 → 담당자 처리 시작·해결 → 직원 해결 확인·종료 |
+| 03 | 댓글 공개 범위 | 내부 댓글은 요청자 화면에 보이지 않음 |
+| 04 | 중복 제출 | 접수 버튼을 두 번 눌러도 장애 1건 |
+| 05 | 서비스 요청 | 카탈로그 신청 → 승인자 화면 노출 → 승인 |
+| 06 | 자산 등록 | 자산 관리자 등록 후 상세 이동 |
+| 07 | 콘솔 차단 | 직원·담당자는 운영 콘솔 403 |
+| 08 | 노코드 확장 속성 | 콘솔에서 속성 추가 → 장애 상세에 표시 |
+| 09 | 노코드 목록 | 콘솔에서 목록 정의 → 목록 화면 조회 |
+| 10 | 역할별 메뉴 순회 | 데모 7개 역할이 각자 메뉴를 최대 40쪽 순회하며 5xx·JS 오류 없음 |
+
+모든 시나리오는 브라우저 콘솔 오류, 처리되지 않은 스크립트 예외, 5xx 응답을 실패로 봅니다(권한 거부 403은 의도된 결과라 제외).
+
+SQLite 테스트 DB는 감사·댓글 테이블의 append-only 트리거 때문에 일반 flush가 막힙니다. E2E 클래스는 일회용 테스트 DB에서만 그 트리거를 잠시 내렸다가 같은 SQL로 다시 만듭니다. 운영·개발 DB에는 적용되지 않습니다.
+
+## 2. 실연동 점검 명령
+
+```bash
+python manage.py check_integrations [--organization <id>] [--include-inactive] [--json]
+python manage.py check_integrations --send-test --actor <연계 관리자 사용자명>
+```
+
+- 기본 실행은 읽기 전용입니다. 활성 OIDC IdP마다 discovery 문서와 JWKS를 조직 허용 호스트 경로로 가져오고, 알림 채널마다 연결 정보 저장 여부를 확인합니다. 이메일 채널은 `EMAIL_HOST`가 없어 SMTP 백엔드가 아니면(콘솔·더미) 실패로 표시합니다.
+- `--send-test`는 채널마다 시험 메시지 1건을 콘솔의 "테스트 발송"과 같은 감사 대상 명령(`ntf_test`)으로 보냅니다. `integration.manage` 권한이 없는 사용자는 거부됩니다.
+- 비밀값은 출력하지 않습니다. 실패가 하나라도 있으면 종료 코드 1입니다.
+- SAML 등 미구현 프로토콜은 `SKIPPED`로 표시합니다.
+
+## 3. 고객 환경 인수 절차
+
+로드맵 결정(2026-12-13 승인)에 따라 첫 시험 대상은 Entra ID(OIDC) 1종, 메신저 1종, 사내 SMTP 1종입니다.
+
+1. 시험 테넌트·웹훅·SMTP 계정은 고객이 발급하고, 값은 콘솔(SSO·알림 채널)이나 환경 변수로만 넣습니다. 저장소에는 넣지 않습니다. 필요한 변수 이름은 `.env.example`에 있습니다.
+2. 콘솔 → 연계 → 허용 호스트에 IdP·메신저 호스트를 등록합니다.
+3. `check_integrations`로 읽기 전용 점검 → `--send-test`로 발송 점검을 합니다.
+4. SSO는 시험 계정으로 `/login/`의 SSO 버튼 로그인 → 계정 연결·자동 생성 규칙을 확인합니다.
+5. 결과(일시, 대상, 명령 출력 요약)를 `docs/first-slice/implementation-status.md` 검증 기록에 남깁니다. 실시하지 못한 항목은 "미검증"으로 둡니다.
+
+## 4. 현재 상태
+
+- 브라우저 E2E 10개: 로컬 Chromium(Playwright 1.63)에서 통과. CI `browser-e2e` 결과는 PR에 기록합니다.
+- `check_integrations`: 모의 IdP·Slack 응답으로 자동 테스트 3개 통과.
+- 실제 고객 Entra ID·메신저·SMTP 시험: 시험 계정 발급 전이라 **미검증**.

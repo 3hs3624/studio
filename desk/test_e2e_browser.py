@@ -1,0 +1,299 @@
+"""Browser end-to-end tests (roadmap phase A).
+
+These tests drive a real Chromium through Playwright against Django's live test
+server, using the same synthetic demo data as ``setup_demo``. They are skipped
+unless ``E2E=1`` is set and the optional ``requirements-e2e.txt`` packages are
+installed, so the regular ``manage.py test`` run stays browser-free.
+
+Run locally (see docs/e2e-testing.md):
+
+    pip install -r requirements.txt -r requirements-e2e.txt
+    python -m playwright install chromium
+    E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
+"""
+import os
+import re
+from unittest import skipUnless
+from unittest.mock import patch
+
+from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.core.management import call_command
+from django.db import connection
+from django.test import override_settings
+
+try:
+    from playwright.sync_api import sync_playwright, expect
+except ImportError:  # optional dependency
+    sync_playwright = None
+
+E2E_ENABLED = os.environ.get('E2E') == '1' and sync_playwright is not None
+DEMO_PASSWORD = 'E2e-Only-Synthetic-Pass-2026!'
+DEMO_USERS = ['employee', 'agent', 'manager', 'assetadmin', 'buyer', 'stockadmin', 'orgadmin']
+UUID_PATH = re.compile(r'/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+if E2E_ENABLED:
+    # Playwright's sync API runs an event loop in this thread; the live server
+    # and ORM calls in the test body are still synchronous.
+    os.environ.setdefault('DJANGO_ALLOW_ASYNC_UNSAFE', 'true')
+
+
+@skipUnless(E2E_ENABLED, 'Browser E2E runs only with E2E=1 and requirements-e2e.txt installed')
+@override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
+class BrowserFlowTests(StaticLiveServerTestCase):
+    host = '127.0.0.1'
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+        super().tearDownClass()
+
+    def setUp(self):
+        with patch('getpass.getpass', return_value=DEMO_PASSWORD), override_settings(DEBUG=True):
+            call_command('setup_demo', stdout=open(os.devnull, 'w'))
+        self.problems = []
+        self.context = self.browser.new_context(locale='ko-KR')
+        self.context.set_default_timeout(15000)
+        self.page = self.new_page(self.context)
+
+    def tearDown(self):
+        self.context.close()
+
+    def _fixture_teardown(self):
+        # Audit/comment tables are append-only through DB triggers. PostgreSQL
+        # flushes with TRUNCATE (row triggers do not fire); SQLite flushes with
+        # DELETE, so lift those triggers for the flush of this disposable test
+        # database only and put the identical SQL back afterwards.
+        if connection.vendor != 'sqlite':
+            return super()._fixture_teardown()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql LIKE '%append only%'")
+            triggers = cursor.fetchall()
+            for name, _ in triggers:
+                cursor.execute(f'DROP TRIGGER "{name}"')
+        try:
+            super()._fixture_teardown()
+        finally:
+            with connection.cursor() as cursor:
+                for _, sql in triggers:
+                    cursor.execute(sql)
+
+    # -- helpers ---------------------------------------------------------
+    def new_page(self, context):
+        page = context.new_page()
+        page.on('pageerror', lambda e: self.problems.append(f'pageerror {page.url}: {e}'))
+        page.on('console', lambda m: self.problems.append(f'console {page.url}: {m.text}')
+                if m.type == 'error' and 'status of 403' not in m.text else None)
+        page.on('response', lambda r: self.problems.append(f'http {r.status} {r.request.method} {r.url}')
+                if r.status >= 500 else None)
+        return page
+
+    def url(self, path):
+        return self.live_server_url + path
+
+    def login(self, username, page=None):
+        page = page or self.page
+        page.context.clear_cookies()
+        page.goto(self.url('/login/'))
+        page.fill('input[name=username]', username)
+        page.fill('input[name=password]', DEMO_PASSWORD)
+        with page.expect_navigation():
+            page.click('button[type=submit]')
+        self.assertNotIn('/login/', page.url, f'{username} login failed')
+        return page
+
+    def submit(self, form_selector, page=None):
+        """Submit a JS api-form and wait for the page it reloads or redirects to."""
+        page = page or self.page
+        with page.expect_navigation():
+            page.click(f'{form_selector} button[type=submit], {form_selector} button:not([type])')
+
+    def assert_clean(self):
+        self.assertEqual(self.problems, [], '\n'.join(self.problems))
+
+    def create_incident(self, title='E2E 접속 장애'):
+        self.login('employee')
+        self.page.goto(self.url('/portal/incidents/new'))
+        self.page.fill('[name=title]', title)
+        self.page.fill('[name=description]', '브라우저 E2E에서 접수한 장애입니다.')
+        self.page.select_option('[name=impact]', index=1)
+        self.submit('main form')
+        match = UUID_PATH.search(self.page.url)
+        self.assertIsNotNone(match, self.page.url)
+        return match.group(0)[1:]
+
+    def transition(self, user, incident_id, action, **fields):
+        self.login(user)
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        self.page.select_option('[name=action]', action)
+        for name, value in fields.items():
+            self.page.fill(f'[name={name}]', value)
+        self.submit('form[data-kind=transition]')
+
+    # -- flows -----------------------------------------------------------
+    def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
+        self.page.goto(self.url('/login/'))
+        self.page.fill('input[name=username]', 'employee')
+        self.page.fill('input[name=password]', 'wrong-password')
+        self.page.click('button[type=submit]')
+        self.page.wait_for_load_state()
+        self.assertIn('/login/', self.page.url)
+        self.login('employee')
+        expect(self.page.locator('body')).to_contain_text('Studio 데모 조직')
+        self.assert_clean()
+
+    def test_02_incident_lifecycle_across_four_roles(self):
+        incident_id = self.create_incident()
+        expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        self.page.select_option('[name=assignment]', index=1)
+        self.submit('form[data-kind=assign]')
+        expect(self.page.locator('main')).to_contain_text('배정')
+        self.transition('agent', incident_id, 'START')
+        self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')
+        expect(self.page.locator('main')).to_contain_text('해결')
+        self.login('employee')
+        self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
+        self.page.select_option('[name=action]', 'CLOSE')
+        self.submit('form[data-kind=transition]')
+        expect(self.page.locator('main')).to_contain_text('종료')
+        self.assert_clean()
+
+    def test_03_comment_visibility_internal_vs_public(self):
+        incident_id = self.create_incident('댓글 공개 범위 확인')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        self.page.fill('[name=body]', '내부 메모: 요청자에게 보이면 안 됨')
+        self.page.select_option('[name=visibility]', 'INTERNAL')
+        self.submit('form[data-kind=comment]')
+        self.page.fill('[name=body]', '공개 안내: 확인 중입니다')
+        self.page.select_option('[name=visibility]', 'PUBLIC')
+        self.submit('form[data-kind=comment]')
+        self.login('employee')
+        self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
+        main = self.page.locator('main')
+        expect(main).to_contain_text('공개 안내: 확인 중입니다')
+        expect(main).not_to_contain_text('내부 메모')
+        self.assert_clean()
+
+    def test_04_double_click_submit_creates_one_incident(self):
+        from desk.models import Ticket
+        self.login('employee')
+        self.page.goto(self.url('/portal/incidents/new'))
+        self.page.fill('[name=title]', '중복 제출 확인')
+        self.page.fill('[name=description]', '버튼을 두 번 누릅니다.')
+        with self.page.expect_navigation():
+            self.page.dblclick('main form button[type=submit], main form button:not([type])')
+        self.assertEqual(Ticket.objects.filter(title='중복 제출 확인').count(), 1)
+        self.assert_clean()
+
+    def test_05_catalog_request_and_approval(self):
+        self.login('employee')
+        self.page.goto(self.url('/catalog'))
+        with self.page.expect_navigation():
+            self.page.click('main a[href^="/catalog/items/"]')
+        form = self.page.locator('main form').filter(has=self.page.locator('[data-field], textarea, select')).first
+        for field in form.locator('textarea').all():
+            field.fill('신규 입사자 업무용 장비가 필요합니다.')
+        for select in form.locator('select').all():
+            select.select_option(index=1)
+        with self.page.expect_navigation():
+            form.locator('button[type=submit], button:not([type])').last.click()
+        match = UUID_PATH.search(self.page.url)
+        self.assertIsNotNone(match, self.page.url)
+        self.login('manager')
+        self.page.goto(self.url('/approvals'))
+        expect(self.page.locator('main')).to_contain_text('업무용 노트북')
+        with self.page.expect_navigation():
+            self.page.click(f'main a[href*="{match.group(0)[1:]}"]')
+        self.page.select_option('[name=decision]', 'APPROVE')
+        reason = self.page.locator('form[data-kind=request-decision] [name=reason]')
+        if reason.count():
+            reason.fill('업무상 필요 확인')
+        self.submit('form[data-kind=request-decision]')
+        expect(self.page.locator('form[data-kind=request-decision]')).to_have_count(0)
+        self.assert_clean()
+
+    def test_06_asset_registration(self):
+        self.login('assetadmin')
+        self.page.goto(self.url('/assets/new'))
+        self.page.fill('[name=asset_no]', 'E2E-0001')
+        self.page.fill('[name=name]', 'E2E 검증용 모니터')
+        self.page.fill('[name=location]', '본사 IT 창고')
+        self.page.fill('[name=reason]', '브라우저 E2E 등록')
+        self.submit('main form')
+        expect(self.page.locator('main')).to_contain_text('E2E 검증용 모니터')
+        self.assert_clean()
+
+    def test_07_regular_users_are_kept_out_of_console(self):
+        for user in ['employee', 'agent']:
+            self.login(user)
+            response = self.page.goto(self.url('/console/objects'))
+            self.assertEqual(response.status, 403, user)
+        self.assert_clean()
+
+    def test_08_no_code_attribute_appears_on_incident(self):
+        incident_id = self.create_incident('확장 속성 확인')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/objects/INCIDENT'))
+        form = self.page.locator('form[data-url$="/attribute"]')
+        form.locator('[data-field=key]').fill('vendor_ticket')
+        form.locator('[data-field=label]').fill('제조사 접수번호')
+        form.locator('[data-field=type]').select_option('text')
+        form.locator('[data-field=reason]').fill('E2E 확장 속성 추가')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        expect(self.page.locator('main')).to_contain_text('vendor_ticket')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        expect(self.page.locator('main')).to_contain_text('제조사 접수번호')
+        self.assert_clean()
+
+    def test_09_object_list_page_renders_configured_list(self):
+        self.create_incident('목록 화면 확인')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/objects/INCIDENT'))
+        form = self.page.locator('form[data-url$="/list"]')
+        form.locator('[data-field=code]').fill('E2E_OPEN')
+        form.locator('[data-field=name]').fill('E2E 열린 장애')
+        form.locator('[data-json=columns]').fill('["number", "title", "status"]')
+        form.locator('[data-field=reason]').fill('E2E 목록 추가')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        self.login('manager')
+        self.page.goto(self.url('/objects/INCIDENT/lists/E2E_OPEN'))
+        expect(self.page.locator('main')).to_contain_text('목록 화면 확인')
+        self.assert_clean()
+
+    def test_10_every_demo_role_can_browse_its_menu_without_errors(self):
+        for user in DEMO_USERS:
+            context = self.browser.new_context(locale='ko-KR')
+            page = self.new_page(context)
+            self.login(user, page)
+            seen, queue = set(), ['/']
+            while queue and len(seen) < 40:
+                path = queue.pop(0)
+                if path in seen:
+                    continue
+                seen.add(path)
+                response = page.goto(self.url(path))
+                self.assertIsNotNone(response, path)
+                self.assertLess(response.status, 500, f'{user} {path}')
+                if response.status >= 400:
+                    continue
+                for href in page.eval_on_selector_all('a[href^="/"]', 'els => els.map(e => e.getAttribute("href"))'):
+                    href = href.split('#')[0]
+                    if href.startswith(('/logout', '/static', '/api', '/sso/')) or UUID_PATH.search(href):
+                        continue
+                    if href not in seen:
+                        queue.append(href)
+            self.assertGreater(len(seen), 3, user)
+            context.close()
+        self.assert_clean()

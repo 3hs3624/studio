@@ -44,6 +44,13 @@ DEBUG=1 python manage.py test --verbosity 2
 
 PostgreSQL 전용 테스트는 CI의 `postgresql` job에서 실행된다. 로컬 SQLite에서는 건너뛰어진다.
 
+화면을 바꿨으면 브라우저 E2E도 실행한다(CI `browser-e2e` job과 같음, 절차는 `docs/e2e-and-integration-acceptance.md`).
+
+```bash
+pip install -r requirements-e2e.txt && python -m playwright install chromium
+E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
+```
+
 ## 4. 변경 시 함께 갱신할 문서
 
 - 기능 범위·상태: `docs/maximo-feature-matrix.md`, `docs/first-slice/implementation-status.md`, `docs/roadmap.md`
