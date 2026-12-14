@@ -33,3 +33,65 @@ def system_properties(request):
     def build(c, p):
         c.update(properties=metadata.properties(p.organization), deployment=metadata.deployment_settings())
     return _render(request, 'system-properties.html', build)
+
+
+# ---- Application Designer (console) and application runtime (engine P3, ADR-013) ----
+
+@login_required
+def app_designer(request, code=None):
+    from . import applications
+    from .models import MetaObject
+    def build(c, p):
+        apps = applications.all_apps(p.organization)
+        app = next((a for a in apps if a.code == code), None) if code else None
+        if code and not app: s.fail('NOT_FOUND', '앱을 찾을 수 없습니다.', 404)
+        import json
+        dump = lambda v: json.dumps(v, ensure_ascii=False)
+        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(app.list_columns), sections=dump(app.sections), roles=dump(app.roles)) if app else None,
+                 app_attributes=applications.attributes(app) if app else [],
+                 custom_objects=MetaObject.objects.filter(organization=p.organization, kind='CUSTOM', active=True).order_by('key'))
+    return _render(request, 'app-designer.html', build)
+
+
+def _runtime(request, build):
+    try:
+        c = context(request)
+        result = build(c, c['actor'])
+        return result if isinstance(result, HttpResponse) else render(request, 'desk/' + c.pop('_template'), c)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message, status=exc.status)
+
+
+@login_required
+def app_launcher(request):
+    from . import applications
+    def build(c, p):
+        c.update(apps=applications.visible(p), _template='apps.html')
+    return _runtime(request, build)
+
+
+@login_required
+def app_list(request, code):
+    from django.shortcuts import redirect
+    from . import applications
+    def build(c, p):
+        app = applications.get_app(p, code)
+        if app.kind == 'SYSTEM': return redirect(app.url)
+        try: page = int(request.GET.get('page', '1'))
+        except ValueError: page = 1
+        query = request.GET.get('q', '')[:100]
+        c.update(app=app, result=applications.records(p, app, query, page), query=query,
+                 can_write=applications.can_open(p, app, write=True), _template='app-list.html')
+    return _runtime(request, build)
+
+
+@login_required
+def app_record(request, code, id=None):
+    from . import applications
+    def build(c, p):
+        app = applications.get_app(p, code)
+        row, data = applications.record(p, app, id) if id else (None, None)
+        sections, schema = applications.layout(app, data['values'] if data else {})
+        if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
+        c.update(app=app, record=data, sections=sections, can_write=applications.can_open(p, app, write=True), _template='app-record.html')
+    return _runtime(request, build)

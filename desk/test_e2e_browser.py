@@ -66,14 +66,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.context.close()
 
     def _fixture_teardown(self):
-        # Audit/comment tables are append-only through DB triggers. PostgreSQL
+        # Audit/comment tables are append-only and source documents keep identity through DB triggers. PostgreSQL
         # flushes with TRUNCATE (row triggers do not fire); SQLite flushes with
         # DELETE, so lift those triggers for the flush of this disposable test
         # database only and put the identical SQL back afterwards.
         if connection.vendor != 'sqlite':
             return super()._fixture_teardown()
         with connection.cursor() as cursor:
-            cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql LIKE '%append only%'")
+            cursor.execute("SELECT name, sql FROM sqlite_master WHERE type='trigger' AND (sql LIKE '%append only%' OR sql LIKE '%immutable source fields%')")
             triggers = cursor.fetchall()
             for name, _ in triggers:
                 cursor.execute(f'DROP TRIGGER "{name}"')
@@ -403,4 +403,38 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.page.expect_navigation():
             self.page.click('form[data-url$="/run"] button[type=submit]')
         expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
+        self.assert_clean()
+
+    def test_15_generated_application_create_and_edit(self):
+        import uuid
+        from .models import Person, EntityDefinition, EntitySchemaVersion
+        admin = Person.objects.get(user__username='orgadmin')
+        entity = EntityDefinition.objects.create(organization=admin.organization, code='E2E_VENDOR', name='E2E 공급사')
+        EntitySchemaVersion.objects.create(organization=admin.organization, entity=entity, version=1, name='E2E 공급사',
+            fields=[{'key': 'vendor', 'label': '공급사', 'type': 'text', 'required': True}, {'key': 'score', 'label': '점수', 'type': 'integer', 'required': False}],
+            schema_digest='e2e', published_by=admin, reason='E2E', request_id=uuid.uuid4())
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps'))
+        form = self.page.locator('form[data-url-template="/api/v1/metadata/apps/{id}"]')
+        form.locator('[data-url-param]').fill('E2E_VENDOR_APP')
+        form.locator('[data-field=object]').select_option('ENT_E2E_VENDOR')
+        form.locator('[data-field=title]').fill('E2E 공급사 앱')
+        form.locator('[data-field=reason]').fill('E2E 앱 생성')
+        with self.page.expect_navigation():
+            form.locator('button[type=submit]').click()
+        expect(self.page.locator('main')).to_contain_text('/apps/E2E_VENDOR_APP')
+        self.page.goto(self.url('/apps/E2E_VENDOR_APP/new'))
+        self.page.fill('[data-value=vendor]', 'E2E 상사')
+        self.page.fill('[data-value=score]', '4')
+        with self.page.expect_navigation():
+            self.page.click('button[type=submit]')
+        expect(self.page.locator('[data-value=vendor]')).to_have_value('E2E 상사')
+        self.page.fill('[data-value=score]', '8')
+        with self.page.expect_navigation():
+            self.page.click('button[type=submit]')
+        expect(self.page.locator('[data-value=score]')).to_have_value('8')
+        self.page.goto(self.url('/apps'))
+        with self.page.expect_navigation():
+            self.page.click('text=E2E 공급사 앱')
+        expect(self.page.locator('main')).to_contain_text('E2E 상사')
         self.assert_clean()

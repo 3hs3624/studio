@@ -231,6 +231,40 @@ def create_record(actor, payload, request_id, target):
     return record_data(record), 201
 
 
+def update_record(actor, entity, record_id, payload, request_id):
+    """Edit the scalar values of a record against the latest published schema (engine P3 application runtime).
+
+    Reference fields keep their links: changing them would need relation re-validation and is refused."""
+    s.check_fields(payload, ['values', 'expected_version'], ['values', 'expected_version'])
+    schema = latest(entity)
+    if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
+    record = records_query(actor).select_for_update().filter(entity=entity, id=s.identifier(record_id)).first()
+    if not record: s.fail('NOT_FOUND', '데이터를 찾을 수 없습니다.', 404)
+    if type(payload['expected_version']) is not int or payload['expected_version'] != record.row_version:
+        s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 새로고침하십시오.', 409)
+    from .data_access import can_write
+    if not can_write(actor, 'entities', record, 'created_by'): s.fail('FORBIDDEN', '이 데이터의 수정 범위를 벗어났습니다.', 403)
+    changes = payload['values']
+    if not isinstance(changes, dict): s.fail('INVALID_ENTITY_VALUE', '입력 값을 확인하십시오.')
+    references = {f['key'] for f in schema.fields if f['type'] == 'reference'}
+    if any(key in references and changes[key] != record.values.get(key) for key in changes):
+        s.fail('INVALID_ENTITY_VALUE', '참조 항목은 이 화면에서 바꿀 수 없습니다.')
+    from types import SimpleNamespace
+    scalar_schema = SimpleNamespace(entity=entity, fields=[f for f in schema.fields if f['type'] != 'reference'])
+    merged = {k: v for k, v in {**record.values, **changes}.items() if k not in references and k in {f['key'] for f in scalar_schema.fields}}
+    cleaned = validate_values(actor, scalar_schema, merged)
+    before = dict(record.values)
+    record.values = {**{k: v for k, v in record.values.items() if k in references}, **cleaned}
+    from django.utils import timezone
+    record.schema_version, record.updated_by, record.row_version, record.updated_at = schema, actor, record.row_version + 1, timezone.now()
+    record.save(update_fields=['values', 'schema_version', 'updated_by', 'row_version', 'updated_at'])
+    from .physical import update_entity
+    update_entity(record)
+    s.record(actor, record, 'ENTITY_RECORD_UPDATED', request_id,
+             before={'field_keys': sorted(before)}, after={'entity_id': str(entity.id), 'changed': sorted(k for k in cleaned if before.get(k) != cleaned.get(k))})
+    return record_data(record), 200
+
+
 def mutate(actor, operation, payload, request_id, target):
     if operation == 'entity_save':
         return save(actor, payload, request_id)

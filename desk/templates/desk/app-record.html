@@ -1,0 +1,20 @@
+{% extends base_template %}{% load static %}{% block title %}{{ app.title }} · 통합 ITSM{% endblock %}{% block content %}
+<div class="page-heading"><div><h1>{{ app.title }} · {% if record %}상세{% else %}새로 등록{% endif %}</h1><p class="muted">{% if record %}버전 {{ record.row_version }} · 수정 {{ record.updated_at|slice:':16' }}{% else %}입력 항목은 애플리케이션 디자이너의 섹션 구성을 따릅니다.{% endif %}</p></div><a class="secondary" href="/apps/{{ app.code }}">← 목록</a></div>
+<form data-config-form data-url="{% if record %}/api/v1/apps/{{ app.code }}/records/{{ record.id }}{% else %}/api/v1/apps/{{ app.code }}/records{% endif %}" {% if not record %}data-redirect="/apps/"{% endif %}>{% csrf_token %}
+<div class="form-error error" role="alert" hidden></div>
+<fieldset {% if not can_write %}disabled{% endif %} class="permission-scope">
+{% for section in sections %}<section class="panel form-panel"><h2>{{ section.title }}</h2><div class="form-row">
+{% for f in section.items %}<label>{{ f.label }}{% if f.required %} *{% endif %}
+{% if not f.editable %}<input value="{{ f.display|default_if_none:'' }}" readonly title="참조 항목은 엔티티 화면에서 연결합니다.">
+{% elif f.type == 'boolean' %}<select data-value="{{ f.key }}" data-type="boolean"><option value="">—</option><option value="true" {% if f.value is True %}selected{% endif %}>예</option><option value="false" {% if f.value is False %}selected{% endif %}>아니오</option></select>
+{% elif f.options %}<select data-value="{{ f.key }}" data-type="{{ f.type }}" {% if f.required %}required{% endif %}><option value="">—</option>{% for o in f.options %}<option value="{{ o }}" {% if o == f.value %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
+{% elif f.type == 'textarea' %}<textarea data-value="{{ f.key }}" data-type="text" rows="3" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
+{% elif f.type == 'integer' or f.type == 'number' %}<input type="number" step="any" data-value="{{ f.key }}" data-type="{{ f.type }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
+{% elif f.type == 'date' %}<input type="date" data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
+{% elif f.type == 'json' %}<textarea data-value="{{ f.key }}" data-type="json" rows="2">{{ f.raw }}</textarea>
+{% else %}<input data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>{% endif %}
+</label>{% endfor %}</div></section>{% empty %}<section class="panel"><p class="muted">배치된 속성이 없습니다. 애플리케이션 디자이너에서 섹션을 구성하십시오.</p></section>{% endfor %}
+{% if record %}<input type="hidden" data-field="expected_version" data-number value="{{ record.row_version }}">{% endif %}
+{% if can_write %}<div class="form-footer"><button class="primary" type="submit">{% if record %}저장{% else %}등록{% endif %}</button></div>{% endif %}
+</fieldset></form>
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

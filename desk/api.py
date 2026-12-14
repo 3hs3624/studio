@@ -706,3 +706,46 @@ def metadata_apply(request):
     org=_config_reader(request)
     return {'pending': physical.pending(org), 'runs': [dict(id=str(r.id), status=r.status, counts=r.counts, statements=r.statements, reason=r.reason,
             actor=r.actor.display_name, created_at=r.created_at.isoformat()) for r in physical.runs(org)]}
+
+@endpoint(['POST'])
+def metadata_transition(request,key,action):
+    return command(request,'meta_transition',key+':'+action)
+
+
+# ---- Application Designer and application runtime (engine P3, ADR-013) ----
+
+@endpoint(['GET','POST'])
+def metadata_app(request,code):
+    if request.method=='POST':return command(request,'meta_app',code)
+    from .permissions import require
+    from .models import MetaApp
+    from .applications import data_of
+    require(request.actor,'config.manage');query(request,[])
+    app=MetaApp.objects.filter(organization=request.actor.organization,code=code).select_related('object').first()
+    if not app:s.fail('NOT_FOUND','앱을 찾을 수 없습니다.',404)
+    return data_of(app)
+
+
+@endpoint(['GET'])
+def apps(request):
+    from .applications import visible,data_of
+    query(request,[])
+    return {'items':[data_of(a) for a in visible(request.actor)]}
+
+
+@endpoint(['GET','POST'])
+def app_records(request,code):
+    if request.method=='POST':return command(request,'app_record',code)
+    from .applications import get_app,records
+    params=query(request,['q','page'])
+    try:page=int(params.get('page','1'))
+    except ValueError:page=1
+    return records(request.actor,get_app(request.actor,code),params.get('q',''),page)
+
+
+@endpoint(['GET','POST'])
+def app_record(request,code,id):
+    if request.method=='POST':return command(request,'app_record_update',f'{code}:{id}')
+    from .applications import get_app,record
+    query(request,[])
+    return record(request.actor,get_app(request.actor,code),id)[1]

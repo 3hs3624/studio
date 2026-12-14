@@ -566,7 +566,7 @@ def object_configuration(request,key=None):
         org=actor.organization
         screens={row.object_key:row for row in ObjectScreen.objects.filter(organization=org).select_related('version__definition')}
         bindings={row.object_key:row for row in ObjectProcessBinding.objects.filter(organization=org).select_related('version__definition')}
-        from . import metadata
+        from . import metadata,statemachine
         rows=[dict(item,screen=screens.get(item['key']),binding=bindings.get(item['key'])) for item in metadata.object_rows(org)]
         from . import physical
         c.update(object_rows=rows,selected_key=key,pending_ddl=physical.pending(org),apply_runs=physical.runs(org,5))
@@ -577,7 +577,10 @@ def object_configuration(request,key=None):
                 return redirect('/console/entities/'+catalog.source)
             spec=objects.spec(key)
             c.update(catalog=catalog,catalog_label=metadata.label(catalog),
-                     catalog_attributes=[metadata.attribute_data(a) for a in catalog.attributes.select_related('domain')])
+                     catalog_attributes=[metadata.attribute_data(a) for a in catalog.attributes.select_related('domain')],
+                     transitions=[statemachine.data(t) for t in catalog.transitions.all()],
+                     status_domain=catalog.attributes.get(key=catalog.status_attribute).domain if catalog.status_attribute else None)
+            c['status_values']=list(c['status_domain'].values.all()) if c['status_domain'] else []
             published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
             edit=request.GET.get('attribute','')
             c.update(object_label=spec['label'],base_fields=objects.base_fields(key),

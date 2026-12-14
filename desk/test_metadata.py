@@ -37,7 +37,7 @@ class MetadataCatalogTests(NoCodeHelpers, Fixtures, TestCase):
             native = list(obj.attributes.filter(persistence='NATIVE').order_by('position').values_list('key', flat=True))
             self.assertEqual(native, [f['key'] for f in objects.base_fields(key)], key)
         self.assertFalse(metadata.ensure(self.org))
-        self.assertEqual(metadata.sync(self.org), dict(objects=0, attributes=0, domains=0, relationships=0))
+        self.assertEqual(metadata.sync(self.org), dict(objects=0, attributes=0, domains=0, relationships=0, transitions=0, apps=0))
         self.assertFalse(MetaObject.objects.filter(organization=self.other_org).exists())  # organization scoped, lazily synced
 
     def test_status_domains_match_database_constraints(self):

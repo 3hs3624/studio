@@ -139,6 +139,18 @@ def write_entity(record):
         cursor.execute(f"INSERT INTO {qn(obj.table)} ({', '.join(qn(n) for n in names)}) VALUES ({', '.join(['%s'] * len(names))})", params)
 
 
+def update_entity(record):
+    """Write-through of an edited entity record."""
+    obj = MetaObject.objects.filter(organization_id=record.organization_id, kind='CUSTOM', source=str(record.entity_id)).first()
+    if not obj or not obj.table: return
+    rows = [a for a in obj.attributes.filter(applied=True, active=True)]
+    if not rows: return
+    sets = ', '.join(f'{qn(a.column)} = %s' for a in rows)
+    params = [_prep(a, record.values.get(a.key)) for a in rows] + [_id(record.id), _id(record.organization_id)]
+    with connection.cursor() as cursor:
+        cursor.execute(f'UPDATE {qn(obj.table)} SET {sets} WHERE id = %s AND organization_id = %s', params)
+
+
 # ---- pending work and apply ----
 
 def pending(organization):

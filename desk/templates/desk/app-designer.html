@@ -1,0 +1,21 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>애플리케이션 디자이너</h1><p class="muted">객체 위에 업무 앱을 구성합니다. 시스템 앱은 제품 업무 화면을 쓰고, 사용자 객체 앱은 목록 컬럼과 상세 섹션 설정으로 화면이 생성됩니다(<a href="/apps">업무 앱</a>).</p></div><a class="secondary" href="/console/objects">데이터베이스 구성</a></div>
+<section class="panel"><h2>앱 목록</h2><div class="table-wrap"><table><thead><tr><th>코드</th><th>제목</th><th>객체</th><th>구분</th><th>메뉴</th><th>허용 역할</th><th>상태</th></tr></thead><tbody>
+{% for a in apps %}<tr><td><a href="/console/apps/{{ a.code }}">{{ a.code }}</a></td><td>{{ a.title }}</td><td>{{ a.object.key }}</td><td>{% if a.kind == 'SYSTEM' %}시스템{% else %}생성 화면{% endif %}</td><td>{% if a.menu %}표시{% else %}숨김{% endif %}</td><td>{{ a.roles|join:', '|default:'기본 권한' }}</td><td>{% if a.active %}사용{% else %}중지{% endif %} · v{{ a.row_version }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel form-panel"><h2>새 앱 생성</h2><p class="muted">게시된 엔티티(사용자 객체)를 선택하면 기본 목록(앞 6개 속성)과 상세 섹션(전체 속성)이 생성됩니다. 생성 후 컬럼과 섹션을 조정하십시오.</p>
+{% if custom_objects %}<form data-config-form data-url-template="/api/v1/metadata/apps/{id}" data-redirect="/console/apps/">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<div class="form-row"><label>앱 코드<input data-url-param pattern="[A-Z][A-Z0-9_]{0,39}" maxlength="40" required placeholder="VENDOR_RISK"></label><label>객체<select data-field="object" required>{% for o in custom_objects %}<option value="{{ o.key }}">{{ o.key }} · {{ o.label_override|default:o.label }}</option>{% endfor %}</select></label><label>제목<input data-field="title" maxlength="200" required></label></div>
+<input type="hidden" data-field="expected_version" data-number value="0"><label>생성 사유<input data-field="reason" required maxlength="500"></label>
+<div class="form-footer"><button class="primary" type="submit">앱 생성</button></div></form>{% else %}<p class="muted">사용 중인 사용자 객체가 없습니다. <a href="/console/entities">엔티티 관리</a>에서 엔티티를 게시하십시오.</p>{% endif %}</section>
+{% if app %}<section class="panel form-panel"><h2>{{ app.code }} · {{ app.title }}</h2>
+<p class="muted">객체 {{ app.object.key }} · {% if app.kind == 'SYSTEM' %}시스템 앱: 업무 화면 <a href="{{ app.url }}">{{ app.url }}</a>을 엽니다. 제목·메뉴 표시·허용 역할·사용 여부만 설정합니다.{% else %}생성 화면 <a href="/apps/{{ app.code }}">/apps/{{ app.code }}</a>{% endif %}</p>
+{% if app.kind == 'CUSTOM' %}<h3>속성</h3><p>{% for a in app_attributes %}<code>{{ a.key }}</code> {{ a.label_override|default:a.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+<form data-config-form data-url="/api/v1/metadata/apps/{{ app.code }}" data-reload="1">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<div class="form-row"><label>제목<input data-field="title" maxlength="200" required value="{{ app.title }}"></label><label>설명<input data-field="description" maxlength="500" value="{{ app.description }}"></label></div>
+{% if app.kind == 'CUSTOM' %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 12개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
+<label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}], 최대 10개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
+<label>허용 역할 JSON 목록 <small>비우면 엔티티 읽기·쓰기 권한</small><textarea data-json="roles" rows="1">{{ app_json.roles }}</textarea></label>
+<div class="form-row"><label class="check"><input type="checkbox" data-field="menu" {% if app.menu %}checked{% endif %}>업무 앱 메뉴에 표시</label><label class="check"><input type="checkbox" data-field="active" {% if app.active %}checked{% endif %}>사용</label></div>
+<input type="hidden" data-field="expected_version" data-number value="{{ app.row_version }}"><label>변경 사유<input data-field="reason" required maxlength="500"></label>
+<div class="form-footer"><button class="primary" type="submit">앱 저장</button></div></form></section>{% endif %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

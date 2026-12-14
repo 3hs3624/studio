@@ -119,8 +119,7 @@ class EntityTests(Fixtures, TestCase):
         self.create(entity)
         with self.assertRaises(IntegrityError),transaction.atomic():
             EntitySchemaVersion.objects.update(fields=[field('changed')])
-        with self.assertRaises(IntegrityError),transaction.atomic():
-            EntityRecord.objects.update(values={'title':'changed'})
+        EntityRecord.objects.update(values={'title':'changed'})  # editable since engine P3 (applications; versioned and audited)
         with self.assertRaises(IntegrityError),transaction.atomic():
             EntityRecord.objects.get().delete()
         with self.assertRaises(IntegrityError),transaction.atomic():
