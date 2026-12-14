@@ -211,6 +211,8 @@ def create_record(actor, payload, request_id, target):
         with transaction.atomic():
             record = EntityRecord.objects.create(organization=actor.organization, entity=entity, schema_version=schema,
                 values=values, created_by=actor, updated_by=actor, request_id=request_id, **junction_values)
+            from .physical import write_entity
+            write_entity(record)
             for field in schema.fields:
                 if field['type'] != 'reference' or field['key'] not in values:
                     continue

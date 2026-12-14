@@ -5,8 +5,9 @@ has (incidents, assets, purchasing ...). This registry describes them; operators
 extension attributes, bind a designed screen and bind a workflow without code.
 
 Rules (ADR-004):
-- No runtime DDL. Extension values live in ObjectExtension.values and are validated against the
-  attribute definitions with the shared data-type catalogue.
+- Extension values are validated against the attribute definitions with the shared data-type catalogue
+  and stored in ObjectExtension.values; once Apply Configuration Changes created the physical column
+  (ADR-011, desk/physical.py) every write also updates that column.
 - Base attributes (status, assignee ...) are read-only to the no-code layer. Business commands
   keep their invariants; workflows, screens and actions only write extension attributes.
 - Every read goes through the object's existing visibility function, every write through its
@@ -401,6 +402,8 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
         if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 항목을 입력하십시오.')
     if not row: row = ObjectExtension(organization=actor.organization, object_key=key, object_id=obj.id, row_version=0, updated_by=actor)
     row.values = merged; row.updated_by = actor; row.row_version += 1; row.save()
+    from .physical import write_object
+    write_object(actor.organization, key, obj.id, merged)
     from .object_lists import reindex
     reindex(actor.organization, key, obj.id, merged)
     changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))

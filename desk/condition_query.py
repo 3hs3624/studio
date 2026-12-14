@@ -113,7 +113,55 @@ def _base_leaf(path, ftype, op, value):
     return Q(), False
 
 
+SQL_OPS = {'eq': '=', 'gt': '>', 'gte': '>=', 'lt': '<', 'lte': '<='}
+
+
+def _column_ids(organization, table, where, params):
+    from django.db.models.expressions import RawSQL
+    from .physical import _id
+    return Q(pk__in=RawSQL(f'SELECT id FROM {table} WHERE organization_id = %s AND {where}', [_id(organization.id), *params]))
+
+
+def _physical_leaf(organization, physical, ftype, op, value):
+    """Exact filters on an applied physical column (ADR-011); None when this leaf is not handled."""
+    from .physical import qn, convert, _field
+    from django.db import connection
+    table, col, _ = physical
+    table, col = qn(table), qn(col)
+    prep = lambda v: _field(ftype).get_db_prep_value(convert(ftype, v), connection, prepared=False)
+    if ftype in NUMERIC_EXT:
+        if op in SQL_OPS:
+            if type(value) not in (int, float) or isinstance(value, bool) or (ftype == 'integer' and type(value) is not int): return NONE, True
+            return _column_ids(organization, table, f'{col} {SQL_OPS[op]} %s', [prep(value)]), True
+        if op == 'between':
+            if not isinstance(value, list) or len(value) != 2 or any(type(v) not in (int, float) or isinstance(v, bool) for v in value): return NONE, True
+            return _column_ids(organization, table, f'{col} >= %s AND {col} <= %s', [prep(value[0]), prep(value[1])]), True
+        if op in ('empty', 'not_empty'):
+            has = _column_ids(organization, table, f'{col} IS NOT NULL', [])
+            return (~has if op == 'empty' else has), True
+        return None
+    if ftype in TEXT_TYPES:
+        if op in ('eq', 'ne'):
+            if not isinstance(value, str): return (NONE if op == 'eq' else Q()), True
+            q = _column_ids(organization, table, f'{col} = %s', [value])
+            return (q if op == 'eq' else ~q), True
+        if op in ('in', 'not_in'):
+            items = [v for v in value if isinstance(v, str)]
+            if not items: return (NONE if op == 'in' else Q()), True
+            q = _column_ids(organization, table, f"{col} IN ({', '.join(['%s'] * len(items))})", items)
+            return (q if op == 'in' else ~q), True
+        if op in ('empty', 'not_empty'):
+            has = _column_ids(organization, table, f"{col} IS NOT NULL AND {col} <> ''", [])
+            return (~has if op == 'empty' else has), True
+    return None
+
+
 def _ext_leaf(organization, key, attribute, ftype, op, value):
+    from .physical import column
+    physical = column(organization, key, attribute)
+    if physical:
+        handled = _physical_leaf(organization, physical, ftype, op, value)
+        if handled is not None: return handled
     if ftype in NUMERIC_EXT and op in ('gt', 'gte', 'lt', 'lte', 'between', 'eq'):
         if ftype == 'integer' and op != 'between' and type(value) is not int: return NONE, True
         # The index keeps 10 fractional digits, so a stored value may be rounded by up to half a unit of
@@ -184,12 +232,19 @@ def translate(organization, key, expr, fields):
     return _ext_leaf(organization, key, expr['field'], field['type'], op, value)
 
 
-def sort_column(key, sort_key, fields, descending):
+def sort_column(key, sort_key, fields, descending, organization=None):
     """An ORDER BY expression matching run_list's Python sort, or None when only Python can sort it."""
     from django.db.models import F
     from .objects import spec
     field = next((f for f in fields if f['key'] == sort_key), None)
     path = spec(key).get('columns', {}).get(sort_key)
+    if field and not field.get('base') and organization is not None and field['type'] in ('integer', 'decimal', 'date'):
+        from django.db.models.expressions import RawSQL
+        from .physical import column, qn
+        physical = column(organization, key, sort_key)
+        if physical:
+            expr = RawSQL(f'{qn(physical[0])}.{qn(physical[1])}', [])
+            return expr.desc(nulls_first=True) if descending else expr.asc(nulls_last=True)
     if not field or not field.get('base') or not path or field['type'] not in ('integer', 'datetime', 'date'): return None
     # Python sorts missing values last ascending and first descending (tuple (1, '') with reverse).
     return F(path).desc(nulls_first=True) if descending else F(path).asc(nulls_last=True)
