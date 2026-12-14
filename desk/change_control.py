@@ -211,8 +211,9 @@ def problem_data(p, pr, detail=False):
             'allowed_actions': problem_actions(p, pr)}
     if detail:
         data.update(description=pr.description, root_cause=pr.root_cause, workaround=pr.workaround, resolution=pr.resolution,
+                    # Linked incidents are filtered by the reader's own incident visibility (group/data policies).
                     incidents=[{'id': str(l.ticket_id), 'number': l.ticket.number, 'title': l.ticket.title, 'status': l.ticket.status}
-                               for l in pr.incident_links.select_related('ticket').order_by('created_at')],
+                               for l in pr.incident_links.select_related('ticket').filter(ticket_id__in=s.ticket_query(p, True).values('id')).order_by('created_at')],
                     changes=[{'id': str(c.id), 'number': c.number, 'title': c.title, 'status': c.status, 'outcome': c.outcome}
                              for c in pr.changes.order_by('created_at')],
                     can_assign=pr.status not in ('CLOSED', 'CANCELLED') and can_work(p, pr),
@@ -232,7 +233,8 @@ def change_actions(p, c):
         'SUBMIT': c.status == 'DRAFT' and (owner or manager),
         'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and c.type != 'STANDARD' and manager,
         'SCHEDULE': c.status == 'ASSESSMENT' and c.type == 'STANDARD' and (worker or manager),
-        'RESCHEDULE': c.status == 'SCHEDULED' and manager,
+        # APPROVAL: a freeze registered while approval was pending blocks the final decision; move the window.
+        'RESCHEDULE': c.status in ('SCHEDULED', 'APPROVAL') and manager,
         'START': c.status == 'SCHEDULED' and worker and c.assignee_id is not None,
         'COMPLETE': c.status == 'IMPLEMENTING' and worker,
         'CLOSE': c.status == 'REVIEW' and manager,
@@ -542,8 +544,14 @@ def change_action(p, data, request_id, target):
             return change_data(p, c, True), 200
         previous = current_round(c)
         people = list(ChangeApproval.objects.filter(change=c, round=previous).values_list('approver_id', flat=True))
+        if c.status == 'APPROVAL':
+            ChangeApproval.objects.filter(change=c, round=previous, decision='PENDING').update(decision='REJECTED', reason='일정 변경으로 새 승인 차수 시작', decided_at=timezone.now())
         for person_id in people:
             ChangeApproval.objects.create(organization=p.organization, change=c, approver_id=person_id, round=previous + 1)
+        if c.status == 'APPROVAL':
+            s.bump(c); history(p, 'CHANGE', c, 'APPROVAL', reason)
+            s.record(p, c, 'CHANGE_RESCHEDULED', request_id, after={'round': previous + 1, 'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
+            return change_data(p, c, True), 200
         return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': previous + 1, 'rescheduled': True})
     if action == 'START':
         if c.type != 'EMERGENCY' and timezone.now() < c.planned_start:
@@ -574,6 +582,8 @@ def decide_change(p, data, request_id, target):
     s.check_fields(data, ['decision', 'reason', 'expected_version'], ['decision', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     if c.status != 'APPROVAL': s.fail('INVALID_STATE', '승인 대기 중인 변경이 아닙니다.', 409)
+    # Approval authority is re-checked at decision time: losing change.manage revokes pending approvals.
+    if not change_manager(p): s.fail('FORBIDDEN', '변경 관리자 권한이 있는 지정 승인자만 결정할 수 있습니다.', 403)
     row = ChangeApproval.objects.select_for_update().filter(change=c, round=current_round(c), approver=p, decision='PENDING').first()
     if not row: s.fail('FORBIDDEN', '지정된 승인자만 결정할 수 있습니다.', 403)
     decision = _choice(data, 'decision', ['APPROVE', 'REJECT'])

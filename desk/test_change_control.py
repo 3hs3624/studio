@@ -193,6 +193,26 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(ChangeApproval.objects.filter(change_id=c['id'], round=2, decision='PENDING').count(), 1)
         self.assertEqual(self.decide(self.cab, c)['status'], 'SCHEDULED')
 
+    def test_freeze_during_approval_can_be_rescheduled_and_revoked_approver_cannot_decide(self):
+        c = self.act(self.agent, self.new_change(), 'SUBMIT')
+        c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(2), planned_end=iso(4))
+        self.call(self.manager, '/api/v1/change-freezes', {'name': '긴급 동결', 'starts_at': iso(0), 'ends_at': iso(8), 'reason': '장애 대응', 'expected_version': 0}, 201)
+        self.assertEqual(self.decide(self.cab, c, expected=409)['error']['code'], 'CHANGE_FREEZE')
+        self.assertIn('RESCHEDULE', c['allowed_actions'])
+        c = self.act(self.manager, c, 'RESCHEDULE', reason='동결 이후로 이동', planned_start=iso(10), planned_end=iso(12))
+        self.assertEqual((c['status'], c['approval_round']), ('APPROVAL', 2))
+        self.assertEqual(ChangeApproval.objects.filter(change_id=c['id'], round=1, decision='PENDING').count(), 0)
+        # Losing change.manage revokes the pending approval authority.
+        RoleGrant.objects.filter(person=self.cab).delete()
+        RoleGrant.objects.create(organization=self.org, person=self.cab, role='AGENT')
+        self.decide(self.cab, c, expected=403)
+
+    def test_problem_detail_hides_incidents_the_reader_cannot_see(self):
+        t = self.incident()
+        pr = self.call(self.agent, '/api/v1/problems', {'title': '반복 메일 장애', 'description': 'x', 'group_id': str(self.group.id), 'incident_ids': [t['id']]}, 201)
+        self.assertEqual(len(self.call(self.agent, f'/api/v1/problems/{pr["id"]}', method='get')['incidents']), 1)
+        self.assertEqual(self.call(self.other_agent, f'/api/v1/problems/{pr["id"]}', method='get')['incidents'], [])
+
     def test_cancel_and_version_conflict_and_idempotent_replay(self):
         c = self.new_change()
         self.client.force_login(self.agent.user)
