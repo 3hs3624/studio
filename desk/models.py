@@ -2117,3 +2117,46 @@ class PackageReview(Base):
     consumed_at = models.DateTimeField(null=True, blank=True)
     class Meta:
         indexes = [models.Index(fields=['organization', 'digest'], name='package_review_digest')]
+
+
+# --- ITSM work handling: group assignment, reassignment, delegation, process transfer (ADR-018) ---
+ITSM_OBJECTS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'WORK_ORDER', 'KNOWLEDGE']
+
+
+class WorkAssignment(Base):
+    """Assignment history of an ITSM record: group queue assignment, reassignment (담당자 이관) and take-over."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    kind = models.CharField(max_length=10)  # GROUP: to a work group queue, PERSON: to a person, TAKE: the actor takes it
+    from_group = models.ForeignKey(Group, null=True, on_delete=models.PROTECT, related_name='+')
+    to_group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name='+')
+    from_person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    to_person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    reason = models.TextField(blank=True)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    on_behalf_of = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # delegation (대결)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(object_key__in=ITSM_OBJECTS), name='work_assignment_object'),
+                       models.CheckConstraint(condition=Q(kind__in=['GROUP', 'PERSON', 'TAKE']), name='work_assignment_kind')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id', 'created_at'], name='work_assignment_object')]
+
+
+class ProcessLink(Base):
+    """Process transfer (프로세스 이관): the source record stays open and is linked to the record created in the target process."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    source_key = models.CharField(max_length=20)
+    source_id = models.UUIDField()
+    source_number = models.CharField(max_length=40)
+    target_key = models.CharField(max_length=20)
+    target_id = models.UUIDField()
+    target_number = models.CharField(max_length=40)
+    reason = models.TextField(blank=True)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    on_behalf_of = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    finished_at = models.DateTimeField(null=True)
+    outcome = models.CharField(max_length=20, blank=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(source_key__in=ITSM_OBJECTS) & Q(target_key__in=ITSM_OBJECTS), name='process_link_objects'),
+                       models.UniqueConstraint(fields=['target_key', 'target_id'], name='process_link_target_once')]
+        indexes = [models.Index(fields=['organization', 'source_key', 'source_id'], name='process_link_source')]

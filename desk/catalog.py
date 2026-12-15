@@ -164,7 +164,9 @@ def publish(p,data,request_id):
     return catalog_data(version,True),201
 
 def request_staff(p,t):
-    return s.manager(p) or (t.status in WORK_STATES and t.group_id in s.group_ids(p))
+    if s.manager(p) or (t.status in WORK_STATES and t.group_id in s.group_ids(p)): return True
+    from .itsm_flow import delegators
+    return t.status in WORK_STATES and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
 def request_query(p,scope='visible'):
     qs=Ticket.objects.filter(organization=p.organization,type='SERVICE_REQUEST').select_related('service_request','group','assignee','requested_by','request_approval')
@@ -177,11 +179,13 @@ def request_query(p,scope='visible'):
     qs=restrict(p,'requests',qs,'requested_by','assignee_id')
     if scope=='mine':
         return qs.filter(requested_by=p)
+    from .itsm_flow import delegators
+    delegated=Q(assignee_id__in=delegators(p),status__in=WORK_STATES)
     if scope=='queue':
-        return qs if s.manager(p) else qs.filter(group_id__in=s.group_ids(p),status__in=WORK_STATES)
+        return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)).distinct()
 
 def get_request(p,ident,lock=False):
     # No nullable joins in SELECT FOR UPDATE; the organization is already locked for commands.
@@ -205,9 +209,10 @@ def allowed_actions(p,t):
     owner=t.requested_by_id==p.id
     if owner and t.status in ('PENDING_APPROVAL','APPROVED'):
         actions.append('CANCEL')
-    if t.status=='APPROVED' and t.assignee_id and request_staff(p,t) and (t.assignee_id==p.id or s.manager(p)):
+    from .itsm_flow import acts_for
+    if t.status=='APPROVED' and t.assignee_id and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)):
         actions.append('START')
-    if t.status=='IN_PROGRESS' and request_staff(p,t) and (t.assignee_id==p.id or s.manager(p)):
+    if t.status=='IN_PROGRESS' and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)):
         actions.append('FULFILL')
     if t.status=='FULFILLED' and (owner or s.manager(p)):
         actions.append('CLOSE')
@@ -280,7 +285,8 @@ def replay(p,op,data,result,target):
         t=get_request(p,s.identifier(result['id']))
         if op=='req_action':
             action=data.get('action')
-            allowed=(t.requested_by_id==p.id) if action=='CANCEL' else (t.requested_by_id==p.id or s.manager(p)) if action=='CLOSE' else (request_staff(p,t) and (t.assignee_id==p.id or s.manager(p)))
+            from .itsm_flow import acts_for
+            allowed=(t.requested_by_id==p.id) if action=='CANCEL' else (t.requested_by_id==p.id or s.manager(p)) if action=='CLOSE' else (request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)))
             if not allowed:
                 s.fail('FORBIDDEN','현재 처리 권한이 없습니다.',403)
         current=request_data(p,t)
@@ -348,6 +354,11 @@ def mutate(p,op,data,request_id,target):
         if action not in allowed_actions(p,t):
             s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
         reason=s.text(data,'reason',required=action in ('FULFILL','CANCEL'))
+        from .itsm_flow import open_transfers, note
+        if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
+            numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
+            s.fail('TRANSFER_OPEN',f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.',409)
+        reason=note(p,t,reason)
         t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','CANCEL':'CANCELLED'}[action]
         if action=='CANCEL':
             approval=approval_for(t)

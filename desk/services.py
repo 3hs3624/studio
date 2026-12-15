@@ -60,7 +60,9 @@ def group_ids(p):
 
 
 def staff(p, t):
-    return manager(p) or (t.status != 'NEW' and t.group_id in group_ids(p))
+    if manager(p) or (t.status != 'NEW' and t.group_id in group_ids(p)): return True
+    from .itsm_flow import delegators
+    return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
 def ticket_query(p, queue=False):
     q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by','group','assignee','sla_instance')
@@ -70,7 +72,8 @@ def ticket_query(p, queue=False):
     q=row_filter(p,'INCIDENT',q)
     if manager(p):
         return q if queue else q.filter(requested_by=p)
-    permitted = Q(group_id__in=group_ids(p)) & ~Q(status='NEW')
+    from .itsm_flow import delegators
+    permitted = (Q(group_id__in=group_ids(p)) | Q(assignee_id__in=delegators(p))) & ~Q(status='NEW')
     if queue:
         return q.filter(permitted)
     return q.filter(requested_by=p)
@@ -149,7 +152,8 @@ def can_transition(p, t, action):
         return False
     if action in ('CLOSE','REOPEN'):
         return t.requested_by_id == p.id or manager(p)
-    return staff(p,t) and (t.assignee_id == p.id or manager(p))
+    from .itsm_flow import acts_for
+    return staff(p,t) and (acts_for(p,t.assignee_id) or manager(p))
 
 def ticket_data(p, t, detail=True):
     from .sla import summary
@@ -211,6 +215,9 @@ def authorize_command(p, operation, target):
     if operation.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[operation[:operation.index('_')+1]]).authorize(p,operation,target);return
+    if operation.startswith('itsm_'):
+        from .itsm_flow import authorize as itsm_authorize
+        itsm_authorize(p,operation,target);return
     if operation.startswith('cmdb_'):
         from .cmdb import authorize as cmdb_authorize
         cmdb_authorize(p,operation,target);return
@@ -352,7 +359,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation=='transition':
                 current=get_ticket(p,target)
                 action=data.get('action')
-                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN') else (staff(p,current) and (current.assignee_id==p.id or manager(p)))
+                from .itsm_flow import acts_for
+                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN') else (staff(p,current) and (acts_for(p,current.assignee_id) or manager(p)))
                 if not permitted:
                     fail('FORBIDDEN','현재 상태 변경 권한이 없습니다.',403)
             from .privacy import restore_value
@@ -369,6 +377,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('asset_'):
                 from .assets import replay
                 result=replay(p,operation,data,result)
+            if operation.startswith('itsm_'):
+                from .itsm_flow import replay as itsm_replay
+                result=itsm_replay(p,operation,data,result,target)
             if operation=='catalog_publish' or operation.startswith('req_'):
                 from .catalog import replay
                 result=replay(p,operation,data,result,target)
@@ -396,6 +407,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         return import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[op[:op.index('_')+1]]).mutate(p,op,data,request_id,target)
+    if op.startswith('itsm_'):
+        from .itsm_flow import mutate as itsm_mutate
+        return itsm_mutate(p,op,data,request_id,target)
     if op.startswith('cmdb_'):
         from .cmdb import mutate as cmdb_mutate
         return cmdb_mutate(p,op,data,request_id,target)
@@ -547,7 +561,9 @@ def mutate(p, op, data, request_id, target, subtarget):
             inc.resolution=''
         inc.save()
         bump(t)
-        history(p,t,old,reason or resolution)
+        from .itsm_flow import note, status_changed
+        history(p,t,old,note(p,t,reason or resolution))
+        status_changed(p,'INCIDENT',t)
         record(p,t,'INCIDENT_'+action,request_id,{'status':old},{'status':t.status,'version':t.row_version})
         from .sla import transition
         transition(t,action,p)

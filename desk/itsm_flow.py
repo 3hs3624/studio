@@ -1,0 +1,469 @@
+"""ITSM work handling shared by incidents, service requests, problems and changes (ADR-018).
+
+- Group assignment: a record can be sent to a work group queue without a person; a group member takes it.
+- Reassignment (담당자 이관): moving a record to another person or group needs a reason and is kept as history.
+- Delegation (대결): during an active Delegation the delegate sees and works the delegator's assigned records.
+  Every step a delegate takes is recorded with the represented person.
+- Process transfer (프로세스 이관): service request -> incident or change, incident -> change or problem,
+  problem -> change. The source stays open and is linked to the new record. A service request can only be
+  fulfilled after the records it was transferred to are finished; their result is written back to it.
+"""
+import uuid
+
+from django.db.models import Q
+from django.utils import timezone
+
+from . import services as s
+from .access_cache import cached
+from .models import (Comment, Delegation, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
+                     WorkAssignment)
+
+LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경'}
+API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROBLEM', 'changes': 'CHANGE'}
+ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE']}
+# source statuses in which a transfer may be made (the processing step of each process)
+TRANSFER_FROM = {'SERVICE_REQUEST': ['IN_PROGRESS'], 'INCIDENT': ['IN_PROGRESS', 'PENDING', 'RESOLVED'], 'PROBLEM': ['ANALYSIS', 'KNOWN_ERROR']}
+ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS'],
+              'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'],
+              'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']}
+# a transferred record is finished in these statuses (its outcome is written back to the source)
+FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
+
+
+def url(key, ident):
+    return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
+            'CHANGE': '/work/changes/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/work/knowledge/{}'}[key].format(ident)
+
+
+# ---------------------------------------------------------------- delegation (대결)
+
+@cached('itsm_delegators')
+def delegators(p):
+    """People whose work `p` handles right now as delegate (active Delegation covering now); request-local cache."""
+    now = timezone.now()
+    return frozenset(Delegation.objects.filter(organization_id=p.organization_id, delegate_id=p.id, active=True, starts_at__lte=now, ends_at__gt=now,
+                                               person__active=True).values_list('person_id', flat=True))
+
+
+def acting_ids(p):
+    return {p.id} | delegators(p)
+
+
+def acts_for(p, assignee_id):
+    """True when `p` is the assignee or currently stands in for the assignee."""
+    return bool(assignee_id) and assignee_id in acting_ids(p)
+
+
+def represented(p, assignee_id):
+    """The represented person when `p` acts as delegate of the assignee, else None."""
+    return assignee_id if assignee_id and assignee_id != p.id and assignee_id in delegators(p) else None
+
+
+def mark(rep, text=''):
+    """Text with the delegation mark '[대결: 원 담당자 X]' when the actor stands in for `rep`."""
+    if not rep: return text
+    return f'[대결: 원 담당자 {Person.objects.get(id=rep).display_name}] {text}'.strip()
+
+
+def note(p, obj, text=''):
+    """History text of a step on `obj`, marked when the actor works it as the assignee's delegate."""
+    return mark(represented(p, getattr(obj, 'assignee_id', None)), text)
+
+
+# ---------------------------------------------------------------- records
+
+def _load(p, key, ident, lock=False):
+    from . import catalog, change_control as cc
+    if key == 'INCIDENT': return s.get_ticket(p, ident, lock)
+    if key == 'SERVICE_REQUEST': return catalog.get_request(p, ident, lock)
+    if key == 'PROBLEM': return cc.get_problem(p, ident, lock)
+    if key == 'CHANGE': return cc.get_change(p, ident, lock)
+    s.fail('NOT_FOUND', '지원하지 않는 업무입니다.', 404)
+
+
+WRITE_SCOPE = {'INCIDENT': 'incidents', 'SERVICE_REQUEST': 'requests'}
+
+
+def _writable(p, key, obj):
+    """The role write scope (data_access) also bounds ITSM commands, as it does the incident and request commands."""
+    if key not in WRITE_SCOPE: return
+    from .data_access import can_write
+    if not can_write(p, WRITE_SCOPE[key], obj, 'requested_by', 'assignee_id'):
+        s.fail('FORBIDDEN', '이 업무의 변경 범위를 벗어났습니다.', 403)
+
+
+def _can_work(p, key, obj):
+    """Who may assign or transfer: managers, members of the owning group, the assignee and the assignee's delegate."""
+    from . import catalog, change_control as cc
+    if acts_for(p, obj.assignee_id): return True
+    if key == 'INCIDENT': return s.staff(p, obj)
+    if key == 'SERVICE_REQUEST': return catalog.request_staff(p, obj)
+    return cc.can_work(p, obj)
+
+
+def _can_process(p, key, obj):
+    """Who may run the processing step (transfer): the assignee, the assignee's delegate or a manager."""
+    from . import catalog, change_control as cc
+    if key == 'INCIDENT': return s.staff(p, obj) and (acts_for(p, obj.assignee_id) or s.manager(p))
+    if key == 'SERVICE_REQUEST': return catalog.request_staff(p, obj) and (acts_for(p, obj.assignee_id) or s.manager(p))
+    return cc.can_work(p, obj)
+
+
+def _group(p, raw):
+    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw), active=True).first()
+    if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
+    return group
+
+
+def _member(p, key, group, raw):
+    if raw in (None, ''): return None
+    person = Person.objects.filter(organization=p.organization, id=s.identifier(raw), active=True, user__is_active=True).first()
+    if not person or not Membership.objects.filter(group=group, person=person).exists():
+        s.fail('INVALID_ASSIGNEE', '선택한 작업그룹에 소속된 활성 담당자를 선택하십시오.')
+    if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(person):
+        s.fail('INVALID_ASSIGNEE', '처리 담당자(AGENT) 권한이 있는 사람만 배정할 수 있습니다.')
+    return person
+
+
+def assign(p, key, data, request_id, target):
+    """Group assignment (assignee empty), reassignment to a person, or taking the record (assignee = self)."""
+    s.check_fields(data, ['group_id', 'assignee_id', 'reason', 'expected_version'], ['group_id', 'expected_version'])
+    obj = _load(p, key, target, True)
+    _writable(p, key, obj)
+    s.version(obj, data)
+    if obj.status not in ASSIGNABLE[key]: s.fail('INVALID_STATE', '현재 단계에서는 담당을 바꿀 수 없습니다.', 409)
+    if key == 'SERVICE_REQUEST' and obj.service_request.catalog_version.workflow_version_id:
+        s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
+    if not _can_work(p, key, obj): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
+    group = _group(p, data['group_id'])
+    person = _member(p, key, group, data.get('assignee_id'))
+    if group.id == obj.group_id and (person.id if person else None) == obj.assignee_id and not (key == 'INCIDENT' and obj.status == 'NEW'):
+        s.fail('NO_CHANGE', '현재 담당과 같습니다.')
+    take = person is not None and person.id == p.id and obj.assignee_id is None and group.id == obj.group_id
+    # a reason is needed to take a record away from a person or to move it to another group after triage
+    first_dispatch = obj.assignee_id is None and (group.id == obj.group_id or (key == 'INCIDENT' and obj.status == 'NEW'))
+    reason = s.text(data, 'reason', 2000, required=not (take or first_dispatch))
+    kind = 'TAKE' if take else ('PERSON' if person else 'GROUP')
+    rep = represented(p, obj.assignee_id)
+    before = {'group_id': str(obj.group_id), 'assignee_id': str(obj.assignee_id) if obj.assignee_id else None}
+    row = WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind=kind, from_group_id=obj.group_id,
+                                        to_group=group, from_person_id=obj.assignee_id, to_person=person, reason=reason, actor=p, on_behalf_of_id=rep)
+    obj.group, obj.assignee = group, person
+    if key == 'INCIDENT' and obj.status == 'NEW':
+        obj.status = 'ASSIGNED'
+        s.history(p, obj, 'NEW', mark(rep, reason))
+    s.bump(obj)
+    s.record(p, obj, f'{key}_REASSIGNED', request_id, before,
+             {'group_id': str(group.id), 'assignee_id': str(person.id) if person else None, 'kind': kind, 'on_behalf_of': str(rep) if rep else None})
+    if key in ('INCIDENT', 'SERVICE_REQUEST'):
+        text = {'TAKE': '담당 접수', 'GROUP': f'작업그룹 할당: {group.name}', 'PERSON': f'담당자 이관: {group.name} / {person.display_name if person else ""}'}[kind]
+        Comment.objects.create(organization=p.organization, ticket=obj, author=p, visibility='INTERNAL', body=mark(rep, f'{text}. {reason}'.strip()))
+    return dict(id=str(obj.id), object=key, kind=kind, group={'id': str(group.id), 'name': group.name},
+                assignee=s.person_data(person) if person else None, version=obj.row_version, assignment_id=str(row.id)), 200
+
+
+# ---------------------------------------------------------------- process transfer (프로세스 이관)
+
+def _sr_text(t):
+    sr = t.service_request
+    lines = [t.description or '']
+    labels = {f['key']: f['label'] for f in sr.snapshot.get('fields', [])}
+    for k, v in (sr.values or {}).items():
+        if v not in (None, '', []): lines.append(f'- {labels.get(k, k)}: {v}')
+    return '\n'.join(x for x in lines if x)
+
+
+def _source_text(key, obj):
+    if key == 'SERVICE_REQUEST': body = _sr_text(obj)
+    elif key == 'INCIDENT': body = obj.description + (f'\n\n처리 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
+    else: body = obj.description + ''.join(f'\n\n{label}: {v}' for label, v in (('근본 원인', obj.root_cause), ('임시 해결책', obj.workaround)) if v)
+    return f'{body}\n\n[{LABELS[key]} {obj.number}에서 이관]'.strip()
+
+
+def _cis(key, obj):
+    if key in ('INCIDENT', 'SERVICE_REQUEST'):
+        return [str(x) for x in TicketResource.objects.filter(ticket=obj, ci__isnull=False).values_list('ci_id', flat=True)]
+    if key == 'PROBLEM':
+        return [str(x) for x in TicketResource.objects.filter(ticket__problem_links__problem=obj, ci__isnull=False).values_list('ci_id', flat=True).distinct()]
+    return []
+
+
+def _level(data, key, default=2):
+    value = data.get(key, default)
+    if type(value) is not int or value not in (1, 2, 3): s.fail('INVALID_PRIORITY', '영향도와 긴급도는 1~3입니다.')
+    return value
+
+
+def _new_incident(p, src_key, src, data, request_id):
+    impact, urgency = _level(data, 'impact'), _level(data, 'urgency')
+    if data.get('group_id'): group, status = _group(p, data['group_id']), 'ASSIGNED'
+    else:
+        group, status = Group.objects.filter(organization=p.organization, active=True, triage=True).first(), 'NEW'
+        if not group: s.fail('TRIAGE_UNCONFIGURED', '기본 접수 그룹이 설정되지 않았습니다.')
+    requester = src.requested_by if src_key == 'SERVICE_REQUEST' else p
+    t = Ticket.objects.create(organization=p.organization, number='INC-' + uuid.uuid4().hex.upper(), title=s.text(data, 'title', 200, False) or src.title[:200],
+                              description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
+    Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=impact + urgency - 1)
+    for r in TicketResource.objects.filter(ticket=src):
+        TicketResource.objects.create(organization=p.organization, ticket=t, asset_id=r.asset_id, ci_id=r.ci_id)
+    s.history(p, t, '', f'{LABELS[src_key]} {src.number}에서 이관')
+    s.record(p, t, 'INCIDENT_CREATED', request_id, after={'status': t.status, 'version': 1, 'transferred_from': src.number})
+    from .sla import apply_to_new_ticket
+    apply_to_new_ticket(t, p)
+    from .objects import created
+    created(p, 'INCIDENT', t)
+    return t
+
+
+def _new_change(p, src_key, src, data, request_id):
+    from . import change_control as cc
+    from .models import ChangeRequest
+    payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
+               'type': data.get('change_type') or 'NORMAL', 'group_id': data.get('group_id') or str(src.group_id), 'ci_ids': _cis(src_key, src)}
+    if src_key == 'PROBLEM': payload['problem_id'] = str(src.id)
+    result, _ = cc.create_change(p, payload, request_id, None)
+    return ChangeRequest.objects.get(id=result['id'])
+
+
+def _new_problem(p, src_key, src, data, request_id):
+    from . import change_control as cc
+    from .models import Problem
+    payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
+               'priority': src.incident.priority, 'group_id': data.get('group_id') or str(src.group_id), 'incident_ids': [str(src.id)]}
+    result, _ = cc.create_problem(p, payload, request_id, None)
+    return Problem.objects.get(id=result['id'])
+
+
+def transfer(p, key, data, request_id, target):
+    s.check_fields(data, ['to', 'title', 'group_id', 'change_type', 'impact', 'urgency', 'reason', 'expected_version'], ['to', 'reason', 'expected_version'])
+    src = _load(p, key, target, True)
+    _writable(p, key, src)
+    s.version(src, data)
+    to = data['to']
+    if to not in ROUTES.get(key, []): s.fail('INVALID_TRANSFER', f'{LABELS[key]}에서 지원하지 않는 이관입니다.')
+    if src.status not in TRANSFER_FROM[key]: s.fail('INVALID_STATE', '처리 단계에서만 이관할 수 있습니다.', 409)
+    if key == 'SERVICE_REQUEST' and src.service_request.catalog_version.workflow_version_id:
+        s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
+    if not _can_process(p, key, src): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
+    reason = s.text(data, 'reason', 2000)
+    from . import change_control as cc
+    if to in ('CHANGE', 'PROBLEM') and not cc.staff(p): s.fail('FORBIDDEN', '문제·변경 관리 권한이 필요합니다.', 403)
+    new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem}[to](p, key, src, data, request_id)
+    rep = represented(p, src.assignee_id)
+    link = ProcessLink.objects.create(organization=p.organization, source_key=key, source_id=src.id, source_number=src.number, target_key=to,
+                                      target_id=new.id, target_number=new.number, reason=reason, actor=p, on_behalf_of_id=rep)
+    s.bump(src)
+    s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
+    if key in ('INCIDENT', 'SERVICE_REQUEST'):
+        Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
+                               body=note(p, src, f'{LABELS[to]} 이관: {new.number}. {reason}'))
+    return dict(id=str(src.id), object=key, version=src.row_version, transfer=link_data(link)), 201
+
+
+def link_data(link):
+    return dict(id=str(link.id), source={'object': link.source_key, 'id': str(link.source_id), 'number': link.source_number},
+                target={'object': link.target_key, 'id': str(link.target_id), 'number': link.target_number}, reason=link.reason,
+                at=link.created_at.isoformat(), finished_at=link.finished_at.isoformat() if link.finished_at else None, outcome=link.outcome)
+
+
+def open_transfers(key, obj):
+    return ProcessLink.objects.filter(organization_id=obj.organization_id, source_key=key, source_id=obj.id, finished_at__isnull=True)
+
+
+def status_changed(p, key, obj):
+    """Called after a status change of a record that may be a transfer target: finishes or reopens its links."""
+    links = ProcessLink.objects.filter(organization_id=obj.organization_id, target_key=key, target_id=obj.id)
+    if not links.exists(): return
+    if obj.status in FINISHED.get(key, []):
+        outcome = getattr(obj, 'outcome', '') or obj.status
+        for link in links.filter(finished_at__isnull=True):
+            link.finished_at, link.outcome = timezone.now(), outcome[:20]
+            link.save(update_fields=['finished_at', 'outcome'])
+            _write_back(p, link, obj)
+    else:
+        links.filter(finished_at__isnull=False).update(finished_at=None, outcome='')
+
+
+def _write_back(p, link, obj):
+    """The transferred record's result goes back to the source (K-ECP: 이관된 처리가 끝나면 원 요청을 마저 완료)."""
+    if link.source_key not in ('INCIDENT', 'SERVICE_REQUEST'): return
+    source = Ticket.objects.filter(id=link.source_id).first()
+    if not source: return
+    from .templatetags.desk_tags import change_label, state_label
+    if link.target_key == 'CHANGE':
+        local = lambda v: timezone.localtime(v).strftime('%Y-%m-%d %H:%M') if v else '—'
+        parts = [f'변경 {obj.number} {change_label(obj.status)}']
+        if obj.outcome: parts.append(f'결과 {change_label(obj.outcome)}')
+        if obj.actual_start: parts.append(f'작업 {local(obj.actual_start)} ~ {local(obj.actual_end)}')
+        if obj.outcome_notes: parts.append(obj.outcome_notes)
+        body = ' · '.join(parts)
+    elif link.target_key == 'INCIDENT':
+        body = f'장애 {obj.number} {state_label(obj.status)}' + (f' · 해결 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
+    else:
+        body = f'{LABELS[link.target_key]} {obj.number} {obj.status}'
+    Comment.objects.create(organization=source.organization, ticket=source, author=p, visibility='INTERNAL', body=f'[이관 결과] {body}')
+
+
+# ---------------------------------------------------------------- screens
+
+def transfer_items(p, key, obj):
+    rows = ProcessLink.objects.filter(organization_id=obj.organization_id).filter(Q(source_key=key, source_id=obj.id) | Q(target_key=key, target_id=obj.id)).order_by('created_at')
+    items = []
+    for x in rows.select_related('actor', 'on_behalf_of'):
+        outgoing = x.source_key == key and x.source_id == obj.id
+        other_key, other_id, other_no = (x.target_key, x.target_id, x.target_number) if outgoing else (x.source_key, x.source_id, x.source_number)
+        state = (f"종료 · {x.outcome}" if x.finished_at else '진행 중') if outgoing else None
+        title = f"{LABELS.get(other_key, other_key)} {other_no}" + (f"(으)로 이관 · {state}" if outgoing else '에서 이관됨')
+        actor = x.actor.display_name + (f' (대결: {x.on_behalf_of.display_name})' if x.on_behalf_of_id else '')
+        items.append(dict(title=title, at=x.created_at.isoformat(), actor=actor, text=x.reason, link=dict(url=url(other_key, other_id), label='이관 건 보기 →')))
+    return items
+
+
+def transfers_section(key):
+    def provider(p, obj, params):
+        items = transfer_items(p, key, obj)
+        if not _can_work(p, key, obj):  # the requester sees the transfer, the linked work records stay with the workers
+            for item in items: item.pop('link'); item['actor'] = None
+        return dict(kind='timeline', empty='', items=items) if items else None
+    return ('이관 기록', provider)
+
+
+def assignments_section(key):
+    def provider(p, obj, params):
+        if not _can_work(p, key, obj): return None
+        rows = WorkAssignment.objects.filter(organization_id=obj.organization_id, object_key=key, object_id=obj.id).select_related(
+            'to_group', 'to_person', 'from_person', 'actor', 'on_behalf_of').order_by('created_at')
+        kinds = {'GROUP': '작업그룹 할당', 'PERSON': '담당자 이관', 'TAKE': '담당 접수'}
+        items = [dict(title=f"{kinds[r.kind]} · {r.to_group.name}" + (f" / {r.to_person.display_name}" if r.to_person_id else ' (그룹 큐)'),
+                      at=r.created_at.isoformat(),
+                      actor=r.actor.display_name + (f' (대결: {r.on_behalf_of.display_name})' if r.on_behalf_of_id else ''),
+                      text=(f"이전 담당 {r.from_person.display_name}. " if r.from_person_id else '') + r.reason) for r in rows]
+        return dict(kind='timeline', empty='', items=items) if items else None
+    return ('담당 이력', provider)
+
+
+def assignment_choices(p, key, obj):
+    """One composite select: each active group as a queue, and each eligible member of each group."""
+    groups = Group.objects.filter(organization=p.organization, active=True).order_by('name')
+    out = []
+    for g in groups:
+        out.append(dict(value=f'{g.id}:', label=f'{g.name} · 그룹 큐(담당자 미지정)', extra={'group_id': str(g.id), 'assignee_id': None}))
+        for m in Membership.objects.filter(group=g, person__active=True, person__user__is_active=True).select_related('person').order_by('person__profile__full_name'):
+            if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(m.person): continue
+            out.append(dict(value=f'{g.id}:{m.person_id}', label=f'{g.name} / {m.person.display_name}', extra={'group_id': str(g.id), 'assignee_id': str(m.person_id)}))
+    return out
+
+
+def can_assign(p, key, obj):
+    if obj.status not in ASSIGNABLE[key]: return False
+    if key == 'SERVICE_REQUEST' and obj.service_request.catalog_version.workflow_version_id: return False
+    return _can_work(p, key, obj)
+
+
+def can_take(p, key, obj):
+    return can_assign(p, key, obj) and obj.assignee_id is None and Membership.objects.filter(group_id=obj.group_id, person=p).exists() and (
+        key not in ('INCIDENT', 'SERVICE_REQUEST') or 'AGENT' in s.roles(p))
+
+
+def transfer_targets(p, key, obj):
+    if obj.status not in TRANSFER_FROM.get(key, []): return []
+    if key == 'SERVICE_REQUEST' and obj.service_request.catalog_version.workflow_version_id: return []
+    if not _can_process(p, key, obj): return []
+    from . import change_control as cc
+    return [t for t in ROUTES[key] if t == 'INCIDENT' or cc.staff(p)]
+
+
+def screen_commands(key):
+    """Generated-screen commands: take, group assignment / reassignment and the transfers of this process."""
+    api = {v: k for k, v in API.items()}[key]
+    base = f'/api/v1/itsm/{api}/{{id}}'
+
+    def choices(p, obj):
+        from .models import Group as G
+        groups = [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')]
+        return {'itsm_assignment': assignment_choices(p, key, obj), 'itsm_groups': groups}
+    reason = dict(key='reason', label='사유 (필수)', type='textarea', required=True)
+    commands = [
+        dict(key='itsm_take', label='담당 접수', title='내가 담당하기', url=f'{base}/assign', version=True,
+             when=lambda p, d: d.get('itsm_can_take'), note='작업그룹 큐에 있는 건을 내 담당으로 접수합니다.',
+             constants=lambda p, d: {'group_id': d['group']['id'], 'assignee_id': str(p.id)}, fields=[]),
+        dict(key='itsm_assign', label='할당 저장', title='그룹 할당 · 담당자 변경', url=f'{base}/assign', version=True, choices=choices,
+             when=lambda p, d: d.get('itsm_can_assign'), note='그룹 큐를 고르면 담당자를 비우고 작업그룹 전체가 받습니다. 담당자를 바꾸면 사유와 함께 담당 이력에 남습니다.',
+             fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
+                     dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
+    ]
+    levels = [dict(value='3', label='낮음'), dict(value='2', label='보통'), dict(value='1', label='높음')]
+    change_types = [dict(value='NORMAL', label='일반'), dict(value='EMERGENCY', label='긴급'), dict(value='STANDARD', label='단순')]
+    for to in ROUTES.get(key, []):
+        fields = [dict(key='title', label='제목 · 비우면 원 건 제목', type='text')]
+        if to == 'INCIDENT':
+            fields += [dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+                       dict(key='urgency', label='긴급도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+                       dict(key='group_id', label='처리 작업그룹 · 비우면 접수 그룹', type='select', choices='itsm_groups', null_empty=True)]
+        elif to == 'CHANGE':
+            fields += [dict(key='change_type', label='변경 유형', type='select', options=change_types, required=True, no_blank=True),
+                       dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
+        else:
+            fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
+        commands.append(dict(key=f'itsm_transfer_{to.lower()}', label=f'{LABELS[to]} 이관', title=f'{LABELS[to]} 이관', url=f'{base}/transfer', version=True,
+                             choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
+                             note=f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
+                             constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
+    return commands
+
+
+def screen_data(p, key, obj, d):
+    """Flags the generated screens read (added to the business serializer output)."""
+    d['itsm_can_assign'] = can_assign(p, key, obj)
+    d['itsm_can_take'] = can_take(p, key, obj)
+    d['itsm_transfers'] = transfer_targets(p, key, obj)
+    d['itsm_open_transfers'] = open_transfers(key, obj).count()
+    return d
+
+
+SCOPES = {'MINE': '내 담당', 'GROUP': '내 작업그룹', 'QUEUE': '그룹 큐(담당자 미지정)', 'DELEGATED': '대결(위임받은 건)'}
+
+
+def scope_filter():
+    def apply(p, qs, chosen):
+        from .access_graph import group_ids
+        if chosen == 'MINE': return qs.filter(assignee=p)
+        if chosen == 'GROUP': return qs.filter(group_id__in=group_ids(p))
+        if chosen == 'QUEUE': return qs.filter(group_id__in=group_ids(p), assignee__isnull=True)
+        return qs.filter(assignee_id__in=delegators(p))
+    return dict(param='scope', label='담당 범위', values=list(SCOPES), field='assignee', apply=apply, error='담당 범위를 확인하십시오.', labels=SCOPES.get)
+
+
+# ---------------------------------------------------------------- command plumbing
+
+def authorize(p, op, target):
+    if op not in ('itsm_assign', 'itsm_transfer'): s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+
+
+def replay(p, op, data, result, target):
+    """An idempotent retry re-checks today's access: the record must still be visible and writable, and a transfer
+    still needs the processing right (an expired delegation no longer replays the cached reason and links)."""
+    key = data.get('object')
+    if key not in API.values(): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
+    obj = _load(p, key, target)
+    _writable(p, key, obj)
+    if op == 'itsm_transfer' and not _can_process(p, key, obj): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
+    if op == 'itsm_assign' and not (_can_work(p, key, obj) or _assigned_by(p, key, obj)):
+        s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
+    return result
+
+
+def _assigned_by(p, key, obj):
+    """The actor made the latest assignment in its own name (a retry after handing the work to another group stays
+    valid); an assignment made as a delegate replays only while the delegation still grants the work."""
+    last = WorkAssignment.objects.filter(organization=p.organization, object_key=key, object_id=obj.id).order_by('-created_at').first()
+    return bool(last and last.actor_id == p.id and last.on_behalf_of_id is None)
+
+
+def mutate(p, op, data, request_id, target):
+    data = dict(data)
+    key = data.pop('object', None)
+    if key not in API.values(): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
+    if op == 'itsm_assign': return assign(p, key, data, request_id, target)
+    if op == 'itsm_transfer': return transfer(p, key, data, request_id, target)
+    s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)

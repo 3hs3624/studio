@@ -170,7 +170,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
-        self.command('assign', selects={'assignment': {'index': 1}})
+        from desk.models import Membership
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
+        self.command('itsm_assign', selects={'itsm_assignment': {'value': f'{member.group_id}:{member.person_id}'}})
         expect(self.page.locator('main')).to_contain_text('배정')
         self.transition('agent', incident_id, 'START')
         self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')

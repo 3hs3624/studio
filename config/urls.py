@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -155,6 +155,7 @@ urlpatterns = [
     path('work/problems',metadata_views.system_list,{'key':'PROBLEM'}),path('work/problems/new',metadata_views.system_new,{'key':'PROBLEM'}),path('work/problems/<uuid:id>',metadata_views.system_record,{'key':'PROBLEM'}),
     path('work/changes',metadata_views.system_list,{'key':'CHANGE'}),path('work/changes/new',metadata_views.system_new,{'key':'CHANGE'}),path('work/changes/<uuid:id>',metadata_views.system_record,{'key':'CHANGE'}),
     path('work/releases',metadata_views.system_list,{'key':'RELEASE'}),path('work/releases/new',metadata_views.system_new,{'key':'RELEASE'}),path('work/releases/<uuid:id>',metadata_views.system_record,{'key':'RELEASE'}),
+    path('api/v1/itsm/<str:kind>/<uuid:id>/<str:action>',itsm_api.command),
     path('api/v1/problems',change_api.problems),path('api/v1/problems/<uuid:id>',change_api.problem),
     path('api/v1/problems/<uuid:id>/<str:action>',change_api.problem_command),
     path('api/v1/changes',change_api.changes),path('api/v1/changes/<uuid:id>',change_api.change),
