@@ -16,7 +16,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
-from .models import (Group, IncidentBroadcast, KnowledgeArticle, Membership, Notification, Person, KNOWLEDGE_KINDS)
+from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, Membership, Notification, Person, KNOWLEDGE_KINDS)
 
 KIND_LABELS = {'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
 STATUS_LABELS = {'DRAFT': '초안', 'PUBLISHED': '게시', 'RETIRED': '폐기'}
@@ -209,6 +209,22 @@ def broadcast(p, data, request_id, target):
     if len(people) != len(set(person_ids)): s.fail('INVALID_ASSIGNEE', '활성 사용자를 선택하십시오.')
     for m in Membership.objects.filter(group__in=groups, person__active=True, person__user__is_active=True).select_related('person'):
         people.setdefault(m.person_id, m.person)
+    # Department-linked members, with the same effective-membership rules as access_graph.effective_groups.
+    departments = set()
+    links = GroupDepartment.objects.filter(organization=p.organization, group__in=groups, department__active=True)
+    children = {}
+    for dep in Department.objects.filter(organization=p.organization, active=True).only('id', 'parent_id'):
+        children.setdefault(dep.parent_id, []).append(dep.id)
+    for link in links:
+        stack = [link.department_id]
+        while stack:
+            current = stack.pop()
+            if current in departments: continue
+            departments.add(current)
+            if link.include_children: stack.extend(children.get(current, []))
+    if departments:
+        for person in Person.objects.filter(organization=p.organization, department_id__in=departments, active=True, user__is_active=True):
+            people.setdefault(person.id, person)
     if not people: s.fail('NO_RECIPIENT', '전파 대상(작업그룹 또는 사용자)을 1개 이상 선택하십시오.')
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],
                                            person_ids=[str(x) for x in set(person_ids)], recipients=len(people), sent_by=p)

@@ -109,3 +109,29 @@ class KnowledgeTests(Fixtures, TestCase):
         self.client.force_login(self.peer.user)
         self.assertIn('장애 전파', json.dumps(self.client.get('/api/v1/notifications').json(), ensure_ascii=False))
         self.assertEqual(IncidentBroadcast.objects.count(), 1)
+
+    def test_broadcast_reaches_department_members_and_keeps_title_out_of_shared_rooms(self):
+        from django.contrib.auth import get_user_model
+        from .models import Department, GroupDepartment, Person
+        from .notification_delivery import EVENT_KINDS, message
+        self.assertIn('INCIDENT_BROADCAST', EVENT_KINDS)
+        parent = Department.objects.create(organization=self.org, code='OPS', name='운영본부')
+        child = Department.objects.create(organization=self.org, code='NET', name='네트워크팀', parent=parent)
+        def member(name, dep):
+            user = get_user_model().objects.create_user(username=name, password='test-only-password')
+            return Person.objects.create(user=user, organization=self.org, display_name=name, department=dep)
+        direct, nested = member('ops-lead', parent), member('net-eng', child)
+        link = GroupDepartment.objects.create(organization=self.org, group=self.other_group, department=parent, include_children=False)
+        t = self.incident('기밀 프로젝트 서버 장애')
+        body = {'message': '서버 다운', 'group_ids': [str(self.other_group.id)], 'person_ids': [], 'expected_version': t['version']}
+        out = self.call(self.agent, f'/api/v1/incidents/{t["id"]}/broadcasts', body, 201)
+        recipients = set(Notification.objects.filter(kind='INCIDENT_BROADCAST', ticket_id=t['id']).values_list('recipient_id', flat=True))
+        self.assertEqual(recipients, {self.other_agent.id, direct.id})
+        link.include_children = True; link.save()
+        t2 = self.call(self.agent, f'/api/v1/incidents/{t["id"]}', method='get')
+        out = self.call(self.agent, f'/api/v1/incidents/{t["id"]}/broadcasts', dict(body, expected_version=t2['version']), 201)
+        self.assertEqual(out['recipients'], 3)
+        self.assertTrue(Notification.objects.filter(kind='INCIDENT_BROADCAST', recipient=nested).exists())
+        content = message(Notification.objects.filter(kind='INCIDENT_BROADCAST').first())
+        self.assertNotIn('기밀 프로젝트', content['shared']); self.assertNotIn('기밀 프로젝트', content['number'])
+        self.assertIn('기밀 프로젝트', content['personal']); self.assertIn('장애 전파', content['shared'])
