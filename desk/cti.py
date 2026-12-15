@@ -16,7 +16,10 @@ MAX_PEOPLE = 5
 
 def normalize(raw):
     digits = re.sub(r'\D', '', raw or '')
-    if digits.startswith('82') and len(digits) >= 11: digits = '0' + digits[2:]  # +82 10-... -> 010-...
+    if digits.startswith('0082'): digits = digits[2:]
+    # +82 national numbers (8-10 digits: 2-123-4567 .. 10-1234-5678) -> domestic form with leading 0.
+    # Domestic numbers start with 0 or 1 (e.g. 1588-...), never 82, so this is unambiguous.
+    if digits.startswith('82') and 10 <= len(digits) <= 12: digits = '0' + digits[2:]
     return digits
 
 
