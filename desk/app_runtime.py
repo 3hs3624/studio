@@ -1495,7 +1495,7 @@ def _intake_panel(p, out):
     sections = list(out['sections']) + [
         dict(title='접수 채널 (메일·이벤트)', related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
              empty='등록된 접수 채널이 없습니다.', note='메일 게이트웨이·모니터링 도구가 채널 토큰(Bearer)으로 수신 주소에 JSON을 보내면 장애로 등록하거나 기존 장애에 추가합니다.',
-             rows=[[c.code, c.name, intake.KIND_LABELS[c.kind], f'POST /api/intake/{c.id}/{c.kind.lower()}', c.run_as.display_name,
+             rows=[[c.code, c.name, intake.KIND_LABELS[c.kind] + (f' · {c.adapter}' if c.adapter else ''), f'POST /api/intake/{c.id}/{c.kind.lower()}', c.run_as.display_name,
                     f'영향 {c.impact}·긴급 {c.urgency}' if c.kind == 'EMAIL' else f'최소 {intake.SEVERITY_LABELS[c.min_severity]}',
                     '발급됨' if c.issued else '미발급', '사용' if c.active else '중지'] for c in channels])),
         dict(title='최근 접수 이력', related=dict(kind='table', columns=['채널', '수신 ID', '보낸 사람·경보 키', '제목', '처리', '장애', '비고'], empty='접수 이력이 없습니다.',
@@ -1504,6 +1504,7 @@ def _intake_panel(p, out):
     people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
     levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
     severities = [dict(value=k, label=v) for k, v in intake.SEVERITY_LABELS.items()]
+    adapter_options = [dict(value=x.plugin_id, label=f"{x.name} ({intake.KIND_LABELS[x.intake_kind]})") for kind in ('EMAIL', 'EVENT') for x in intake.adapters(kind)]
     commands = list(out['commands']) + [dict(key='intake', label='채널 등록', title='접수 채널 등록', url='/api/v1/intake-channels', result=True,
         note='등록하면 토큰이 한 번만 표시됩니다. 안전한 곳에 보관하십시오.', inputs=[
         dict(key='kind', label='종류', type='select', no_blank=True, required=True, options=[dict(value='EMAIL', label='메일 접수'), dict(value='EVENT', label='이벤트 수신')]),
@@ -1512,11 +1513,14 @@ def _intake_panel(p, out):
         dict(key='impact', label='메일 장애 영향도', type='select', options=levels, number=True, no_blank=True, value='2'),
         dict(key='urgency', label='메일 장애 긴급도', type='select', options=levels, number=True, no_blank=True, value='2'),
         dict(key='min_severity', label='이벤트 최소 심각도', type='select', options=severities, no_blank=True, value='MINOR'),
+        dict(key='adapter', label='원본 형식 어댑터 (비우면 표준 JSON)', type='select', options=adapter_options),
         dict(key='accept_unknown', label='등록되지 않은 보낸 사람 메일도 접수', type='checkbox', value=True)])]
     for c in channels:
         commands.append(dict(key=f'intake_{str(c.id)[:8]}', label='저장', title=f'채널 · {c.code}', url=f'/api/v1/intake-channels/{c.id}', result=True,
                              constants=json.dumps({'expected_version': c.row_version}),
-                             inputs=[dict(key='active', label='사용', type='checkbox', value=c.active),
+                             inputs=[dict(key='adapter', label='원본 형식 어댑터', type='select', value=c.adapter,
+                                          options=[dict(value=x.plugin_id, label=x.name) for x in intake.adapters(c.kind)]),
+                                     dict(key='active', label='사용', type='checkbox', value=c.active),
                                      dict(key='rotate', label='토큰 재발급 (기존 토큰 즉시 무효)', type='checkbox', value=False)]))
     return dict(sections=sections, commands=commands)
 

@@ -2469,6 +2469,7 @@ class IntakeChannel(Base):
     urgency = models.PositiveSmallIntegerField(default=2)
     min_severity = models.CharField(max_length=10, default='MINOR')
     accept_unknown = models.BooleanField(default=True)
+    adapter = models.CharField(max_length=100, blank=True)  # intake_adapter plugin id (ADR-024); blank = normalized JSON
     rate_limit = models.PositiveIntegerField(default=120)
     calls = models.PositiveIntegerField(default=0)
     window_started = models.DateTimeField(null=True)

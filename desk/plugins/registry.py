@@ -25,6 +25,7 @@ class Plugin:
     input_fields: tuple = ()
     kind: str = 'transform'
     capabilities: tuple = ('plugin.preview',)
+    intake_kind: str = ''  # intake_adapter only: EMAIL or EVENT channel it serves (ADR-024)
 
     def manifest(self):
         value = dict(plugin_id=self.plugin_id, version=self.version, name=self.name,
@@ -34,6 +35,7 @@ class Plugin:
                      capability='plugin.preview', kind=self.kind, capabilities=list(self.capabilities),
                      settings_fields=[dict(field) for field in self.settings_fields],
                      input_fields=[dict(field) for field in self.input_fields])
+        if self.intake_kind: value['intake_kind'] = self.intake_kind  # absent for older kinds: their digests stay stable
         value['digest'] = sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         return value
 
@@ -48,7 +50,11 @@ def build_registry(plugins):
         if (plugin.api_version != PLATFORM_API or not re.fullmatch(r'[0-9a-f]{64}', plugin.code_digest)
                 or not callable(plugin.validate_configuration) or not callable(plugin.execute)):
             raise ValueError('Incompatible plugin contract')
-        if plugin.kind not in ('transform','numbering') or not set(plugin.capabilities) <= {'plugin.preview','plugin.issue'} or 'plugin.preview' not in plugin.capabilities:
+        if plugin.kind == 'intake_adapter' and plugin.intake_kind not in ('EMAIL','EVENT'):
+            raise ValueError('Invalid intake adapter')
+        if plugin.kind != 'intake_adapter' and plugin.intake_kind:
+            raise ValueError('Invalid intake adapter')
+        if plugin.kind not in ('transform','numbering','intake_adapter') or not set(plugin.capabilities) <= {'plugin.preview','plugin.issue'} or 'plugin.preview' not in plugin.capabilities:
             raise ValueError('Invalid plugin capability')
         keys = [field.get('key') for field in plugin.settings_fields]
         if len(set(keys)) != len(keys) or any(not isinstance(key,str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',key) for key in keys):
