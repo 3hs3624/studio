@@ -200,7 +200,7 @@ urlpatterns = [
     path('feedback',metadata_views.system_list,{'key':'FEEDBACK'}),path('feedback/new',metadata_views.system_new,{'key':'FEEDBACK'}),
     path('feedback/<uuid:id>',metadata_views.system_record,{'key':'FEEDBACK'}),
     path('api/v1/slm/contracts',slm_api.contracts),path('api/v1/slm/contracts/<uuid:id>',slm_api.contract),
-    path('api/v1/slm/contracts/<uuid:id>/scores',slm_api.scores),path('api/v1/slm/contracts/<uuid:id>/<str:action>',slm_api.contract_command),
+    path('api/v1/slm/contracts/<uuid:id>/scores',slm_api.scores),path('api/v1/slm/live',slm_api.live_board),path('api/v1/slm/contracts/<uuid:id>/live',slm_api.live),path('slm/live',sam_views.slm_live),path('api/v1/slm/contracts/<uuid:id>/<str:action>',slm_api.contract_command),
     path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),
     path('slm/contracts',metadata_views.system_list,{'key':'SLA_CONTRACT'}),path('slm/contracts/new',metadata_views.system_new,{'key':'SLA_CONTRACT'}),
     path('slm/contracts/<uuid:id>',metadata_views.system_record,{'key':'SLA_CONTRACT'}),

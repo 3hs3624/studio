@@ -1343,7 +1343,17 @@ def _sla_contract():
             rows = SlaContract.objects.filter(organization=obj.organization, code=obj.code).order_by('degree')
             return dict(kind='timeline', empty='', items=[dict(title=f'{c.degree}차 · {c.starts_on} ~ {c.ends_on} · {slm.STATUS_LABELS[c.status]}', at=c.created_at.isoformat(),
                                                                link=dict(url=f'/slm/contracts/{c.id}', label='보기 →') if c.id != obj.id else None) for c in rows])
-        return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees)}
+        def live(p, obj, params):
+            if obj.status != 'ACTIVE' or not obj._screen_data['kpis']: return None
+            from . import slm_live
+            snap = slm_live.snapshot(obj)
+            rows = [[l['service'], f"{l['kpi']} ({l['code']})", f"{l['period_start']} ~ {l['period_end']}", f"{l['value'] or '—'} {l['unit']}",
+                     f"{l['target']} / {l['minimum']}", l['score'] or '—', l['level_label'],
+                     f"{l['at_risk']} / {l['breached']}" if 'at_risk' in l else '—', l['source']] for l in snap['lines']]
+            return dict(kind='table', columns=['서비스', 'KPI', '기간', '현재 값', '목표 / 최소', '점수', '수준', '위험 / 위반', '출처'], rows=rows, empty='',
+                        note=f"현재 점수 {snap['score'] or '—'}{'점 · ' + snap['grade'] if snap['score'] else ''} · 이번 측정 기간을 지금까지 계산한 값입니다(저장하지 않음). "
+                             f"위험은 해결 기한이 {slm_live.WARN_HOURS}시간 안에 끝나는 미해결 장애, 위반은 기한이 지난 미해결 장애입니다. 전체 계약은 실시간 SLA 현황(/slm/live).")
+        return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'live': ('실시간 현황', live), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees)}
 
     def choices(p, obj):
         d = obj._screen_data
@@ -1408,7 +1418,7 @@ def _sla_contract():
         value_labels={'status': lambda v, d: slm.STATUS_LABELS.get(v, v), 'degree': lambda v, d: f'{v}차'},
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='계약 정보', attributes=['code', 'degree', 'customer', 'provider', 'starts_on', 'ends_on', 'description']),
-                  dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='종합점수', related='scores'),
+                  dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='실시간 현황', related='live'), dict(title='종합점수', related='scores'),
                   dict(title='월별 실적', related='results'), dict(title='차수 이력', related='degrees')],
         tabs=tabs, choices=choices,
         actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리',

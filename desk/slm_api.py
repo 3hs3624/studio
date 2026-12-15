@@ -60,6 +60,21 @@ def result_data(r):
 
 
 @endpoint(['GET'])
+def live_board(request):
+    """Realtime SLM (ADR-032): current-period KPI status of every active contract."""
+    from . import slm_live
+    query(request, [])
+    return slm_live.board(request.actor)
+
+
+@endpoint(['GET'])
+def live(request, id):
+    from . import slm_live
+    query(request, [])
+    return slm_live.contract_live(request.actor, id)
+
+
+@endpoint(['GET'])
 def scores(request, id):
     slm.require(request.actor)
     c = slm.get(request.actor, id)

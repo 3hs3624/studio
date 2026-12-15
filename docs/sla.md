@@ -76,7 +76,7 @@ DEBUG=1 python manage.py evaluate_sla
 
 ## 서비스수준관리(SLM)와의 관계
 
-이 문서의 SLA 시계(응답·해결 기한)는 건 단위 통제입니다. 계약 단위의 서비스 수준(SLA 계약 차수, 서비스그룹·서비스·KPI, 월 실적, 종합점수)은 [ADR-021](adr/021-service-level-management.md)에서 다루며, 자동 KPI 중 장애 응답·해결 SLA 준수율은 이 시계의 기한 준수 여부를 집계합니다.
+이 문서의 SLA 시계(응답·해결 기한)는 건 단위 통제입니다. 계약 단위의 서비스 수준(SLA 계약 차수, 서비스그룹·서비스·KPI, 월 실적, 종합점수)은 [ADR-021](adr/021-service-level-management.md)에서 다루며, 자동 KPI 중 장애 응답·해결 SLA 준수율은 이 시계의 기한 준수 여부를 집계합니다. 측정 기간 중 현재 수준과 위험(해결 기한 4시간 이내)·위반(기한 경과) 미해결 장애 수는 실시간 SLA 현황(`/slm/live`, [ADR-032](adr/032-realtime-slm.md))에서 봅니다.
 
 ## 서비스 요청 확장과의 관계
 

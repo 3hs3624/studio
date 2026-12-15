@@ -77,6 +77,15 @@ def report_csv(request, id, run):
 
 
 @login_required
+def slm_live(request):
+    """Realtime SLM board (ADR-032); the page refreshes its numbers from /api/v1/slm/live every minute."""
+    def build(c, p):
+        from . import slm_live as live
+        c.update(board=live.board(p))
+    return _render(request, 'slm-live.html', build)
+
+
+@login_required
 def hr(request):
     def build(c, p):
         hr_sync.authorize(p, 'hr_sync', None)
