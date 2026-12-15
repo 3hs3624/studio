@@ -218,6 +218,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('gw_'):
         from .groupware import authorize as gw_authorize
         gw_authorize(p,operation,target);return
+    if operation.startswith('pl_'):
+        from .pipelines import authorize as pl_authorize
+        pl_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -401,6 +404,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('gw_'):
                 from .groupware import replay as gw_replay
                 result=gw_replay(p,operation,data,result,target)
+            if operation.startswith('pl_'):
+                from .pipelines import replay as pl_replay
+                result=pl_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -446,6 +452,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('gw_'):
         from .groupware import mutate as gw_mutate
         return gw_mutate(p,op,data,request_id,target)
+    if op.startswith('pl_'):
+        from .pipelines import mutate as pl_mutate
+        return pl_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)

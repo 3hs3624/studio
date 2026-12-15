@@ -2556,3 +2556,43 @@ class GroupwareApproval(Base):
                        models.UniqueConstraint(fields=['ticket', 'approver'], condition=Q(kind='REQUEST'), name='groupware_request_once'),
                        models.UniqueConstraint(fields=['change', 'round', 'approver'], condition=Q(kind='CHANGE'), name='groupware_change_once')]
         indexes = [models.Index(fields=['organization', 'status', 'next_attempt_at'])]
+
+
+PIPELINE_KINDS = ['JENKINS', 'GITHUB']
+PIPELINE_RUN_STATUSES = ['QUEUED', 'TRIGGERED', 'RUNNING', 'SUCCESS', 'FAILURE', 'CANCELLED', 'ERROR', 'UNKNOWN']
+
+
+class PipelineConnector(Base):
+    """A deployment pipeline (Jenkins job or GitHub Actions workflow) a change work order can start (ADR-027).
+    Credentials and the webhook secret are sealed and never returned."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10)
+    url = models.CharField(max_length=500)
+    ref = models.CharField(max_length=100, blank=True)
+    encrypted_credentials = models.TextField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=PIPELINE_KINDS), name='pipeline_kind'),
+                       models.UniqueConstraint(fields=['organization', 'code'], name='pipeline_code_once')]
+
+
+class PipelineRun(Base):
+    """One pipeline execution requested from a change work order, followed by the pipeline's status callbacks."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    connector = models.ForeignKey(PipelineConnector, on_delete=models.PROTECT, related_name='runs')
+    work_order = models.ForeignKey('ChangeWorkOrder', on_delete=models.PROTECT, related_name='pipeline_runs')
+    requested_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    status = models.CharField(max_length=10, default='QUEUED')
+    external_url = models.CharField(max_length=500, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=100, blank=True)
+    next_attempt_at = models.DateTimeField(null=True)
+    finished_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=PIPELINE_RUN_STATUSES), name='pipeline_run_status')]
+        indexes = [models.Index(fields=['organization', 'status', 'next_attempt_at']), models.Index(fields=['work_order', '-created_at'])]

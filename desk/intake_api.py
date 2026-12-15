@@ -81,3 +81,31 @@ def groupware_decision(request, connector_id):
         return error(request, exc.code, exc.message, exc.status)
     except (ValueError, TypeError, KeyError):
         return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)
+
+
+@endpoint(['GET', 'POST'])
+def pipelines(request, id=None):
+    """Deployment pipelines (ADR-027): registration and recent runs. Credentials are never returned."""
+    from . import pipelines as pl
+    from .models import PipelineConnector, PipelineRun
+    if request.method == 'POST': return command(request, 'pl_save', id)
+    pl._require(request.actor)
+    query(request, [])
+    org = request.actor.organization
+    runs = PipelineRun.objects.filter(organization=org).select_related('connector', 'work_order', 'requested_by').order_by('-created_at')[:100]
+    return {'items': [pl.connector_data(c) for c in PipelineConnector.objects.filter(organization=org).order_by('code')],
+            'runs': [pl.run_data(r) for r in runs]}
+
+
+@csrf_exempt
+def pipeline_event(request, connector_id):
+    """Machine endpoint: Jenkins / GitHub status callbacks, signature-verified. Never cookie-authenticated."""
+    from . import pipelines as pl
+    try:
+        if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
+        result, status = pl.receive(connector_id, request.headers, request.body, getattr(request, 'request_id', ''))
+        return JsonResponse(result, status=status)
+    except s.BusinessError as exc:
+        return error(request, exc.code, exc.message, exc.status)
+    except (ValueError, TypeError, KeyError):
+        return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)

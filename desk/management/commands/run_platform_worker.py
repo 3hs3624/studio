@@ -34,6 +34,8 @@ class Command(BaseCommand):
                 progress=bool(slm_monthly()) or progress
             from desk.groupware import run_due as groupware_due  # approval documents to the groupware (ADR-026)
             progress=bool(groupware_due()) or progress
+            from desk.pipelines import run_due as pipeline_due  # Jenkins / GitHub Actions runs (ADR-027)
+            progress=bool(pipeline_due()) or progress
             from desk.reports import run_due as run_reports
             progress=bool(run_reports()) or progress
             due=list(ProcessTask.objects.filter(kind='WAIT',status='OPEN',due_at__lte=timezone.now(),run__status__in=['ACTIVE','BLOCKED']).values_list('run_id',flat=True).distinct()[:50])
