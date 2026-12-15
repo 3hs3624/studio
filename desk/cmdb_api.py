@@ -1,5 +1,7 @@
 """REST endpoints for the CMDB: CIs, relations, discovery sources, reconciliation, impact and baselines (ADR-008)."""
-from .api import endpoint, command, query
+from django.views.decorators.csrf import csrf_exempt
+
+from .api import endpoint, command, query, body, error
 from . import services as s, cmdb
 from .models import CIBaseline, DiscoverySource, ReconciliationConflict, ReconciliationRun
 
@@ -110,3 +112,43 @@ def type_attributes(request):
 @endpoint(['POST'])
 def type_attribute(request, id):
     return command(request, 'cmdb_type_attr_update', id)
+
+
+def _collector_token(request, op, target=None):
+    from django.http import JsonResponse
+    from . import discovery
+    data = body(request)
+    result, status = s.execute(request.actor, op, data, request.headers.get('Idempotency-Key'), request.request_id, target)
+    # The token is issued after the idempotent response is stored, so a replay never returns it.
+    token = discovery.issue_token(request.actor, result['id'])
+    return JsonResponse({**result, 'token': token, 'issued': True} if token else result, status=status)
+
+
+@endpoint(['GET', 'POST'])
+def collectors(request, id=None):
+    """CI auto-discovery collectors (ADR-028). Tokens are shown once, when issued."""
+    from . import discovery
+    from .models import DiscoveryCollector
+    if request.method == 'POST': return _collector_token(request, 'dc_update' if id else 'dc_create', id)
+    discovery._require(request.actor)
+    query(request, [])
+    if id: return discovery.collector_data(discovery.get_collector(request.actor, id))
+    rows = DiscoveryCollector.objects.filter(organization=request.actor.organization).select_related('run_as', 'source', 'last_run').order_by('code')
+    return {'items': [discovery.collector_data(c) for c in rows], 'adapters': [{'id': x.plugin_id, 'name': x.name} for x in discovery.adapters()]}
+
+
+@csrf_exempt
+def discovery_receive(request, collector_id):
+    """Machine endpoint: a discovery tool pushes CI records with the collector's bearer token. Never cookie-authenticated."""
+    from django.http import JsonResponse
+    from . import discovery
+    try:
+        if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
+        value = request.headers.get('Authorization', '')
+        token = value[7:] if value.startswith('Bearer ') else ''
+        result, status = discovery.receive(collector_id, token, request.body, getattr(request, 'request_id', ''))
+        return JsonResponse(result, status=status)
+    except s.BusinessError as exc:
+        return error(request, exc.code, exc.message, exc.status)
+    except (ValueError, TypeError, KeyError):
+        return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)

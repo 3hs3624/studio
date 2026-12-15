@@ -2596,3 +2596,27 @@ class PipelineRun(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=PIPELINE_RUN_STATUSES), name='pipeline_run_status')]
         indexes = [models.Index(fields=['organization', 'status', 'next_attempt_at']), models.Index(fields=['work_order', '-created_at'])]
+
+
+class DiscoveryCollector(Base):
+    """A push entry point for a discovery tool (ADR-028): authenticated by its own bearer token (SHA-256 only),
+    optionally converting the tool's raw output with a discovery adapter plugin, then reconciled into the CMDB
+    as its discovery source with the run-as account's rights."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    source = models.ForeignKey(DiscoverySource, on_delete=models.PROTECT, related_name='collectors')
+    adapter = models.CharField(max_length=100, blank=True)  # discovery_adapter plugin id; blank = {"records": [...]}
+    run_as = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    rate_limit = models.PositiveIntegerField(default=10)
+    calls = models.PositiveIntegerField(default=0)
+    window_started = models.DateTimeField(null=True)
+    token_hash = models.CharField(max_length=64, blank=True)
+    issued = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    last_run = models.ForeignKey('ReconciliationRun', null=True, on_delete=models.PROTECT, related_name='+')
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='discovery_collector_code'),
+                       models.CheckConstraint(condition=Q(rate_limit__range=(1, 600)), name='discovery_collector_rate')]
