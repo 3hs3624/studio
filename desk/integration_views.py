@@ -7,7 +7,7 @@ from .views import context
 from . import services as s
 from .api import endpoint,error,body
 from .permissions import require,people_with
-from .models import IntegrationDefinition,IntegrationCredential,IntegrationJob,IntegrationNetworkPolicy,IntegrationClient
+from .models import IntegrationDefinition,IntegrationCredential,IntegrationJob,IntegrationNetworkPolicy,IntegrationClient,GroupwareConnector
 from .integrations import service, specs
 from .integrations.transport import unseal
 
@@ -16,7 +16,8 @@ def manage(request,id=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'integration.manage')
         selected=service.definition(actor,id) if id else None
-        c.update(integrations=IntegrationDefinition.objects.filter(organization=actor.organization).order_by('code'),integration=selected,integration_protocols=service.PROTOCOLS.items(),integration_auth=service.AUTH.items(),integration_credentials=IntegrationCredential.objects.filter(organization=actor.organization),integration_executors=people_with(actor.organization,'integration.invoke'),integration_network=IntegrationNetworkPolicy.objects.filter(organization=actor.organization).first(),integration_versions=selected.versions.order_by('-version') if selected else [],integration_jobs=IntegrationJob.objects.filter(organization=actor.organization,version__definition=selected).order_by('-created_at')[:50] if selected else [],integration_clients=IntegrationClient.objects.filter(organization=actor.organization,version__definition=selected) if selected else [])
+        c.update(integrations=IntegrationDefinition.objects.filter(organization=actor.organization).order_by('code'),integration=selected,integration_protocols=service.PROTOCOLS.items(),integration_auth=service.AUTH.items(),integration_credentials=IntegrationCredential.objects.filter(organization=actor.organization),integration_executors=people_with(actor.organization,'integration.invoke'),integration_network=IntegrationNetworkPolicy.objects.filter(organization=actor.organization).first(),integration_versions=selected.versions.order_by('-version') if selected else [],integration_jobs=IntegrationJob.objects.filter(organization=actor.organization,version__definition=selected).order_by('-created_at')[:50] if selected else [],integration_clients=IntegrationClient.objects.filter(organization=actor.organization,version__definition=selected) if selected else [],
+                 groupware=GroupwareConnector.objects.filter(organization=actor.organization).first())
         return render(request,'desk/integrations.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
 

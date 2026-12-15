@@ -2,7 +2,7 @@ from .access_cache import cached
 """One route catalogue drives menu visibility and direct page/API checks."""
 # key: label, UI prefixes, API prefixes, read capability. Empty capability is self-service.
 MENUS={
- 'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations',),'integration.manage'),
+ 'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations','/api/v1/groupware'),'integration.manage'),
  'notification-channels':('콘솔 · 알림 채널',('/console/notification-channels',),('/api/v1/notification-channels',),'integration.manage'),
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
  'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),

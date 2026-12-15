@@ -2519,3 +2519,40 @@ class CiTypeAttribute(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'ci_type', 'key'], name='ci_type_attribute_key'),
                        models.CheckConstraint(condition=Q(data_type__in=['TEXT', 'NUMBER', 'DATE', 'BOOLEAN']), name='ci_type_attribute_type')]
+
+
+# --- Groupware approval bridge (ADR-026) ---
+GROUPWARE_STATUSES = ['QUEUED', 'SENT', 'DECIDED', 'CLOSED', 'FAILED']
+
+
+class GroupwareConnector(Base):
+    """One per organization: where approval requests are posted and the shared secret both directions sign with."""
+    organization = models.OneToOneField(Organization, on_delete=models.PROTECT, related_name='groupware')
+    url = models.CharField(max_length=500)
+    encrypted_secret = models.TextField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+
+
+class GroupwareApproval(Base):
+    """One studio approval (service request approver, or change approver of a round) mirrored to the groupware."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=10)
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT, related_name='+')
+    change = models.ForeignKey('ChangeRequest', null=True, on_delete=models.PROTECT, related_name='+')
+    approver = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    round = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=10, default='QUEUED')
+    external_id = models.CharField(max_length=200, blank=True)
+    decision = models.CharField(max_length=10, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=100, blank=True)
+    next_attempt_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind='REQUEST', ticket__isnull=False, change__isnull=True) | Q(kind='CHANGE', change__isnull=False, ticket__isnull=True), name='groupware_approval_target'),
+                       models.CheckConstraint(condition=Q(status__in=GROUPWARE_STATUSES), name='groupware_approval_status'),
+                       models.UniqueConstraint(fields=['ticket', 'approver'], condition=Q(kind='REQUEST'), name='groupware_request_once'),
+                       models.UniqueConstraint(fields=['change', 'round', 'approver'], condition=Q(kind='CHANGE'), name='groupware_change_once')]
+        indexes = [models.Index(fields=['organization', 'status', 'next_attempt_at'])]

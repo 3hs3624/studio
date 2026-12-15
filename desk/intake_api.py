@@ -54,3 +54,30 @@ def receive(request, channel_id, kind):
         return error(request, exc.code, exc.message, exc.status)
     except (ValueError, TypeError, KeyError):
         return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)
+
+
+@endpoint(['GET', 'POST'])
+def groupware(request):
+    """Groupware approval connector (ADR-026): settings and recent mirrored approvals."""
+    from . import groupware as gw
+    from .models import GroupwareApproval, GroupwareConnector
+    if request.method == 'POST': return command(request, 'gw_save')
+    gw._require(request.actor)
+    query(request, [])
+    c = GroupwareConnector.objects.filter(organization=request.actor.organization).first()
+    rows = GroupwareApproval.objects.filter(organization=request.actor.organization).select_related('approver', 'ticket', 'change').order_by('-updated_at')[:100]
+    return {'connector': gw.connector_data(c) if c else None, 'approvals': [gw.approval_data(a) for a in rows]}
+
+
+@csrf_exempt
+def groupware_decision(request, connector_id):
+    """Machine endpoint: the groupware posts a signed approval decision. Never cookie-authenticated."""
+    from . import groupware as gw
+    try:
+        if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
+        result, status = gw.receive(connector_id, request.headers, request.body, getattr(request, 'request_id', ''))
+        return JsonResponse(result, status=status)
+    except s.BusinessError as exc:
+        return error(request, exc.code, exc.message, exc.status)
+    except (ValueError, TypeError, KeyError):
+        return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)
