@@ -87,3 +87,14 @@ class ReportDesignerTests(Fixtures, TestCase):
         self.call(self.manager, f'/api/v1/reports/{d["id"]}/run', {}, 403)
         self.assertEqual(reports.execute(ReportDefinition.objects.get(id=d['id']), 'SCHEDULE').status, 'FAILED')
         self.assertFalse(rd.can_read(self.manager, ReportDefinition.objects.get(id=d['id']).params))
+
+    def test_date_attributes_group_without_timezone(self):
+        for code, starts in (('SLA-A', '2026-01-15'), ('SLA-B', '2026-01-20'), ('SLA-C', '2026-03-01')):
+            self.call(self.manager, '/api/v1/slm/contracts', {'code': code, 'name': code, 'starts_on': starts, 'ends_on': '2026-12-31'}, 201)
+        d = self.design(code='SLA_MONTH', object='SLA_CONTRACT', group_by=['starts_on@MONTH'], sort='GROUP', days=0)
+        run = self.call(self.manager, f'/api/v1/reports/{d["id"]}/run', {}, 201)
+        self.assertEqual((run['status'], run['rows']), ('OK', [['2026-01-01', 2], ['2026-03-01', 1]]), run)
+        d = self.design(code='SLA_DAY', object='SLA_CONTRACT', group_by=['starts_on@DAY', 'ends_on@WEEK'], sort='GROUP', days=0)
+        run = self.call(self.manager, f'/api/v1/reports/{d["id"]}/run', {}, 201)
+        self.assertEqual(run['status'], 'OK', run)
+        self.assertEqual([r[0] for r in run['rows']], ['2026-01-15', '2026-01-20', '2026-03-01'])

@@ -176,7 +176,10 @@ def build(owner, params):
         name = f'g{i}'
         path = columns[field]
         if bucket:
-            annotations[name] = BUCKETS[bucket][1](path, tzinfo=timezone.get_current_timezone())
+            if labels[field]['type'] == 'datetime':  # local calendar buckets; tzinfo is only valid on datetime columns
+                annotations[name] = BUCKETS[bucket][1](path, tzinfo=timezone.get_current_timezone())
+            else:
+                annotations[name] = F(path) if bucket == 'DAY' else BUCKETS[bucket][1](path)
             heads.append(f"{labels[field]['label']}({BUCKETS[bucket][0]})")
         else:
             annotations[name] = F(path)
