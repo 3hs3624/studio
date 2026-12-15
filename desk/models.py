@@ -2620,3 +2620,65 @@ class DiscoveryCollector(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='discovery_collector_code'),
                        models.CheckConstraint(condition=Q(rate_limit__range=(1, 600)), name='discovery_collector_rate')]
+
+
+DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI']
+
+
+class DocumentFolder(Base):
+    """Web document box folder (ADR-029). group = only its members (and service managers) see it; portal = employees may read."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=100)
+    group = models.ForeignKey(Group, null=True, on_delete=models.PROTECT, related_name='+')
+    portal = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'name'], name='document_folder_name')]
+
+
+class Document(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    number = models.CharField(max_length=40, unique=True)
+    folder = models.ForeignKey(DocumentFolder, on_delete=models.PROTECT, related_name='documents')
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=10, default='ACTIVE')
+    current = models.ForeignKey('DocumentVersion', null=True, on_delete=models.PROTECT, related_name='+')
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['ACTIVE', 'ARCHIVED']), name='document_status')]
+        indexes = [models.Index(fields=['organization', 'folder', 'status', '-updated_at'])]
+
+
+class DocumentVersion(Base):
+    """One uploaded file of a document. Content is kept in the database (size-capped) with its SHA-256."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name='versions')
+    number = models.PositiveIntegerField()
+    filename = models.CharField(max_length=200)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    content = models.BinaryField()
+    note = models.CharField(max_length=500, blank=True)
+    uploaded_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    upload_key = models.CharField(max_length=100)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['document', 'number'], name='document_version_number'),
+                       models.UniqueConstraint(fields=['organization', 'upload_key'], name='document_version_upload_key')]
+
+
+class DocumentLink(Base):
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name='links')
+    kind = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=DOCUMENT_LINK_KINDS), name='document_link_kind'),
+                       models.UniqueConstraint(fields=['document', 'kind', 'object_id'], name='document_link_once')]
+        indexes = [models.Index(fields=['organization', 'kind', 'object_id'])]
