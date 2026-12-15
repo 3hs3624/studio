@@ -47,7 +47,7 @@ class DocumentTests(Fixtures, TestCase):
         doc = self.call(self.agent, '/api/v1/documents', {'folder_id': shared['id'], 'title': 'DB 백업 절차', 'description': '야간 백업'}, 201)
         v1 = self.upload(self.agent, doc, '절차.pdf', PDF)
         self.assertEqual((v1['number'], v1['content_type'], v1['sha256']), (1, 'application/pdf', hashlib.sha256(PDF).hexdigest()))
-        key = uuid.uuid4().hex
+        key = 'k' * 100  # longest accepted key still fits the stored per-person scope
         v2 = self.upload(self.agent, doc, 'page.html', b'<script>alert(1)</script>', key=key)
         self.assertEqual(v2['content_type'], 'application/octet-stream')  # client type and HTML never trusted
         self.assertEqual(self.upload(self.agent, doc, 'page.html', b'other', key=key, expected=200)['id'], v2['id'])  # idempotent
@@ -88,6 +88,8 @@ class DocumentTests(Fixtures, TestCase):
         linked = self.call(self.manager, f'/api/v1/documents/{doc["id"]}/links', {'kind': 'INCIDENT', 'object_id': incident['id']})
         self.assertEqual([l['kind'] for l in linked['links']], ['INCIDENT'])
         self.call(self.agent, f'/api/v1/documents/{doc["id"]}/links', {'kind': 'CI', 'object_id': str(self.ci.id)})
+        self.assertIn(f'/cis/{self.ci.id}', [l['url'] for l in self.call(self.agent, f'/api/v1/documents/{doc["id"]}', method='get')['links']])
+        self.assertContains(self.call(self.agent, f'/cis/{self.ci.id}', method='get'), '장애 보고서')
         page = self.call(self.manager, f'/work/incidents/{incident["id"]}', method='get')
         self.assertContains(page, '관련 문서'); self.assertContains(page, '장애 보고서')
         # a reader who cannot see the incident does not see the link either

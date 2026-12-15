@@ -109,7 +109,7 @@ def _target(p, kind, ident):
 
 def _url(kind, obj):
     return {'INCIDENT': f'/work/incidents/{obj.id}', 'SERVICE_REQUEST': f'/portal/requests/{obj.id}', 'PROBLEM': f'/work/problems/{obj.id}',
-            'CHANGE': f'/work/changes/{obj.id}', 'CI': f'/work/cmdb/cis/{obj.id}'}[kind]
+            'CHANGE': f'/work/changes/{obj.id}', 'CI': f'/cis/{obj.id}'}[kind]  # generated CI screen shows related documents
 
 
 def _label(kind, obj):
@@ -257,7 +257,7 @@ def clean_name(name):
 def upload(p, ident, upload_file, note, key, request_id):
     """Store a new version of a document. The same Idempotency-Key returns the version it created."""
     if not isinstance(key, str) or not 8 <= len(key) <= 100: s.fail('IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key 헤더가 필요합니다.', 400)
-    scoped = f'{p.id}:{key}'
+    scoped = hashlib.sha256(f'{p.id}:{key}'.encode()).hexdigest()  # per-person key, fixed length
     with transaction.atomic():
         d = get_document(p, ident, write=True, lock=True)
         done = DocumentVersion.objects.filter(organization=p.organization, upload_key=scoped).defer('content').select_related('uploaded_by').first()
