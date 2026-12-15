@@ -88,4 +88,4 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 |---|---|---|
 | PR-1 | 그룹 할당·담당자 이관·대결·프로세스 이관 ([ADR-018](adr/018-itsm-work-handling.md)) | 구현 |
 | PR-2 | 변경 유형별 프로세스(일반·긴급·단순)·작업지시·CI 변경 예약 반영·CI 프로세스 이력 ([ADR-019](adr/019-change-types-work-orders-ci-updates.md)) | 구현 |
-| PR-3 | 지식관리(장애·문제 지식 조회·등록 여부)·장애 전파 | 예정 |
+| PR-3 | 지식관리(FAQ·KEDB·가이드, 관련 지식, 지식 등록 선택)·장애 전파 ([ADR-020](adr/020-knowledge-and-incident-broadcast.md)) | 구현 |

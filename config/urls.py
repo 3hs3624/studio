@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -176,7 +176,11 @@ urlpatterns = [
     path('api/v1/incidents/<uuid:id>',api.incident),path('api/v1/incidents/<uuid:id>/assign',api.assign),
     path('api/v1/incidents/<uuid:id>/transitions',api.transitions),
     path('api/v1/incidents/<uuid:id>/comments',api.comments),path('api/v1/incidents/<uuid:id>/activity',api.activity),
-    path('api/v1/incidents/<uuid:id>/resources',api.resources),
+    path('api/v1/incidents/<uuid:id>/resources',api.resources),path('api/v1/incidents/<uuid:id>/broadcasts',knowledge_api.broadcasts),
+    path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
+    path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),
+    path('knowledge',metadata_views.system_list,{'key':'KNOWLEDGE'}),path('knowledge/new',metadata_views.system_new,{'key':'KNOWLEDGE'}),
+    path('knowledge/<uuid:id>',metadata_views.system_record,{'key':'KNOWLEDGE'}),
     path('api/v1/incidents/<uuid:id>/resources/<uuid:link_id>',api.resource_delete),
     path('api/v1/assets',api.assets),path('api/v1/assets/<uuid:id>',api.assets),
     path('api/v1/assets/<uuid:id>/actions',api.asset_actions),path('api/v1/assets/<uuid:id>/history',api.asset_history),

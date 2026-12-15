@@ -19,7 +19,7 @@ from django.db import transaction
 from . import services as s
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -66,6 +66,11 @@ def _cw():
     from . import change_work
     return change_work
 def _work_get(p, ident): return _cw().get_work(p, ident)
+def _kb():
+    from . import knowledge
+    return knowledge
+def _kb_get(p, ident): return _kb().get(p, ident)
+def _kb_write(p, obj): return _kb().writer(p)
 def _work_write(p, obj): return _cw().can_do(p, obj) or _cc().can_work(p, obj.change)
 
 def _buyer(p, obj):
@@ -249,6 +254,18 @@ OBJECTS = {
               ('actual_start', '실제 시작', 'datetime', lambda o: _iso(o.actual_start)), ('actual_end', '실제 종료', 'datetime', lambda o: _iso(o.actual_end)),
               ('created_by', '지시자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
         people={'assignee': 'assignee_id', 'creator': 'created_by_id'}),
+    'KNOWLEDGE': dict(label='지식', model=KnowledgeArticle, filter={}, get=_kb_get, write=_kb_write,
+        columns=dict(number='number', title='title', kind='kind', status='status', category='category', audience='audience',
+                     created_by='created_by_id', created_at='created_at', updated_at='updated_at'),
+        query=lambda p: _kb().query(p), natural='number', search=['number', 'title', 'keywords'],
+        url=lambda o: f'/knowledge/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
+              ('kind', '유형', 'text', lambda o: o.kind), ('status', '상태', 'text', lambda o: o.status),
+              ('category', '분류', 'text', lambda o: o.category), ('keywords', '검색어', 'text', lambda o: o.keywords),
+              ('audience', '공개 범위', 'text', lambda o: o.audience), ('source_number', '출처', 'text', lambda o: o.source_number),
+              ('created_by', '작성자', 'person', lambda o: _id(o.created_by_id)), ('published_at', '게시 시각', 'datetime', lambda o: _iso(o.published_at)),
+              ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'creator': 'created_by_id'}),
 }
 
 

@@ -58,6 +58,10 @@ TRANSITIONS = {
         'START': (['OPEN'], 'IN_PROGRESS', '작업 시작'), 'DONE': (['IN_PROGRESS'], 'DONE', '작업 완료'),
         'CANCEL': (['OPEN', 'IN_PROGRESS'], 'CANCELLED', '작업지시 취소'),
     },
+    'KNOWLEDGE': {
+        'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정(초안으로)'),
+        'RETIRE': (['PUBLISHED'], 'RETIRED', '폐기'),
+    },
 }
 
 # business command -> (object key, payload key that carries the action, fixed action for single-purpose commands)
@@ -71,6 +75,7 @@ COMMANDS = {
     'chg_action': ('CHANGE', 'action', None), 'chg_decide': ('CHANGE', 'decision', None),
     'rel_action': ('RELEASE', 'action', None),
     'wo_action': ('WORK_ORDER', 'action', None),
+    'kb_action': ('KNOWLEDGE', 'action', None),
 }
 
 
