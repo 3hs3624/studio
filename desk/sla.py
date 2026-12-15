@@ -234,13 +234,13 @@ def visible_notifications(p):
     # REPORT_READY notices: the link re-checks report access; the body only names the report and row count.
     # INCIDENT_BROADCAST notices are announcements staff addressed to the recipient on purpose (ADR-020).
     if s.manager(p): return qs.exclude(kind='CONTRACT_EXPIRY') if not s.has_permission(p,'procurement.manage') else qs
-    return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY','INCIDENT_BROADCAST'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
+    return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
 
 def notification_data(n):
     labels={'APPROVAL_REQUESTED':'승인 요청','APPROVAL_DECIDED':'승인 결과','REQUEST_READY':'처리 대기',
             'REQUEST_FULFILLED':'서비스 처리 완료','REQUEST_CANCELLED':'요청 취소'}
-    if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY','INCIDENT_BROADCAST'):
-        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파'}.get(n.kind,n.subject),
+    if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED'):
+        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파','WORK_ASSIGNED':'업무 배정'}.get(n.kind,n.subject),
                 'ticket_url':n.link,'goal':'TEMPLATE','level':'INFO','body':n.body,'created_at':n.created_at.isoformat(),'read_at':n.read_at.isoformat() if n.read_at else None}
     sla=n.kind=='SLA'
     label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+('기한 초과' if n.alert.level=='BREACH' else '기한 임박')) if sla else labels[n.kind]

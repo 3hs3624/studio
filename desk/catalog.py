@@ -412,6 +412,9 @@ def submit(p,data,request_id):
     if v.approval_required:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=v.approver)
     s.history(p,t,'')
+    if not v.workflow_version_id:  # workflow-bound requests are routed by their workflow
+        from .service_desk import auto_assign
+        auto_assign(p,'SERVICE_REQUEST',t,request_id)
     event=s.record(p,t,'SERVICE_REQUEST_CREATED',request_id,after={'status':t.status,'catalog_version_id':str(v.id),
             'resubmission_of':str(previous.id) if previous else None})
     if v.workflow_version_id:

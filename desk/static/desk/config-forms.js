@@ -27,8 +27,9 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
         const name=el.dataset.field;
         if(el.type==='checkbox')payload[name]=el.checked;
         else if(el.multiple)payload[name]=Array.from(el.selectedOptions).map(o=>o.value);
+        else if('nullEmpty' in el.dataset&&!el.value)payload[name]=null;
         else if('number' in el.dataset)payload[name]=parseInt(el.value||'0',10);
-        else if('nullEmpty' in el.dataset)payload[name]=el.value||null;
+        else if('nullEmpty' in el.dataset)payload[name]=el.value;
         else payload[name]=el.value;
         if(el.tagName==='SELECT'&&!el.multiple&&el.selectedOptions[0]?.dataset.extra)Object.assign(payload,JSON.parse(el.selectedOptions[0].dataset.extra));
       });

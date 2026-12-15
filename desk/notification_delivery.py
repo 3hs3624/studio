@@ -24,7 +24,7 @@ from .integrations.transport import request as http_request, seal, unseal, addre
 from . import services as s
 
 MAX_ATTEMPTS = 5  # default of system property notification.max_attempts
-EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY', 'INCIDENT_BROADCAST']
+EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY', 'INCIDENT_BROADCAST', 'WORK_ASSIGNED']
 KAKAOWORK_URL = 'https://api.kakaowork.com/v1/messages.send_by_email'
 
 
@@ -47,13 +47,13 @@ def message(notification):
         return {'kind': 'TEMPLATE', 'label': name, 'number': notification.object_key, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
                 'shared': f'{name}\n{link}'}
-    if notification.kind == 'INCIDENT_BROADCAST':
+    if notification.kind in ('INCIDENT_BROADCAST', 'WORK_ASSIGNED'):
         # Shared rooms get only the incident number, the label and the link; the title stays in personal content.
         link = base_url() + notification.link if base_url() else notification.link
         number = notification.ticket.number
-        return {'kind': notification.kind, 'label': '장애 전파', 'number': number, 'url': link,
+        return {'kind': notification.kind, 'label': '장애 전파' if notification.kind == 'INCIDENT_BROADCAST' else '업무 배정', 'number': number, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
-                'shared': f'[장애 전파] {number}\n{link}'}
+                'shared': f"[{'장애 전파' if notification.kind == 'INCIDENT_BROADCAST' else '업무 배정'}] {number}\n{link}"}
     if notification.kind in ('CONTRACT_EXPIRY', 'REPORT_READY'):
         # Recipients hold the capability; shared rooms get only the subject (contract code / report name) and link.
         link = base_url() + notification.link if base_url() else notification.link
@@ -154,7 +154,7 @@ def personal(kind):
 def dedupe_key(channel, notification):
     if personal(channel.kind):
         return 'P:' + str(notification.id)
-    source = notification.dispatch_key if notification.kind in ('TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY', 'INCIDENT_BROADCAST') else notification.alert_id or notification.event_id
+    source = notification.dispatch_key if notification.kind in ('TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY', 'INCIDENT_BROADCAST', 'WORK_ASSIGNED') else notification.alert_id or notification.event_id
     return f'S:{notification.kind}:{source}'
 
 

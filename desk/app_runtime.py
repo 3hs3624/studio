@@ -1400,10 +1400,159 @@ def _sla_contract():
     )
 
 
+def _with_desk(key, build):
+    """Service desk common functions (ADR-022): stage stepper, per-stage comments, handling time, service request
+    priority and the rule-based assignment panel on the incident work list."""
+    def wrapped():
+        from . import service_desk as sd
+        sc = build()
+        tabs = sc['tabs']
+        serialize = sc['serialize']
+        extra = {'progress': ('처리 단계', sd.steps_section(key))}
+        if key in ('INCIDENT', 'SERVICE_REQUEST'): extra['effort'] = ('처리 소요시간', sd.effort_section)
+        if key == 'SERVICE_REQUEST':
+            def ser(o, p):
+                d = serialize(o, p)
+                pr = sd.priority_of(o)
+                d['priority'] = pr['priority'] if pr else None
+                d['impact_default'], d['urgency_default'] = (str(pr['impact']), str(pr['urgency'])) if pr else ('2', '2')
+                d['can_prioritize'] = o.status not in sd.DONE and (s.staff(p, o) or s.manager(p))
+                return d
+            sc['serialize'] = ser
+
+            def priority(p, obj, params):
+                pr = sd.priority_of(obj)
+                if not pr: return dict(kind='pairs', pairs=[], empty='우선순위가 지정되지 않았습니다.')
+                return dict(kind='pairs', pairs=[('우선순위', f"P{pr['priority']}"), ('영향도', sd.LEVELS[pr['impact']]), ('긴급도', sd.LEVELS[pr['urgency']])])
+            extra['priority'] = ('우선순위', priority)
+            levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
+            sc['commands'] = list(sc.get('commands', [])) + [
+                dict(key='sr_priority', label='저장', title='우선순위 지정', url='/api/v1/requests/{id}/priority', version=True, when=lambda p, d: d.get('can_prioritize'),
+                     note='영향도와 긴급도로 우선순위(P1~P5)를 계산합니다. 장애와 같은 기준입니다.',
+                     fields=[dict(key='impact', label='영향도', type='select', options=levels, number=True, no_blank=True, required=True, default='impact_default'),
+                             dict(key='urgency', label='긴급도', type='select', options=levels, number=True, no_blank=True, required=True, default='urgency_default')])]
+
+        def all_tabs():
+            t = dict(tabs())
+            if 'comments' in t and key in ('INCIDENT', 'SERVICE_REQUEST'):
+                title, provider = t['comments']
+                t['comments'] = (title, sd.with_stages(provider))
+            return {**t, **extra}
+        sc['tabs'] = all_tabs
+        sections = list(sc['sections'])
+        add = [dict(title='처리 소요시간', related='effort')] if 'effort' in extra else []
+        if key == 'SERVICE_REQUEST': add.insert(0, dict(title='우선순위', related='priority'))
+        sc['sections'] = [dict(title='처리 단계', related='progress')] + sections[:-1] + add + sections[-1:]
+        if key == 'INCIDENT':
+            previous = sc.get('list_extras')
+
+            def list_extras(p):
+                out = previous(p) if previous else dict(sections=[], commands=[])
+                if not sd.can_rules(p): return out
+                return _rules_panel(p, out)
+            sc['list_extras'] = list_extras
+        return sc
+    return wrapped
+
+
+def _rules_panel(p, out):
+    from . import service_desk as sd
+    from .models import AssignmentRule, CatalogItem, Department, Group as G, Person as P
+    from .templatetags.desk_tags import state_label
+    rules = list(AssignmentRule.objects.filter(organization=p.organization).select_related('group', 'assignee', 'department').order_by('object_key', 'order', 'created_at'))
+    names = {str(i.id): i.code for i in CatalogItem.objects.filter(organization=p.organization)}
+
+    def cond(r):
+        parts = []
+        if r.keywords: parts.append(f'검색어 {r.keywords}')
+        if r.max_priority: parts.append(f'우선순위 P{r.max_priority} 이상')
+        if r.catalog_item_id: parts.append(f"서비스 {names.get(str(r.catalog_item_id), '')}")
+        if r.department_id: parts.append(f'요청 부서 {r.department.name}')
+        return ' · '.join(parts)
+    sections = list(out['sections']) + [dict(title='자동 할당 규칙', related=dict(kind='table', columns=['순서', '대상', '규칙', '조건', '배정', '통보', '사용'], empty='등록된 규칙이 없습니다. 새 장애·서비스 요청은 기본 접수 그룹(서비스 항목의 처리 그룹)으로 들어갑니다.',
+        note='새 장애·서비스 요청(워크플로우 연결 서비스 제외)에 순서대로 적용해 처음 맞는 규칙의 작업그룹·담당자로 배정하고 알림을 보냅니다.',
+        rows=[[r.order, '장애' if r.object_key == 'INCIDENT' else '서비스 요청', r.name, cond(r), r.group.name + (f' / {r.assignee.display_name}' if r.assignee_id else ''),
+               '예' if r.notify else '—', '사용' if r.active else '중지'] for r in rules]))]
+    groups = [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')]
+    people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True, membership__group__active=True).distinct().order_by('profile__full_name', 'user__username')[:300]]
+    items = [dict(value=str(i.id), label=i.code) for i in CatalogItem.objects.filter(organization=p.organization).order_by('code')[:300]]
+    deps = [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')[:300]]
+    prio = [dict(value=str(v), label=f'P{v} 이상') for v in range(1, 6)]
+    commands = list(out['commands']) + [dict(key='rule', label='규칙 등록', title='자동 할당 규칙 등록', url='/api/v1/assignment-rules', inputs=[
+        dict(key='object_key', label='대상', type='select', no_blank=True, required=True, options=[dict(value='INCIDENT', label='장애'), dict(value='SERVICE_REQUEST', label='서비스 요청')]),
+        dict(key='name', label='규칙 이름', type='text', required=True), dict(key='order', label='순서 (작을수록 먼저)', type='integer', value=100),
+        dict(key='keywords', label='검색어 (쉼표 구분, 제목·내용에 하나라도 있으면)', type='text'),
+        dict(key='max_priority', label='장애 우선순위 조건', type='select', options=prio, number=True, null_empty=True),
+        dict(key='catalog_item_id', label='서비스 항목 조건 (서비스 요청)', type='select', options=items, null_empty=True),
+        dict(key='department_id', label='요청 부서 조건', type='select', options=deps, null_empty=True),
+        dict(key='group_id', label='배정 작업그룹', type='select', options=groups, required=True),
+        dict(key='assignee_id', label='담당자 (그룹 구성원, 비우면 그룹 큐)', type='select', options=people, null_empty=True),
+        dict(key='notify', label='배정 알림 발송', type='checkbox', value=True)])]
+    for r in rules:
+        commands.append(dict(key=f'rule_{str(r.id)[:8]}', label='저장', title=f'규칙 · {r.name}', url=f'/api/v1/assignment-rules/{r.id}',
+                             constants=json.dumps({'expected_version': r.row_version}),
+                             inputs=[dict(key='order', label='순서', type='integer', value=r.order), dict(key='keywords', label='검색어', type='text', value=r.keywords),
+                                     dict(key='notify', label='배정 알림 발송', type='checkbox', value=r.notify), dict(key='active', label='사용', type='checkbox', value=r.active)]))
+    return dict(sections=sections, commands=commands)
+
+
+def _feedback():
+    from . import service_desk as sd
+    from .templatetags.desk_tags import local_time
+
+    def serialize(o, p):
+        d = sd.feedback_data(p, o, True)
+        d['kind_label'] = sd.FEEDBACK_KINDS[d['kind']]
+        d['subtitle'] = ' · '.join(x for x in [d['kind_label'], d['created_by']['display_name'] if d.get('created_by') else '', d['page']] if x)
+        d['author'] = d['created_by']['display_name'] if d.get('created_by') else ''
+        o._screen_data = d
+        return d
+
+    def tabs():
+        def body(p, obj, params):
+            d = obj._screen_data
+            pairs = [('내용', d['body'])] + ([('화면', d['page'])] if d['page'] else [])
+            return dict(kind='pairs', pairs=pairs)
+
+        def answer(p, obj, params):
+            d = obj._screen_data
+            if not d['response'] and d['status'] == 'NEW': return None
+            return dict(kind='pairs', pairs=[('처리 상태', sd.FEEDBACK_LABELS[d['status']]), ('답변', d['response'] or '—'),
+                                             ('처리자', d['handled_by']['display_name'] if d.get('handled_by') else '—')])
+        return {'body': ('내용', body), 'answer': ('처리 결과', answer)}
+    kinds = [dict(value=k, label=v) for k, v in sd.FEEDBACK_KINDS.items()]
+    response = dict(key='response', label='답변', type='textarea')
+    return dict(
+        object='FEEDBACK', base='/feedback', eyebrow='FEEDBACK', title='피드백 · 개선 요청 · 결함 신고',
+        description='시스템 사용 중 불편한 점, 개선 아이디어, 결함을 남깁니다. 운영자가 검토하고 답변합니다.',
+        list_title='피드백 목록', empty='등록된 피드백이 없습니다.', page_scope='feedback_page',
+        query=sd.feedback_query, serialize=serialize, list_serialize=lambda o, p: sd.feedback_data(p, o), get=sd.feedback_get,
+        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
+        filters=[dict(param='status', label='상태', values=list(sd.FEEDBACK_LABELS), field='status', error='상태를 확인하십시오.', labels=sd.FEEDBACK_LABELS.get),
+                 dict(param='kind', label='유형', values=list(sd.FEEDBACK_KINDS), field='kind', error='유형을 확인하십시오.', labels=sd.FEEDBACK_KINDS.get)],
+        list_columns=['title', 'kind', 'status', 'created_by', 'created_at'], link_sub='number',
+        value_labels={'kind': lambda v, d: sd.FEEDBACK_KINDS.get(v, v), 'status': lambda v, d: sd.FEEDBACK_LABELS.get(v, v),
+                      'created_by': lambda v, d: v.get('display_name') if isinstance(v, dict) else v, 'created_at': lambda v, d: local_time(v)},
+        heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
+        sections=[dict(title='내용', related='body'), dict(title='처리 결과', related='answer')],
+        tabs=tabs, choices=lambda p, obj: {},
+        actions=dict(url='/api/v1/feedback/{id}/actions', field='action', allowed='allowed_actions', label='피드백 처리',
+                     labels={'ACCEPT': '검토 시작', 'COMPLETE': '반영 완료', 'REJECT': '반려'},
+                     inputs={'ACCEPT': [response], 'COMPLETE': [dict(response, required=True)], 'REJECT': [dict(response, label='반려 사유', required=True)]}),
+        commands=[],
+        create=dict(allowed=lambda p: True, url='/api/v1/feedback', title='피드백 남기기', eyebrow='FEEDBACK', button='등록', link='+ 피드백 남기기',
+                    description='개선 요청이나 결함을 구체적으로 적어 주십시오. 결함은 재현 순서와 화면 주소가 있으면 빨리 처리됩니다.',
+                    fields=[dict(key='kind', label='유형', type='select', options=kinds, required=True, no_blank=True),
+                            dict(key='title', label='제목', type='text', required=True), dict(key='body', label='내용', type='textarea', required=True),
+                            dict(key='page', label='화면 주소 (예: /work/incidents)', type='text')]),
+    )
+
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_itsm('SERVICE_REQUEST', _service_request), 'INCIDENT': _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident)),
-           'CHANGE': _with_itsm('CHANGE', _change), 'PROBLEM': _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)), 'RELEASE': _release,
-           'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract}
+           'SERVICE_REQUEST': _with_desk('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request)),
+           'INCIDENT': _with_desk('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident))),
+           'CHANGE': _with_desk('CHANGE', _with_itsm('CHANGE', _change)), 'PROBLEM': _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem))),
+           'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
 def screen(key):
@@ -1544,6 +1693,8 @@ def _command(person, obj, data, command):
     blocked = command['blocked'](person, data) if command.get('blocked') else None
     options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
     fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
+    for f in fields:
+        if f.get('default') and 'value' not in f: f['value'] = data.get(f['default'])
     constants = command['constants'](person, data) if command.get('constants') else {}
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
                 inputs=[] if blocked else fields, blocked=blocked,

@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -179,6 +179,12 @@ urlpatterns = [
     path('api/v1/incidents/<uuid:id>/resources',api.resources),path('api/v1/incidents/<uuid:id>/broadcasts',knowledge_api.broadcasts),
     path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
     path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),
+    path('api/v1/requests/<uuid:id>/priority',service_desk_api.request_priority),
+    path('api/v1/assignment-rules',service_desk_api.rules),path('api/v1/assignment-rules/<uuid:id>',service_desk_api.rule),
+    path('api/v1/feedback',service_desk_api.feedback),path('api/v1/feedback/<uuid:id>',service_desk_api.feedback_item),
+    path('api/v1/feedback/<uuid:id>/actions',service_desk_api.feedback_action),
+    path('feedback',metadata_views.system_list,{'key':'FEEDBACK'}),path('feedback/new',metadata_views.system_new,{'key':'FEEDBACK'}),
+    path('feedback/<uuid:id>',metadata_views.system_record,{'key':'FEEDBACK'}),
     path('api/v1/slm/contracts',slm_api.contracts),path('api/v1/slm/contracts/<uuid:id>',slm_api.contract),
     path('api/v1/slm/contracts/<uuid:id>/scores',slm_api.scores),path('api/v1/slm/contracts/<uuid:id>/<str:action>',slm_api.contract_command),
     path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),

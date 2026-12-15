@@ -62,6 +62,9 @@ TRANSITIONS = {
         'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정(초안으로)'),
         'RETIRE': (['PUBLISHED'], 'RETIRED', '폐기'),
     },
+    'FEEDBACK': {
+        'ACCEPT': (['NEW'], 'ACCEPTED', '검토 시작'), 'COMPLETE': (['ACCEPTED'], 'DONE', '반영 완료'), 'REJECT': (['NEW', 'ACCEPTED'], 'REJECTED', '반려'),
+    },
     'SLA_CONTRACT': {
         'ACTIVATE': (['DRAFT'], 'ACTIVE', '적용(이전 차수 종료)'), 'CLOSE': (['ACTIVE'], 'CLOSED', '계약 종료'),
     },
@@ -80,6 +83,7 @@ COMMANDS = {
     'wo_action': ('WORK_ORDER', 'action', None),
     'kb_action': ('KNOWLEDGE', 'action', None),
     'slm_action': ('SLA_CONTRACT', 'action', None),
+    'fb_action': ('FEEDBACK', 'action', None),
 }
 
 

@@ -90,3 +90,5 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | PR-2 | 변경 유형별 프로세스(일반·긴급·단순)·작업지시·CI 변경 예약 반영·CI 프로세스 이력 ([ADR-019](adr/019-change-types-work-orders-ci-updates.md)) | 구현 |
 | PR-3 | 지식관리(FAQ·KEDB·가이드, 관련 지식, 지식 등록 선택)·장애 전파 ([ADR-020](adr/020-knowledge-and-incident-broadcast.md)) | 구현 |
 | PR-4 | 서비스수준관리: SLA 계약 차수·서비스그룹/서비스/KPI 3단계 카탈로그·KPI Pool·월 실적 자동 집계와 수기 입력·계약 종합점수 ([ADR-021](adr/021-service-level-management.md)) | 구현 |
+| PR-5a | 처리 단계 표시·단계별 댓글·처리 소요시간·서비스 요청 우선순위·규칙 기반 자동 할당과 통보·피드백 ([ADR-022](adr/022-service-desk-common-functions.md)) | 구현 |
+| PR-5b | 이메일 접수·이벤트 수신→장애·CI 기본항목/유형별 속성·요청 유형·CI별 통계·문서함 | 예정 |

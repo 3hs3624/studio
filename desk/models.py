@@ -296,7 +296,7 @@ class Notification(Base):
                 Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
                 Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)|
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
-                Q(kind='INCIDENT_BROADCAST',alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -2390,3 +2390,63 @@ class SlaKpiResult(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['contract_kpi', 'period_start'], name='slm_result_period'),
                        models.CheckConstraint(condition=Q(source__in=KPI_MEASURES), name='slm_result_source')]
+
+
+# --- Service desk common functions: SR priority, rule-based assignment, feedback (ADR-022) ---
+FEEDBACK_STATUSES = ['NEW', 'ACCEPTED', 'DONE', 'REJECTED']
+
+
+class RequestPriority(Base):
+    """Impact × urgency priority of a service request (incidents keep theirs on Incident)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='request_priority')
+    impact = models.PositiveSmallIntegerField()
+    urgency = models.PositiveSmallIntegerField()
+    priority = models.PositiveSmallIntegerField()
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(impact__range=(1, 3), urgency__range=(1, 3), priority__range=(1, 5)), name='request_priority_range')]
+
+
+class AssignmentRule(Base):
+    """Classification rule: a new incident or service request that matches goes to a work group (and person)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=20)
+    order = models.PositiveSmallIntegerField(default=100)
+    keywords = models.CharField(max_length=300, blank=True)  # any of these words in title or description
+    max_priority = models.PositiveSmallIntegerField(null=True)  # incidents: priority <= this (1 = highest)
+    catalog_item = models.ForeignKey(CatalogItem, null=True, on_delete=models.PROTECT, related_name='+')
+    department = models.ForeignKey(Department, null=True, on_delete=models.PROTECT, related_name='+')  # requester department
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name='+')
+    assignee = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    notify = models.BooleanField(default=True)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(object_key__in=['INCIDENT', 'SERVICE_REQUEST']), name='assignment_rule_object'),
+                       models.CheckConstraint(condition=Q(max_priority__isnull=True) | Q(max_priority__range=(1, 5)), name='assignment_rule_priority')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'active', 'order'])]
+
+
+class Feedback(Base):
+    """User feedback on the system: improvement idea or defect report, handled by operators."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    number = models.CharField(max_length=40, unique=True)
+    kind = models.CharField(max_length=12)
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    page = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=10, default='NEW')
+    response = models.TextField(blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    handled_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=['IMPROVEMENT', 'DEFECT']), name='feedback_kind'),
+                       models.CheckConstraint(condition=Q(status__in=FEEDBACK_STATUSES), name='feedback_status')]
+        indexes = [models.Index(fields=['organization', 'status', '-created_at'])]
