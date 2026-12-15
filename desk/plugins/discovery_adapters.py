@@ -50,7 +50,7 @@ def _attrs(**values):
 def _done(records):
     if not records: s.fail('INVALID_PLUGIN_INPUT', '수집 대상이 없습니다.')
     if len(records) > MAX_RECORDS: s.fail('INVALID_PLUGIN_INPUT', f'한 번에 {MAX_RECORDS}건까지 받습니다.')
-    return {'records': records}
+    return {'records': records, 'text': json.dumps({'records': records}, ensure_ascii=False)}  # text: plugin console preview
 
 
 # ---- Ansible facts ---------------------------------------------------------------------------------------

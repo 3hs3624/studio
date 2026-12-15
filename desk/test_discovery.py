@@ -1,6 +1,7 @@
 """PR-6e (ADR-028): CI auto-discovery collectors and discovery adapter plugins."""
 import json
 import uuid
+from unittest import mock
 
 from django.test import TestCase, override_settings
 
@@ -41,6 +42,8 @@ class AdapterTests(TestCase):
         self.assertEqual(len(self.run_adapter('discovery.aws-ec2', EC2, {'ci_type': 'VM', 'include_terminated': True})), 2)
         node, = self.run_adapter('discovery.kubernetes', NODES, {'ci_type': 'K8S_NODE', 'cluster': 'prod'})
         self.assertEqual((node['serial_number'], node['attributes']['cluster'], node['attributes']['ip_address']), ('UUID-A', 'prod', '10.2.0.4'))
+        out = REGISTRY['discovery.kubernetes'].execute({'text': json.dumps(NODES)}, da.K8S_DEFAULTS)
+        self.assertEqual(json.loads(out['text'])['records'], out['records'])  # console preview shows the converted records
         with self.assertRaises(s.BusinessError): self.run_adapter('discovery.kubernetes', {'items': []})
         with self.assertRaises(s.BusinessError): REGISTRY['discovery.ansible'].validate_configuration({'ci_type': 'bad type', 'name_from': 'fqdn'})
         with self.assertRaises(s.BusinessError): da.ec2_execute({'text': 'not json'}, da.EC2_DEFAULTS)
@@ -84,6 +87,16 @@ class CollectorTests(Fixtures, TestCase):
         self.assertEqual(ReconciliationRun.objects.get(id=out['run']).actor, self.cfg)
         self.assertEqual(DiscoveryCollector.objects.get(id=c['id']).last_run_id, uuid.UUID(out['run']))
         # rotation revokes the old token and issues a new one once
+        # a call that passed the first token check while a rotation was committing is refused on the locked row
+        from . import discovery
+        real = DiscoveryCollector.objects.select_for_update
+
+        def rotate_meanwhile(*a, **k):
+            DiscoveryCollector.objects.filter(id=c['id']).update(token_hash='0' * 64)
+            return real(*a, **k)
+        with mock.patch.object(DiscoveryCollector.objects, 'select_for_update', side_effect=rotate_meanwhile):
+            self.push(c, {'records': [{'name': 'x', 'type': 'SERVER'}]}, expected=401)
+        DiscoveryCollector.objects.filter(id=c['id']).update(token_hash=stored.token_hash)
         rotated = self.call(self.cfg, f'/api/v1/cmdb/collectors/{c["id"]}', dict(rotate=True, expected_version=c['version']))
         self.push(c, {'records': [{'name': 'x', 'type': 'SERVER'}]}, expected=401)
         self.assertEqual(self.push(c, {'records': [{'name': 'app01', 'type': 'SERVER', 'serial_number': 'S-9'}]}, token=rotated['token'])['counts']['unchanged'], 1)

@@ -159,7 +159,9 @@ def receive(collector_id, token, raw, request_id):
         s.fail('COLLECTOR_AUTH_FAILED', 'CI 수집기 인증에 실패했습니다.', 401)
     with transaction.atomic():
         c = DiscoveryCollector.objects.select_for_update().select_related('organization', 'source', 'run_as__user').get(pk=c.id)
-        if not c.active or not c.issued: s.fail('COLLECTOR_AUTH_FAILED', 'CI 수집기 인증에 실패했습니다.', 401)
+        # Re-check the token on the locked row: a rotation committed while this call waited revokes it.
+        if not c.active or not c.issued or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
+            s.fail('COLLECTOR_AUTH_FAILED', 'CI 수집기 인증에 실패했습니다.', 401)
         actor = c.run_as
         if not actor.active or not actor.user.is_active or not can_manage(actor):
             s.fail('COLLECTOR_SUSPENDED', '수집기 실행 계정이 중지되었거나 구성 관리 권한이 없습니다.', 401)
