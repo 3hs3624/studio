@@ -118,12 +118,22 @@ DATASETS = {
     'CONTRACTS_EXPIRING': ('만료 예정 계약', 'procurement.manage', _contracts, {'days': (1, 365, 90)}),
     'REQUESTS_BY_TYPE': ('요청 유형(서비스)별 서비스 요청 건수', 'service.work', _requests_by_type, {'days': (1, 730, 90)}),
     'TICKETS_BY_CI': ('CI별 장애·변경 건수', 'resource.read', _tickets_by_ci, {'days': (1, 730, 90)}),
+    # report designer (ADR-031): object, grouping, measure and filter chosen by the operator; params checked per person
+    'DESIGNER': ('보고서 디자이너(사용자 정의)', None, lambda p, params: _designer().build(p, params), None),
 }
+
+
+def _designer():
+    from . import report_designer
+    return report_designer
 # Capabilities that also satisfy a dataset requirement (same rule as the matching menus).
 EQUIVALENT = {'service.work': {'service.manage', 'change.manage'}, 'resource.read': {'cmdb.manage'}, 'asset.read': {'asset.manage'}}
 
 
-def can_read(p, dataset):
+def can_read(p, dataset, params=None):
+    """Whether this person may read the dataset; for DESIGNER reports pass the definition params
+    (None asks whether the person may design reports at all)."""
+    if dataset == 'DESIGNER': return _designer().can_read(p, params)
     cap = DATASETS[dataset][1]
     if dataset == 'ASSETS_BY_STATUS': return True  # the asset query itself narrows to what the person may see
     return s.has_permission(p, cap) or any(s.has_permission(p, c) for c in EQUIVALENT.get(cap, ()))
@@ -131,10 +141,11 @@ def can_read(p, dataset):
 
 def available(p):
     return [{'key': k, 'label': v[0], 'params': {n: {'min': a, 'max': b, 'default': d} for n, (a, b, d) in v[3].items()}}
-            for k, v in DATASETS.items() if can_read(p, k)]
+            for k, v in DATASETS.items() if k != 'DESIGNER' and can_read(p, k)]
 
 
-def _params(dataset, raw):
+def _params(dataset, raw, person=None):
+    if dataset == 'DESIGNER': return _designer().validate(person, raw)
     if not isinstance(raw, dict): s.fail('INVALID_PARAMS', '보고서 조건은 객체입니다.')
     schema = DATASETS[dataset][3]
     if set(raw) - set(schema): s.fail('INVALID_PARAMS', '지원하지 않는 보고서 조건입니다.')
@@ -159,7 +170,8 @@ def next_run(defn, after=None):
 
 def definition_data(d, p=None):
     last = d.runs.order_by('-created_at').first()
-    return {'id': str(d.id), 'code': d.code, 'name': d.name, 'dataset': d.dataset, 'dataset_label': DATASETS.get(d.dataset, ('?',))[0],
+    label = _designer().describe(d.params) if d.dataset == 'DESIGNER' else DATASETS.get(d.dataset, ('?',))[0]
+    return {'id': str(d.id), 'code': d.code, 'name': d.name, 'dataset': d.dataset, 'dataset_label': label,
             'params': d.params, 'owner': d.owner.display_name, 'owner_id': str(d.owner_id), 'schedule': d.schedule, 'hour': d.hour,
             'weekday': d.weekday, 'recipients': d.recipients, 'active': d.active, 'version': d.row_version,
             'next_run_at': d.next_run_at.isoformat() if d.next_run_at else None,
@@ -198,7 +210,7 @@ def get_results(p, ident):
     """A report whose stored results the person may read now: visibility plus the dataset capability,
     for owners too (losing the capability revokes access to earlier results)."""
     d = get(p, ident)
-    if not can_read(p, d.dataset): s.fail('FORBIDDEN', '이 보고서의 데이터를 볼 권한이 없습니다.', 403)
+    if not can_read(p, d.dataset, d.params): s.fail('FORBIDDEN', '이 보고서의 데이터를 볼 권한이 없습니다.', 403)
     return d
 
 
@@ -226,7 +238,11 @@ def save(p, data, request_id, target):
     # Stored results keep the permission of the dataset they were computed from.
     if d and d.dataset != dataset and d.runs.exists(): s.fail('DATASET_LOCKED', '실행 결과가 있는 보고서의 데이터셋은 바꿀 수 없습니다. 새 보고서를 만드십시오.', 409)
     owner = d.owner if d else p
-    if not can_read(owner, dataset): s.fail('FORBIDDEN', '소유자가 이 데이터셋을 볼 권한이 없습니다.', 403)
+    params = _params(dataset, data.get('params', {}), owner)  # DESIGNER: validated with the owner's permissions
+    # A designed report's stored results are read under its current design: keep the design once it has run.
+    if d and dataset == 'DESIGNER' and d.params != params and d.runs.exists():
+        s.fail('DATASET_LOCKED', '실행 결과가 있는 디자인 보고서의 설계는 바꿀 수 없습니다. 새 보고서를 만드십시오.', 409)
+    if not can_read(owner, dataset, params): s.fail('FORBIDDEN', '소유자가 이 데이터셋을 볼 권한이 없습니다.', 403)
     schedule = data.get('schedule', 'NONE')
     if schedule not in REPORT_SCHEDULES: s.fail('INVALID_SCHEDULE', '일정은 NONE, DAILY, WEEKLY입니다.')
     hour, weekday = data.get('hour', 8), data.get('weekday', 0)
@@ -237,7 +253,7 @@ def save(p, data, request_id, target):
     for raw in recipients:
         person = Person.objects.filter(organization=p.organization, id=s.identifier(raw), active=True).first()
         if not person: s.fail('INVALID_RECIPIENTS', '활성 사용자만 수신자로 지정할 수 있습니다.')
-        if not can_read(person, dataset): s.fail('INVALID_RECIPIENTS', f'{person.display_name}님은 이 데이터셋을 볼 권한이 없습니다.')
+        if not can_read(person, dataset, params): s.fail('INVALID_RECIPIENTS', f'{person.display_name}님은 이 데이터셋을 볼 권한이 없습니다.')
         if str(person.id) not in ids: ids.append(str(person.id))
     active = data.get('active', True)
     if type(active) is not bool: s.fail('INVALID_INPUT', '사용 여부를 확인하십시오.')
@@ -245,7 +261,7 @@ def save(p, data, request_id, target):
         code = s.text(data, 'code', 40).upper()
         if ReportDefinition.objects.filter(organization=p.organization, code=code).exists(): s.fail('DUPLICATE_CODE', '같은 코드의 보고서가 있습니다.', 409)
         d = ReportDefinition(organization=p.organization, code=code, owner=p, row_version=0)
-    d.name, d.dataset, d.params = s.text(data, 'name', 200), dataset, _params(dataset, data.get('params', {}))
+    d.name, d.dataset, d.params = s.text(data, 'name', 200), dataset, params
     d.schedule, d.hour, d.weekday, d.recipients, d.active = schedule, hour, weekday, ids, active
     d.next_run_at = next_run(d); d.row_version += 1; d.save()
     s.record(p, d, 'REPORT_SAVED', request_id, after={'code': d.code, 'dataset': dataset, 'schedule': schedule, 'recipients': len(ids), 'reason': s.text(data, 'reason', 500)})
@@ -257,8 +273,8 @@ def execute(d, trigger):
     owner = d.owner
     try:
         if not owner.active or not owner.user.is_active: s.fail('OWNER_INACTIVE', '보고서 소유자 계정이 중지되었습니다.')
-        if not can_read(owner, d.dataset): s.fail('FORBIDDEN', '보고서 소유자에게 데이터셋 권한이 없습니다.')
-        columns, rows = DATASETS[d.dataset][2](owner, _params(d.dataset, d.params))
+        if not can_read(owner, d.dataset, d.params): s.fail('FORBIDDEN', '보고서 소유자에게 데이터셋 권한이 없습니다.')
+        columns, rows = DATASETS[d.dataset][2](owner, _params(d.dataset, d.params, owner))
         from .metadata import prop
         rows = [[v if isinstance(v, (int, float, str)) or v is None else str(v) for v in row] for row in rows[:min(MAX_ROWS, prop(d.organization, 'report.max_rows'))]]
         return ReportRun.objects.create(organization=d.organization, definition=d, actor=owner, trigger=trigger, status='OK', columns=columns, rows=rows, row_count=len(rows))
@@ -278,7 +294,7 @@ def notify(d, r):
     created = 0
     for raw in d.recipients:
         person = Person.objects.filter(organization=d.organization, id=s.identifier(raw), active=True, user__is_active=True).first()
-        if not person or not can_read(person, d.dataset): continue
+        if not person or not can_read(person, d.dataset, d.params): continue
         _, made = Notification.objects.get_or_create(organization=d.organization, recipient=person, kind='REPORT_READY', dispatch_key=str(r.id),
                                                      defaults=dict(subject=f'보고서 · {d.name}'[:200], body=f'{d.name} 보고서가 준비되었습니다 ({r.row_count}행).' if r.status == 'OK' else f'{d.name} 보고서 실행이 실패했습니다: {r.error}',
                                                                    link=f'/reports/{d.id}', object_key='REPORT', object_id=d.id))

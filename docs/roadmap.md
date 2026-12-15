@@ -99,4 +99,5 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | PR-6e | CI 자동 수집기(전용 토큰 수신 주소, Ansible·AWS EC2·Kubernetes 수집 어댑터 플러그인, 기존 대사 규칙 적용) ([ADR-028](adr/028-discovery-collectors.md)) | 구현 |
 | PR-6f | 웹 문서함·문서 뷰어(폴더 권한, 버전·SHA-256, PDF·이미지·텍스트 브라우저 보기, 업무 연결) ([ADR-029](adr/029-web-document-box.md)) | 구현 |
 | PR-6g | ITSM 규칙 테이블(장애·서비스 요청 우선순위 매트릭스, 이관 경로 사용 여부·이관 가능 상태) ([ADR-030](adr/030-itsm-rule-tables.md)) | 구현 |
-| PR-6h+ | 보고서 디자이너, 실시간 SLM | 예정 |
+| PR-6h | 보고서 디자이너(업무 객체·그룹 기준 2개·날짜 단위·집계·조건식·막대/선 그래프, 소유자·수신자별 권한·숨김 속성 재검사) ([ADR-031](adr/031-report-designer.md)) | 구현 |
+| PR-6i | 실시간 SLM | 예정 |

@@ -558,3 +558,23 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('E2E-DELIVERY-1 · 1개')
         expect(self.page.locator('main')).to_contain_text('E2E-NB-1 →')
         self.assert_clean()
+
+    def test_17_report_designer_bar_chart(self):
+        self.create_incident('E2E 보고서 디자이너 장애')
+        self.login('manager')
+        self.page.goto(self.url('/reports'))
+        form = self.page.locator('#report-designer')
+        form.locator('[name=code]').fill('E2E_DESIGN')
+        form.locator('[name=name]').fill('E2E 장애 상태 그래프')
+        form.locator('[name=object]').select_option('INCIDENT')
+        expect(form.locator('[name=group1] option[value=status]')).to_have_count(1)
+        form.locator('[name=group1]').select_option('status')
+        form.locator('[name=chart]').select_option('BAR')
+        form.locator('[name=reason]').fill('E2E 디자이너')
+        with self.page.expect_navigation(url='**/reports/*-*'):
+            form.locator('button[type=submit]').click()
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/run"] button[type=submit]')
+        expect(self.page.locator('svg rect.chart-bar').first).to_be_visible()
+        expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
+        self.assert_clean()

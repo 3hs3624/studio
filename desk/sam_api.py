@@ -88,6 +88,19 @@ def report(request, id):
     return {**reports.definition_data(d, request.actor), 'runs': [reports.run_data(r, False) for r in d.runs.select_related('actor').order_by('-created_at')[:20]]}
 
 
+@endpoint(['GET'])
+def report_designer(request):
+    """Report designer catalogue (ADR-031): objects the person may report on, or, with ?object=KEY, the
+    attributes they may group/measure/filter on and the saved conditions usable for that object."""
+    from . import report_designer as rd
+    params = query(request, ['object'])
+    p = request.actor
+    if not params.get('object'): return {'objects': rd.objects_for(p)}
+    key = params['object']
+    if key not in {o['key'] for o in rd.objects_for(p)}: s.fail('FORBIDDEN', '이 업무 객체의 보고서를 만들 권한이 없습니다.', 403)
+    return {'object': key, 'fields': rd.fields_for(p, key), 'conditions': rd.conditions_for(p, key)}
+
+
 @endpoint(['POST'])
 def report_run(request, id):
     return command(request, 'rpt_run', id)

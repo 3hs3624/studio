@@ -55,3 +55,4 @@
 /* Web document box viewer (ADR-029) */
 .document-text{max-height:70vh;overflow:auto;white-space:pre-wrap;word-break:break-word;padding:12px;border:1px solid #dde1e6;background:#f8f9fa;font-size:13px}
 .document-image{max-width:100%;height:auto;border:1px solid #dde1e6}
+.report-chart{margin:0;padding:20px 24px;border-bottom:1px solid var(--line)}.report-chart svg{width:100%;max-width:760px;height:auto;display:block}.chart-bar{fill:#2a9d8f}.chart-line{fill:none;stroke:#2a9d8f;stroke-width:2}.chart-dot{fill:#007d73}.chart-label,.chart-value{font-size:12px;fill:#465763}
