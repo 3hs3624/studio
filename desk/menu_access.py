@@ -50,7 +50,7 @@ MENUS={
  'access':('콘솔 · 조직·권한',('/console/access','/console/roles','/console/groups','/admin/access'),('/api/v1/organization-access','/api/v1/admin/persons','/api/v1/admin/groups'),'iam.manage'),
  'security':('콘솔 · 보안 관리',('/console/security',),(),'security.manage'),
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
- 'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels'),'service.manage'),
+ 'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm','/console/itsm-rules'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels','/api/v1/itsm-rules'),'service.manage'),
 }
 PUBLIC={'workflow-inbox','service','catalog','knowledge','documents','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
 PROTECTED={'access','users','security','sso'}

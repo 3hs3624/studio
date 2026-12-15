@@ -158,11 +158,13 @@ def set_priority(p, data, request_id, target):
         s.fail('INVALID_PRIORITY', '영향도와 긴급도는 1~3입니다.')
     row = RequestPriority.objects.filter(ticket=t).first()
     before = dict(impact=row.impact, urgency=row.urgency, priority=row.priority) if row else None
+    from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
+    level = rule_priority(p.organization, 'SERVICE_REQUEST', impact, urgency)
     if row:
-        row.impact, row.urgency, row.priority, row.updated_by = impact, urgency, impact + urgency - 1, p
+        row.impact, row.urgency, row.priority, row.updated_by = impact, urgency, level, p
         row.row_version += 1; row.save()
     else:
-        row = RequestPriority.objects.create(organization=p.organization, ticket=t, impact=impact, urgency=urgency, priority=impact + urgency - 1, updated_by=p)
+        row = RequestPriority.objects.create(organization=p.organization, ticket=t, impact=impact, urgency=urgency, priority=level, updated_by=p)
     s.bump(t)
     s.record(p, t, 'REQUEST_PRIORITY_SET', request_id, before=before, after=dict(impact=impact, urgency=urgency, priority=row.priority))
     return dict(ticket_id=str(t.id), version=t.row_version, impact=impact, urgency=urgency, priority=row.priority), 200
