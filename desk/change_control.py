@@ -140,6 +140,9 @@ def move(p, key, obj, status, request_id, reason='', event=None, after=None):
     history(p, key, obj, old, note(p, obj, reason) if hasattr(obj, 'assignee_id') else reason)
     s.record(p, obj, event or f'{key}_STATUS_CHANGED', request_id, before={'status': old},
              after={'status': status, 'reason': reason, **(after or {})})
+    if key == 'CHANGE':
+        from .change_work import status_changed as change_settled
+        change_settled(p, obj, request_id)
     if key in ('CHANGE', 'PROBLEM'): status_changed(p, key, obj)
 
 
@@ -185,7 +188,7 @@ def check_window(p, change, data):
     if end <= timezone.now(): s.fail('INVALID_WINDOW', '이미 지난 작업 기간으로 일정을 잡을 수 없습니다.')
     if end - start > timedelta(days=30): s.fail('INVALID_WINDOW', '작업 기간은 30일 이내여야 합니다.')
     blocked = list(freezes(p.organization, start, end)[:3])
-    if blocked and change.type != 'EMERGENCY':
+    if blocked and not _flags(change)['expedite']:
         s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 긴급 변경만 동결 기간에 진행할 수 있습니다.', 409)
     clash = list(conflicts(change, start, end)[:5])
     override = s.text(data, 'override_reason', 2000, False) if 'override_reason' in data else ''
@@ -252,8 +255,8 @@ def change_actions(p, c):
     manager, worker = change_manager(p), can_work(p, c)
     rules = {
         'SUBMIT': c.status == 'DRAFT' and (owner or manager),
-        'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and c.type != 'STANDARD' and manager,
-        'SCHEDULE': c.status == 'ASSESSMENT' and c.type == 'STANDARD' and (worker or manager),
+        'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and _flags(c)['approval'] and manager,
+        'SCHEDULE': c.status == 'ASSESSMENT' and not _flags(c)['approval'] and (worker or manager),
         # APPROVAL: a freeze registered while approval was pending blocks the final decision; move the window.
         'RESCHEDULE': c.status in ('SCHEDULED', 'APPROVAL') and manager,
         'START': c.status == 'SCHEDULED' and worker and c.assignee_id is not None,
@@ -262,6 +265,11 @@ def change_actions(p, c):
         'CANCEL': c.status in ('DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
     }
     return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok])
+
+
+def _flags(c):
+    from .change_work import flags
+    return flags(c)
 
 
 def change_data(p, c, detail=False):
@@ -286,11 +294,21 @@ def change_data(p, c, detail=False):
                     can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals),
                     can_edit=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p)),
                     can_assign=c.status in OPEN_CHANGE and can_work(p, c),
+                    process=_process_data(p, c),
                     conflicts=[{'id': str(x.id), 'number': x.number, 'status': x.status} for x in conflicts(c, c.planned_start, c.planned_end)[:10]]
                     if c.planned_start and c.planned_end and c.status in OPEN_CHANGE else [],
                     freezes=[{'name': f.name, 'starts_at': _iso(f.starts_at), 'ends_at': _iso(f.ends_at)} for f in freezes(c.organization, c.planned_start, c.planned_end)[:5]]
                     if c.planned_start and c.planned_end and c.status in OPEN_CHANGE else [])
     return data
+
+
+def _process_data(p, c):
+    from . import change_work as cw
+    row = cw.variant(c.organization, 'CHANGE', c.type)
+    return dict(type_name=row.name if row else c.type, flags=cw.flags(c), can_order=cw.can_order(p, c),
+                can_plan_ci=c.status not in ('CLOSED', 'CANCELLED', 'REJECTED', 'REVIEW') and can_work(p, c),
+                work_orders=[cw.work_data(p, w) for w in c.work_orders.select_related('group', 'assignee', 'change', 'created_by').order_by('created_at')],
+                ci_updates=cw.ci_update_rows(c))
 
 
 def release_actions(p, r):
@@ -532,7 +550,7 @@ def _approvers(p, c, raw):
     for person in people:
         if person.id == c.requested_by_id: s.fail('INVALID_APPROVERS', '요청자는 본인 변경을 승인할 수 없습니다.')
         if not change_manager(person): s.fail('INVALID_APPROVERS', f'{person.display_name}에게 변경 승인 권한이 없습니다.')
-    if c.risk == 'HIGH' and c.type != 'EMERGENCY' and len(people) < 2:
+    if c.risk == 'HIGH' and not _flags(c)['expedite'] and len(people) < 2:
         s.fail('INVALID_APPROVERS', '위험도 높음 변경은 승인자 2명 이상이 필요합니다.')
     return people
 
@@ -547,8 +565,9 @@ def change_action(p, data, request_id, target):
     reason = s.text(data, 'reason', 10000, action in ('CANCEL', 'RESCHEDULE'))
     if action == 'SUBMIT':
         missing = [k for k in ('implementation_plan', 'backout_plan') if not getattr(c, k).strip()]
-        if c.type != 'STANDARD' and not c.test_plan.strip(): missing.append('test_plan')
+        if _flags(c)['full_plan'] and not c.test_plan.strip(): missing.append('test_plan')
         if missing: s.fail('PLAN_REQUIRED', '제출 전에 작성할 계획: ' + ', '.join(missing))
+        if _flags(c)['ci_required'] and not c.ci_links.exists(): s.fail('CI_REQUIRED', '대상 구성항목(CI)을 1개 이상 지정하십시오.')
         return _change_move(p, c, 'ASSESSMENT', request_id, reason)
     if action == 'REQUEST_APPROVAL':
         people = _approvers(p, c, data.get('approver_ids'))
@@ -562,7 +581,7 @@ def change_action(p, data, request_id, target):
         return _change_move(p, c, 'SCHEDULED', request_id, reason, {'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
     if action == 'RESCHEDULE':
         check_window(p, c, data)
-        if c.type == 'STANDARD':
+        if not _flags(c)['approval']:
             s.bump(c); history(p, 'CHANGE', c, 'SCHEDULED', reason)
             s.record(p, c, 'CHANGE_RESCHEDULED', request_id, after={'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
             return change_data(p, c, True), 200
@@ -578,7 +597,7 @@ def change_action(p, data, request_id, target):
             return change_data(p, c, True), 200
         return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': previous + 1, 'rescheduled': True})
     if action == 'START':
-        if c.type != 'EMERGENCY' and timezone.now() < c.planned_start:
+        if not _flags(c)['expedite'] and timezone.now() < c.planned_start:
             s.fail('WINDOW_NOT_OPEN', '승인된 작업 시작 시각 전에는 착수할 수 없습니다.', 409)
         c.actual_start = timezone.now()
         return _change_move(p, c, 'IMPLEMENTING', request_id, reason)
@@ -587,10 +606,12 @@ def change_action(p, data, request_id, target):
         notes = s.text(data, 'outcome_notes', 10000, outcome != 'SUCCESSFUL')
         backout = data.get('backout_performed', False)
         if type(backout) is not bool: s.fail('INVALID_FIELD', 'backout_performed는 참/거짓입니다.')
-        c.outcome, c.outcome_notes, c.backout_performed, c.actual_end = outcome, notes, backout, timezone.now()
+        from .change_work import before_complete
+        last = before_complete(c)  # every work order done or cancelled; actual times from the work orders
+        c.outcome, c.outcome_notes, c.backout_performed, c.actual_end = outcome, notes, backout, last or timezone.now()
         return _change_move(p, c, 'REVIEW', request_id, reason, {'outcome': outcome, 'backout_performed': backout})
     if action == 'CLOSE':
-        needs_review = c.outcome != 'SUCCESSFUL' or c.type == 'EMERGENCY'
+        needs_review = c.outcome != 'SUCCESSFUL' or _flags(c)['review_required']
         c.review_notes = s.text(data, 'review_notes', 10000, needs_review)
         return _change_move(p, c, 'CLOSED', request_id, reason)
     ChangeApproval.objects.filter(change=c, decision='PENDING').update(decision='REJECTED', reason='변경 취소로 종료', decided_at=timezone.now())
@@ -621,7 +642,7 @@ def decide_change(p, data, request_id, target):
         return _change_move(p, c, 'REJECTED', request_id, reason)
     if not ChangeApproval.objects.filter(change=c, round=row.round).exclude(decision='APPROVED').exists():
         # Re-check the window at the moment of final approval: a freeze or conflict may have appeared meanwhile.
-        if c.type != 'EMERGENCY' and freezes(p.organization, c.planned_start, c.planned_end).exists():
+        if not _flags(c)['expedite'] and freezes(p.organization, c.planned_start, c.planned_end).exists():
             s.fail('CHANGE_FREEZE', '승인 대기 중에 변경 동결 기간이 등록되었습니다. 일정을 다시 잡으십시오.', 409)
         return _change_move(p, c, 'SCHEDULED', request_id, '모든 승인자 승인')
     s.bump(c)

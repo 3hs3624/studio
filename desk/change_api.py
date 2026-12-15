@@ -43,7 +43,8 @@ def change(request, id):
 
 @endpoint(['POST'])
 def change_command(request, id, action):
-    ops = {'update': 'chg_update', 'cis': 'chg_ci', 'assign': 'chg_assign', 'actions': 'chg_action', 'decision': 'chg_decide'}
+    ops = {'update': 'chg_update', 'cis': 'chg_ci', 'assign': 'chg_assign', 'actions': 'chg_action', 'decision': 'chg_decide',
+           'work-orders': 'wo_create', 'ci-updates': 'wo_ci'}
     if action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, ops[action], id)
 
@@ -73,3 +74,35 @@ def release_command(request, id, action):
     ops = {'changes': 'rel_change', 'actions': 'rel_action'}
     if action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, ops[action], id)
+
+
+# ---- change types, work orders, planned CI updates (ADR-019) ----
+
+@endpoint(['GET'])
+def work_orders(request):
+    from . import change_work as cw
+    qs = cw.work_query(request.actor)
+    return _listing(request, qs.order_by('-created_at'), lambda x: cw.work_data(request.actor, x), 'work_orders')
+
+
+@endpoint(['GET'])
+def work_order(request, id):
+    from . import change_work as cw
+    return cw.work_data(request.actor, cw.get_work(request.actor, id), True)
+
+
+@endpoint(['POST'])
+def work_order_command(request, id, action):
+    if action != 'actions': s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
+    return command(request, 'wo_action', id)
+
+
+@endpoint(['GET', 'POST'])
+def process_variants(request, id=None):
+    if request.method == 'POST': return command(request, 'vrt_save', id)
+    from . import change_work as cw
+    params = query(request, ['object'])
+    key = params.get('object') or 'CHANGE'
+    cw.ensure(request.actor.organization)
+    from .models import ProcessVariant
+    return {'items': [cw.variant_data(v) for v in ProcessVariant.objects.filter(organization=request.actor.organization, object_key=key).order_by('value')]}

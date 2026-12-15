@@ -2160,3 +2160,80 @@ class ProcessLink(Base):
         constraints = [models.CheckConstraint(condition=Q(source_key__in=ITSM_OBJECTS) & Q(target_key__in=ITSM_OBJECTS), name='process_link_objects'),
                        models.UniqueConstraint(fields=['target_key', 'target_id'], name='process_link_target_once')]
         indexes = [models.Index(fields=['organization', 'source_key', 'source_id'], name='process_link_source')]
+
+
+# --- Change management: per-type processes, work orders, planned CI updates (ADR-019) ---
+WORK_ORDER_STATUSES = ['OPEN', 'IN_PROGRESS', 'DONE', 'CANCELLED']
+
+
+class ProcessVariant(Base):
+    """Per-type process (유형별 프로세스): which steps a record of one type goes through.
+
+    The value of `attribute` on the record selects the variant. The flags are read by the business commands
+    (change: approval, full plan, work orders, expedited handling, post review, CI required); `workflow`
+    optionally starts a published workflow for records of that type on creation (any object)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    attribute = models.CharField(max_length=60, default='type')
+    value = models.CharField(max_length=100)
+    name = models.CharField(max_length=100)
+    description = models.CharField(max_length=500, blank=True, default='')
+    approval = models.BooleanField(default=True)
+    full_plan = models.BooleanField(default=True)
+    work_orders = models.BooleanField(default=True)
+    expedite = models.BooleanField(default=False)
+    review_required = models.BooleanField(default=False)
+    ci_required = models.BooleanField(default=False)
+    workflow = models.ForeignKey('ProcessVersion', null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    system = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'object_key', 'attribute', 'value'], name='process_variant_value')]
+        ordering = ['object_key', 'value']
+
+
+class ChangeWorkOrder(Base):
+    """Work order (작업지시) of a change: one unit of work for a person or a work group. The change can only be
+    completed after every work order is done or cancelled."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    change = models.ForeignKey('ChangeRequest', on_delete=models.PROTECT, related_name='work_orders')
+    number = models.CharField(max_length=40, unique=True)
+    title = models.CharField(max_length=200)
+    instructions = models.TextField()
+    status = models.CharField(max_length=20, default='OPEN')
+    group = models.ForeignKey(Group, on_delete=models.PROTECT, related_name='+')
+    assignee = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='assigned_work_orders')
+    planned_start = models.DateTimeField(null=True)
+    planned_end = models.DateTimeField(null=True)
+    actual_start = models.DateTimeField(null=True)
+    actual_end = models.DateTimeField(null=True)
+    result = models.TextField(blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=WORK_ORDER_STATUSES), name='work_order_status'),
+                       models.CheckConstraint(condition=~Q(status='DONE') | Q(actual_end__isnull=False), name='work_order_done_end')]
+        indexes = [models.Index(fields=['organization', 'status', '-created_at']), models.Index(fields=['organization', 'assignee', 'status'])]
+
+
+class ChangeCIUpdate(Base):
+    """Planned CI attribute change (구성정보 변경 예정): kept with the change and applied to the CI when the change closes
+    successfully; discarded when the change fails, is rejected or cancelled."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    change = models.ForeignKey('ChangeRequest', on_delete=models.PROTECT, related_name='ci_updates')
+    ci = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='planned_updates')
+    attribute = models.CharField(max_length=100)
+    baseline = models.JSONField(null=True, blank=True)  # value when planned
+    proposed = models.JSONField(null=True, blank=True)
+    status = models.CharField(max_length=10, default='PENDING')
+    applied_at = models.DateTimeField(null=True)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['PENDING', 'APPLIED', 'DISCARDED']), name='change_ci_update_status'),
+                       models.UniqueConstraint(fields=['change', 'ci', 'attribute'], condition=Q(status='PENDING'), name='change_ci_update_pending_once')]
+        indexes = [models.Index(fields=['organization', 'ci', 'status'])]

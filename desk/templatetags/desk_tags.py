@@ -47,7 +47,7 @@ def change_label(value):
     """Labels for problem/change/release statuses, change types and risk levels."""
     from desk.change_views import STATUS_LABELS, TYPE_LABELS, RISK_LABELS
     return {**STATUS_LABELS, **TYPE_LABELS, **RISK_LABELS, 'SUCCESSFUL': '성공', 'FAILED': '실패', 'PARTIAL': '부분 성공',
-            'PENDING': '대기', 'APPROVED': '승인'}.get(value, value)
+            'PENDING': '대기', 'APPROVED': '승인', 'OPEN': '대기', 'IN_PROGRESS': '작업 중', 'DONE': '완료'}.get(value, value)
 
 
 @register.filter
