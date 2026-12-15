@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -179,6 +179,11 @@ urlpatterns = [
     path('api/v1/incidents/<uuid:id>/resources',api.resources),path('api/v1/incidents/<uuid:id>/broadcasts',knowledge_api.broadcasts),
     path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
     path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),
+    path('api/v1/slm/contracts',slm_api.contracts),path('api/v1/slm/contracts/<uuid:id>',slm_api.contract),
+    path('api/v1/slm/contracts/<uuid:id>/scores',slm_api.scores),path('api/v1/slm/contracts/<uuid:id>/<str:action>',slm_api.contract_command),
+    path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),
+    path('slm/contracts',metadata_views.system_list,{'key':'SLA_CONTRACT'}),path('slm/contracts/new',metadata_views.system_new,{'key':'SLA_CONTRACT'}),
+    path('slm/contracts/<uuid:id>',metadata_views.system_record,{'key':'SLA_CONTRACT'}),
     path('knowledge',metadata_views.system_list,{'key':'KNOWLEDGE'}),path('knowledge/new',metadata_views.system_new,{'key':'KNOWLEDGE'}),
     path('knowledge/<uuid:id>',metadata_views.system_record,{'key':'KNOWLEDGE'}),
     path('api/v1/incidents/<uuid:id>/resources/<uuid:link_id>',api.resource_delete),

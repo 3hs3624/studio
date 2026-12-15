@@ -1,0 +1,605 @@
+"""Service level management (SLM, ADR-021).
+
+- SLA contract (계약) by revision (차수): renewal copies the service catalog and KPIs into the next 차수 as a draft;
+  activating it closes the previous active 차수 of the same contract code.
+- Service catalog in three levels: service group (1) → service (2) → KPI (3, a contract KPI line that picks an
+  indicator from the KPI Pool and sets target, minimum level and weight).
+- KPI Pool: reusable indicators. AUTO indicators are calculated from ITSM records by a built-in metric; MANUAL
+  indicators (satisfaction surveys, report submission …) are entered by the service manager.
+- Results per measurement period (month; quarter / year for such indicators). Monthly aggregation (manual command
+  or the platform worker for the previous month) calculates AUTO indicators and never touches MANUAL results.
+- Score per KPI: target met → 100, between minimum and target → 60..100 linear, below minimum → 0. Contract score
+  for a month = weight-averaged score of the KPIs that have data; the year score averages the monthly scores.
+"""
+import calendar
+import re
+import uuid
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from django.db import transaction
+from django.db.models import Avg, Count, F, Q
+from django.utils import timezone
+
+from . import services as s
+from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDefinition, SlaKpiResult, SlaServiceNode,
+                     SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
+
+STATUS_LABELS = {'DRAFT': '작성 중', 'ACTIVE': '적용 중', 'CLOSED': '종료'}
+MEASURE_LABELS = {'AUTO': '자동 집계', 'MANUAL': '수기 입력'}
+PERIOD_LABELS = {'MONTHLY': '월', 'QUARTERLY': '분기', 'YEARLY': '연'}
+DIRECTION_LABELS = {'HIGHER': '높을수록 좋음', 'LOWER': '낮을수록 좋음'}
+LEVEL_LABELS = {'MET': '목표 달성', 'MINIMUM': '최소 충족', 'BELOW': '미달', 'NODATA': '대상 없음'}
+CODE = re.compile(r'[A-Z0-9][A-Z0-9_-]{1,39}')
+MONTH = re.compile(r'(\d{4})-(\d{2})')
+HUNDRED = Decimal('100')
+TWO = Decimal('0.01')
+
+
+# ---------------------------------------------------------------- built-in metrics (AUTO indicators)
+
+def _bounds(start, end):
+    """Local-time [start, end) datetimes for a date range (end inclusive)."""
+    tz = timezone.get_current_timezone()
+    return (timezone.make_aware(datetime.combine(start, time.min), tz), timezone.make_aware(datetime.combine(end + timedelta(days=1), time.min), tz))
+
+
+def _ratio(met, total):
+    return (Decimal(met), Decimal(total), (Decimal(met) * HUNDRED / Decimal(total)).quantize(TWO, ROUND_HALF_UP) if total else None)
+
+
+def _tickets(org, kind, group):
+    qs = Ticket.objects.filter(organization=org, type=kind)
+    return qs.filter(group=group) if group else qs
+
+
+def _inc_response(org, lo, hi, group):
+    qs = SLAInstance.objects.filter(organization=org, response_completed_at__gte=lo, response_completed_at__lt=hi)
+    if group: qs = qs.filter(ticket__group=group)
+    return _ratio(qs.filter(response_completed_at__lte=F('response_due_at')).count(), qs.count())
+
+
+def _inc_resolution(org, lo, hi, group):
+    qs = SLAInstance.objects.filter(organization=org, resolved_at__gte=lo, resolved_at__lt=hi)
+    if group: qs = qs.filter(ticket__group=group)
+    return _ratio(qs.filter(resolved_at__lte=F('resolution_due_at')).count(), qs.count())
+
+
+def _inc_mttr(org, lo, hi, group):
+    qs = SLAInstance.objects.filter(organization=org, resolved_at__gte=lo, resolved_at__lt=hi).values_list('ticket__created_at', 'resolved_at')
+    if group: qs = qs.filter(ticket__group=group)
+    rows = list(qs)
+    if not rows: return (Decimal(0), Decimal(0), None)
+    hours = sum((b - a).total_seconds() for a, b in rows) / 3600
+    return (Decimal(str(round(hours, 2))), Decimal(len(rows)), (Decimal(str(hours)) / len(rows)).quantize(TWO, ROUND_HALF_UP))
+
+
+def _inc_count(org, lo, hi, group):
+    n = _tickets(org, 'INCIDENT', group).filter(created_at__gte=lo, created_at__lt=hi).count()
+    return (Decimal(n), None, Decimal(n))
+
+
+def _inc_major(org, lo, hi, group):
+    qs = Incident.objects.filter(ticket__organization=org, ticket__created_at__gte=lo, ticket__created_at__lt=hi, priority=1)
+    if group: qs = qs.filter(ticket__group=group)
+    n = qs.count()
+    return (Decimal(n), None, Decimal(n))
+
+
+def _sr_timely(org, lo, hi, group):
+    qs = TimelinessTarget.objects.filter(organization=org, ticket__type='SERVICE_REQUEST', completed_at__gte=lo, completed_at__lt=hi, due_at__isnull=False)
+    if group: qs = qs.filter(ticket__group=group)
+    return _ratio(qs.filter(completed_at__lte=F('due_at')).count(), qs.count())
+
+
+def _changes(org, group):
+    qs = ChangeRequest.objects.filter(organization=org)
+    return qs.filter(group=group) if group else qs
+
+
+def _chg_success(org, lo, hi, group):
+    qs = _changes(org, group).filter(status='CLOSED', actual_end__gte=lo, actual_end__lt=hi).exclude(outcome='')
+    return _ratio(qs.filter(outcome='SUCCESSFUL').count(), qs.count())
+
+
+def _chg_emergency(org, lo, hi, group):
+    qs = _changes(org, group).filter(created_at__gte=lo, created_at__lt=hi)
+    return _ratio(qs.filter(type='EMERGENCY').count(), qs.count())
+
+
+# metric -> (label, unit, direction, calculation, formula)
+METRICS = {
+    'INC_RESPONSE_SLA': ('장애 응답 SLA 준수율', '%', 'HIGHER', _inc_response, '응답 기한 내 응답 건수 ÷ 기간 내 응답 건수 × 100'),
+    'INC_RESOLUTION_SLA': ('장애 해결 SLA 준수율', '%', 'HIGHER', _inc_resolution, '해결 기한 내 해결 건수 ÷ 기간 내 해결 건수 × 100'),
+    'INC_MTTR': ('장애 평균 복구 시간', '시간', 'LOWER', _inc_mttr, 'Σ(해결 시각 − 접수 시각) ÷ 해결 건수'),
+    'INC_COUNT': ('장애 발생 건수', '건', 'LOWER', _inc_count, '기간 내 접수된 장애 건수'),
+    'INC_MAJOR_COUNT': ('중대 장애(우선순위 1) 건수', '건', 'LOWER', _inc_major, '기간 내 접수된 우선순위 1 장애 건수'),
+    'SR_TIMELINESS': ('서비스요청 적기 처리율', '%', 'HIGHER', _sr_timely, '처리 기한 내 완료 건수 ÷ 기간 내 완료 건수(기한 있는 건) × 100'),
+    'CHG_SUCCESS': ('변경 성공률', '%', 'HIGHER', _chg_success, '성공 종료 변경 ÷ 결과가 기록된 종료 변경 × 100'),
+    'CHG_EMERGENCY_RATIO': ('긴급 변경 비율', '%', 'LOWER', _chg_emergency, '긴급 변경 건수 ÷ 기간 내 등록 변경 건수 × 100'),
+}
+MANUAL_DEFAULTS = [('CSAT', '고객 만족도', '점', 'HIGHER', 'QUARTERLY', '만족도 조사 평균 점수(5점 척도)'),
+                   ('REPORT_ONTIME', '정기 보고서 적기 제출률', '%', 'HIGHER', 'MONTHLY', '기한 내 제출 보고서 ÷ 제출 대상 보고서 × 100')]
+
+
+def ensure(org):
+    """Seed the KPI Pool with the built-in indicators the first time an organization opens SLM."""
+    if SlaKpiDefinition.objects.filter(organization=org).exists(): return
+    for code, (label, unit, direction, _, formula) in METRICS.items():
+        SlaKpiDefinition.objects.create(organization=org, code=code, name=label, measure='AUTO', metric=code, unit=unit, direction=direction, formula=formula)
+    for code, label, unit, direction, period, formula in MANUAL_DEFAULTS:
+        SlaKpiDefinition.objects.create(organization=org, code=code, name=label, measure='MANUAL', unit=unit, direction=direction, period=period, formula=formula)
+
+
+# ---------------------------------------------------------------- access
+
+def can_manage(p):
+    return s.manager(p)
+
+
+def require(p):
+    if not can_manage(p): s.fail('FORBIDDEN', '서비스 수준 관리 권한(서비스 관리자)이 필요합니다.', 403)
+
+
+def query(p):
+    from .object_security import row_filter
+    qs = SlaContract.objects.filter(organization=p.organization)
+    if not can_manage(p): return qs.none()
+    return row_filter(p, 'SLA_CONTRACT', qs)
+
+
+def get(p, ident, lock=False):
+    qs = query(p)
+    if lock: qs = qs.select_for_update(of=('self',))
+    row = qs.filter(id=ident).first()
+    if not row: s.fail('NOT_FOUND', 'SLA 계약을 찾을 수 없습니다.', 404)
+    return row
+
+
+# ---------------------------------------------------------------- input helpers
+
+def _date(data, key):
+    value = data.get(key)
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value: raise ValueError
+        return parsed
+    except (TypeError, ValueError):
+        s.fail('INVALID_FIELD', f'{key}는 YYYY-MM-DD 날짜입니다.')
+
+
+def _number(data, key, minimum=None, maximum=None):
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)): s.fail('INVALID_FIELD', f'{key}는 숫자입니다.')
+    try:
+        d = Decimal(str(value).strip())
+        if not d.is_finite(): raise InvalidOperation
+    except InvalidOperation:
+        s.fail('INVALID_FIELD', f'{key}는 숫자입니다.')
+    if (minimum is not None and d < minimum) or (maximum is not None and d > maximum) or abs(d) >= Decimal('1e11'):
+        s.fail('INVALID_FIELD', f'{key} 값의 범위를 확인하십시오.')
+    return d.quantize(TWO, ROUND_HALF_UP)
+
+
+def _month(value):
+    m = MONTH.fullmatch(value or '') if isinstance(value, str) else None
+    if not m or not 1 <= int(m.group(2)) <= 12: s.fail('INVALID_FIELD', '측정 월은 YYYY-MM 형식입니다.')
+    return int(m.group(1)), int(m.group(2))
+
+
+def _month_end(y, m):
+    return date(y, m, calendar.monthrange(y, m)[1])
+
+
+def period_for(kpi, y, m):
+    """Measurement period that ends in month y-m for this indicator, or None (quarterly/yearly off-months)."""
+    if kpi.period == 'MONTHLY': return date(y, m, 1), _month_end(y, m)
+    if kpi.period == 'QUARTERLY': return (date(y, m - 2, 1), _month_end(y, m)) if m % 3 == 0 else None
+    return (date(y, 1, 1), date(y, 12, 31)) if m == 12 else None
+
+
+def _group(p, value):
+    if value in (None, ''): return None
+    g = Group.objects.filter(organization=p.organization, id=s.identifier(value), active=True).first()
+    if not g: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
+    return g
+
+
+# ---------------------------------------------------------------- scoring
+
+def score(line, value):
+    if value is None: return None, 'NODATA'
+    target, minimum = line.target, line.minimum
+    higher = line.kpi.direction == 'HIGHER'
+    met = value >= target if higher else value <= target
+    if met: return HUNDRED, 'MET'
+    within = value >= minimum if higher else value <= minimum
+    if not within: return Decimal('0.00'), 'BELOW'
+    span = (target - minimum) if higher else (minimum - target)
+    gained = (value - minimum) if higher else (minimum - value)
+    return (Decimal(60) + Decimal(40) * gained / span).quantize(TWO, ROUND_HALF_UP) if span else HUNDRED, 'MINIMUM'
+
+
+def _save_result(line, start, end, values, source, actor=None, note=''):
+    numerator, denominator, value = values
+    sc, level = score(line, value)
+    row, created = SlaKpiResult.objects.get_or_create(organization=line.organization, contract_kpi=line, period_start=start,
+                                                      defaults=dict(period_end=end, source=source))
+    row.period_end, row.value, row.numerator, row.denominator = end, value, numerator, denominator
+    row.score, row.level, row.source, row.note, row.recorded_by = sc, level, source, note[:500], actor
+    if not created: row.row_version += 1
+    row.save()
+    return row
+
+
+def aggregate_month(contract, y, m, actor=None):
+    """Calculate the AUTO indicators of a contract for the periods ending in month y-m. Returns the result rows."""
+    out = []
+    month_start, month_end = date(y, m, 1), _month_end(y, m)
+    if month_end < contract.starts_on or month_start > contract.ends_on: return out
+    for line in contract.kpis.select_related('kpi', 'group').filter(kpi__measure='AUTO'):
+        period = period_for(line.kpi, y, m)
+        if not period or line.kpi.metric not in METRICS: continue
+        start, end = max(period[0], contract.starts_on), min(period[1], contract.ends_on)
+        lo, hi = _bounds(start, end)
+        out.append(_save_result(line, period[0], period[1], METRICS[line.kpi.metric][3](contract.organization, lo, hi, line.group), 'AUTO', actor))
+    return out
+
+
+def month_scores(contract, year):
+    """Contract score per month of a year: weight-averaged KPI scores of the periods that end in that month."""
+    lines = {l.id: l for l in contract.kpis.all()}
+    results = SlaKpiResult.objects.filter(contract_kpi__contract=contract, period_end__year=year)
+    months = {}
+    for r in results:
+        if r.score is None: continue
+        bucket = months.setdefault(r.period_end.month, [Decimal(0), Decimal(0)])
+        w = lines[r.contract_kpi_id].weight
+        bucket[0] += r.score * w; bucket[1] += w
+    total = sum((l.weight for l in lines.values()), Decimal(0))
+    scores = {mo: dict(score=(a / w).quantize(TWO, ROUND_HALF_UP), coverage=(w * HUNDRED / total).quantize(TWO, ROUND_HALF_UP) if total else None)
+              for mo, (a, w) in months.items() if w}
+    year_score = (sum(v['score'] for v in scores.values()) / len(scores)).quantize(TWO, ROUND_HALF_UP) if scores else None
+    return scores, year_score
+
+
+def grade(value):
+    if value is None: return '—'
+    return '탁월' if value >= 95 else '우수' if value >= 90 else '보통' if value >= 80 else '미흡' if value >= 70 else '불량'
+
+
+# ---------------------------------------------------------------- serializers
+
+def _dec(v): return format(v, 'f') if v is not None else None
+
+
+def kpi_data(k):
+    return dict(id=str(k.id), code=k.code, name=k.name, description=k.description, formula=k.formula, measure=k.measure, metric=k.metric,
+                unit=k.unit, direction=k.direction, period=k.period, active=k.active, version=k.row_version)
+
+
+def line_data(l):
+    return dict(id=str(l.id), service_id=str(l.service_id), kpi=kpi_data(l.kpi), target=_dec(l.target), minimum=_dec(l.minimum), weight=_dec(l.weight),
+                group=dict(id=str(l.group_id), name=l.group.name) if l.group_id else None)
+
+
+def actions(p, c):
+    if not can_manage(p): return []
+    acts = {'DRAFT': ['ACTIVATE'], 'ACTIVE': ['CLOSE'], 'CLOSED': []}[c.status]
+    from .statemachine import disabled
+    off = disabled(p.organization, 'SLA_CONTRACT')
+    return [a for a in acts if a not in off]
+
+
+def can_renew(c):
+    return c.status in ('ACTIVE', 'CLOSED') and not SlaContract.objects.filter(organization=c.organization, code=c.code, degree__gt=c.degree).exists()
+
+
+def data(p, c, detail=False):
+    nodes = list(c.nodes.order_by('order', 'created_at'))
+    lines = list(c.kpis.select_related('kpi', 'group').order_by('created_at'))
+    weight = sum((l.weight for l in lines), Decimal(0))
+    d = dict(id=str(c.id), number=c.number, code=c.code, degree=c.degree, name=c.name, customer=c.customer, provider=c.provider,
+             starts_on=c.starts_on.isoformat(), ends_on=c.ends_on.isoformat(), description=c.description, status=c.status,
+             title=f'{c.name} ({c.degree}차)', previous_id=str(c.previous_id) if c.previous_id else None,
+             activated_at=c.activated_at.isoformat() if c.activated_at else None, closed_at=c.closed_at.isoformat() if c.closed_at else None,
+             updated_at=c.updated_at.isoformat(), created_at=c.created_at.isoformat(), version=c.row_version,
+             allowed_actions=actions(p, c), can_edit=can_manage(p) and c.status == 'DRAFT', can_measure=can_manage(p) and c.status in ('ACTIVE', 'CLOSED'),
+             can_renew=can_manage(p) and can_renew(c), kpi_count=len(lines), weight_total=_dec(weight))
+    if detail:
+        d['services'] = [dict(id=str(n.id), level=n.level, name=n.name, description=n.description, parent_id=str(n.parent_id) if n.parent_id else None) for n in nodes]
+        d['kpis'] = [line_data(l) for l in lines]
+    return d
+
+
+# ---------------------------------------------------------------- commands
+
+CONTRACT_FIELDS = ['code', 'name', 'customer', 'provider', 'starts_on', 'ends_on', 'description']
+
+
+def _contract_fields(c, data, create):
+    if create:
+        code = data.get('code')
+        if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_FIELD', '계약 코드는 영문 대문자·숫자·_·- 2~40자입니다.')
+        c.code = code
+    if 'name' in data or create: c.name = s.text(data, 'name', 200)
+    for key in ('customer', 'provider'):
+        if key in data: setattr(c, key, s.text(data, key, 200, False))
+    if 'description' in data: c.description = s.text(data, 'description', 10000, False)
+    if 'starts_on' in data or create: c.starts_on = _date(data, 'starts_on')
+    if 'ends_on' in data or create: c.ends_on = _date(data, 'ends_on')
+    if c.ends_on < c.starts_on: s.fail('INVALID_PERIOD', '계약 종료일은 시작일 이후여야 합니다.')
+
+
+def create(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, CONTRACT_FIELDS, ['code', 'name', 'starts_on', 'ends_on'])
+    c = SlaContract(organization=p.organization, number=f'SLA-{uuid.uuid4().hex[:8].upper()}', created_by=p)
+    _contract_fields(c, payload, True)
+    if SlaContract.objects.filter(organization=p.organization, code=c.code).exists():
+        s.fail('DUPLICATE_CODE', '같은 계약 코드가 있습니다. 기존 계약의 [차수 갱신]으로 다음 차수를 만드십시오.', 409)
+    c.save()
+    s.record(p, c, 'SLA_CONTRACT_CREATED', request_id, after={'number': c.number, 'code': c.code, 'degree': c.degree})
+    return data(p, c, True), 201
+
+
+def update(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, [*CONTRACT_FIELDS[1:], 'expected_version'], ['expected_version'])
+    c = get(p, target, True); s.version(c, payload)
+    if c.status != 'DRAFT': s.fail('INVALID_STATE', '작성 중인 차수만 수정할 수 있습니다.', 409)
+    before = {k: str(getattr(c, k)) for k in CONTRACT_FIELDS[1:]}
+    _contract_fields(c, payload, False)
+    s.bump(c)
+    s.record(p, c, 'SLA_CONTRACT_UPDATED', request_id, before=before, after={k: str(getattr(c, k)) for k in CONTRACT_FIELDS[1:]})
+    return data(p, c, True), 200
+
+
+def action(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['action', 'reason', 'expected_version'], ['action', 'expected_version'])
+    c = get(p, target, True); s.version(c, payload)
+    act = payload['action']
+    if act not in actions(p, c): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작입니다.', 409)
+    old = c.status
+    closed = []
+    if act == 'ACTIVATE':
+        lines = list(c.kpis.all())
+        if not lines: s.fail('INVALID_STATE', 'KPI를 1개 이상 등록해야 적용할 수 있습니다.', 409)
+        if sum((l.weight for l in lines), Decimal(0)) != HUNDRED: s.fail('INVALID_WEIGHT', 'KPI 가중치 합계가 100이어야 적용할 수 있습니다.', 409)
+        for prev in SlaContract.objects.select_for_update().filter(organization=c.organization, code=c.code, status='ACTIVE').exclude(id=c.id):
+            prev.status, prev.closed_at = 'CLOSED', timezone.now(); s.bump(prev); closed.append(prev.number)
+            s.record(p, prev, 'SLA_CONTRACT_CLOSE', request_id, before={'status': 'ACTIVE'}, after={'status': 'CLOSED', 'superseded_by': c.number})
+        c.status, c.activated_at = 'ACTIVE', timezone.now()
+    else:
+        c.status, c.closed_at = 'CLOSED', timezone.now()
+    s.bump(c)
+    s.record(p, c, f'SLA_CONTRACT_{act}', request_id, before={'status': old},
+             after={'status': c.status, 'reason': s.text(payload, 'reason', 2000, False), 'closed_previous': closed})
+    return data(p, c, True), 200
+
+
+def _draft(p, payload, target):
+    c = get(p, target, True); s.version(c, payload)
+    if c.status != 'DRAFT': s.fail('INVALID_STATE', '서비스 카탈로그와 KPI는 작성 중인 차수에서만 바꿀 수 있습니다. [차수 갱신]으로 다음 차수를 만드십시오.', 409)
+    return c
+
+
+def add_node(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['level', 'name', 'description', 'parent_id', 'expected_version'], ['level', 'name', 'expected_version'])
+    c = _draft(p, payload, target)
+    level = payload['level']
+    if level not in ('GROUP', 'SERVICE'): s.fail('INVALID_FIELD', '수준은 GROUP(서비스그룹) 또는 SERVICE(서비스)입니다.')
+    parent = None
+    if level == 'SERVICE':
+        parent = c.nodes.filter(id=s.identifier(payload.get('parent_id')), level='GROUP').first() if payload.get('parent_id') else None
+        if not parent: s.fail('INVALID_PARENT', '서비스는 이 계약의 서비스그룹 아래에 등록합니다.')
+    elif payload.get('parent_id'):
+        s.fail('INVALID_PARENT', '서비스그룹은 상위 항목이 없습니다.')
+    node = SlaServiceNode.objects.create(organization=p.organization, contract=c, parent=parent, level=level, name=s.text(payload, 'name', 200),
+                                         description=s.text(payload, 'description', 500, False), order=c.nodes.count())
+    s.bump(c)
+    s.record(p, c, 'SLA_SERVICE_ADDED', request_id, after={'node': str(node.id), 'level': level, 'name': node.name})
+    return data(p, c, True), 201
+
+
+def add_kpi(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['service_id', 'kpi_id', 'target', 'minimum', 'weight', 'group_id', 'expected_version'],
+                   ['service_id', 'kpi_id', 'target', 'minimum', 'weight', 'expected_version'])
+    c = _draft(p, payload, target)
+    service = c.nodes.filter(id=s.identifier(payload['service_id']), level='SERVICE').first()
+    if not service: s.fail('INVALID_SERVICE', '이 계약의 서비스(2단계)를 선택하십시오.')
+    kpi = SlaKpiDefinition.objects.filter(organization=p.organization, id=s.identifier(payload['kpi_id']), active=True).first()
+    if not kpi: s.fail('INVALID_KPI', 'KPI Pool의 사용 중인 지표를 선택하십시오.')
+    goal, minimum, weight = _number(payload, 'target'), _number(payload, 'minimum'), _number(payload, 'weight', Decimal('0.01'), HUNDRED)
+    if (kpi.direction == 'HIGHER' and minimum > goal) or (kpi.direction == 'LOWER' and minimum < goal):
+        s.fail('INVALID_LEVEL', '최소 수준은 목표보다 완화된 값이어야 합니다(높을수록 좋은 지표는 목표 이하, 낮을수록 좋은 지표는 목표 이상).')
+    if SlaContractKpi.objects.filter(service=service, kpi=kpi).exists(): s.fail('DUPLICATE_KPI', '이 서비스에 같은 KPI가 이미 있습니다.', 409)
+    total = sum((l.weight for l in c.kpis.all()), Decimal(0)) + weight
+    if total > HUNDRED: s.fail('INVALID_WEIGHT', f'가중치 합계가 100을 넘습니다(등록 후 {total}).')
+    line = SlaContractKpi.objects.create(organization=p.organization, contract=c, service=service, kpi=kpi, target=goal, minimum=minimum, weight=weight,
+                                         group=_group(p, payload.get('group_id')) if kpi.measure == 'AUTO' else None)
+    s.bump(c)
+    s.record(p, c, 'SLA_KPI_ADDED', request_id, after={'line': str(line.id), 'kpi': kpi.code, 'target': str(goal), 'minimum': str(minimum), 'weight': str(weight)})
+    return data(p, c, True), 201
+
+
+def remove(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['item_id', 'expected_version'], ['item_id', 'expected_version'])
+    c = _draft(p, payload, target)
+    ident = s.identifier(payload['item_id'])
+    line = c.kpis.filter(id=ident).first()
+    if line:
+        removed = dict(kpi=line.kpi.code); line.delete()
+    else:
+        node = c.nodes.filter(id=ident).first()
+        if not node: s.fail('NOT_FOUND', '삭제할 서비스 또는 KPI를 찾을 수 없습니다.', 404)
+        if node.children.exists() or node.kpis.exists(): s.fail('INVALID_STATE', '하위 서비스나 KPI가 있는 항목은 먼저 하위 항목을 삭제하십시오.', 409)
+        removed = dict(node=node.name); node.delete()
+    s.bump(c)
+    s.record(p, c, 'SLA_ITEM_REMOVED', request_id, before=removed)
+    return data(p, c, True), 200
+
+
+def _measurable(p, payload, target):
+    c = get(p, target, True); s.version(c, payload)
+    if c.status not in ('ACTIVE', 'CLOSED'): s.fail('INVALID_STATE', '적용 중이거나 종료된 차수만 실적을 집계·입력합니다.', 409)
+    return c
+
+
+def _check_month(c, y, m):
+    today = timezone.localdate()
+    if (y, m) > (today.year, today.month): s.fail('INVALID_PERIOD', '미래 월은 집계할 수 없습니다.')
+    if _month_end(y, m) < c.starts_on or date(y, m, 1) > c.ends_on: s.fail('INVALID_PERIOD', '계약 기간 밖의 월입니다.')
+
+
+def aggregate(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['month', 'expected_version'], ['month', 'expected_version'])
+    c = _measurable(p, payload, target)
+    y, m = _month(payload['month'])
+    _check_month(c, y, m)
+    rows = aggregate_month(c, y, m, p)
+    s.bump(c)
+    s.record(p, c, 'SLA_RESULTS_AGGREGATED', request_id, after={'month': f'{y:04d}-{m:02d}', 'results': len(rows)})
+    return dict(data(p, c, True), aggregated=len(rows)), 200
+
+
+def record_result(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['line_id', 'month', 'value', 'note', 'expected_version'], ['line_id', 'month', 'value', 'expected_version'])
+    c = _measurable(p, payload, target)
+    line = c.kpis.select_related('kpi').filter(id=s.identifier(payload['line_id'])).first()
+    if not line: s.fail('NOT_FOUND', '이 계약의 KPI를 선택하십시오.', 404)
+    if line.kpi.measure != 'MANUAL': s.fail('INVALID_KPI', '자동 집계 지표는 [월 실적 집계]로 계산합니다.', 409)
+    y, m = _month(payload['month'])
+    _check_month(c, y, m)
+    period = period_for(line.kpi, y, m)
+    if not period: s.fail('INVALID_PERIOD', f'{PERIOD_LABELS[line.kpi.period]} 단위 지표입니다. 기간이 끝나는 월(분기 말·12월)로 입력하십시오.')
+    value = _number(payload, 'value')
+    row = _save_result(line, period[0], period[1], (None, None, value), 'MANUAL', p, s.text(payload, 'note', 500, False))
+    s.bump(c)
+    s.record(p, c, 'SLA_RESULT_RECORDED', request_id, after={'kpi': line.kpi.code, 'period': period[0].isoformat(), 'value': str(value), 'score': _dec(row.score)})
+    return data(p, c, True), 200
+
+
+def renew(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, ['starts_on', 'ends_on', 'name', 'expected_version'], ['starts_on', 'ends_on', 'expected_version'])
+    c = get(p, target, True); s.version(c, payload)
+    if not can_renew(c): s.fail('INVALID_STATE', '적용 중이거나 종료된 마지막 차수만 갱신할 수 있습니다.', 409)
+    n = SlaContract(organization=p.organization, number=f'SLA-{uuid.uuid4().hex[:8].upper()}', code=c.code, degree=c.degree + 1, name=c.name,
+                    customer=c.customer, provider=c.provider, description=c.description, previous=c, created_by=p)
+    _contract_fields(n, {k: v for k, v in payload.items() if k in ('starts_on', 'ends_on', 'name')}, False)
+    if n.starts_on <= c.starts_on: s.fail('INVALID_PERIOD', '다음 차수의 시작일은 이전 차수 시작일 이후여야 합니다.')
+    n.save()
+    mapping = {}
+    for node in c.nodes.order_by('level', 'order', 'created_at'):  # GROUP before SERVICE
+        mapping[node.id] = SlaServiceNode.objects.create(organization=p.organization, contract=n, parent=mapping.get(node.parent_id), level=node.level,
+                                                         name=node.name, description=node.description, order=node.order)
+    for line in c.kpis.all():
+        SlaContractKpi.objects.create(organization=p.organization, contract=n, service=mapping[line.service_id], kpi=line.kpi, target=line.target,
+                                      minimum=line.minimum, weight=line.weight, group=line.group)
+    s.bump(c)
+    s.record(p, n, 'SLA_CONTRACT_RENEWED', request_id, after={'number': n.number, 'degree': n.degree, 'previous': c.number})
+    return data(p, n, True), 201
+
+
+KPI_FIELDS = ['code', 'name', 'description', 'formula', 'measure', 'metric', 'unit', 'direction', 'period', 'active']
+
+
+def _kpi_fields(k, data, create):
+    if create:
+        code = data.get('code')
+        if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_FIELD', 'KPI 코드는 영문 대문자·숫자·_·- 2~40자입니다.')
+        k.code = code
+        k.measure = data.get('measure', 'MANUAL')
+        if k.measure not in KPI_MEASURES: s.fail('INVALID_FIELD', '측정 유형은 AUTO 또는 MANUAL입니다.')
+        if k.measure == 'AUTO':
+            if data.get('metric') not in METRICS: s.fail('INVALID_METRIC', f"자동 지표는 기본 산식 중 하나입니다: {', '.join(METRICS)}")
+            k.metric = data['metric']
+            k.direction = METRICS[k.metric][2]
+        elif data.get('metric'):
+            s.fail('INVALID_METRIC', '수기 지표에는 자동 산식을 지정하지 않습니다.')
+    if 'name' in data or create: k.name = s.text(data, 'name', 200)
+    for key, size in (('description', 4000), ('formula', 500)):
+        if key in data: setattr(k, key, s.text(data, key, size, False))
+    if 'unit' in data: k.unit = s.text(data, 'unit', 20)
+    if 'period' in data:
+        if data['period'] not in KPI_PERIODS: s.fail('INVALID_FIELD', '측정 주기는 MONTHLY·QUARTERLY·YEARLY 중 하나입니다.')
+        k.period = data['period']
+    if 'direction' in data and k.measure == 'MANUAL':
+        if data['direction'] not in DIRECTION_LABELS: s.fail('INVALID_FIELD', '방향은 HIGHER 또는 LOWER입니다.')
+        k.direction = data['direction']
+    if 'active' in data:
+        if type(data['active']) is not bool: s.fail('INVALID_FIELD', 'active는 참/거짓입니다.')
+        k.active = data['active']
+
+
+def kpi_create(p, payload, request_id, target):
+    require(p)
+    ensure(p.organization)
+    s.check_fields(payload, KPI_FIELDS, ['code', 'name', 'measure'])
+    k = SlaKpiDefinition(organization=p.organization, updated_by=p)
+    _kpi_fields(k, payload, True)
+    if SlaKpiDefinition.objects.filter(organization=p.organization, code=k.code).exists(): s.fail('DUPLICATE_CODE', '같은 KPI 코드가 있습니다.', 409)
+    if k.measure == 'AUTO' and not k.formula: k.formula = METRICS[k.metric][4]
+    k.save()
+    s.record(p, k, 'SLA_KPI_DEFINED', request_id, after=kpi_data(k))
+    return kpi_data(k), 201
+
+
+def kpi_update(p, payload, request_id, target):
+    require(p)
+    s.check_fields(payload, [*KPI_FIELDS[1:], 'expected_version'], ['expected_version'])
+    if 'measure' in payload or 'metric' in payload: s.fail('INVALID_FIELD', '측정 유형과 자동 산식은 바꿀 수 없습니다. 새 KPI로 등록하십시오.')
+    k = SlaKpiDefinition.objects.select_for_update().filter(organization=p.organization, id=target).first()
+    if not k: s.fail('NOT_FOUND', 'KPI를 찾을 수 없습니다.', 404)
+    s.version(k, payload)
+    before = kpi_data(k)
+    _kpi_fields(k, payload, False)
+    k.updated_by = p
+    s.bump(k)
+    s.record(p, k, 'SLA_KPI_UPDATED', request_id, before=before, after=kpi_data(k))
+    return kpi_data(k), 200
+
+
+# ---------------------------------------------------------------- worker
+
+def run_due(now=None):
+    """Platform worker: once the month is over, calculate the AUTO indicators of active contracts for that month."""
+    today = timezone.localdate(now)
+    first = today.replace(day=1)
+    prev = first - timedelta(days=1)
+    done = 0
+    for c in SlaContract.objects.filter(status='ACTIVE', starts_on__lte=prev, ends_on__gte=prev.replace(day=1)):
+        if SlaKpiResult.objects.filter(contract_kpi__contract=c, source='AUTO', period_end=_month_end(prev.year, prev.month)).exists(): continue
+        if not c.kpis.filter(kpi__measure='AUTO').exists(): continue
+        with transaction.atomic():
+            aggregate_month(c, prev.year, prev.month)
+        done += 1
+    return done
+
+
+# ---------------------------------------------------------------- command plumbing
+
+OPS = {'slm_create': create, 'slm_update': update, 'slm_action': action, 'slm_node': add_node, 'slm_kpi': add_kpi, 'slm_remove': remove,
+       'slm_aggregate': aggregate, 'slm_result': record_result, 'slm_renew': renew, 'slm_kpidef_create': kpi_create, 'slm_kpidef_update': kpi_update}
+
+
+def authorize(p, op, target):
+    if op not in OPS: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+    require(p)
+
+
+def replay(p, op, data, result, target):
+    require(p)
+    if target and not op.startswith('slm_kpidef'): get(p, target)
+    return result
+
+
+def mutate(p, op, data, request_id, target):
+    return OPS[op](p, data, request_id, target)

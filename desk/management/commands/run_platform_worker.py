@@ -8,7 +8,7 @@ from desk.integrations.service import process_one
 from desk import process_engine as engine
 
 class Command(BaseCommand):
-    help='API 실행 큐·워크플로우 시간 대기·태스크 기한·에스컬레이션·알림 발송·계약 만료 알림·예약 보고서 처리. --once는 1회만 실행합니다.'
+    help='API 실행 큐·워크플로우 시간 대기·태스크 기한·에스컬레이션·알림 발송·계약 만료 알림·SLA 월 실적 집계·예약 보고서 처리. --once는 1회만 실행합니다.'
     def add_arguments(self,parser):parser.add_argument('--once',action='store_true');parser.add_argument('--interval',type=float,default=2)
     def handle(self,*args,**options):
         stopped=False
@@ -30,6 +30,8 @@ class Command(BaseCommand):
             if time.monotonic()-last_contract_check>=600:  # contract expiry notices: at most every 10 minutes
                 from desk.lifecycle import expiry_notices
                 progress=bool(expiry_notices()) or progress;last_contract_check=time.monotonic()
+                from desk.slm import run_due as slm_monthly  # SLA KPI: last month's automatic indicators, once per contract
+                progress=bool(slm_monthly()) or progress
             from desk.reports import run_due as run_reports
             progress=bool(run_reports()) or progress
             due=list(ProcessTask.objects.filter(kind='WAIT',status='OPEN',due_at__lte=timezone.now(),run__status__in=['ACTIVE','BLOCKED']).values_list('run_id',flat=True).distinct()[:50])

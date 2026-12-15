@@ -62,6 +62,9 @@ TRANSITIONS = {
         'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정(초안으로)'),
         'RETIRE': (['PUBLISHED'], 'RETIRED', '폐기'),
     },
+    'SLA_CONTRACT': {
+        'ACTIVATE': (['DRAFT'], 'ACTIVE', '적용(이전 차수 종료)'), 'CLOSE': (['ACTIVE'], 'CLOSED', '계약 종료'),
+    },
 }
 
 # business command -> (object key, payload key that carries the action, fixed action for single-purpose commands)
@@ -76,6 +79,7 @@ COMMANDS = {
     'rel_action': ('RELEASE', 'action', None),
     'wo_action': ('WORK_ORDER', 'action', None),
     'kb_action': ('KNOWLEDGE', 'action', None),
+    'slm_action': ('SLA_CONTRACT', 'action', None),
 }
 
 

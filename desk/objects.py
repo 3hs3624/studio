@@ -19,7 +19,7 @@ from django.db import transaction
 from . import services as s
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -71,6 +71,11 @@ def _kb():
     return knowledge
 def _kb_get(p, ident): return _kb().get(p, ident)
 def _kb_write(p, obj): return _kb().writer(p)
+def _slm():
+    from . import slm
+    return slm
+def _slm_get(p, ident): return _slm().get(p, ident)
+def _slm_write(p, obj): return _slm().can_manage(p)
 def _work_write(p, obj): return _cw().can_do(p, obj) or _cc().can_work(p, obj.change)
 
 def _buyer(p, obj):
@@ -265,6 +270,18 @@ OBJECTS = {
               ('audience', '공개 범위', 'text', lambda o: o.audience), ('source_number', '출처', 'text', lambda o: o.source_number),
               ('created_by', '작성자', 'person', lambda o: _id(o.created_by_id)), ('published_at', '게시 시각', 'datetime', lambda o: _iso(o.published_at)),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'creator': 'created_by_id'}),
+    'SLA_CONTRACT': dict(label='SLA 계약', model=SlaContract, filter={}, get=_slm_get, write=_slm_write,
+        columns=dict(number='number', code='code', degree='degree', name='name', customer='customer', provider='provider', status='status',
+                     starts_on='starts_on', ends_on='ends_on', created_by='created_by_id', created_at='created_at', updated_at='updated_at'),
+        query=lambda p: _slm().query(p), natural='number', search=['number', 'code', 'name', 'customer'],
+        url=lambda o: f'/slm/contracts/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('code', '계약 코드', 'text', lambda o: o.code), ('degree', '차수', 'integer', lambda o: o.degree),
+              ('name', '계약명', 'text', lambda o: o.name), ('customer', '고객(수요 기관)', 'text', lambda o: o.customer),
+              ('provider', '서비스 제공자', 'text', lambda o: o.provider), ('status', '상태', 'text', lambda o: o.status),
+              ('starts_on', '계약 시작일', 'date', lambda o: o.starts_on.isoformat()), ('ends_on', '계약 종료일', 'date', lambda o: o.ends_on.isoformat()),
+              ('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)),
+              ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'creator': 'created_by_id'}),
 }
 
