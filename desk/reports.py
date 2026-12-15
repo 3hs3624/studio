@@ -71,6 +71,42 @@ def _contracts(p, params):
     return ['계약', '공급업체', '종료일', '남은 일수', '상태'], [[c.code, c.supplier.name, c.ends_on.isoformat(), (c.ends_on - today).days, contract_state(c)] for c in qs[:MAX_ROWS]]
 
 
+def _since(params):
+    return timezone.now() - timedelta(days=params.get('days', 90))
+
+
+def _requests_by_type(p, params):
+    """Service requests by catalog item (요청 유형) and status, created in the last ``days`` days (ADR-023)."""
+    from .catalog import request_query
+    rows = (request_query(p).filter(created_at__gte=_since(params)).order_by()
+            .values('service_request__catalog_version__item__code', 'service_request__catalog_version__name', 'status').annotate(n=Count('id', distinct=True)))
+    merged = Counter()
+    names = {}
+    for r in rows:
+        code = r['service_request__catalog_version__item__code'] or '—'
+        names.setdefault(code, r['service_request__catalog_version__name'] or code)
+        merged[(code, r['status'])] += r['n']
+    return ['요청 유형', '서비스 이름', '상태', '건수'], [[code, names[code], status, n] for (code, status), n in sorted(merged.items())][:MAX_ROWS]
+
+
+def _tickets_by_ci(p, params):
+    """Incidents and changes per configuration item in the last ``days`` days, busiest first (ADR-023)."""
+    from .cmdb import ci_query
+    from .change_control import change_query
+    from .models import TicketResource, ChangeCI
+    since, cis = _since(params), ci_query(p)
+    incidents = Counter(dict(TicketResource.objects.filter(ticket__in=s.ticket_query(p, True).filter(created_at__gte=since), ci__in=cis)
+                             .order_by().values_list('ci_id').annotate(n=Count('ticket_id', distinct=True))))
+    open_ = Counter(dict(TicketResource.objects.filter(ticket__in=s.ticket_query(p, True).filter(created_at__gte=since).exclude(status__in=['RESOLVED', 'CLOSED']), ci__in=cis)
+                         .order_by().values_list('ci_id').annotate(n=Count('ticket_id', distinct=True))))
+    changes = Counter(dict(ChangeCI.objects.filter(change__in=change_query(p).filter(created_at__gte=since), ci__in=cis)
+                           .order_by().values_list('ci_id').annotate(n=Count('change_id', distinct=True))))
+    ids = sorted(set(incidents) | set(changes), key=lambda i: (-(incidents[i] + changes[i]), str(i)))[:MAX_ROWS]
+    info = {c.id: c for c in cis.filter(id__in=ids)}
+    return (['CI 번호', 'CI 이름', '유형', '장애', '미해결 장애', '변경'],
+            [[info[i].ci_no, info[i].name, info[i].type, incidents[i], open_[i], changes[i]] for i in ids if i in info])
+
+
 # key: (label, capability, builder, parameter schema {name: (min, max, default)})
 DATASETS = {
     'INCIDENTS_BY_STATUS': ('장애 상태·우선순위별 건수', 'service.work', _incidents, {}),
@@ -80,6 +116,8 @@ DATASETS = {
     'CIS_BY_TYPE': ('CI 유형·상태별 건수', 'resource.read', _cmdb, {}),
     'LICENSE_POSITION': ('소프트웨어 라이선스 보유·사용 현황', 'license.manage', _licenses, {}),
     'CONTRACTS_EXPIRING': ('만료 예정 계약', 'procurement.manage', _contracts, {'days': (1, 365, 90)}),
+    'REQUESTS_BY_TYPE': ('요청 유형(서비스)별 서비스 요청 건수', 'service.work', _requests_by_type, {'days': (1, 730, 90)}),
+    'TICKETS_BY_CI': ('CI별 장애·변경 건수', 'resource.read', _tickets_by_ci, {'days': (1, 730, 90)}),
 }
 # Capabilities that also satisfy a dataset requirement (same rule as the matching menus).
 EQUIVALENT = {'service.work': {'service.manage', 'change.manage'}, 'resource.read': {'cmdb.manage'}, 'asset.read': {'asset.manage'}}

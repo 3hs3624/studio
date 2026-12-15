@@ -1,0 +1,268 @@
+"""Intake channels (ADR-023): e-mail and monitoring events become incidents.
+
+- A channel is a machine entry point with its own bearer token (stored as SHA-256 only, issued once,
+  rotatable). Calls are rate limited per channel and every received item is logged once per
+  (channel, external id): a repeated delivery returns the first outcome and creates nothing.
+- E-mail: the sender is matched to an active person by e-mail address. A subject carrying an existing
+  incident number adds a public comment as that person when they may comment on it; anything else opens
+  a new incident with the sender (or, when unknown and the channel accepts unknown senders, the channel's
+  run-as account) as requester. Routing then follows the normal triage group and assignment rules.
+- Event: severity maps to impact/urgency. While an incident opened for the same alert key is still open,
+  repeats are added to it as comments (dedupe) and an OK/clear event adds a clear note; otherwise an event
+  at or above the channel's minimum severity opens an incident linked to the named CI when the run-as
+  account can see that CI.
+All writes go through the normal business commands with the acting person's own rights.
+"""
+import hashlib
+import re
+import secrets
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from . import services as s
+from .models import (IntakeChannel, IntakeMessage, Person, Ticket, ConfigurationItem, Organization,
+                     INTAKE_KINDS, INTAKE_SEVERITIES)
+
+KIND_LABELS = {'EMAIL': '메일 접수', 'EVENT': '이벤트 수신'}
+SEVERITY = {'CRITICAL': (1, 1), 'MAJOR': (1, 2), 'MINOR': (2, 2), 'WARNING': (2, 3), 'INFO': (3, 3)}
+SEVERITY_LABELS = {'CRITICAL': '치명', 'MAJOR': '주요', 'MINOR': '경미', 'WARNING': '경고', 'INFO': '정보'}
+OUTCOME_LABELS = {'CREATED': '장애 등록', 'COMMENTED': '기존 장애에 추가', 'CLEARED': '해소 기록', 'IGNORED': '무시', 'REJECTED': '거부'}
+NUMBER = re.compile(r'INC-[0-9A-F]{32}')
+FIELDS = ['code', 'name', 'kind', 'run_as_id', 'impact', 'urgency', 'min_severity', 'accept_unknown', 'rate_limit', 'active']
+
+
+def can_manage(p): return s.manager(p)
+
+
+def _require(p):
+    if not can_manage(p): s.fail('FORBIDDEN', '접수 채널은 서비스 관리자가 관리합니다.', 403)
+
+
+def channel_data(c):
+    return dict(id=str(c.id), code=c.code, name=c.name, kind=c.kind, kind_label=KIND_LABELS[c.kind], run_as=s.person_data(c.run_as),
+                impact=c.impact, urgency=c.urgency, min_severity=c.min_severity, accept_unknown=c.accept_unknown,
+                rate_limit=c.rate_limit, active=c.active, issued=c.issued, version=c.row_version,
+                endpoint=f'/api/intake/{c.id}/{c.kind.lower()}')
+
+
+def message_data(m):
+    return dict(id=str(m.id), external_id=m.external_id, alert_key=m.alert_key, severity=m.severity, sender=m.sender, subject=m.subject,
+                outcome=m.outcome, outcome_label=OUTCOME_LABELS[m.outcome], note=m.note, created_at=m.created_at.isoformat(),
+                ticket=dict(id=str(m.ticket_id), number=m.ticket.number, status=m.ticket.status) if m.ticket_id else None)
+
+
+def get_channel(p, ident, lock=False):
+    qs = IntakeChannel.objects.filter(organization=p.organization).select_related('run_as')
+    if lock: qs = qs.select_for_update(of=('self',))
+    c = qs.filter(id=s.identifier(ident)).first()
+    if not c: s.fail('NOT_FOUND', '접수 채널을 찾을 수 없습니다.', 404)
+    return c
+
+
+def _level(data, key):
+    v = data[key]
+    if type(v) is not int or v not in (1, 2, 3): s.fail('INVALID_PRIORITY', '영향도와 긴급도는 1~3입니다.')
+    return v
+
+
+def _fields(p, c, data, creating):
+    if creating:
+        c.code = s.text(data, 'code', 40)
+        if not re.fullmatch(r'[A-Z0-9_-]{2,40}', c.code): s.fail('INVALID_CODE', '코드는 영문 대문자·숫자·_- 2~40자입니다.')
+        if IntakeChannel.objects.filter(organization=p.organization, code=c.code).exists(): s.fail('DUPLICATE_CODE', '같은 코드의 채널이 있습니다.', 409)
+        if data['kind'] not in INTAKE_KINDS: s.fail('INVALID_KIND', '채널 종류는 EMAIL 또는 EVENT입니다.')
+        c.kind = data['kind']
+    if 'name' in data: c.name = s.text(data, 'name', 200)
+    if 'run_as_id' in data:
+        person = Person.objects.filter(organization=p.organization, id=s.identifier(data['run_as_id']), active=True, user__is_active=True).first()
+        if not person: s.fail('INVALID_PERSON', '실행 계정은 같은 조직의 활성 사용자여야 합니다.')
+        c.run_as = person
+    for key in ('impact', 'urgency'):
+        if key in data: setattr(c, key, _level(data, key))
+    if 'min_severity' in data:
+        if data['min_severity'] not in INTAKE_SEVERITIES: s.fail('INVALID_SEVERITY', '최소 심각도를 확인하십시오.')
+        c.min_severity = data['min_severity']
+    for key in ('accept_unknown', 'active'):
+        if key in data:
+            if type(data[key]) is not bool: s.fail('INVALID_FLAG', f'{key}는 boolean이어야 합니다.')
+            setattr(c, key, data[key])
+    if 'rate_limit' in data:
+        if type(data['rate_limit']) is not int or not 1 <= data['rate_limit'] <= 6000: s.fail('INVALID_RATE', '분당 호출 한도는 1~6000입니다.')
+        c.rate_limit = data['rate_limit']
+
+
+def channel_create(p, data, request_id, target):
+    _require(p)
+    s.check_fields(data, FIELDS, ['code', 'name', 'kind', 'run_as_id'])
+    c = IntakeChannel(organization=p.organization, updated_by=p)
+    _fields(p, c, data, True)
+    c.save()
+    s.record(p, c, 'INTAKE_CHANNEL_CREATED', request_id, after=channel_data(c))
+    return channel_data(c), 201
+
+
+def channel_update(p, data, request_id, target):
+    _require(p)
+    s.check_fields(data, [*FIELDS[1:2], *FIELDS[3:], 'rotate', 'expected_version'], ['expected_version'])
+    c = get_channel(p, target, lock=True)
+    s.version(c, data)
+    before = channel_data(c)
+    _fields(p, c, data, False)
+    rotate = data.get('rotate', False)
+    if type(rotate) is not bool: s.fail('INVALID_FLAG', 'rotate는 boolean이어야 합니다.')
+    if rotate: c.issued, c.token_hash = False, ''
+    c.updated_by = p
+    s.bump(c); c.save()
+    s.record(p, c, 'INTAKE_CHANNEL_UPDATED', request_id, before=before, after={**channel_data(c), 'rotated': rotate})
+    return channel_data(c), 200
+
+
+OPS = {'in_create': channel_create, 'in_update': channel_update}
+
+
+def authorize(p, op, target):
+    if op not in OPS: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+    _require(p)
+
+
+def replay(p, op, data, result, target):
+    _require(p)
+    return result
+
+
+def mutate(p, op, data, request_id, target):
+    return OPS[op](p, data, request_id, target)
+
+
+def issue_token(p, ident):
+    """Issue a token once, after the command (and its idempotent response) is stored: never kept in replays."""
+    with transaction.atomic():
+        c = IntakeChannel.objects.select_for_update().filter(organization=p.organization, id=s.identifier(ident)).first()
+        if not c or c.issued or not can_manage(p): return None
+        token = secrets.token_urlsafe(40)
+        c.token_hash, c.issued = hashlib.sha256(token.encode()).hexdigest(), True
+        c.save(update_fields=['token_hash', 'issued'])
+        return token
+
+
+# ---- receiving -------------------------------------------------------------------------------------------
+
+def _str(data, key, limit, required=True):
+    v = data.get(key)
+    if v is None or v == '':
+        if required: s.fail('INVALID_PAYLOAD', f'{key} 값이 필요합니다.')
+        return ''
+    if not isinstance(v, str): s.fail('INVALID_PAYLOAD', f'{key}는 문자열이어야 합니다.')
+    return v.strip()[:limit]
+
+
+def _key(c, external_id, step):
+    return 'intake-' + hashlib.sha256(f'{c.id}:{external_id}:{step}'.encode()).hexdigest()[:48]
+
+
+def _log(c, external_id, outcome, ticket=None, note='', **extra):
+    m = IntakeMessage.objects.create(organization=c.organization, channel=c, external_id=external_id, outcome=outcome,
+                                     ticket=ticket, note=note[:300], **extra)
+    return message_data(m)
+
+
+def _usable(person):
+    return person and person.active and person.user.is_active
+
+
+def _create(c, actor, external_id, title, description, impact, urgency, request_id, resources=()):
+    payload = dict(title=title[:200] or '(제목 없음)', description=description or title or '(내용 없음)', impact=impact, urgency=urgency)
+    if resources: payload['resources'] = list(resources)
+    result, _ = s.execute(actor, 'create', payload, _key(c, external_id, 'create'), request_id)
+    return Ticket.objects.get(id=s.identifier(result['id']))
+
+
+def _comment(c, actor, t, external_id, body, request_id):
+    s.execute(actor, 'comment', dict(body=body, visibility='PUBLIC', expected_version=t.row_version), _key(c, external_id, 'comment'), request_id, str(t.id))
+
+
+def _email(c, data, request_id):
+    s.check_fields(data, ['message_id', 'from', 'subject', 'body'], ['message_id', 'from'])
+    external_id = _str(data, 'message_id', 200)
+    sender = _str(data, 'from', 254).lower()
+    subject, body = _str(data, 'subject', 500, False), _str(data, 'body', 20000, False)
+    previous = IntakeMessage.objects.filter(channel=c, external_id=external_id).select_related('ticket').first()
+    if previous: return {**message_data(previous), 'duplicate': True}, 200
+    if '@' not in sender: s.fail('INVALID_PAYLOAD', 'from은 메일 주소여야 합니다.')
+    matches = list(Person.objects.filter(organization=c.organization, active=True, user__is_active=True, profile__email__iexact=sender).select_related('user')[:2])
+    person = matches[0] if len(matches) == 1 else None
+    log = dict(sender=sender, subject=subject[:200])
+    found = NUMBER.search(subject)
+    if found and person:
+        t = Ticket.objects.filter(organization=c.organization, type='INCIDENT', number=found.group(0)).first()
+        if t and t.status != 'CLOSED':
+            try:
+                _comment(c, person, t, external_id, f'[메일 회신] {subject}\n\n{body}'.strip(), request_id)
+                return _log(c, external_id, 'COMMENTED', t, '보낸 사람의 기존 장애에 댓글로 추가', **log), 201
+            except s.BusinessError:
+                pass  # no right to comment: handled as a new mail below
+    if not person and not c.accept_unknown:
+        return _log(c, external_id, 'REJECTED', note='등록되지 않은 보낸 사람', **log), 200
+    actor = person if _usable(person) else c.run_as
+    description = f'{body}\n\n[메일 접수] 보낸 사람: {sender}'.strip()
+    t = _create(c, actor, external_id, subject, description, c.impact, c.urgency, request_id)
+    return _log(c, external_id, 'CREATED', t, '보낸 사람 확인' if person else '등록되지 않은 보낸 사람 · 실행 계정으로 등록', **log), 201
+
+
+def _event(c, data, request_id):
+    s.check_fields(data, ['event_id', 'alert_key', 'severity', 'status', 'summary', 'detail', 'ci'], ['event_id', 'alert_key', 'summary'])
+    external_id = _str(data, 'event_id', 200)
+    alert_key = _str(data, 'alert_key', 200)
+    severity = data.get('severity', 'MINOR')
+    status = data.get('status', 'PROBLEM')
+    if severity not in SEVERITY: s.fail('INVALID_PAYLOAD', 'severity는 ' + ', '.join(INTAKE_SEVERITIES) + ' 중 하나입니다.')
+    if status not in ('PROBLEM', 'OK'): s.fail('INVALID_PAYLOAD', 'status는 PROBLEM 또는 OK입니다.')
+    summary, detail, ci_ref = _str(data, 'summary', 200), _str(data, 'detail', 20000, False), _str(data, 'ci', 200, False)
+    previous = IntakeMessage.objects.filter(channel=c, external_id=external_id).select_related('ticket').first()
+    if previous: return {**message_data(previous), 'duplicate': True}, 200
+    log = dict(alert_key=alert_key, severity=severity, subject=summary)
+    open_ = (IntakeMessage.objects.filter(channel=c, alert_key=alert_key, outcome='CREATED', ticket__isnull=False)
+             .exclude(ticket__status__in=['RESOLVED', 'CLOSED']).select_related('ticket').order_by('-created_at').first())
+    actor = c.run_as
+    if open_:
+        t = Ticket.objects.get(id=open_.ticket_id)
+        label = '이벤트 해소' if status == 'OK' else f'이벤트 재발생 · {SEVERITY_LABELS[severity]}'
+        try:
+            _comment(c, actor, t, external_id, f'[{label}] {summary}\n{detail}'.strip(), request_id)
+        except s.BusinessError as exc:
+            return _log(c, external_id, 'IGNORED', t, f'기존 장애에 기록하지 못함: {exc.code}', **log), 200
+        return _log(c, external_id, 'CLEARED' if status == 'OK' else 'COMMENTED', t, '같은 경보 키의 열린 장애에 기록', **log), 201
+    if status == 'OK':
+        return _log(c, external_id, 'IGNORED', note='해소 이벤트 · 열린 장애 없음', **log), 200
+    if INTAKE_SEVERITIES.index(severity) > INTAKE_SEVERITIES.index(c.min_severity):
+        return _log(c, external_id, 'IGNORED', note=f'최소 심각도({SEVERITY_LABELS[c.min_severity]}) 미만', **log), 200
+    resources, note = [], ''
+    if ci_ref:
+        ci = s.resources_query(actor, ConfigurationItem).filter(Q(ci_no=ci_ref) | Q(name=ci_ref)).exclude(status='MERGED').order_by('ci_no').first()
+        if ci: resources = [dict(resource_type='CI', resource_id=str(ci.id))]
+        else: note = f' · CI {ci_ref} 미확인'
+    impact, urgency = SEVERITY[severity]
+    description = f'{detail}\n\n[이벤트 수신] 경보 키: {alert_key} · 심각도: {SEVERITY_LABELS[severity]}' + (f' · CI: {ci_ref}' if ci_ref else '')
+    t = _create(c, actor, external_id, f'[{SEVERITY_LABELS[severity]}] {summary}', description.strip(), impact, urgency, request_id, resources)
+    return _log(c, external_id, 'CREATED', t, '이벤트로 장애 등록' + note, **log), 201
+
+
+def receive(channel_id, kind, token, data, request_id):
+    """Authenticate the channel token and handle one item atomically. Returns (result, status)."""
+    c = IntakeChannel.objects.select_related('organization').filter(id=channel_id, active=True, issued=True).first()
+    from django.utils.crypto import constant_time_compare
+    if not c or not c.organization.active or c.kind != kind or not token or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
+        s.fail('CHANNEL_AUTH_FAILED', '접수 채널 인증에 실패했습니다.', 401)
+    with transaction.atomic():
+        Organization.objects.select_for_update().get(pk=c.organization_id)
+        c = IntakeChannel.objects.select_for_update().select_related('organization', 'run_as__user').get(pk=c.id)
+        if not c.active or not c.issued: s.fail('CHANNEL_AUTH_FAILED', '접수 채널 인증에 실패했습니다.', 401)
+        if not _usable(c.run_as): s.fail('CHANNEL_SUSPENDED', '채널 실행 계정이 중지되었습니다.', 401)
+        now = timezone.now()
+        if not c.window_started or (now - c.window_started).total_seconds() >= 60: c.calls, c.window_started = 0, now
+        if c.calls >= c.rate_limit: s.fail('RATE_LIMITED', '분당 호출 한도를 초과했습니다.', 429)
+        c.calls += 1
+        c.save(update_fields=['calls', 'window_started'])
+        return (_email if kind == 'EMAIL' else _event)(c, data, request_id)

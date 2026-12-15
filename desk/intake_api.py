@@ -1,0 +1,56 @@
+"""Intake channel management API and the machine endpoints that receive mail and events (ADR-023)."""
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+from .api import endpoint, command, query, error, body
+from . import services as s, intake
+
+
+def _with_token(request, op, target=None):
+    data = body(request)
+    result, status = s.execute(request.actor, op, data, request.headers.get('Idempotency-Key'), request.request_id, target)
+    # The token is issued after the idempotent response is stored, so a replay never returns it.
+    token = intake.issue_token(request.actor, result['id'])
+    return JsonResponse({**result, 'token': token, 'issued': True} if token else result, status=status)
+
+
+@endpoint(['GET', 'POST'])
+def channels(request):
+    if request.method == 'POST': return _with_token(request, 'in_create')
+    intake._require(request.actor)
+    query(request, [])
+    from .models import IntakeChannel
+    rows = IntakeChannel.objects.filter(organization=request.actor.organization).select_related('run_as').order_by('code')
+    return {'items': [intake.channel_data(c) for c in rows]}
+
+
+@endpoint(['GET', 'POST'])
+def channel(request, id):
+    if request.method == 'POST': return _with_token(request, 'in_update', id)
+    intake._require(request.actor)
+    return intake.channel_data(intake.get_channel(request.actor, id))
+
+
+@endpoint(['GET'])
+def messages(request, id):
+    intake._require(request.actor)
+    query(request, [])
+    c = intake.get_channel(request.actor, id)
+    return {'items': [intake.message_data(m) for m in c.messages.select_related('ticket').order_by('-created_at')[:100]]}
+
+
+# Machine endpoints: channel bearer token only, never cookie authentication.
+@csrf_exempt
+def receive(request, channel_id, kind):
+    try:
+        if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
+        if kind not in ('email', 'event'): s.fail('NOT_FOUND', '접수 경로를 찾을 수 없습니다.', 404)
+        value = request.headers.get('Authorization', '')
+        token = value[7:] if value.startswith('Bearer ') else ''
+        data = body(request)
+        result, status = intake.receive(channel_id, kind.upper(), token, data, getattr(request, 'request_id', ''))
+        return JsonResponse(result, status=status)
+    except s.BusinessError as exc:
+        return error(request, exc.code, exc.message, exc.status)
+    except (ValueError, TypeError, KeyError):
+        return error(request, 'INVALID_PAYLOAD', 'JSON 입력을 확인하십시오.', 400)

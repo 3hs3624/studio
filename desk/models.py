@@ -2450,3 +2450,71 @@ class Feedback(Base):
         constraints = [models.CheckConstraint(condition=Q(kind__in=['IMPROVEMENT', 'DEFECT']), name='feedback_kind'),
                        models.CheckConstraint(condition=Q(status__in=FEEDBACK_STATUSES), name='feedback_status')]
         indexes = [models.Index(fields=['organization', 'status', '-created_at'])]
+
+
+# --- Intake channels: e-mail and monitoring events become incidents (ADR-023) ---
+INTAKE_KINDS = ['EMAIL', 'EVENT']
+INTAKE_SEVERITIES = ['CRITICAL', 'MAJOR', 'MINOR', 'WARNING', 'INFO']
+INTAKE_OUTCOMES = ['CREATED', 'COMMENTED', 'CLEARED', 'IGNORED', 'REJECTED']
+
+
+class IntakeChannel(Base):
+    """A machine entry point (mail gateway, monitoring tool) authenticated by its own bearer token."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=10)
+    run_as = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    impact = models.PositiveSmallIntegerField(default=2)
+    urgency = models.PositiveSmallIntegerField(default=2)
+    min_severity = models.CharField(max_length=10, default='MINOR')
+    accept_unknown = models.BooleanField(default=True)
+    rate_limit = models.PositiveIntegerField(default=120)
+    calls = models.PositiveIntegerField(default=0)
+    window_started = models.DateTimeField(null=True)
+    token_hash = models.CharField(max_length=64, blank=True)
+    issued = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='intake_channel_code'),
+                       models.CheckConstraint(condition=Q(kind__in=INTAKE_KINDS), name='intake_channel_kind'),
+                       models.CheckConstraint(condition=Q(min_severity__in=INTAKE_SEVERITIES), name='intake_channel_severity'),
+                       models.CheckConstraint(condition=Q(impact__range=(1, 3), urgency__range=(1, 3), rate_limit__range=(1, 6000)), name='intake_channel_ranges')]
+
+
+class IntakeMessage(Base):
+    """One received mail or event, unique per channel and external id (dedupe), with what was done with it."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    channel = models.ForeignKey(IntakeChannel, on_delete=models.PROTECT, related_name='messages')
+    external_id = models.CharField(max_length=200)
+    alert_key = models.CharField(max_length=200, blank=True)
+    severity = models.CharField(max_length=10, blank=True)
+    sender = models.CharField(max_length=254, blank=True)
+    subject = models.CharField(max_length=200, blank=True)
+    outcome = models.CharField(max_length=10)
+    note = models.CharField(max_length=300, blank=True)
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['channel', 'external_id'], name='intake_message_once'),
+                       models.CheckConstraint(condition=Q(outcome__in=INTAKE_OUTCOMES), name='intake_message_outcome')]
+        indexes = [models.Index(fields=['channel', 'alert_key', '-created_at']), models.Index(fields=['channel', '-created_at'])]
+
+
+class CiTypeAttribute(Base):
+    """Attribute definition for configuration items: ci_type '' applies to every type (base items such as install
+    date, location, license); values live in ConfigurationItem.attributes and are validated against these."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ci_type = models.CharField(max_length=80, blank=True)
+    key = models.CharField(max_length=80)
+    label = models.CharField(max_length=200)
+    data_type = models.CharField(max_length=10, default='TEXT')
+    required = models.BooleanField(default=False)
+    order = models.PositiveSmallIntegerField(default=100)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'ci_type', 'key'], name='ci_type_attribute_key'),
+                       models.CheckConstraint(condition=Q(data_type__in=['TEXT', 'NUMBER', 'DATE', 'BOOLEAN']), name='ci_type_attribute_type')]
