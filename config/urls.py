@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
+from desk import document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -189,6 +189,11 @@ urlpatterns = [
     path('api/v1/feedback',service_desk_api.feedback),path('api/v1/feedback/<uuid:id>',service_desk_api.feedback_item),
     path('api/v1/feedback/<uuid:id>/actions',service_desk_api.feedback_action),
     path('api/v1/cti/lookup',service_desk_api.cti_lookup),path('api/v1/groupware',intake_api.groupware),path('api/v1/pipelines',intake_api.pipelines),path('api/v1/pipelines/<uuid:id>',intake_api.pipelines),path('work/cti',sam_views.cti),
+    path('documents',document_views.home),path('documents/<uuid:id>',document_views.detail),
+    path('api/v1/document-folders',document_api.folders),path('api/v1/document-folders/<uuid:id>',document_api.folders),
+    path('api/v1/documents',document_api.documents),path('api/v1/documents/<uuid:id>',document_api.document),
+    path('api/v1/documents/<uuid:id>/links',document_api.links),path('api/v1/documents/<uuid:id>/versions',document_api.versions),
+    path('api/v1/documents/<uuid:id>/versions/<uuid:version_id>/content',document_api.content),
     path('api/v1/intake-channels',intake_api.channels),path('api/v1/intake-channels/<uuid:id>',intake_api.channel),
     path('api/v1/intake-channels/<uuid:id>/messages',intake_api.messages),
     path('feedback',metadata_views.system_list,{'key':'FEEDBACK'}),path('feedback/new',metadata_views.system_new,{'key':'FEEDBACK'}),

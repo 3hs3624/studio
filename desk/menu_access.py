@@ -25,6 +25,7 @@ MENUS={
  'changes':('변경 관리',('/work/changes',),('/api/v1/changes','/api/v1/change-freezes','/api/v1/process-variants'),'service.work'),
  'change-tasks':('변경 작업지시',('/work/change-tasks',),('/api/v1/work-orders',),'service.work'),
  'releases':('릴리스 관리',('/work/releases',),('/api/v1/releases',),'service.work'),
+ 'documents':('웹 문서함',('/documents',),('/api/v1/documents','/api/v1/document-folders'),''),
  'knowledge':('지식 · FAQ',('/knowledge',),('/api/v1/knowledge',),''),
  'feedback':('피드백 · 개선·결함',('/feedback',),('/api/v1/feedback',),''),
  'slm':('서비스 수준 관리',('/slm',),('/api/v1/slm',),'service.manage'),
@@ -51,7 +52,7 @@ MENUS={
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
  'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels'),'service.manage'),
 }
-PUBLIC={'workflow-inbox','service','catalog','knowledge','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
+PUBLIC={'workflow-inbox','service','catalog','knowledge','documents','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
 PROTECTED={'access','users','security','sso'}
 
 

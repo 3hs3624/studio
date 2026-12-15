@@ -10,7 +10,8 @@ class RequestIDMiddleware:
         response['X-Request-ID'] = request.request_id
         if request.path.startswith('/api/'):
             response['Cache-Control'] = 'no-store'
-        response['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        if 'Content-Security-Policy' not in response:  # served document content sets a stricter policy itself (ADR-029)
+            response['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         return response
 
 

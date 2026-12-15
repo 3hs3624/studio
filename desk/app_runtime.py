@@ -1636,10 +1636,32 @@ def _feedback():
     )
 
 
-SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_desk('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request)),
-           'INCIDENT': _with_desk('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident))),
-           'CHANGE': _with_desk('CHANGE', _with_itsm('CHANGE', _change)), 'PROBLEM': _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem))),
+def _with_documents(key, build):
+    """Related documents of the web document box (ADR-029) on incident, request, problem, change and CI screens."""
+    def wrapped():
+        from . import documents as docs
+        sc = build()
+        tabs = sc['tabs']
+
+        def related(p, obj, params):
+            rows = docs.documents_for(p, key, obj)
+            if not rows: return None
+            return dict(kind='table', columns=['문서', '폴더', '현재 버전', '수정'], empty='',
+                        note='웹 문서함에서 이 건에 연결한 문서입니다. 연결은 문서 상세 화면에서 합니다.',
+                        rows=[[dict(text=f'{d.number} · {d.title}', url=f'/documents/{d.id}'), d.folder.name,
+                               f'v{d.current.number} · {d.current.filename}' if d.current_id else '—', d.updated_at.strftime('%Y-%m-%d %H:%M')] for d in rows])
+        sc['tabs'] = lambda: {**tabs(), 'documents': ('관련 문서', related)}
+        sections = list(sc['sections'])
+        sc['sections'] = sections[:-1] + [dict(title='관련 문서', related='documents')] + sections[-1:] if key != 'CI' else sections + [dict(title='관련 문서', related='documents')]
+        return sc
+    return wrapped
+
+
+SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request))),
+           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident)))),
+           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _change))),
+           'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)))),
            'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
