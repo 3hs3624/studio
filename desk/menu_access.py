@@ -19,7 +19,7 @@ MENUS={
  'requests':('내 서비스 요청',('/portal/requests',),('/api/v1/requests',),''),
  'incidents':('내 장애 요청',('/portal/incidents',),('/api/v1/incidents',),''),
  'approvals':('서비스 승인함',('/approvals',),(),''),
- 'work-incidents':('장애 처리',('/work/incidents',),(),'service.work'),
+ 'work-incidents':('장애 처리',('/work/incidents','/work/cti'),('/api/v1/cti',),'service.work'),
  'work-requests':('서비스 요청 처리',('/work/requests',),(),'service.work'),
  'problems':('문제 관리',('/work/problems',),('/api/v1/problems',),'service.work'),
  'changes':('변경 관리',('/work/changes',),('/api/v1/changes','/api/v1/change-freezes','/api/v1/process-variants'),'service.work'),

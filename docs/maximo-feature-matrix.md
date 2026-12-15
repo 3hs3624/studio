@@ -188,4 +188,4 @@ PLT-05는 알림함 알림을 이메일·카카오워크·Slack·Teams·서명 �
 
 서비스데스크 공통 기능(처리 단계 표시, 단계별 댓글, 처리 소요시간 자동 산출, 서비스 요청 우선순위, 분류 규칙 기반 자동 할당·통보, 사용자 피드백)을 **부분 구현**했습니다(2026-12-15, [ADR-022](adr/022-service-desk-common-functions.md)). 노코드 조건식 연결과 부하 분산 할당은 후속입니다.
 
-메일 접수·이벤트 수신→장애 자동 등록(경보 키 중복 억제·해소 기록), CI 기본항목(설치일자·위치·라이선스)·유형별 속성, 요청 유형·CI별 통계를 **부분 구현**했습니다(2026-12-15, [ADR-023](adr/023-intake-channels-ci-attributes-statistics.md)). 실제 메일 서버·모니터링 도구 연결은 미검증이며, 웹 문서함은 후속입니다. 원본 형식 접수 어댑터(Alertmanager·Zabbix·메일 원문)는 플러그인 종류 `intake_adapter`로 추가했습니다([ADR-024](adr/024-intake-adapter-plugins.md), 실제 도구 연결 미검증).
+메일 접수·이벤트 수신→장애 자동 등록(경보 키 중복 억제·해소 기록), CI 기본항목(설치일자·위치·라이선스)·유형별 속성, 요청 유형·CI별 통계를 **부분 구현**했습니다(2026-12-15, [ADR-023](adr/023-intake-channels-ci-attributes-statistics.md)). 실제 메일 서버·모니터링 도구 연결은 미검증이며, 웹 문서함은 후속입니다. 원본 형식 접수 어댑터(Alertmanager·Zabbix·메일 원문)는 플러그인 종류 `intake_adapter`로 추가했습니다([ADR-024](adr/024-intake-adapter-plugins.md), 실제 도구 연결 미검증). 문자(SMS·LMS) 알림 채널과 CTI 발신자 조회를 추가했습니다([ADR-025](adr/025-sms-channel-and-cti-lookup.md), 실제 게이트웨이·교환기 연동 미검증).

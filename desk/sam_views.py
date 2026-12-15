@@ -76,3 +76,14 @@ def hr(request):
         hr_sync.authorize(p, 'hr_sync', None)
         c.update(runs=[hr_sync.run_data(r) for r in HRSyncRun.objects.filter(organization=p.organization).select_related('actor').order_by('-created_at')[:30]])
     return _render(request, 'hr-sync.html', build)
+
+
+@login_required
+def cti(request):
+    """CTI screen pop (ADR-025): caller lookup by number for service staff."""
+    from . import cti as cti_module
+    def build(c, p):
+        if not cti_module.can_lookup(p): s.fail('FORBIDDEN', '발신자 조회는 서비스 담당자만 할 수 있습니다.', 403)
+        ani = request.GET.get('ani', '')[:40]
+        c.update(ani=ani, lookup=cti_module.lookup(p, ani, getattr(request, 'request_id', None)) if ani else None)
+    return _render(request, 'cti.html', build)

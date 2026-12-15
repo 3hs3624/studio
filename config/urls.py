@@ -185,6 +185,7 @@ urlpatterns = [
     path('api/v1/assignment-rules',service_desk_api.rules),path('api/v1/assignment-rules/<uuid:id>',service_desk_api.rule),
     path('api/v1/feedback',service_desk_api.feedback),path('api/v1/feedback/<uuid:id>',service_desk_api.feedback_item),
     path('api/v1/feedback/<uuid:id>/actions',service_desk_api.feedback_action),
+    path('api/v1/cti/lookup',service_desk_api.cti_lookup),path('work/cti',sam_views.cti),
     path('api/v1/intake-channels',intake_api.channels),path('api/v1/intake-channels/<uuid:id>',intake_api.channel),
     path('api/v1/intake-channels/<uuid:id>/messages',intake_api.messages),
     path('feedback',metadata_views.system_list,{'key':'FEEDBACK'}),path('feedback/new',metadata_views.system_new,{'key':'FEEDBACK'}),

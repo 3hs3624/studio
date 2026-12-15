@@ -1166,7 +1166,7 @@ class IntegrationDataRevision(Base):
     job = models.ForeignKey(IntegrationJob,on_delete=models.PROTECT)
 
 
-NOTIFICATION_CHANNEL_KINDS = ['EMAIL','SLACK','TEAMS','KAKAOWORK','WEBHOOK']
+NOTIFICATION_CHANNEL_KINDS = ['EMAIL','SLACK','TEAMS','KAKAOWORK','WEBHOOK','SMS']
 NOTIFICATION_DELIVERY_STATUSES = ['PENDING','SENT','FAILED','SKIPPED']
 
 class NotificationChannel(Base):

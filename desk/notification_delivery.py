@@ -134,6 +134,25 @@ def send_webhook(channel, config, recipient, content):
     _post_json(channel, config['url'], body.encode(), {'X-Studio-Timestamp': stamp, 'X-Studio-Signature': 'sha256=' + signature})
 
 
+def sms_text(content):
+    """Short personal text: subject and link only (body text stays behind the login). Returns (type, text)."""
+    text = content['subject'].replace('[통합 ITSM] ', '[ITSM] ') + ('\n' + content['url'] if content['url'] else '')
+    text = text[:1000]
+    return ('SMS' if len(text.encode('cp949', 'replace')) <= 90 else 'LMS'), text
+
+
+def send_sms(channel, config, recipient, content):
+    """Generic HTTPS SMS gateway (ADR-025): JSON {to, from, type, text} with a Bearer API key. Provider-specific
+    formats (NHN Cloud, Aligo, ...) go through a relay or an additional adapter."""
+    from .cti import normalize
+    phone = normalize(getattr(getattr(recipient, 'profile', None), 'phone', '') if recipient else '')
+    if not 9 <= len(phone) <= 15:
+        raise DeliveryError('NO_PHONE')
+    kind, text = sms_text(content)
+    _post_json(channel, config['url'], {'to': phone, 'from': config['sender'], 'type': kind, 'text': text},
+               {'Authorization': 'Bearer ' + config['api_key']})
+
+
 ADAPTERS = {
     # kind: (label, personal?, required secret fields, sender)
     'EMAIL': ('이메일', True, set(), send_email),
@@ -141,6 +160,7 @@ ADAPTERS = {
     'SLACK': ('Slack', False, {'url'}, send_slack),
     'TEAMS': ('Microsoft Teams', False, {'url'}, send_teams),
     'WEBHOOK': ('일반 웹훅', False, {'url', 'signing_secret'}, send_webhook),
+    'SMS': ('문자(SMS·LMS)', True, {'url', 'api_key', 'sender'}, send_sms),
 }
 assert set(ADAPTERS) == set(NOTIFICATION_CHANNEL_KINDS)
 
