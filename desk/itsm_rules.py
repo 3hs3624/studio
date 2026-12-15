@@ -1,0 +1,115 @@
+"""No-code ITSM rule tables (ADR-030).
+
+- Priority matrix: per process (incident, service request), each impact x urgency cell maps to a priority P1~P5.
+  Cells without a row use the built-in rule impact + urgency - 1, so existing organizations behave as before.
+- Transfer routes: the code supports a fixed set of transfers (itsm_flow.ROUTES), because each target needs code
+  to create its record. Operators can switch a supported route off and narrow the source statuses in which it
+  is offered, but cannot add routes the code does not support.
+Both tables are edited by service managers on the "ITSM 규칙" console page; every change is audited.
+"""
+from . import services as s
+from .models import PriorityRule, TransferRoute
+
+PROCESSES = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청'}
+LEVELS = {1: '높음', 2: '보통', 3: '낮음'}
+
+
+def require(p):
+    if not s.manager(p): s.fail('FORBIDDEN', 'ITSM 규칙은 서비스 관리자가 설정합니다.', 403)
+
+
+# ---- priority matrix ------------------------------------------------------------------------------------
+
+def priority(org, process, impact, urgency):
+    row = PriorityRule.objects.filter(organization=org, process=process, impact=impact, urgency=urgency).values_list('priority', flat=True).first()
+    return row or impact + urgency - 1
+
+
+def matrix(org, process):
+    saved = {(r.impact, r.urgency): r.priority for r in PriorityRule.objects.filter(organization=org, process=process)}
+    return [[saved.get((i, u), i + u - 1) for u in (1, 2, 3)] for i in (1, 2, 3)]
+
+
+def save_matrix(p, data, request_id, target):
+    require(p)
+    s.check_fields(data, ['process', 'matrix', 'reason'], ['process', 'matrix', 'reason'])
+    process = data['process']
+    if process not in PROCESSES: s.fail('INVALID_PROCESS', '프로세스는 INCIDENT 또는 SERVICE_REQUEST입니다.')
+    grid = data['matrix']
+    if (not isinstance(grid, list) or len(grid) != 3 or any(not isinstance(row, list) or len(row) != 3 for row in grid)
+            or any(type(v) is not int or not 1 <= v <= 5 for row in grid for v in row)):
+        s.fail('INVALID_MATRIX', '우선순위 표는 영향도 3행 x 긴급도 3열, 값은 1~5입니다.')
+    before = matrix(p.organization, process)
+    for i in (1, 2, 3):
+        for u in (1, 2, 3):
+            PriorityRule.objects.update_or_create(organization=p.organization, process=process, impact=i, urgency=u,
+                                                  defaults={'priority': grid[i - 1][u - 1], 'updated_by': p})
+    s.record(p, p.organization, 'PRIORITY_MATRIX_SAVED', request_id, before={'process': process, 'matrix': before},
+             after={'process': process, 'matrix': grid, 'reason': s.text(data, 'reason', 500)})
+    return {'process': process, 'matrix': grid}, 200
+
+
+# ---- transfer routes ------------------------------------------------------------------------------------
+
+def _defaults():
+    from .itsm_flow import ROUTES, TRANSFER_FROM
+    return {(src, to): list(TRANSFER_FROM[src]) for src, targets in ROUTES.items() for to in targets}
+
+
+def route(org, source, target):
+    """(active, statuses) of a supported route, or None when the code does not support it."""
+    default = _defaults().get((source, target))
+    if default is None: return None
+    row = TransferRoute.objects.filter(organization=org, source_key=source, target_key=target).first()
+    return (row.active, list(row.from_statuses)) if row else (True, default)
+
+
+def routes(org):
+    from .itsm_flow import LABELS
+    out = []
+    saved = {(r.source_key, r.target_key): r for r in TransferRoute.objects.filter(organization=org)}
+    for (src, to), allowed in _defaults().items():
+        row = saved.get((src, to))
+        out.append(dict(source=src, target=to, source_label=LABELS[src], target_label=LABELS[to], allowed_statuses=allowed,
+                        active=row.active if row else True, from_statuses=list(row.from_statuses) if row else allowed,
+                        version=row.row_version if row else 0))
+    return out
+
+
+def save_route(p, data, request_id, target):
+    require(p)
+    s.check_fields(data, ['source', 'target', 'active', 'from_statuses', 'expected_version', 'reason'],
+                   ['source', 'target', 'active', 'from_statuses', 'expected_version', 'reason'])
+    allowed = _defaults().get((data['source'], data['target']))
+    if allowed is None: s.fail('UNSUPPORTED_ROUTE', '코드가 지원하는 이관 경로만 설정할 수 있습니다.')
+    if type(data['active']) is not bool: s.fail('INVALID_FLAG', 'active는 참/거짓입니다.')
+    statuses = data['from_statuses']
+    if not isinstance(statuses, list) or not statuses or any(x not in allowed for x in statuses) or len(set(statuses)) != len(statuses):
+        s.fail('INVALID_STATUSES', '이관 가능 상태는 ' + ', '.join(allowed) + ' 중에서 하나 이상 고릅니다.')
+    row = TransferRoute.objects.select_for_update().filter(organization=p.organization, source_key=data['source'], target_key=data['target']).first()
+    if data['expected_version'] != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 변경이 있습니다. 새로고침하십시오.', 409)
+    before = dict(active=row.active, from_statuses=row.from_statuses) if row else dict(active=True, from_statuses=allowed)
+    if not row: row = TransferRoute(organization=p.organization, source_key=data['source'], target_key=data['target'], row_version=0)
+    row.active, row.from_statuses, row.updated_by = data['active'], [x for x in allowed if x in statuses], p
+    row.row_version += 1
+    row.save()
+    s.record(p, row, 'TRANSFER_ROUTE_SAVED', request_id, before=before,
+             after=dict(active=row.active, from_statuses=row.from_statuses, reason=s.text(data, 'reason', 500)))
+    return next(r for r in routes(p.organization) if r['source'] == row.source_key and r['target'] == row.target_key), 200
+
+
+OPS = {'rule_priority': save_matrix, 'rule_route': save_route}
+
+
+def authorize(p, op, target):
+    if op not in OPS: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+    require(p)
+
+
+def replay(p, op, data, result, target):
+    require(p)
+    return result
+
+
+def mutate(p, op, data, request_id, target):
+    return OPS[op](p, data, request_id, target)

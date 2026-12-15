@@ -2682,3 +2682,31 @@ class DocumentLink(Base):
         constraints = [models.CheckConstraint(condition=Q(kind__in=DOCUMENT_LINK_KINDS), name='document_link_kind'),
                        models.UniqueConstraint(fields=['document', 'kind', 'object_id'], name='document_link_once')]
         indexes = [models.Index(fields=['organization', 'kind', 'object_id'])]
+
+
+class PriorityRule(Base):
+    """No-code priority matrix (ADR-030): impact x urgency -> priority per process. Missing cells use impact+urgency-1."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    process = models.CharField(max_length=20)
+    impact = models.PositiveSmallIntegerField()
+    urgency = models.PositiveSmallIntegerField()
+    priority = models.PositiveSmallIntegerField()
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(process__in=['INCIDENT', 'SERVICE_REQUEST']), name='priority_rule_process'),
+                       models.CheckConstraint(condition=Q(impact__range=(1, 3), urgency__range=(1, 3), priority__range=(1, 5)), name='priority_rule_ranges'),
+                       models.UniqueConstraint(fields=['organization', 'process', 'impact', 'urgency'], name='priority_rule_cell')]
+
+
+class TransferRoute(Base):
+    """No-code process transfer routes (ADR-030): turn a supported route off or narrow the source statuses."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    source_key = models.CharField(max_length=20)
+    target_key = models.CharField(max_length=20)
+    active = models.BooleanField(default=True)
+    from_statuses = models.JSONField(default=list)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'source_key', 'target_key'], name='transfer_route_once')]

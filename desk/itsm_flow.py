@@ -203,7 +203,8 @@ def _new_incident(p, src_key, src, data, request_id):
     requester = src.requested_by if src_key == 'SERVICE_REQUEST' else p
     t = Ticket.objects.create(organization=p.organization, number='INC-' + uuid.uuid4().hex.upper(), title=s.text(data, 'title', 200, False) or src.title[:200],
                               description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
-    Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=impact + urgency - 1)
+    from .itsm_rules import priority
+    Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency))
     for r in TicketResource.objects.filter(ticket=src):
         TicketResource.objects.create(organization=p.organization, ticket=t, asset_id=r.asset_id, ci_id=r.ci_id)
     s.history(p, t, '', f'{LABELS[src_key]} {src.number}에서 이관')
@@ -240,8 +241,10 @@ def transfer(p, key, data, request_id, target):
     _writable(p, key, src)
     s.version(src, data)
     to = data['to']
-    if to not in ROUTES.get(key, []): s.fail('INVALID_TRANSFER', f'{LABELS[key]}에서 지원하지 않는 이관입니다.')
-    if src.status not in TRANSFER_FROM[key]: s.fail('INVALID_STATE', '처리 단계에서만 이관할 수 있습니다.', 409)
+    from .itsm_rules import route
+    rule = route(p.organization, key, to) if isinstance(to, str) else None  # operator settings (ADR-030)
+    if not rule or not rule[0]: s.fail('INVALID_TRANSFER', f'{LABELS[key]}에서 지원하지 않거나 사용하지 않는 이관입니다.')
+    if src.status not in rule[1]: s.fail('INVALID_STATE', '이 상태에서는 이관할 수 없습니다(ITSM 규칙의 이관 가능 상태).', 409)
     if key == 'SERVICE_REQUEST' and src.service_request.catalog_version.workflow_version_id:
         s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
     if not _can_process(p, key, src): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
@@ -366,11 +369,16 @@ def can_take(p, key, obj):
 
 
 def transfer_targets(p, key, obj):
-    if obj.status not in TRANSFER_FROM.get(key, []): return []
+    if key not in ROUTES: return []
     if key == 'SERVICE_REQUEST' and obj.service_request.catalog_version.workflow_version_id: return []
     if not _can_process(p, key, obj): return []
     from . import change_control as cc
-    return [t for t in ROUTES[key] if t == 'INCIDENT' or cc.staff(p)]
+    from .itsm_rules import route
+    out = []
+    for to in ROUTES[key]:
+        active, statuses = route(p.organization, key, to)
+        if active and obj.status in statuses and (to == 'INCIDENT' or cc.staff(p)): out.append(to)
+    return out
 
 
 def screen_commands(key):

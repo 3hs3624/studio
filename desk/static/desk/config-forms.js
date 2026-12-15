@@ -6,6 +6,7 @@
 // select[data-extra-select] sends only the chosen option's [data-extra] JSON (composite choices such as group:person),
 // [data-method] HTTP method (default POST), select option [data-extra] JSON merged into the payload when chosen,
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
+// [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -37,6 +38,8 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       form.querySelectorAll('select[data-extra-select]').forEach(el=>{const extra=el.selectedOptions[0]?.dataset.extra;if(extra)Object.assign(payload,JSON.parse(extra));});
       form.querySelectorAll('[data-lines]').forEach(el=>{const cols=el.dataset.columns.split(',');
         payload[el.dataset.lines]=el.value.split(/\n/).filter(line=>line.trim()).map(line=>{const parts=line.split(',');return Object.fromEntries(cols.map((c,i)=>[c,(parts[i]||'').trim()]));});});
+      form.querySelectorAll('[data-matrix]').forEach(el=>{const name=el.dataset.matrix,r=Number(el.dataset.row),c=Number(el.dataset.col);
+        payload[name]=payload[name]||[];payload[name][r]=payload[name][r]||[];payload[name][r][c]=Number(el.value);});
       form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
       form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
       const inputs=form.querySelectorAll('[data-value]');
