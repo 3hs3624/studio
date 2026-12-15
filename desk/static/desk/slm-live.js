@@ -9,6 +9,9 @@ const refresh=async()=>{
     const response=await fetch(status.dataset.url,{credentials:'same-origin',headers:{'Accept':'application/json'}});
     if(!response.ok)throw new Error(String(response.status));
     const board=await response.json();
+    // contracts activated, closed or renewed since the page loaded: reload so the section set matches
+    const shown=Array.from(document.querySelectorAll('[data-contract]')).map(el=>el.id).sort().join(',');
+    if(shown!==board.items.map(c=>c.id).sort().join(',')){location.reload();return;}
     board.items.forEach(c=>{
       const section=document.getElementById(c.id);
       if(!section)return;

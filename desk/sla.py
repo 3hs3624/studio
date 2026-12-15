@@ -234,7 +234,10 @@ def visible_notifications(p):
     # REPORT_READY notices: the link re-checks report access; the body only names the report and row count.
     # INCIDENT_BROADCAST notices are announcements staff addressed to the recipient on purpose (ADR-020).
     # SLM_ALERT notices (ADR-032) are for service managers only and fall out of view when the role is lost.
-    if s.manager(p): return qs.exclude(kind='CONTRACT_EXPIRY') if not s.has_permission(p,'procurement.manage') else qs
+    if s.manager(p):
+        from .slm import query as slm_query
+        qs=qs.exclude(Q(kind='SLM_ALERT') & ~Q(object_id__in=slm_query(p).values('id')))  # contract hidden from this manager now
+        return qs.exclude(kind='CONTRACT_EXPIRY') if not s.has_permission(p,'procurement.manage') else qs
     return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
 
 def notification_data(n):

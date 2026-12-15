@@ -84,3 +84,40 @@ class SlmLiveTests(Fixtures, TestCase):
         self.client.force_login(self.agent.user)
         self.assertNotIn('SLM_ALERT', {n['kind'] for n in self.client.get('/api/v1/notifications').json()['items']})
         self.assertEqual(c['status'], 'ACTIVE')
+
+    def test_overlapping_scopes_count_each_clock_once(self):
+        calendar = BusinessCalendar.objects.create(organization=self.org, name='업무 시간', **CALENDAR)
+        SLAPolicy.objects.create(organization=self.org, calendar=calendar, name='P3', priority=3, version=1, response_minutes=60, resolution_minutes=240)
+        today = timezone.localdate()
+        codes = {k['code']: k for k in self.call(self.manager, '/api/v1/slm/kpis', method='get')['items']}
+        c = self.call(self.manager, '/api/v1/slm/contracts', {'code': 'OVERLAP', 'name': '중첩', 'starts_on': date(today.year, 1, 1).isoformat(),
+                                                               'ends_on': date(today.year, 12, 31).isoformat()}, 201)
+        c = self.cmd(c, 'services', 201, level='GROUP', name='운영')
+        c = self.cmd(c, 'services', 201, level='SERVICE', name='장애', parent_id=c['services'][0]['id'])
+        service = [n for n in c['services'] if n['level'] == 'SERVICE'][0]['id']
+        c = self.cmd(c, 'kpis', 201, service_id=service, kpi_id=codes['INC_COUNT']['id'], target='5', minimum='10', weight='50')
+        c = self.cmd(c, 'kpis', 201, service_id=service, kpi_id=codes['INC_MAJOR_COUNT']['id'], target='0', minimum='1', weight='50', group_id=str(self.group.id))
+        c = self.cmd(c, 'actions', action='ACTIVATE')
+        t = self.call(self.employee, '/api/v1/incidents', {'title': '장애', 'description': '확인', 'impact': 2, 'urgency': 2}, 201)
+        from .models import Ticket
+        Ticket.objects.filter(id=t['id']).update(group=self.group)
+        SLAInstance.objects.filter(ticket_id=t['id']).update(resolution_due_at=timezone.now() - timedelta(minutes=1))
+        live = self.call(self.manager, f"/api/v1/slm/contracts/{c['id']}/live", method='get')
+        self.assertEqual([l['breached'] for l in live['lines']], [1, 1])  # each line sees the clock
+        self.assertEqual(live['breached'], 1)  # the contract counts it once
+
+    def test_alerts_respect_contract_row_restrictions(self):
+        from .models import DataRestriction
+        c = self.contract()
+        for title in ('장애 1', '장애 2'):
+            self.call(self.employee, '/api/v1/incidents', {'title': title, 'description': '확인', 'impact': 2, 'urgency': 2}, 201)
+        rule = DataRestriction.objects.create(organization=self.org, code='HIDE_LIVE', object_key='SLA_CONTRACT', kind='ROW', roles=['SERVICE_MANAGER'],
+                                              condition={'field': 'code', 'op': 'eq', 'value': 'LIVE'}, reason='x', updated_by=self.manager)
+        self.assertEqual(slm_live.alert_due(), 0)  # the only manager cannot read the contract
+        DataRestriction.objects.filter(id=rule.id).update(active=False)
+        self.assertEqual(slm_live.alert_due(), 1)
+        self.client.force_login(self.manager.user)
+        self.assertEqual(len([n for n in self.client.get('/api/v1/notifications').json()['items'] if n['kind'] == 'SLM_ALERT']), 1)
+        DataRestriction.objects.filter(id=rule.id).update(active=True)
+        self.assertEqual([n for n in self.client.get('/api/v1/notifications').json()['items'] if n['kind'] == 'SLM_ALERT'], [])
+        self.assertEqual(c['code'], 'LIVE')

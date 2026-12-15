@@ -33,10 +33,12 @@ def current_period(kpi, today):
     return date(today.year, 1, 1), date(today.year, 12, 31)
 
 
-def _risk(contract, line, now):
+def _risk(contract, groups, now):
+    """(at risk, breached) open incident clocks in the given work groups ({None} = whole organization),
+    each clock counted once however many scopes contain it."""
     qs = SLAInstance.objects.filter(organization=contract.organization, resolved_at__isnull=True, paused_at__isnull=True, ticket__type='INCIDENT')
     qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED'])
-    if line.group_id: qs = qs.filter(ticket__group_id=line.group_id)
+    if None not in groups: qs = qs.filter(ticket__group_id__in=groups)
     breached = qs.filter(resolution_due_at__lte=now).count()
     at_risk = qs.filter(resolution_due_at__gt=now, resolution_due_at__lte=now + timedelta(hours=WARN_HOURS)).count()
     return at_risk, breached
@@ -65,7 +67,7 @@ def snapshot(contract, now=None):
             row['source'] = '실시간'
             if kpi.metric.startswith('INC_'):
                 key = line.group_id
-                if key not in risk_cache: risk_cache[key] = _risk(contract, line, now)
+                if key not in risk_cache: risk_cache[key] = _risk(contract, {key}, now)
                 row['at_risk'], row['breached'] = risk_cache[key]
         else:
             last = SlaKpiResult.objects.filter(contract_kpi=line).order_by('-period_end').first()
@@ -77,11 +79,13 @@ def snapshot(contract, now=None):
             acc += sc * line.weight; acc_w += line.weight
         lines.append(row)
     live = (acc / acc_w).quantize(slm.TWO, ROUND_HALF_UP) if acc_w else None
+    # contract totals count each open clock once even when line scopes overlap (whole organization + a group)
+    at_risk, breached = _risk(contract, set(risk_cache), now) if risk_cache else (0, 0)
     return dict(id=str(contract.id), number=contract.number, code=contract.code, name=contract.name, degree=contract.degree,
                 title=f'{contract.name} ({contract.degree}차)', as_of=now.isoformat(), score=slm._dec(live), grade=slm.grade(live),
                 coverage=slm._dec((acc_w * slm.HUNDRED / total_w).quantize(slm.TWO, ROUND_HALF_UP)) if total_w else None,
                 below=sum(1 for r in lines if r['level'] == 'BELOW'), minimum=sum(1 for r in lines if r['level'] == 'MINIMUM'),
-                at_risk=sum(v[0] for v in risk_cache.values()), breached=sum(v[1] for v in risk_cache.values()), lines=lines)
+                at_risk=at_risk, breached=breached, lines=lines)
 
 
 def active(p):
@@ -116,7 +120,8 @@ def alert_due(now=None):
             body = (f"{c.name} ({c.degree}차) · {row['service']} · {row['kpi']}: 현재 {row['value']}{row['unit']} "
                     f"(목표 {row['target']}, 최소 {row['minimum']}, 기간 {row['period_start']}~{row['period_end']}).")
             for person in people_with(c.organization, 'service.manage'):
-                if not s.manager(person): continue
+                # only managers who may read this contract (ROW restrictions on SLA_CONTRACT apply, as in slm.query)
+                if not s.manager(person) or not slm.query(person).filter(id=c.id).exists(): continue
                 _, made = Notification.objects.get_or_create(organization=c.organization, recipient=person, kind='SLM_ALERT', dispatch_key=key,
                                                              defaults=dict(subject=subject[:200], body=body[:2000], link=f'/slm/live#{c.id}',
                                                                            object_key='SLA_CONTRACT', object_id=c.id))
