@@ -46,3 +46,11 @@ def feedback_item(request, id):
 @endpoint(['POST'])
 def feedback_action(request, id):
     return command(request, 'fb_action', id)
+
+
+@endpoint(['GET'])
+def cti_lookup(request):
+    """Caller lookup for CTI middleware (ADR-025), with the agent's own session."""
+    from . import cti
+    params = query(request, ['ani'])
+    return cti.lookup(request.actor, params.get('ani', ''), request.request_id)
