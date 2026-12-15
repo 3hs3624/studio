@@ -559,6 +559,9 @@ def kpi_update(p, payload, request_id, target):
     k = SlaKpiDefinition.objects.select_for_update().filter(organization=p.organization, id=target).first()
     if not k: s.fail('NOT_FOUND', 'KPI를 찾을 수 없습니다.', 404)
     s.version(k, payload)
+    if 'period' in payload and payload['period'] != k.period and SlaContractKpi.objects.filter(kpi=k).exists():
+        # results are stored per measurement period; changing it under existing contract lines would mix periods
+        s.fail('KPI_IN_USE', '계약에서 사용 중인 KPI는 측정 주기를 바꿀 수 없습니다. 새 KPI로 등록하십시오.', 409)
     before = kpi_data(k)
     _kpi_fields(k, payload, False)
     k.updated_by = p
@@ -576,7 +579,9 @@ def run_due(now=None):
     prev = first - timedelta(days=1)
     done = 0
     for c in SlaContract.objects.filter(status='ACTIVE', starts_on__lte=prev, ends_on__gte=prev.replace(day=1)):
-        if SlaKpiResult.objects.filter(contract_kpi__contract=c, source='AUTO', period_end=_month_end(prev.year, prev.month)).exists(): continue
+        # only a calculation made after the month closed is final; one made during the month is provisional
+        closed_at = _bounds(first, first)[0]
+        if SlaKpiResult.objects.filter(contract_kpi__contract=c, source='AUTO', period_end=_month_end(prev.year, prev.month), updated_at__gte=closed_at).exists(): continue
         if not c.kpis.filter(kpi__measure='AUTO').exists(): continue
         with transaction.atomic():
             aggregate_month(c, prev.year, prev.month)

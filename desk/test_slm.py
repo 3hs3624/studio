@@ -40,6 +40,7 @@ class SlmTests(Fixtures, TestCase):
         # CSAT is quarterly by default; make it monthly through the pool editor
         csat = self.call(self.manager, f"/api/v1/slm/kpis/{codes['CSAT']['id']}", {'period': 'MONTHLY', 'expected_version': codes['CSAT']['version']})
         self.call(self.manager, f"/api/v1/slm/kpis/{codes['CSAT']['id']}", {'metric': 'INC_COUNT', 'expected_version': csat['version']}, 422)
+        csat_id = codes['CSAT']['id']
 
         c = self.call(self.manager, '/api/v1/slm/contracts', {'code': 'ITO-2026', 'name': 'IT 운영 서비스', 'customer': '본사',
                                                                'starts_on': date(today.year, 1, 1).isoformat(), 'ends_on': date(today.year, 12, 31).isoformat()}, 201)
@@ -55,6 +56,7 @@ class SlmTests(Fixtures, TestCase):
         self.cmd(c, 'kpis', 422, service_id=service, kpi_id=codes['CSAT']['id'], target='4.5', minimum='4', weight='50')  # total 110
         c = self.cmd(c, 'kpis', 201, service_id=service, kpi_id=codes['CSAT']['id'], target='4.5', minimum='4', weight='40')
         self.assertEqual(c['weight_total'], '100.00')
+        self.call(self.manager, f'/api/v1/slm/kpis/{csat_id}', {'period': 'QUARTERLY', 'expected_version': csat['version']}, 409)  # in use
         self.cmd(c, 'aggregate', 409, month=month)  # drafts are not measured
         c = self.cmd(c, 'actions', action='ACTIVATE')
         self.assertEqual(c['status'], 'ACTIVE')
@@ -101,9 +103,12 @@ class SlmTests(Fixtures, TestCase):
         # worker: after the month ends, last month's automatic indicators are calculated once
         first_next = (today.replace(day=28) + timedelta(days=5)).replace(day=1)
         now = timezone.make_aware(timezone.datetime.combine(first_next, timezone.datetime.min.time()) + timedelta(hours=9))
-        self.assertEqual(slm.run_due(now), 1)
-        self.assertTrue(SlaKpiResult.objects.filter(contract_kpi__contract_id=n['id'], source='AUTO').exists())
-        self.assertEqual(slm.run_due(now), 0)
+        self.cmd(n, 'aggregate', month=month)  # provisional, during the month: the worker still finalizes it
+        from unittest import mock
+        with mock.patch('django.utils.timezone.now', return_value=now):  # the worker runs after the month closed
+            self.assertEqual(slm.run_due(now), 1)
+            self.assertTrue(SlaKpiResult.objects.filter(contract_kpi__contract_id=n['id'], source='AUTO', updated_at=now).exists())
+            self.assertEqual(slm.run_due(now), 0)
 
     def test_pool_validation_and_org_isolation(self):
         self.call(self.manager, '/api/v1/slm/kpis', {'code': 'AUTO_X', 'name': '자동', 'measure': 'AUTO', 'metric': 'NOPE'}, 422)
