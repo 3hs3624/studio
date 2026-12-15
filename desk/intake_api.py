@@ -47,8 +47,8 @@ def receive(request, channel_id, kind):
         if kind not in ('email', 'event'): s.fail('NOT_FOUND', '접수 경로를 찾을 수 없습니다.', 404)
         value = request.headers.get('Authorization', '')
         token = value[7:] if value.startswith('Bearer ') else ''
-        data = body(request)
-        result, status = intake.receive(channel_id, kind.upper(), token, data, getattr(request, 'request_id', ''))
+        # Normalized channels take application/json; adapter channels take the vendor's raw body (JSON or mail text).
+        result, status = intake.receive(channel_id, kind.upper(), token, request.body, getattr(request, 'request_id', ''))
         return JsonResponse(result, status=status)
     except s.BusinessError as exc:
         return error(request, exc.code, exc.message, exc.status)

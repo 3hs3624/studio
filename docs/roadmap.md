@@ -92,3 +92,5 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | PR-4 | 서비스수준관리: SLA 계약 차수·서비스그룹/서비스/KPI 3단계 카탈로그·KPI Pool·월 실적 자동 집계와 수기 입력·계약 종합점수 ([ADR-021](adr/021-service-level-management.md)) | 구현 |
 | PR-5a | 처리 단계 표시·단계별 댓글·처리 소요시간·서비스 요청 우선순위·규칙 기반 자동 할당과 통보·피드백 ([ADR-022](adr/022-service-desk-common-functions.md)) | 구현 |
 | PR-5b | 메일 접수·이벤트 수신→장애 자동 등록(중복 억제)·CI 기본항목/유형별 속성·요청 유형·CI별 통계 ([ADR-023](adr/023-intake-channels-ci-attributes-statistics.md)). 웹 문서함은 PR-6+로 이동 | 구현 |
+| PR-6a | 플러그인 종류 `intake_adapter` 추가, 접수 어댑터 3종(Alertmanager·Zabbix·메일 원문) ([ADR-024](adr/024-intake-adapter-plugins.md)) | 구현 |
+| PR-6b+ | 발신 어댑터(SMS·그룹웨어 결재·CTI), Jenkins/GitHub·CI 자동 수집, 웹 문서함, 룰 테이블, 보고서 디자이너, 실시간 SLM | 예정 |

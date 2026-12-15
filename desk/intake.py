@@ -31,7 +31,8 @@ SEVERITY_LABELS = {'CRITICAL': '치명', 'MAJOR': '주요', 'MINOR': '경미', '
 OUTCOME_LABELS = {'CREATED': '장애 등록', 'COMMENTED': '기존 장애에 추가', 'CLEARED': '해소 기록', 'IGNORED': '무시', 'REJECTED': '거부'}
 BODY_LIMIT = 9000  # business commands accept 10,000 characters; the rest is room for generated prefixes and notes
 NUMBER = re.compile(r'INC-[0-9A-F]{32}')
-FIELDS = ['code', 'name', 'kind', 'run_as_id', 'impact', 'urgency', 'min_severity', 'accept_unknown', 'rate_limit', 'active']
+FIELDS = ['code', 'name', 'kind', 'run_as_id', 'impact', 'urgency', 'min_severity', 'accept_unknown', 'rate_limit', 'active', 'adapter']
+MAX_BODY = 262144
 
 
 def can_manage(p): return s.manager(p)
@@ -44,7 +45,7 @@ def _require(p):
 def channel_data(c):
     return dict(id=str(c.id), code=c.code, name=c.name, kind=c.kind, kind_label=KIND_LABELS[c.kind], run_as=s.person_data(c.run_as),
                 impact=c.impact, urgency=c.urgency, min_severity=c.min_severity, accept_unknown=c.accept_unknown,
-                rate_limit=c.rate_limit, active=c.active, issued=c.issued, version=c.row_version,
+                rate_limit=c.rate_limit, active=c.active, adapter=c.adapter, issued=c.issued, version=c.row_version,
                 endpoint=f'/api/intake/{c.id}/{c.kind.lower()}')
 
 
@@ -89,9 +90,24 @@ def _fields(p, c, data, creating):
         if key in data:
             if type(data[key]) is not bool: s.fail('INVALID_FLAG', f'{key}는 boolean이어야 합니다.')
             setattr(c, key, data[key])
+    if 'adapter' in data:
+        c.adapter = adapter_for(c.kind, data['adapter'])
     if 'rate_limit' in data:
         if type(data['rate_limit']) is not int or not 1 <= data['rate_limit'] <= 6000: s.fail('INVALID_RATE', '분당 호출 한도는 1~6000입니다.')
         c.rate_limit = data['rate_limit']
+
+
+def adapters(kind):
+    """Installed intake adapter plugins for a channel kind (ADR-024)."""
+    from .plugins.bundled import REGISTRY
+    return [x for x in REGISTRY.values() if x.kind == 'intake_adapter' and x.intake_kind == kind]
+
+
+def adapter_for(kind, value):
+    if value in (None, ''): return ''
+    if not isinstance(value, str) or value not in {x.plugin_id for x in adapters(kind)}:
+        s.fail('INVALID_ADAPTER', '이 채널 종류에 맞는 설치된 접수 어댑터가 아닙니다.')
+    return value
 
 
 def channel_create(p, data, request_id, target):
@@ -250,8 +266,28 @@ def _event(c, data, request_id):
     return _log(c, external_id, 'CREATED', t, '이벤트로 장애 등록' + note, **log), 201
 
 
-def receive(channel_id, kind, token, data, request_id):
-    """Authenticate the channel token and handle one item atomically. Returns (result, status)."""
+def _items(c, raw):
+    """Normalized items of one call: the JSON object itself, or what the channel's adapter plugin makes of the raw body."""
+    if len(raw) > MAX_BODY: s.fail('PAYLOAD_TOO_LARGE', '본문이 너무 큽니다.', 413)
+    try: text = raw.decode('utf-8')
+    except UnicodeDecodeError: s.fail('INVALID_PAYLOAD', '본문은 UTF-8이어야 합니다.')
+    if not c.adapter:
+        import json
+        value = json.loads(text)
+        if not isinstance(value, dict): s.fail('INVALID_SCHEMA', 'JSON 객체가 필요합니다.')
+        return [value], False
+    from .plugin_service import require_active
+    plugin, binding = require_active(c.run_as, c.adapter)
+    if plugin.kind != 'intake_adapter' or plugin.intake_kind != c.kind: s.fail('INVALID_ADAPTER', '채널에 맞지 않는 어댑터입니다.', 409)
+    items = plugin.execute({'text': text}, plugin.validate_configuration(binding.configuration))['items']
+    if not isinstance(items, list) or not 1 <= len(items) <= 50 or not all(isinstance(i, dict) for i in items):
+        s.fail('INVALID_ADAPTER_OUTPUT', '어댑터 변환 결과를 확인하십시오.', 502)
+    return items, True
+
+
+def receive(channel_id, kind, token, raw, request_id):
+    """Authenticate the channel token and handle one call atomically. Returns (result, status).
+    A call through an adapter may carry several items; each is deduped on its own external id."""
     c = IntakeChannel.objects.select_related('organization').filter(id=channel_id, active=True, issued=True).first()
     from django.utils.crypto import constant_time_compare
     if not c or not c.organization.active or c.kind != kind or not token or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
@@ -266,4 +302,8 @@ def receive(channel_id, kind, token, data, request_id):
         if c.calls >= c.rate_limit: s.fail('RATE_LIMITED', '분당 호출 한도를 초과했습니다.', 429)
         c.calls += 1
         c.save(update_fields=['calls', 'window_started'])
-        return (_email if kind == 'EMAIL' else _event)(c, data, request_id)
+        items, adapted = _items(c, raw)
+        handle = _email if kind == 'EMAIL' else _event
+        if not adapted: return handle(c, items[0], request_id)
+        results = [handle(c, item, request_id) for item in items]
+        return {'adapter': c.adapter, 'items': [r for r, _ in results]}, max(code for _, code in results)
