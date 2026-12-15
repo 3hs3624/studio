@@ -19,7 +19,7 @@ from django.db import transaction
 from . import services as s
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -76,6 +76,11 @@ def _slm():
     return slm
 def _slm_get(p, ident): return _slm().get(p, ident)
 def _slm_write(p, obj): return _slm().can_manage(p)
+def _sd():
+    from . import service_desk
+    return service_desk
+def _fb_get(p, ident): return _sd().feedback_get(p, ident)
+def _fb_write(p, obj): return _sd().handler(p)
 def _work_write(p, obj): return _cw().can_do(p, obj) or _cc().can_work(p, obj.change)
 
 def _buyer(p, obj):
@@ -270,6 +275,16 @@ OBJECTS = {
               ('audience', '공개 범위', 'text', lambda o: o.audience), ('source_number', '출처', 'text', lambda o: o.source_number),
               ('created_by', '작성자', 'person', lambda o: _id(o.created_by_id)), ('published_at', '게시 시각', 'datetime', lambda o: _iso(o.published_at)),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'creator': 'created_by_id'}),
+    'FEEDBACK': dict(label='피드백', model=Feedback, filter={}, get=_fb_get, write=_fb_write,
+        columns=dict(number='number', kind='kind', title='title', status='status', page='page', created_by='created_by_id',
+                     created_at='created_at', updated_at='updated_at'),
+        query=lambda p: _sd().feedback_query(p), natural='number', search=['number', 'title'],
+        url=lambda o: f'/feedback/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('kind', '유형', 'text', lambda o: o.kind), ('title', '제목', 'text', lambda o: o.title),
+              ('status', '상태', 'text', lambda o: o.status), ('page', '화면', 'text', lambda o: o.page),
+              ('created_by', '작성자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)),
+              ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'creator': 'created_by_id'}),
     'SLA_CONTRACT': dict(label='SLA 계약', model=SlaContract, filter={}, get=_slm_get, write=_slm_write,
         columns=dict(number='number', code='code', degree='degree', name='name', customer='customer', provider='provider', status='status',

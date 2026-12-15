@@ -215,6 +215,9 @@ def authorize_command(p, operation, target):
     if operation.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[operation[:operation.index('_')+1]]).authorize(p,operation,target);return
+    if operation.startswith(('sd_','fb_')):
+        from .service_desk import authorize as sd_authorize
+        sd_authorize(p,operation,target);return
     if operation.startswith('slm_'):
         from .slm import authorize as slm_authorize
         slm_authorize(p,operation,target);return
@@ -389,6 +392,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('itsm_'):
                 from .itsm_flow import replay as itsm_replay
                 result=itsm_replay(p,operation,data,result,target)
+            if operation.startswith(('sd_','fb_')):
+                from .service_desk import replay as sd_replay
+                result=sd_replay(p,operation,data,result,target)
             if operation.startswith('slm_'):
                 from .slm import replay as slm_replay
                 result=slm_replay(p,operation,data,result,target)
@@ -425,6 +431,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         return import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[op[:op.index('_')+1]]).mutate(p,op,data,request_id,target)
+    if op.startswith(('sd_','fb_')):
+        from .service_desk import mutate as sd_mutate
+        return sd_mutate(p,op,data,request_id,target)
     if op.startswith('slm_'):
         from .slm import mutate as slm_mutate
         return slm_mutate(p,op,data,request_id,target)
@@ -533,6 +542,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         record(p,t,'INCIDENT_CREATED',request_id,after={'status':t.status,'version':1})
         from .sla import apply_to_new_ticket
         apply_to_new_ticket(t,p)
+        from .service_desk import auto_assign
+        auto_assign(p,'INCIDENT',t,request_id)
         from .objects import created
         created(p,'INCIDENT',t)
         return ticket_data(p,t),201
