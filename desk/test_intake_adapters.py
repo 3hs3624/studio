@@ -103,6 +103,14 @@ class IntakeAdapterTests(CatalogFixtures, TestCase):
         self.assertIn('3층 프린터가 안 됩니다', t.description); self.assertIn('error.pdf', t.description)
         self.assertEqual(IntakeMessage.objects.get(channel_id=ch['id']).external_id, '<raw-1@mail>')
         self.send(ch, 'Subject: x\r\n\r\nno sender', 422, 'message/rfc822')
+        from email.message import EmailMessage
+        latin = EmailMessage()
+        latin['From'], latin['Message-ID'], latin['Subject'] = 'employee@example.com', '<latin-1@mail>', 'Caf\u00e9'
+        latin.set_content('r\u00e9seau en panne', charset='iso-8859-1', cte='8bit')
+        self.client.logout()
+        r = self.client.post(ch['endpoint'], data=latin.as_bytes(), content_type='message/rfc822', HTTP_AUTHORIZATION='Bearer ' + ch['token'])
+        self.assertEqual(r.status_code, 201, r.content.decode()[:300])
+        self.assertIn('r\u00e9seau en panne', Ticket.objects.get(id=r.json()['items'][0]['ticket']['id']).description)
 
     def test_adapter_preview_through_plugin_console(self):
         self.bind('intake.zabbix', dict(not_classified='INFO'))

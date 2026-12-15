@@ -122,7 +122,7 @@ def mime_validate(value):
 
 
 def mime_execute(payload, configuration):
-    msg = BytesParser(policy=policy.default).parsebytes(_raw(payload).encode('utf-8'))  # 8-bit bodies decode by their charset
+    msg = BytesParser(policy=policy.default).parsebytes(_raw(payload).encode('utf-8', 'surrogateescape'))  # parts decode by their own charset
     sender = parseaddr(str(msg.get('From', '')))[1]
     message_id = _s(str(msg.get('Message-ID', '')), 200)
     if not sender or not message_id: s.fail('INVALID_PLUGIN_INPUT', 'From과 Message-ID 헤더가 필요합니다.')
@@ -134,5 +134,6 @@ def mime_execute(payload, configuration):
         if part.get_content_type() == 'text/html': body = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
     attachments = [p.get_filename() for p in msg.iter_attachments() if p.get_filename()]
     if attachments: body += '\n\n[첨부 파일 ' + str(len(attachments)) + '건: ' + ', '.join(_s(a, 80) for a in attachments[:10]) + ' — 본문만 접수됨]'
-    return {'items': [dict(message_id=message_id, **{'from': sender}, subject=_s(str(msg.get('Subject', '')), 500), body=body.strip()[:9000])],
+    clean = lambda v: v.encode('utf-8', 'replace').decode('utf-8')  # no lone surrogates from mislabelled 8-bit data
+    return {'items': [dict(message_id=clean(message_id), **{'from': clean(sender)}, subject=clean(_s(str(msg.get('Subject', '')), 500)), body=clean(body.strip()[:9000]))],
             'text': '1건 변환'}

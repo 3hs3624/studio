@@ -269,7 +269,9 @@ def _event(c, data, request_id):
 def _items(c, raw):
     """Normalized items of one call: the JSON object itself, or what the channel's adapter plugin makes of the raw body."""
     if len(raw) > MAX_BODY: s.fail('PAYLOAD_TOO_LARGE', '본문이 너무 큽니다.', 413)
-    try: text = raw.decode('utf-8')
+    # Raw mail keeps its bytes (surrogateescape) so the MIME parser decodes each part by its declared charset.
+    errors = 'surrogateescape' if c.adapter and c.kind == 'EMAIL' else 'strict'
+    try: text = raw.decode('utf-8', errors)
     except UnicodeDecodeError: s.fail('INVALID_PAYLOAD', '본문은 UTF-8이어야 합니다.')
     if not c.adapter:
         import json
