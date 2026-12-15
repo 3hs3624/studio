@@ -32,6 +32,8 @@ class Command(BaseCommand):
                 progress=bool(expiry_notices()) or progress;last_contract_check=time.monotonic()
                 from desk.slm import run_due as slm_monthly  # SLA KPI: last month's automatic indicators, once per contract
                 progress=bool(slm_monthly()) or progress
+                from desk.slm_live import alert_due as slm_live_alerts  # in-period KPI alerts to service managers (ADR-032)
+                progress=bool(slm_live_alerts()) or progress
             from desk.groupware import run_due as groupware_due  # approval documents to the groupware (ADR-026)
             progress=bool(groupware_due()) or progress
             from desk.pipelines import run_due as pipeline_due  # Jenkins / GitHub Actions runs (ADR-027)

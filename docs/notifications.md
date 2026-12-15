@@ -60,4 +60,6 @@ Teams는 2024년 공지된 Office 365 커넥터 퇴역에 따라 Workflows(Power
 
 예약 보고서 알림은 `kind='REPORT_READY'`입니다(로드맵 F단계). 예약 실행마다 해당 데이터셋 권한이 있는 수신자에게 1회 만들고, 본문은 보고서 이름·행 수(또는 실패 사유)만 담습니다. 공유 채널에는 제목과 링크만 보냅니다([ADR-010](adr/010-sam-reports-hr-sync.md)).
 
+실시간 SLM 경보는 `kind='SLM_ALERT'`입니다. 플랫폼 워커가 적용 중 SLA 계약의 자동 지표를 기간 중 계산해 최소 충족·미달로 떨어지면 서비스 관리자에게 KPI 라인·기간·수준마다 1회 만듭니다. 공유 채널에는 제목(`SLA KPI 미달 · <계약 코드>`)과 링크만 보냅니다([ADR-032](adr/032-realtime-slm.md)).
+
 커뮤니케이션 템플릿이 만든 알림은 `kind='TEMPLATE'`입니다. 티켓이 없는 객체(자산·구매 등)도 대상이므로 `ticket`은 비어 있을 수 있고, 제목·본문·링크·대상 객체를 알림 행에 보관합니다. 개인 채널은 제목·본문·링크를, 공유 채널은 템플릿 이름과 링크만 1회 발송당 1건 받습니다(`dedupe_key = S:TEMPLATE:<dispatch_key>`). 상세는 [노코드 명세](no-code-platform.md#3-자동화-escalations--actions--communication-templates--위임--태스크-기한).
