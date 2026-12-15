@@ -39,7 +39,10 @@ def licenses(request):
 @login_required
 def report_list(request):
     def build(c, p):
-        c.update(datasets=reports.available(p), reports=[reports.definition_data(d, p) for d in reports.visible(p).order_by('code')[:200]],
+        from . import report_designer
+        objects = report_designer.objects_for(p)
+        c.update(datasets=reports.available(p), designer_objects=objects, designer_buckets=report_designer.BUCKETS.items(),
+                 designer_funcs=report_designer.FUNCS.items(), designer_charts=report_designer.CHARTS.items(), designer_sorts=report_designer.SORTS.items(), reports=[reports.definition_data(d, p) for d in reports.visible(p).order_by('code')[:200]],
                  people=Person.objects.filter(organization=p.organization, active=True).select_related('profile').order_by('profile__full_name')[:500])
     return _render(request, 'reports.html', build)
 
@@ -48,9 +51,12 @@ def report_list(request):
 def report_detail(request, id):
     def build(c, p):
         d = reports.get(p, id)
-        readable = reports.can_read(p, d.dataset)
+        readable = reports.can_read(p, d.dataset, d.params)
         last = d.runs.select_related('actor').order_by('-created_at').first() if readable else None
-        c.update(report=reports.definition_data(d, p), last=reports.run_data(last) if last else None, readable=readable,
+        last = reports.run_data(last) if last else None
+        from . import report_designer
+        c.update(report=reports.definition_data(d, p), last=last, readable=readable,
+                 chart=report_designer.chart(d.params, last) if d.dataset == 'DESIGNER' else None,
                  runs=[reports.run_data(r, False) for r in d.runs.select_related('actor').order_by('-created_at')[:20]])
     return _render(request, 'report-detail.html', build)
 

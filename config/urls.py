@@ -153,7 +153,7 @@ urlpatterns = [
     path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),
     path('api/v1/sam/entitlements',sam_api.entitlements),path('api/v1/sam/entitlements/<uuid:id>',sam_api.entitlement),path('api/v1/sam/assignments',sam_api.assignments),
     path('api/v1/sam/assignments/<uuid:id>/revoke',sam_api.revoke),path('api/v1/sam/position',sam_api.position),
-    path('api/v1/reports',sam_api.report_list),path('api/v1/reports/<uuid:id>',sam_api.report),path('api/v1/reports/<uuid:id>/run',sam_api.report_run),path('api/v1/reports/<uuid:id>/runs/<uuid:run>',sam_api.report_result),
+    path('api/v1/reports',sam_api.report_list),path('api/v1/reports/designer',sam_api.report_designer),path('api/v1/reports/<uuid:id>',sam_api.report),path('api/v1/reports/<uuid:id>/run',sam_api.report_run),path('api/v1/reports/<uuid:id>/runs/<uuid:run>',sam_api.report_result),
     path('api/v1/hr/sync',sam_api.hr),
     path('api/v1/cmdb/type-attributes',cmdb_api.type_attributes),path('api/v1/cmdb/type-attributes/<uuid:id>',cmdb_api.type_attribute),
     path('api/v1/cmdb/baselines',cmdb_api.baselines),path('api/v1/cmdb/baselines/<uuid:id>/compare',cmdb_api.baseline_compare),
