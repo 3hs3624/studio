@@ -81,6 +81,17 @@ def _load(p, key, ident, lock=False):
     s.fail('NOT_FOUND', '지원하지 않는 업무입니다.', 404)
 
 
+WRITE_SCOPE = {'INCIDENT': 'incidents', 'SERVICE_REQUEST': 'requests'}
+
+
+def _writable(p, key, obj):
+    """The role write scope (data_access) also bounds ITSM commands, as it does the incident and request commands."""
+    if key not in WRITE_SCOPE: return
+    from .data_access import can_write
+    if not can_write(p, WRITE_SCOPE[key], obj, 'requested_by', 'assignee_id'):
+        s.fail('FORBIDDEN', '이 업무의 변경 범위를 벗어났습니다.', 403)
+
+
 def _can_work(p, key, obj):
     """Who may assign or transfer: managers, members of the owning group, the assignee and the assignee's delegate."""
     from . import catalog, change_control as cc
@@ -118,6 +129,7 @@ def assign(p, key, data, request_id, target):
     """Group assignment (assignee empty), reassignment to a person, or taking the record (assignee = self)."""
     s.check_fields(data, ['group_id', 'assignee_id', 'reason', 'expected_version'], ['group_id', 'expected_version'])
     obj = _load(p, key, target, True)
+    _writable(p, key, obj)
     s.version(obj, data)
     if obj.status not in ASSIGNABLE[key]: s.fail('INVALID_STATE', '현재 단계에서는 담당을 바꿀 수 없습니다.', 409)
     if key == 'SERVICE_REQUEST' and obj.service_request.catalog_version.workflow_version_id:
@@ -225,6 +237,7 @@ def _new_problem(p, src_key, src, data, request_id):
 def transfer(p, key, data, request_id, target):
     s.check_fields(data, ['to', 'title', 'group_id', 'change_type', 'impact', 'urgency', 'reason', 'expected_version'], ['to', 'reason', 'expected_version'])
     src = _load(p, key, target, True)
+    _writable(p, key, src)
     s.version(src, data)
     to = data['to']
     if to not in ROUTES.get(key, []): s.fail('INVALID_TRANSFER', f'{LABELS[key]}에서 지원하지 않는 이관입니다.')
@@ -425,6 +438,26 @@ def scope_filter():
 
 def authorize(p, op, target):
     if op not in ('itsm_assign', 'itsm_transfer'): s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+
+
+def replay(p, op, data, result, target):
+    """An idempotent retry re-checks today's access: the record must still be visible and writable, and a transfer
+    still needs the processing right (an expired delegation no longer replays the cached reason and links)."""
+    key = data.get('object')
+    if key not in API.values(): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
+    obj = _load(p, key, target)
+    _writable(p, key, obj)
+    if op == 'itsm_transfer' and not _can_process(p, key, obj): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
+    if op == 'itsm_assign' and not (_can_work(p, key, obj) or _assigned_by(p, key, obj)):
+        s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
+    return result
+
+
+def _assigned_by(p, key, obj):
+    """The actor made the latest assignment in its own name (a retry after handing the work to another group stays
+    valid); an assignment made as a delegate replays only while the delegation still grants the work."""
+    last = WorkAssignment.objects.filter(organization=p.organization, object_key=key, object_id=obj.id).order_by('-created_at').first()
+    return bool(last and last.actor_id == p.id and last.on_behalf_of_id is None)
 
 
 def mutate(p, op, data, request_id, target):

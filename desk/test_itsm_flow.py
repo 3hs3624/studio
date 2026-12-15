@@ -242,3 +242,27 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         self.assertEqual(response.json()['transfer']['target']['object'], 'PROBLEM')
         response = self.client.post(f"/api/v1/itsm/assets/{t['id']}/assign", data='{}', content_type='application/json', HTTP_IDEMPOTENCY_KEY='k')
         self.assertEqual(response.status_code, 404)
+
+    # ---------------------------------------------------------- write scope and replay (review fixes)
+
+    def test_write_scope_bounds_itsm_commands(self):
+        from .models import RoleDataPolicy
+        t = self.incident()
+        RoleDataPolicy.objects.create(organization=self.org, role_key='SERVICE_MANAGER', menu_key='incidents', read_scope='LEGACY', write_scope='NONE')
+        self.itsm(self.manager, 'itsm_assign', 'INCIDENT', t, expected='FORBIDDEN', group_id=str(self.group.id))
+        r = self.request_in_progress()
+        RoleDataPolicy.objects.create(organization=self.org, role_key='AGENT', menu_key='requests', read_scope='LEGACY', write_scope='NONE')
+        self.itsm(self.agent, 'itsm_transfer', 'SERVICE_REQUEST', r, expected='FORBIDDEN', to='INCIDENT', reason='장애로 확인', impact=2, urgency=2)
+
+    def test_replay_rechecks_access_after_the_delegation_ends(self):
+        t = self.incident()
+        t = self.call(self.manager, 'assign', {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']}, uuid.UUID(t['id']))
+        t = self.call(self.agent, 'transition', {'action': 'START', 'reason': '확인', 'expected_version': t['version']}, uuid.UUID(t['id']))
+        row = self.delegate(self.agent, self.other_agent)
+        data, key = {'object': 'INCIDENT', 'expected_version': t['version'], 'to': 'PROBLEM', 'reason': '근본 원인 분석'}, uuid.uuid4().hex
+        first = s.execute(self.other_agent, 'itsm_transfer', data, key, uuid.uuid4(), uuid.UUID(t['id']))[0]
+        self.assertEqual(s.execute(self.other_agent, 'itsm_transfer', data, key, uuid.uuid4(), uuid.UUID(t['id']))[0], first)
+        row.active = False; row.save()
+        with self.assertRaises(s.BusinessError) as ctx:
+            s.execute(self.other_agent, 'itsm_transfer', data, key, uuid.uuid4(), uuid.UUID(t['id']))
+        self.assertEqual(ctx.exception.code, 'NOT_FOUND')

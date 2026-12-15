@@ -377,6 +377,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('asset_'):
                 from .assets import replay
                 result=replay(p,operation,data,result)
+            if operation.startswith('itsm_'):
+                from .itsm_flow import replay as itsm_replay
+                result=itsm_replay(p,operation,data,result,target)
             if operation=='catalog_publish' or operation.startswith('req_'):
                 from .catalog import replay
                 result=replay(p,operation,data,result,target)
