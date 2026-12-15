@@ -54,6 +54,10 @@ TRANSITIONS = {
         'BUILD': (['PLANNING'], 'BUILD', '빌드 단계로'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '배포 단계로'),
         'CLOSE': (['DEPLOYMENT'], 'CLOSED', '릴리스 종료'), 'CANCEL': (['PLANNING', 'BUILD'], 'CANCELLED', '릴리스 취소'),
     },
+    'WORK_ORDER': {
+        'START': (['OPEN'], 'IN_PROGRESS', '작업 시작'), 'DONE': (['IN_PROGRESS'], 'DONE', '작업 완료'),
+        'CANCEL': (['OPEN', 'IN_PROGRESS'], 'CANCELLED', '작업지시 취소'),
+    },
 }
 
 # business command -> (object key, payload key that carries the action, fixed action for single-purpose commands)
@@ -66,6 +70,7 @@ COMMANDS = {
     'prb_action': ('PROBLEM', 'action', None),
     'chg_action': ('CHANGE', 'action', None), 'chg_decide': ('CHANGE', 'decision', None),
     'rel_action': ('RELEASE', 'action', None),
+    'wo_action': ('WORK_ORDER', 'action', None),
 }
 
 

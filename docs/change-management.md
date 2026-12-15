@@ -10,6 +10,7 @@
 | `/work/problems/<id>` | 분석 시작·알려진 오류 등록·해결·재분석·종료·취소, 배정, 장애 연결, 확장 속성 | 같음(종료·취소는 변경 관리자) |
 | `/work/changes` | 변경 목록(상태·유형·위험도 필터), 14일 변경 일정·동결 기간, 변경 등록, 동결 기간 등록(변경 관리자) | 같음 |
 | `/work/changes/<id>` | 계획·일정 수정, CI 추가·제외, 제출·승인 요청·일정 확정·일정 변경·착수·완료·종료·취소, 승인 결정, 충돌·동결 경고 | 같음 |
+| `/work/change-tasks`, `/work/change-tasks/<id>` | 변경 작업지시 목록(상태·담당 범위 필터)·상세, 내가 맡기·작업 시작·작업 완료(결과 필수)·취소 | `service.work`(작업그룹 구성원·작업자·대결자) |
 | `/work/releases`, `/work/releases/<id>` | 릴리스 등록, 변경 포함·제외, 빌드·배포·종료·취소 | 등록·처리는 변경 관리자 |
 
 ## 상태
@@ -20,6 +21,12 @@
 
 규칙 세부(위험도, 승인자 수, 동결·충돌, 착수 시각, 사후 검토, 해결·배포 게이트)는 ADR-006 결정 4~9를 따릅니다.
 
+## 유형별 프로세스 · 작업지시 · 구성정보 변경 (2026-12-15, [ADR-019](adr/019-change-types-work-orders-ci-updates.md))
+
+- 유형: 일반(NORMAL)·긴급(EMERGENCY)·단순(STANDARD). 유형마다 승인·계획 필수·작업지시·신속 처리·사후 검토 필수·대상 CI 필수를 켜고 끕니다. 변경 관리자는 변경 목록의 "변경 유형별 프로세스"에서 설정합니다.
+- 작업지시: 변경 상세 [작업지시 발행]에서 작업그룹과 작업자(복수)를 고릅니다. 작업자마다 1건, 작업자가 없으면 그룹 큐 1건입니다. 모든 작업지시가 완료·취소되어야 [작업 완료 · 결과 등록]을 할 수 있습니다.
+- 구성정보 변경: 변경 상세 [구성정보 변경 등록]에서 CI·속성·변경 값을 저장합니다. "구성정보 변경(예정)"에 현재 값과 변경 값이 나란히 보이고, 변경이 성공·부분 성공으로 종료되면 CI에 반영됩니다. 실패·반려·취소면 반영하지 않습니다.
+
 ## API
 
 | 메서드·경로 | 명령 |
@@ -28,6 +35,9 @@
 | `POST /api/v1/problems/<id>/assign·incidents·actions` | `prb_assign`·`prb_link`·`prb_action` |
 | `GET/POST /api/v1/changes` | 목록(status, type, risk) / `chg_create` |
 | `POST /api/v1/changes/<id>/update·cis·assign·actions·decision` | `chg_update`·`chg_ci`·`chg_assign`·`chg_action`·`chg_decide` |
+| `POST /api/v1/changes/<id>/work-orders·ci-updates` | `wo_create`·`wo_ci`(`remove: true`로 철회) |
+| `GET /api/v1/work-orders[/<id>]`, `POST /api/v1/work-orders/<id>/actions` | 목록·상세 / `wo_action`(TAKE·START·DONE·CANCEL) |
+| `GET/POST /api/v1/process-variants[/<id>]` | 유형별 프로세스 조회(`object`) / `vrt_save` |
 | `GET/POST /api/v1/change-freezes[/<id>]` | 동결 기간 조회 / `chg_freeze` |
 | `GET/POST /api/v1/releases`, `POST /api/v1/releases/<id>/changes·actions` | `rel_create`·`rel_change`·`rel_action` |
 
@@ -36,4 +46,5 @@
 ## 검증
 
 - `desk/test_change_control.py` 14개: 문제 수명주기와 변경 게이트, 알려진 오류 DB 제약, 직원 차단, 일반 변경 전체 흐름(CAB 2인), 계획 필수·반려, 위험도·승인자 수, 동결 기간(긴급 예외·해제), CI 일정 충돌·관리자 사유, 착수 시각, 일정 변경 재승인, 취소·멱등 재전송, 릴리스 게이트, 노코드 상태 변경, 화면 렌더링.
+- `desk/test_change_work.py` 7개: 유형별 통제·설정 변경, 작업지시 완료 게이트·그룹 큐·대결, 일정 전 착수 차단·변경 취소 시 작업지시 취소, CI 변경 성공 반영·실패 폐기·철회·현재 값 변동, CI 프로세스 이력·생성 화면, 작업지시 멱등 재요청 권한 재검사.
 - 브라우저 E2E `test_11`: 담당자 등록·제출 → 관리자 승인 요청 → 승인 → 일정 확정.

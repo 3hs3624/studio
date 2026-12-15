@@ -19,7 +19,7 @@ from django.db import transaction
 from . import services as s
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -62,6 +62,11 @@ def _change_get(p, ident): return _cc().get_change(p, ident)
 def _release_get(p, ident): return _cc().get_release(p, ident)
 def _change_write(p, obj): return _cc().can_work(p, obj)
 def _release_write(p, obj): return _cc().change_manager(p)
+def _cw():
+    from . import change_work
+    return change_work
+def _work_get(p, ident): return _cw().get_work(p, ident)
+def _work_write(p, obj): return _cw().can_do(p, obj) or _cc().can_work(p, obj.change)
 
 def _buyer(p, obj):
     from .procurement import buyer
@@ -232,6 +237,18 @@ OBJECTS = {
               ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
         people={'owner': 'owner_id'}),
+    'WORK_ORDER': dict(label='작업지시', model=ChangeWorkOrder, filter={}, get=_work_get, write=_work_write,
+        columns=dict(number='number', title='title', status='status', assignee='assignee_id', planned_start='planned_start', planned_end='planned_end',
+                     created_by='created_by_id', created_at='created_at'),
+        query=lambda p: _cw().work_query(p), natural='number', search=['number', 'title'],
+        url=lambda o: f'/work/change-tasks/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
+              ('status', '상태', 'text', lambda o: o.status), ('change', '변경', 'text', lambda o: o.change.number),
+              ('group', '작업그룹', 'text', lambda o: o.group.name), ('assignee', '작업자', 'person', lambda o: _id(o.assignee_id)),
+              ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
+              ('actual_start', '실제 시작', 'datetime', lambda o: _iso(o.actual_start)), ('actual_end', '실제 종료', 'datetime', lambda o: _iso(o.actual_end)),
+              ('created_by', '지시자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
+        people={'assignee': 'assignee_id', 'creator': 'created_by_id'}),
 }
 
 
@@ -556,6 +573,11 @@ def start_workflow(actor, key, obj, binding):
 def created(actor, key, obj):
     """Creation hook from business commands. A misconfigured workflow never blocks the business record."""
     binding = ObjectProcessBinding.objects.filter(organization=actor.organization, object_key=key, active=True, auto_start=True).first()
+    from .change_work import workflow_for
+    variant = workflow_for(actor, key, obj)  # a per-type workflow (유형별 프로세스, ADR-019) wins over the object-wide binding
+    if variant:
+        from types import SimpleNamespace
+        binding = SimpleNamespace(version_id=variant.workflow_id)
     if not binding: return None
     try:
         with transaction.atomic():

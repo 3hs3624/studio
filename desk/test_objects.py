@@ -130,6 +130,20 @@ class ObjectConfigurationTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.manager, f'/api/v1/objects/INCIDENT/{ticket.id}/workflow', {}), 201)
         self.assertEqual(self.post(self.manager, f'/api/v1/objects/INCIDENT/{ticket.id}/workflow', {}).status_code, 409)
 
+    def test_per_type_workflow_starts_for_matching_records_only(self):
+        from .models import ProcessVariant
+        graph = dict(start='start', object_key='INCIDENT', fields=[dict(key='priority', label='우선순위', type='integer', required=True)], nodes=[
+            dict(key='start', label='시작', type='START', next='review'),
+            dict(key='review', label='P3 검토', type='TASK', selector=dict(kind='USER', ids=[str(self.agent.id)]), mode='ANY', field_keys=[], next='end'),
+            dict(key='end', label='종료', type='END')])
+        version = self.publish(graph)
+        ProcessVariant.objects.create(organization=self.org, object_key='INCIDENT', attribute='priority', value='3', name='P3 처리', workflow=version)
+        ticket = self.incident()  # impact 2 + urgency 2 - 1 = priority 3
+        self.assertEqual(ProcessRun.objects.get(object_key='INCIDENT', object_id=ticket.id).version_id, version.id)
+        ProcessVariant.objects.filter(organization=self.org, object_key='INCIDENT').update(value='1')
+        other = self.incident()
+        self.assertFalse(ProcessRun.objects.filter(object_key='INCIDENT', object_id=other.id).exists())
+
     def test_workflow_binding_requires_matching_object_and_failed_auto_start_keeps_record(self):
         plain = self.publish(dict(start='start', fields=[], nodes=[dict(key='start', label='시작', type='START', next='end'), dict(key='end', label='종료', type='END')]))
         self.assertEqual(self.post(self.admin, '/api/v1/object-config/INCIDENT/workflow', dict(version_id=str(plain.id), auto_start=True, active=True, expected_version=0, reason='연결')).status_code, 422)
