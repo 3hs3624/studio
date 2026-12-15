@@ -78,6 +78,51 @@ class GroupwareRequestTests(Bridge, CatalogFixtures, TestCase):
                              content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
         self.assertEqual(r.status_code, 403)
 
+    def test_sweep_keeps_decision_recorded_by_concurrent_callback(self):
+        c = self.connector()
+        s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())
+        self.send_all()
+        a = GroupwareApproval.objects.get()
+        ref = {'ref': str(a.id), 'decision': 'APPROVE', 'approver': {'employee_id': 'E100'}}
+        original = gw._still_pending
+
+        fired = []
+
+        def callback_lands_first(row):
+            # The callback commits between the sweep's read and its closure decision.
+            if not fired:
+                fired.append(1); self.callback(c, ref)
+            return original(row)
+        with mock.patch.object(gw, '_still_pending', side_effect=callback_lands_first):
+            gw.run_due()
+        self.assertEqual(GroupwareApproval.objects.get().status, 'DECIDED')
+        self.assertTrue(self.callback(c, ref)['duplicate'])
+
+    def test_locked_send_rechecks_backoff(self):
+        self.connector()
+        s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())
+        from django.utils import timezone
+        from datetime import timedelta
+        with mock.patch.object(gw, 'send_one') as send:
+            original = gw._discover
+
+            def discover_then_backoff(org):
+                original(org)
+                # Another worker recorded a retryable failure after this worker listed the row as due.
+                GroupwareApproval.objects.update(next_attempt_at=timezone.now() + timedelta(minutes=5))
+            original_q = gw.models_q_due
+            calls = {'n': 0}
+
+            def q_due():
+                calls['n'] += 1
+                if calls['n'] == 1:  # the unlocked listing still sees the row as due
+                    from django.db.models import Q
+                    return Q()
+                return original_q()
+            with mock.patch.object(gw, '_discover', side_effect=discover_then_backoff), mock.patch.object(gw, 'models_q_due', side_effect=q_due):
+                gw.run_due()
+        send.assert_not_called()
+
     def test_transport_failure_retries_then_fails(self):
         self.connector()
         s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())

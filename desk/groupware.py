@@ -171,13 +171,15 @@ def run_due():
             _discover(c.organization)
             # Approvals decided, cancelled or superseded in studio: close their mirrored documents.
             for a in GroupwareApproval.objects.filter(organization=c.organization, status__in=['QUEUED', 'SENT']).select_related('ticket', 'change')[:200]:
+                # Conditional update: a callback that already recorded DECIDED must not be overwritten.
                 if not _still_pending(a):
-                    a.status = 'CLOSED'; a.save(update_fields=['status', 'updated_at']); handled += 1
+                    handled += GroupwareApproval.objects.filter(id=a.id, status__in=['QUEUED', 'SENT']).update(
+                        status='CLOSED', updated_at=timezone.now())
         due = (GroupwareApproval.objects.filter(organization=c.organization, status='QUEUED')
                .filter(models_q_due()).select_related('organization__groupware', 'ticket', 'change', 'approver__profile')[:BATCH])
         for a in due:
             with transaction.atomic():
-                a = GroupwareApproval.objects.select_for_update(skip_locked=True, of=('self',)).filter(id=a.id, status='QUEUED').first()
+                a = GroupwareApproval.objects.select_for_update(skip_locked=True, of=('self',)).filter(id=a.id, status='QUEUED').filter(models_q_due()).first()
                 if a: send_one(a); handled += 1
     return handled
 
