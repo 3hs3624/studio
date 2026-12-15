@@ -205,3 +205,20 @@ class ChangeWorkTests(Fixtures, TestCase):
         self.call(self.other_agent, f'/api/v1/work-orders/{w["id"]}/actions', body, key=key)
         d.active = False; d.save()
         self.call(self.other_agent, f'/api/v1/work-orders/{w["id"]}/actions', body, 403, key=key)
+
+    def test_review_fixes_row_restriction_and_attribute_namespace(self):
+        c = self.scheduled()
+        # an attribute key that collides with a core field stays in the CMDB attribute namespace
+        c = self.plan(c, attribute='attributes.name', value='메일서버-별칭')
+        self.client.force_login(self.agent.user)
+        self.assertIn('attributes.os', self.client.get(f'/work/changes/{c["id"]}').content.decode())
+        self.finish(c)
+        self.server.refresh_from_db()
+        self.assertEqual((self.server.name, self.server.attributes['name']), ('Mail', '메일서버-별칭'))
+        # ROW restriction on WORK_ORDER hides orders from the native list, detail and actions
+        c2 = self.scheduled()
+        w = self.order(c2, assignee_ids=[str(self.agent.id)])['work_orders'][0]
+        self.call(self.admin, '/api/v1/object-config/WORK_ORDER/restriction', dict(code='HIDE_WO', kind='ROW', roles=['AGENT'],
+                  condition={'field': 'title', 'op': 'eq', 'value': 'OS 업그레이드 작업'}, active=True, expected_version=0, reason='제한'))
+        self.assertEqual(self.call(self.agent, '/api/v1/work-orders', method='get')['items'], [])
+        self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', expected=404, method='get')

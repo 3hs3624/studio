@@ -740,8 +740,11 @@ def _change():
         linked = {c['id'] for c in obj._screen_data['cis']}
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
         from .change_work import CI_FIELDS
-        from .objects import fields as object_fields
-        extension = [dict(value=f"attributes.{f['key']}", label=f"{f['label']} (확장 속성)") for f in object_fields(p.organization, 'CI') if f.get('extension')]
+        keys = set()
+        for attrs in s.resources_query(p, ConfigurationItem).exclude(attributes={}).values_list('attributes', flat=True)[:500]:
+            keys.update(k for k in (attrs or {}) if isinstance(k, str))
+        # CMDB attributes (ci.attributes, the "속성" table of the CI); no-code extension attributes are not change-planned
+        extension = [dict(value=f'attributes.{k}', label=f'속성 {k} (CMDB)') for k in sorted(keys)[:100]]
         groups = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
         workers = Person.objects.filter(organization=p.organization, membership__group__active=True, active=True, user__is_active=True).order_by('profile__full_name').distinct()
         return {'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name')],

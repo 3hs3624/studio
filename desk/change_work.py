@@ -134,9 +134,10 @@ def work_query(p):
     """Change staff see every work order; others see the work orders of their groups, their own and delegated ones."""
     from .itsm_flow import delegators
     from .access_graph import group_ids
+    from .object_security import row_filter
     qs = ChangeWorkOrder.objects.filter(organization=p.organization).select_related('change', 'group', 'assignee', 'created_by')
-    if _cc().staff(p): return qs
-    return qs.filter(Q(assignee=p) | Q(assignee_id__in=delegators(p)) | Q(group_id__in=group_ids(p)))
+    if not _cc().staff(p): qs = qs.filter(Q(assignee=p) | Q(assignee_id__in=delegators(p)) | Q(group_id__in=group_ids(p)))
+    return row_filter(p, 'WORK_ORDER', qs)  # ROW data restrictions configured for WORK_ORDER (ADR-007)
 
 
 def get_work(p, ident, lock=False):
@@ -347,14 +348,20 @@ def settle_ci_updates(p, c, request_id):
     pending = list(ChangeCIUpdate.objects.filter(change=c, status='PENDING').select_related('ci'))
     if not pending: return
     if c.status == 'CLOSED' and c.outcome in ('SUCCESSFUL', 'PARTIAL'):
-        from .cmdb import _set
+        from .cmdb import _set, CORE
         now = timezone.now()
         for u in pending:
             ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
             before = ci_value(ci, u.attribute)
             drift = before != u.baseline
             if u.attribute == 'status': ci.status = u.proposed
-            else: _set(ci, u.attribute if u.attribute in CI_FIELDS else u.attribute[len('attributes.'):], u.proposed, 'MANUAL')  # manual edits win (ADR-008)
+            elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
+            else:
+                # CMDB attribute namespace: never routed to a core field even when the key is e.g. "name"
+                key = u.attribute[len('attributes.'):]
+                if u.proposed is None: ci.attributes.pop(key, None)
+                else: ci.attributes[key] = u.proposed
+                if key not in CORE: ci.attribute_sources[key] = 'MANUAL'
             ci.row_version += 1
             ci.save()
             u.status, u.applied_at = 'APPLIED', now
