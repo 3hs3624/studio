@@ -182,6 +182,12 @@ def rule_data(r):
                 notify=r.notify, active=r.active, version=r.row_version)
 
 
+def eligible(group, person):
+    """An assignee must be an active agent who is a member of the group (checked on save and again on every use)."""
+    return bool(person and person.active and person.user.is_active and Membership.objects.filter(group=group, person=person).exists()
+                and 'AGENT' in s.roles(person))
+
+
 def _words(text):
     return [w.strip().casefold() for w in (text or '').split(',') if w.strip()]
 
@@ -217,12 +223,10 @@ def _rule_fields(p, r, data, create):
         r.group = g
     if 'assignee_id' in data or create:
         v = data.get('assignee_id')
-        if v in (None, ''): r.assignee = None
-        else:
-            person = Person.objects.filter(organization=p.organization, id=s.identifier(v), active=True, user__is_active=True).first()
-            if not person or not Membership.objects.filter(group=r.group, person=person).exists() or 'AGENT' not in s.roles(person):
-                s.fail('INVALID_ASSIGNEE', '담당자는 지정한 작업그룹의 활성 구성원이어야 합니다.')
-            r.assignee = person
+        r.assignee = None if v in (None, '') else Person.objects.filter(organization=p.organization, id=s.identifier(v)).first()
+        if v not in (None, '') and not eligible(r.group, r.assignee): s.fail('INVALID_ASSIGNEE', '담당자는 지정한 작업그룹의 활성 처리자(구성원)여야 합니다.')
+    elif 'group_id' in data and r.assignee_id and not eligible(r.group, r.assignee):  # group changed under a kept assignee
+        s.fail('INVALID_ASSIGNEE', '담당자는 지정한 작업그룹의 활성 처리자(구성원)여야 합니다.')
     for key in ('notify', 'active'):
         if key in data:
             if type(data[key]) is not bool: s.fail('INVALID_FIELD', f'{key}는 참/거짓입니다.')
@@ -277,11 +281,11 @@ def auto_assign(p, key, t, request_id):
     """Apply the first matching active rule to a just-created record. Returns the rule or None."""
     for r in AssignmentRule.objects.filter(organization=t.organization, object_key=key, active=True, group__active=True).select_related('group', 'assignee').order_by('order', 'created_at'):
         if not matches(r, t): continue
-        assignee = r.assignee if r.assignee_id and r.assignee.active and r.assignee.user.is_active else None
+        assignee = r.assignee if r.assignee_id and eligible(r.group, r.assignee) else None  # otherwise the group queue
         old_group, old_status = t.group_id, t.status
         t.group = r.group
         if assignee: t.assignee = assignee
-        if key == 'INCIDENT' and assignee and t.status == 'NEW': t.status = 'ASSIGNED'
+        if key == 'INCIDENT' and t.status == 'NEW': t.status = 'ASSIGNED'  # same as a manual group assignment: the group can pick it up
         s.bump(t)
         if t.status != old_status: s.history(p, t, old_status, f'자동 할당 규칙: {r.name}')
         WorkAssignment.objects.create(organization=t.organization, object_key=key, object_id=t.id, kind='PERSON' if assignee else 'GROUP',

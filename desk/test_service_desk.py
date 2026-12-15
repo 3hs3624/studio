@@ -74,6 +74,20 @@ class ServiceDeskTests(CatalogFixtures, TestCase):
         self.assertNotIn('사내 메일', message(sent[0])['shared'])
         other = Ticket.objects.get(id=self.incident('프린터 고장')['id'])
         self.assertEqual(other.group_id, self.group.id)  # no rule matched: triage group
+        # group-queue rule: the incident becomes ASSIGNED so the receiving group sees it
+        q = self.post(self.manager, '/api/v1/assignment-rules', {'name': '네트워크', 'object_key': 'INCIDENT', 'keywords': 'VPN', 'max_priority': None,
+                                                                 'group_id': str(self.other_group.id), 'assignee_id': None, 'order': 50}, 201)
+        net = Ticket.objects.get(id=self.incident('VPN 접속 불가')['id'])
+        self.assertEqual((net.group_id, net.assignee_id, net.status), (self.other_group.id, None, 'ASSIGNED'))
+        self.client.force_login(self.other_agent.user)
+        self.assertEqual(self.client.get(f'/work/incidents/{net.id}').status_code, 200)
+        # an assignee who left the group is not used any more: the ticket goes to the group queue
+        from .models import Membership
+        Membership.objects.filter(group=self.other_group, person=self.other_agent).delete()
+        left = Ticket.objects.get(id=self.incident('메일 수신 지연')['id'])
+        self.assertEqual((left.group_id, left.assignee_id), (self.other_group.id, None))
+        Membership.objects.create(organization=self.org, group=self.other_group, person=self.other_agent)
+        self.post(self.manager, f"/api/v1/assignment-rules/{q['id']}", {'active': False, 'expected_version': q['version']})
         # switched off → no longer applied
         self.post(self.manager, f"/api/v1/assignment-rules/{rule['id']}", {'active': False, 'expected_version': rule['version']})
         self.assertEqual(Ticket.objects.get(id=self.incident('메일 안 됨')['id']).group_id, self.group.id)
