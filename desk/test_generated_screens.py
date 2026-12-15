@@ -321,9 +321,9 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual((answers['원격 근무'], answers['수량'], answers['희망일']), ('아니오', 0, '—'))
         r = self.call(self.peer, 'req_decision', {'decision': 'APPROVE', 'reason': '확인', 'expected_version': r['version']}, r['id'])
         manager = self.get(self.manager, f"/portal/requests/{r['id']}")
-        self.assertIn('assign', self.keys(manager))
-        assignees = next(c for c in manager.context['commands'] if c['key'] == 'assign')['inputs'][0]['options']
-        self.assertIn(str(self.agent.id), [o['value'] for o in assignees])
+        self.assertIn('itsm_assign', self.keys(manager))
+        assignees = next(c for c in manager.context['commands'] if c['key'] == 'itsm_assign')['inputs'][0]['options']
+        self.assertIn(str(self.agent.id), [o['extra']['assignee_id'] for o in assignees])
         r = self.call(self.manager, 'req_assign', {'assignee_id': str(self.agent.id), 'expected_version': r['version']}, r['id'])
         r = self.call(self.agent, 'req_action', {'action': 'START', 'reason': '시작', 'expected_version': r['version']}, r['id'])
         self.call(self.agent, 'req_comment', {'body': '내부-메모-비밀', 'visibility': 'INTERNAL', 'expected_version': r['version']}, r['id'])
@@ -390,8 +390,8 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_dialogs_follow_roles(self):
         t = self.create()
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
-        self.assertEqual([c['key'] for c in manager.context['commands']], ['assign', 'attach', 'comment'])  # service manager is staff
-        option = manager.context['commands'][0]['inputs'][0]['options'][0]
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign'])  # service manager is staff
+        option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_assign')['inputs'][0]['options'][0]
         self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
         t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/transitions", {'action': 'START', 'expected_version': t['version']})
@@ -442,7 +442,7 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.agent.user)
         page = self.client.get(f"/work/changes/{c['id']}")
         self.assertEqual([a['action'] for a in page.context['actions']], c['allowed_actions'])
-        self.assertEqual({x['key'] for x in page.context['commands']}, {'assign', 'add_ci', 'remove_ci'})
+        self.assertEqual({x['key'] for x in page.context['commands']}, {'itsm_take', 'itsm_assign', 'add_ci', 'remove_ci'})
         self.assertIsNotNone(page.context['edit'])
         c = self.act(self.agent, c, 'SUBMIT')
         c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(-1), planned_end=iso(3))

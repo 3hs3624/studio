@@ -953,9 +953,28 @@ def _release():
                             dict(key='planned_end', label='배포 종료 예정', type='datetime', null_empty=True)]),
     )
 
+def _with_itsm(key, build):
+    """Adds the shared ITSM work handling (ADR-018) to a process screen: take / group assignment / reassignment,
+    process transfers, the transfer and assignment history sections and the my-work scope filter."""
+    def wrapped():
+        from . import itsm_flow as itsm
+        sc = build()
+        serialize, tabs = sc['serialize'], sc['tabs']
+        sc['serialize'] = lambda o, p: itsm.screen_data(p, key, o, serialize(o, p))
+        sc['tabs'] = lambda: {**tabs(), 'transfers': itsm.transfers_section(key), 'assignments': itsm.assignments_section(key)}
+        sections = list(sc['sections'])
+        sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers'), dict(title='담당 이력', related='assignments')] + sections[-1:]
+        sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + itsm.screen_commands(key)
+        sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
+        sc.pop('filter', None)
+        sc['links'] = list(sc.get('links') or []) + [('/processes#delegation', '부재 · 대결 설정')]
+        return sc
+    return wrapped
+
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _service_request, 'INCIDENT': _incident, 'CHANGE': _change,
-           'PROBLEM': _problem, 'RELEASE': _release}
+           'SERVICE_REQUEST': _with_itsm('SERVICE_REQUEST', _service_request), 'INCIDENT': _with_itsm('INCIDENT', _incident),
+           'CHANGE': _with_itsm('CHANGE', _change), 'PROBLEM': _with_itsm('PROBLEM', _problem), 'RELEASE': _release}
 
 
 def screen(key):
@@ -1047,7 +1066,7 @@ def list_page(person, key, params, mode=None):
         chosen = params.get(flt['param'], '')
         if chosen:
             if chosen not in flt['values']: s.fail('INVALID_STATUS', flt['error'], 400)
-            qs = qs.filter(**{flt['field']: chosen})
+            qs = flt['apply'](person, qs, chosen) if flt.get('apply') else qs.filter(**{flt['field']: chosen})
         controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels')))
     selected = controls[0]['selected'] if controls else ''
     q = params.get('q', '')[:200]

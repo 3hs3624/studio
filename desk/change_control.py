@@ -86,7 +86,8 @@ def in_group(p, group_id):
 
 def can_work(p, obj):
     """Assignee, a member of the owning group, or a change manager."""
-    return change_manager(p) or obj.assignee_id == p.id or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
+    from .itsm_flow import acts_for
+    return change_manager(p) or acts_for(p, obj.assignee_id) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
 
 
 def _person(p, raw, label='담당자'):
@@ -135,9 +136,11 @@ def move(p, key, obj, status, request_id, reason='', event=None, after=None):
     old = obj.status
     obj.status = status
     s.bump(obj)
-    history(p, key, obj, old, reason)
+    from .itsm_flow import note, status_changed
+    history(p, key, obj, old, note(p, obj, reason) if hasattr(obj, 'assignee_id') else reason)
     s.record(p, obj, event or f'{key}_STATUS_CHANGED', request_id, before={'status': old},
              after={'status': status, 'reason': reason, **(after or {})})
+    if key in ('CHANGE', 'PROBLEM'): status_changed(p, key, obj)
 
 
 # ---------------------------------------------------------------- risk, window, conflicts
