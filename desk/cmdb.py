@@ -160,6 +160,8 @@ def mutate(p, op, data, request_id, target):
     handlers = {'cmdb_ci_create': create_ci, 'cmdb_ci_update': update_ci, 'cmdb_relation': save_relation,
                 'cmdb_source': save_source, 'cmdb_import': import_records, 'cmdb_conflict': resolve_conflict,
                 'cmdb_merge': merge_command, 'cmdb_baseline': create_baseline}
+    from . import ci_attributes
+    handlers.update(cmdb_type_attr_create=ci_attributes.create, cmdb_type_attr_update=ci_attributes.update)
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 CMDB 동작입니다.', 400)
     return handlers[op](p, data, request_id, target)
 
@@ -196,6 +198,8 @@ def create_ci(p, data, request_id, target):
     visible = data.get('portal_visible', False)
     if type(visible) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
     attributes = _attributes(data.get('attributes'))
+    from .ci_attributes import check
+    check(p.organization, s.text(data, 'type', 80), attributes, True)
     ci = ConfigurationItem(organization=p.organization, ci_no=ci_no, name=s.text(data, 'name', 200), type=s.text(data, 'type', 80),
                            status=_status(data.get('status', 'ACTIVE')), serial_number=s.text(data, 'serial_number', 200, False),
                            asset=_asset(p, data.get('asset_id')), portal_visible=visible, attributes=attributes, source=MANUAL)
@@ -221,7 +225,14 @@ def update_ci(p, data, request_id, target):
     if 'portal_visible' in data:
         if type(data['portal_visible']) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
         ci.portal_visible = data['portal_visible']
-    for key, value in _attributes(data.get('attributes')).items(): _set(ci, key, value, MANUAL)
+    values = _attributes(data.get('attributes'))
+    if values or ci.type != before['type']:
+        from .ci_attributes import check
+        if ci.type != before['type']:  # new type: the whole resulting attribute set must satisfy its definitions
+            check(p.organization, ci.type, {**ci.attributes, **values}, True)
+        else:
+            check(p.organization, ci.type, values, False, ci.attributes)
+    for key, value in values.items(): _set(ci, key, value, MANUAL)
     s.bump(ci); ci.save()
     s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={'status': ci.status, **{k: _value(ci, k) for k in CORE}, 'reason': s.text(data, 'reason', 500)})
     return ci_data(p, ci, True), 200

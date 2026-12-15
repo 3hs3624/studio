@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api
+from desk import metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -16,6 +16,7 @@ urlpatterns = [
     path('api/v1/notification-channels/<str:action>',sso_views.notification_command),
     path('api/v1/notification-channels/<str:action>/<uuid:id>',sso_views.notification_command),
     path('api/integration-clients/<uuid:client_id>/call',integration_views.receive),
+    path('api/intake/<uuid:channel_id>/<str:kind>',intake_api.receive),
     path('api/integration-clients/<uuid:client_id>/jobs/<uuid:job_id>',integration_views.receive),
     path('console/integrations',integration_views.manage),
     path('console/integrations/<uuid:id>',integration_views.manage),
@@ -151,6 +152,7 @@ urlpatterns = [
     path('api/v1/sam/assignments/<uuid:id>/revoke',sam_api.revoke),path('api/v1/sam/position',sam_api.position),
     path('api/v1/reports',sam_api.report_list),path('api/v1/reports/<uuid:id>',sam_api.report),path('api/v1/reports/<uuid:id>/run',sam_api.report_run),path('api/v1/reports/<uuid:id>/runs/<uuid:run>',sam_api.report_result),
     path('api/v1/hr/sync',sam_api.hr),
+    path('api/v1/cmdb/type-attributes',cmdb_api.type_attributes),path('api/v1/cmdb/type-attributes/<uuid:id>',cmdb_api.type_attribute),
     path('api/v1/cmdb/baselines',cmdb_api.baselines),path('api/v1/cmdb/baselines/<uuid:id>/compare',cmdb_api.baseline_compare),
     path('work/problems',metadata_views.system_list,{'key':'PROBLEM'}),path('work/problems/new',metadata_views.system_new,{'key':'PROBLEM'}),path('work/problems/<uuid:id>',metadata_views.system_record,{'key':'PROBLEM'}),
     path('work/changes',metadata_views.system_list,{'key':'CHANGE'}),path('work/changes/new',metadata_views.system_new,{'key':'CHANGE'}),path('work/changes/<uuid:id>',metadata_views.system_record,{'key':'CHANGE'}),
@@ -183,6 +185,8 @@ urlpatterns = [
     path('api/v1/assignment-rules',service_desk_api.rules),path('api/v1/assignment-rules/<uuid:id>',service_desk_api.rule),
     path('api/v1/feedback',service_desk_api.feedback),path('api/v1/feedback/<uuid:id>',service_desk_api.feedback_item),
     path('api/v1/feedback/<uuid:id>/actions',service_desk_api.feedback_action),
+    path('api/v1/intake-channels',intake_api.channels),path('api/v1/intake-channels/<uuid:id>',intake_api.channel),
+    path('api/v1/intake-channels/<uuid:id>/messages',intake_api.messages),
     path('feedback',metadata_views.system_list,{'key':'FEEDBACK'}),path('feedback/new',metadata_views.system_new,{'key':'FEEDBACK'}),
     path('feedback/<uuid:id>',metadata_views.system_record,{'key':'FEEDBACK'}),
     path('api/v1/slm/contracts',slm_api.contracts),path('api/v1/slm/contracts/<uuid:id>',slm_api.contract),

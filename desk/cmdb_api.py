@@ -91,3 +91,22 @@ def baseline_compare(request, id):
         other = CIBaseline.objects.filter(organization=org, id=s.identifier(params['with'])).select_related('created_by').first()
         if not other: s.fail('NOT_FOUND', '비교할 기준선을 찾을 수 없습니다.', 404)
     return cmdb.compare(request.actor, base, other)
+
+
+@endpoint(['GET', 'POST'])
+def type_attributes(request):
+    """CI base items and per-type attribute definitions (ADR-023)."""
+    if request.method == 'POST': return command(request, 'cmdb_type_attr_create')
+    cmdb.require_reader(request.actor)
+    params = query(request, ['ci_type'])
+    from . import ci_attributes
+    from .models import CiTypeAttribute
+    ci_attributes.ensure(request.actor.organization)
+    if 'ci_type' in params: rows = ci_attributes.definitions(request.actor.organization, params['ci_type'], active=False)
+    else: rows = CiTypeAttribute.objects.filter(organization=request.actor.organization).order_by('ci_type', 'order', 'key')
+    return {'items': [ci_attributes.data(d) for d in rows]}
+
+
+@endpoint(['POST'])
+def type_attribute(request, id):
+    return command(request, 'cmdb_type_attr_update', id)

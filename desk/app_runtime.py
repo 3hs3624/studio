@@ -156,10 +156,35 @@ def _ci():
         search=lambda q: Q(name__icontains=q), search_label='이름 검색',
         list_columns=['ci_no', 'name', 'type', 'status'],
         heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle_empty='조회 전용'),
-        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status']), dict(title='변경 예정', related='planned'),
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
                   dict(title='프로세스 이력', related='processes')],
-        tabs=_ci_tabs,
+        tabs=_ci_tabs, list_extras=_ci_attribute_panel,
     )
+
+
+def _ci_attribute_panel(p):
+    """CI base items and per-type attribute definitions (ADR-023), managed by CMDB managers on the CI list."""
+    from . import cmdb, ci_attributes
+    from .models import CiTypeAttribute, ConfigurationItem
+    if not cmdb.manager(p): return dict(sections=[], commands=[])
+    ci_attributes.ensure(p.organization)
+    rows = list(CiTypeAttribute.objects.filter(organization=p.organization).order_by('ci_type', 'order', 'key'))
+    section = dict(title='CI 기본항목·유형별 속성', related=dict(kind='table', columns=['적용 유형', '키', '이름', '자료형', '필수', '순서', '사용'], empty='정의가 없습니다.',
+        note='공통(기본항목)은 모든 CI에, 유형별 속성은 해당 유형 CI에 표시·검증됩니다. 값은 CI 속성으로 저장되어 대사·기준선·변경 예정과 함께 쓰입니다.',
+        rows=[[ci_attributes.data(d)['scope'], d.key, d.label, ci_attributes.TYPES[d.data_type], '예' if d.required else '—', d.order, '사용' if d.active else '중지'] for d in rows]))
+    types = sorted(set(ConfigurationItem.objects.filter(organization=p.organization).values_list('type', flat=True)) | {d.ci_type for d in rows if d.ci_type})
+    kinds = [dict(value=k, label=v) for k, v in ci_attributes.TYPES.items()]
+    commands = [dict(key='ci_attr', label='속성 등록', title='CI 속성 정의 등록', url='/api/v1/cmdb/type-attributes', inputs=[
+        dict(key='ci_type', label='적용 유형 (비우면 공통 기본항목)', type='select', options=[dict(value=t, label=t) for t in types]),
+        dict(key='key', label='속성 키 (영문 소문자)', type='text', required=True), dict(key='label', label='이름', type='text', required=True),
+        dict(key='data_type', label='자료형', type='select', options=kinds, no_blank=True, required=True),
+        dict(key='order', label='순서', type='integer', value=100), dict(key='required', label='필수', type='checkbox', value=False)])]
+    for d in rows:
+        commands.append(dict(key=f'ci_attr_{str(d.id)[:8]}', label='저장', title=f'속성 · {d.label} ({d.ci_type or "공통"})', url=f'/api/v1/cmdb/type-attributes/{d.id}',
+                             constants=json.dumps({'expected_version': d.row_version}),
+                             inputs=[dict(key='label', label='이름', type='text', value=d.label), dict(key='order', label='순서', type='integer', value=d.order),
+                                     dict(key='required', label='필수', type='checkbox', value=d.required), dict(key='active', label='사용', type='checkbox', value=d.active)]))
+    return dict(sections=[section], commands=commands)
 
 
 def _ci_tabs():
@@ -176,7 +201,12 @@ def _ci_tabs():
     def processes(p, obj, params):
         return dict(kind='table', columns=['구분', '티켓', '제목', '상태', '등록'], empty='이 구성항목을 사용한 프로세스가 없습니다.',
                     rows=[[x['kind'], dict(text=x['number'], url=x['url']), x['title'], x['status'], local_time(x['at'].isoformat())] for x in cw.ci_history(p, obj)])
-    return {'planned': ('변경 예정', planned), 'processes': ('프로세스 이력', processes)}
+    def attributes(p, obj, params):
+        # Base items and per-type attributes (ADR-023); values are CMDB data, shown to CMDB readers only.
+        from . import cmdb, ci_attributes
+        if not cmdb.reader(p): return None
+        return dict(kind='pairs', pairs=[(label, {True: '예', False: '아니오'}.get(value, _dash(value)) if isinstance(value, bool) else _dash(value)) for label, value in ci_attributes.section(obj)], empty='정의된 구성 속성이 없습니다.')
+    return {'attributes': ('구성 속성', attributes), 'planned': ('변경 예정', planned), 'processes': ('프로세스 이력', processes)}
 
 
 def _contract():
@@ -1449,10 +1479,46 @@ def _with_desk(key, build):
             def list_extras(p):
                 out = previous(p) if previous else dict(sections=[], commands=[])
                 if not sd.can_rules(p): return out
-                return _rules_panel(p, out)
+                return _intake_panel(p, _rules_panel(p, out))
             sc['list_extras'] = list_extras
         return sc
     return wrapped
+
+
+def _intake_panel(p, out):
+    """Mail and event intake channels (ADR-023) on the incident work list, for service managers."""
+    from . import intake
+    from .models import IntakeChannel, IntakeMessage, Person as P
+    if not intake.can_manage(p): return out
+    channels = list(IntakeChannel.objects.filter(organization=p.organization).select_related('run_as').order_by('code'))
+    recent = list(IntakeMessage.objects.filter(organization=p.organization).select_related('channel', 'ticket').order_by('-created_at')[:20])
+    sections = list(out['sections']) + [
+        dict(title='접수 채널 (메일·이벤트)', related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
+             empty='등록된 접수 채널이 없습니다.', note='메일 게이트웨이·모니터링 도구가 채널 토큰(Bearer)으로 수신 주소에 JSON을 보내면 장애로 등록하거나 기존 장애에 추가합니다.',
+             rows=[[c.code, c.name, intake.KIND_LABELS[c.kind], f'POST /api/intake/{c.id}/{c.kind.lower()}', c.run_as.display_name,
+                    f'영향 {c.impact}·긴급 {c.urgency}' if c.kind == 'EMAIL' else f'최소 {intake.SEVERITY_LABELS[c.min_severity]}',
+                    '발급됨' if c.issued else '미발급', '사용' if c.active else '중지'] for c in channels])),
+        dict(title='최근 접수 이력', related=dict(kind='table', columns=['채널', '수신 ID', '보낸 사람·경보 키', '제목', '처리', '장애', '비고'], empty='접수 이력이 없습니다.',
+             rows=[[m.channel.code, m.external_id[:40], m.sender or m.alert_key, m.subject, intake.OUTCOME_LABELS[m.outcome],
+                    dict(text=m.ticket.number[:12], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '—', m.note] for m in recent]))]
+    people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
+    levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
+    severities = [dict(value=k, label=v) for k, v in intake.SEVERITY_LABELS.items()]
+    commands = list(out['commands']) + [dict(key='intake', label='채널 등록', title='접수 채널 등록', url='/api/v1/intake-channels', result=True,
+        note='등록하면 토큰이 한 번만 표시됩니다. 안전한 곳에 보관하십시오.', inputs=[
+        dict(key='kind', label='종류', type='select', no_blank=True, required=True, options=[dict(value='EMAIL', label='메일 접수'), dict(value='EVENT', label='이벤트 수신')]),
+        dict(key='code', label='코드 (영문 대문자)', type='text', required=True), dict(key='name', label='이름', type='text', required=True),
+        dict(key='run_as_id', label='실행 계정 (모르는 보낸 사람·이벤트의 요청자)', type='select', options=people, required=True),
+        dict(key='impact', label='메일 장애 영향도', type='select', options=levels, number=True, no_blank=True, value='2'),
+        dict(key='urgency', label='메일 장애 긴급도', type='select', options=levels, number=True, no_blank=True, value='2'),
+        dict(key='min_severity', label='이벤트 최소 심각도', type='select', options=severities, no_blank=True, value='MINOR'),
+        dict(key='accept_unknown', label='등록되지 않은 보낸 사람 메일도 접수', type='checkbox', value=True)])]
+    for c in channels:
+        commands.append(dict(key=f'intake_{str(c.id)[:8]}', label='저장', title=f'채널 · {c.code}', url=f'/api/v1/intake-channels/{c.id}', result=True,
+                             constants=json.dumps({'expected_version': c.row_version}),
+                             inputs=[dict(key='active', label='사용', type='checkbox', value=c.active),
+                                     dict(key='rotate', label='토큰 재발급 (기존 토큰 즉시 무효)', type='checkbox', value=False)]))
+    return dict(sections=sections, commands=commands)
 
 
 def _rules_panel(p, out):
