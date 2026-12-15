@@ -164,6 +164,7 @@ class Migration(migrations.Migration):
                             "FAILURE",
                             "CANCELLED",
                             "ERROR",
+                            "UNKNOWN",
                         ],
                     )
                 ),

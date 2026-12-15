@@ -149,3 +149,21 @@ class PipelineTests(Fixtures, TestCase):
         r = PipelineRun.objects.get()
         self.assertEqual((r.status, r.last_error), ('ERROR', 'HTTP_ERROR_401'))
         self.start_run(w, jenkins)  # a failed request can be retried by a new run
+
+    def test_ambiguous_failure_is_not_resent_and_cancelled_work_is_not_deployed(self):
+        jenkins = self.register()
+        c, w = self.implementing_work()
+        run = self.start_run(w, jenkins)
+        with mock.patch('desk.integrations.transport.request', side_effect=TransportError('CONNECTION_FAILED', None, True)):
+            pl.run_due()
+        r = PipelineRun.objects.get()
+        self.assertEqual((r.status, r.attempts, r.next_attempt_at), ('UNKNOWN', 1, None))
+        self.assertEqual(self.deliver().call_count, 0)  # never resent automatically
+        self.studio_event(jenkins, {'run': run['id'], 'status': 'SUCCESS'})  # the pipeline still reports the outcome
+        self.assertEqual(PipelineRun.objects.get().status, 'SUCCESS')
+        # a run queued before its work order is cancelled is dropped by the worker
+        queued = self.start_run(self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', method='get'), jenkins)
+        self.work(self.agent, self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', method='get'), 'CANCEL', reason='작업 중단')
+        self.assertEqual(self.deliver().call_count, 0)
+        r = PipelineRun.objects.get(id=queued['id'])
+        self.assertEqual((r.status, r.last_error), ('CANCELLED', 'WORK_NOT_RUNNABLE'))

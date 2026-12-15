@@ -42,7 +42,10 @@ BATCH = 20
 ACTIVE = ['QUEUED', 'TRIGGERED', 'RUNNING']
 FINAL = ['SUCCESS', 'FAILURE', 'CANCELLED', 'ERROR']
 LABELS = {'QUEUED': '요청 대기', 'TRIGGERED': '실행 요청됨', 'RUNNING': '실행 중', 'SUCCESS': '성공', 'FAILURE': '실패',
-          'CANCELLED': '취소', 'ERROR': '요청 실패'}
+          'CANCELLED': '취소', 'ERROR': '요청 실패', 'UNKNOWN': '요청 결과 불명 · 파이프라인에서 확인'}
+# Only explicit refusals are resent. Any other failure may have reached the pipeline after it accepted the
+# request (lost response, gateway error), and resending would start a second deployment: UNKNOWN instead.
+RESEND_STATUSES = (429, 503)
 KIND_LABELS = {'JENKINS': 'Jenkins', 'GITHUB': 'GitHub Actions'}
 CODE = re.compile(r'^[A-Z][A-Z0-9_]{1,39}$')
 UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
@@ -199,16 +202,25 @@ def _request(r):
 
 def send_one(r):
     from .integrations.transport import request as http_request, TransportError
+    from .models import ChangeWorkOrder
     if not r.connector.active:
         r.status, r.last_error, r.finished_at = 'ERROR', 'PIPELINE_INACTIVE', timezone.now(); r.save(); return
+    # Lock the work order (cancel paths lock it too) and re-check that the deployment may still run: a change or
+    # work order cancelled or finished while the request waited must not start a deployment.
+    w = ChangeWorkOrder.objects.select_for_update(of=('self',)).select_related('change').get(id=r.work_order_id)
+    if w.status != 'IN_PROGRESS' or w.change.status != 'IMPLEMENTING':
+        r.status, r.last_error, r.finished_at = 'CANCELLED', 'WORK_NOT_RUNNABLE', timezone.now(); r.save(); return
+    r.work_order = w
     url, headers, body = _request(r)
     r.attempts += 1
     try:
         http_request(r.organization, 'POST', url, headers, body, 10)
     except TransportError as exc:
         r.last_error = (exc.code + (f'_{exc.status}' if exc.status else ''))[:100]
-        if exc.retryable and r.attempts < MAX_ATTEMPTS:
+        if exc.retryable and exc.status in RESEND_STATUSES and r.attempts < MAX_ATTEMPTS:
             r.next_attempt_at = timezone.now() + timedelta(minutes=2 ** r.attempts)
+        elif exc.retryable:
+            r.status, r.next_attempt_at = 'UNKNOWN', None  # a callback can still report the real outcome
         else:
             r.status, r.finished_at = 'ERROR', timezone.now()
         r.save(); return

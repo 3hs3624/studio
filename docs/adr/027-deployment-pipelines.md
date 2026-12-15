@@ -22,7 +22,9 @@
 3. **발송 (워커)**
    - Jenkins: `POST <작업 URL>/buildWithParameters`, Basic 인증, 파라미터 `STUDIO_RUN`·`STUDIO_CHANGE`·`STUDIO_WORK_ORDER`.
    - GitHub: `POST <dispatches 주소>`, Bearer 토큰, `{"ref", "inputs": {"studio_run", "studio_change", "studio_work_order"}}`.
-   - 성공하면 TRIGGERED. 재시도 가능한 오류(408·425·429·5xx·네트워크)는 2^n분 간격으로 최대 5회, 그 밖의 오류는 ERROR로 끝낸다.
+   - 성공하면 TRIGGERED. 대상이 명시적으로 거절한 429·503만 2^n분 간격으로 최대 5회 다시 보낸다.
+   - 연결 끊김·시간 초과·그 밖의 재시도 가능 오류는 대상이 요청을 이미 받았을 수 있어 다시 보내지 않고 UNKNOWN(결과 불명)으로 둔다. 다시 보내면 배포가 두 번 실행될 수 있기 때문이다. UNKNOWN도 회신으로 실제 결과가 갱신되며, 작업자는 파이프라인에서 확인한 뒤 새 실행을 요청할 수 있다. 그 밖의 오류는 ERROR로 끝낸다.
+   - 발송 직전에 작업지시를 잠그고 변경 IMPLEMENTING·작업지시 IN_PROGRESS를 다시 확인한다. 대기 중에 변경·작업지시가 취소·완료됐으면 보내지 않고 CANCELLED(`WORK_NOT_RUNNABLE`)로 끝낸다.
    - 잠금 후에도 상태(QUEUED)와 재시도 시각을 다시 확인해 다중 워커가 백오프를 건너뛰지 않게 한다(ADR-026 Codex 지적 반영).
 4. **결과 회신** `POST /api/pipeline/<파이프라인 id>/event` (쿠키 인증 없음)
    - GitHub: `workflow_run` 웹훅. `X-Hub-Signature-256`(본문 HMAC-SHA256)을 검증한다. 웹훅에는 dispatch 입력이 없으므로 워크플로 `run-name`에 `inputs.studio_run`을 넣어 실행 번호를 찾는다. `ping` 등 다른 이벤트는 202로 무시한다.
