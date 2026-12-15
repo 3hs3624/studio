@@ -422,8 +422,14 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
+    from .knowledge import wants
+    if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
+        result = problem_action(p, data, request_id, target)
+        from .knowledge import from_record
+        from_record(p, 'PROBLEM', get_problem(p, target), request_id)
+        return result
     action = data['action']
     if action not in problem_actions(p, pr): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
     reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL'))

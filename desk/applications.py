@@ -28,7 +28,7 @@ MAX_SECTIONS = 10
 SYSTEM_APPS = {
     'INCIDENT': '/work/incidents', 'SERVICE_REQUEST': '/work/requests', 'ASSET': '/assets', 'CI': '/cis',
     'PURCHASE_REQUISITION': '/procurement/requisitions', 'PURCHASE_ORDER': '/procurement/orders', 'CONTRACT': '/contracts',
-    'PROBLEM': '/work/problems', 'CHANGE': '/work/changes', 'RELEASE': '/work/releases', 'WORK_ORDER': '/work/change-tasks',
+    'PROBLEM': '/work/problems', 'CHANGE': '/work/changes', 'RELEASE': '/work/releases', 'WORK_ORDER': '/work/change-tasks', 'KNOWLEDGE': '/knowledge',
 }
 
 

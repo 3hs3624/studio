@@ -295,7 +295,8 @@ class Notification(Base):
             models.CheckConstraint(condition=(Q(kind='SLA',alert__isnull=False,event__isnull=True,ticket__isnull=False)|
                 Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
                 Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)|
-                Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
+                Q(kind='INCIDENT_BROADCAST',alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -2237,3 +2238,51 @@ class ChangeCIUpdate(Base):
         constraints = [models.CheckConstraint(condition=Q(status__in=['PENDING', 'APPLIED', 'DISCARDED']), name='change_ci_update_status'),
                        models.UniqueConstraint(fields=['change', 'ci', 'attribute'], condition=Q(status='PENDING'), name='change_ci_update_pending_once')]
         indexes = [models.Index(fields=['organization', 'ci', 'status'])]
+
+
+# ---- knowledge management and incident broadcast (ADR-020) ----
+
+KNOWLEDGE_KINDS = ['FAQ', 'KEDB', 'GUIDE']
+KNOWLEDGE_STATUSES = ['DRAFT', 'PUBLISHED', 'RETIRED']
+
+
+class KnowledgeArticle(Base):
+    """A knowledge article: FAQ for requesters, KEDB (known error: symptom, cause, workaround) or a work guide."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    number = models.CharField(max_length=40, unique=True)
+    kind = models.CharField(max_length=10, default='KEDB')
+    title = models.CharField(max_length=200)
+    symptom = models.TextField(blank=True)
+    cause = models.TextField(blank=True)
+    resolution = models.TextField()
+    keywords = models.CharField(max_length=300, blank=True)
+    category = models.CharField(max_length=100, blank=True)
+    audience = models.CharField(max_length=10, default='INTERNAL')  # PUBLIC: requesters see it once published
+    status = models.CharField(max_length=10, default='DRAFT')
+    source_key = models.CharField(max_length=40, blank=True)
+    source_id = models.UUIDField(null=True)
+    source_number = models.CharField(max_length=40, blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    published_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    published_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=KNOWLEDGE_KINDS), name='knowledge_kind'),
+                       models.CheckConstraint(condition=Q(status__in=KNOWLEDGE_STATUSES), name='knowledge_status'),
+                       models.CheckConstraint(condition=Q(audience__in=['PUBLIC', 'INTERNAL']), name='knowledge_audience'),
+                       models.CheckConstraint(condition=~Q(status='PUBLISHED') | Q(published_at__isnull=False), name='knowledge_published_at')]
+        indexes = [models.Index(fields=['organization', 'status', 'kind']), models.Index(fields=['organization', 'source_key', 'source_id'])]
+
+
+class IncidentBroadcast(Base):
+    """An incident announcement (장애 전파) sent at receipt to work groups and people."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name='broadcasts')
+    message = models.TextField()
+    group_ids = models.JSONField(default=list)
+    person_ids = models.JSONField(default=list)
+    recipients = models.PositiveIntegerField(default=0)
+    sent_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        indexes = [models.Index(fields=['organization', 'ticket', 'created_at'])]

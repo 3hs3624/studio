@@ -23,16 +23,16 @@ from . import services as s
 from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
                      SystemProperty, ObjectAttribute, ObjectRelationship, EntityDefinition, EntitySchemaVersion,
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
-                     RELEASE_STATUSES, WORK_ORDER_STATUSES)
+                     RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES)
 
-CATALOG_VERSION = 6  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 7  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
     'PROCUREMENT': '구매·계약', 'CUSTOM': '사용자 정의',
 }
 OBJECT_PACKAGES = {
-    'INCIDENT': 'ITSM', 'SERVICE_REQUEST': 'ITSM', 'PROBLEM': 'ITSM', 'CHANGE': 'ITSM', 'RELEASE': 'ITSM', 'WORK_ORDER': 'ITSM',
+    'INCIDENT': 'ITSM', 'SERVICE_REQUEST': 'ITSM', 'PROBLEM': 'ITSM', 'CHANGE': 'ITSM', 'RELEASE': 'ITSM', 'WORK_ORDER': 'ITSM', 'KNOWLEDGE': 'ITSM',
     'ASSET': 'ITAM', 'CI': 'CMDB',
     'PURCHASE_REQUISITION': 'PROCUREMENT', 'PURCHASE_ORDER': 'PROCUREMENT', 'CONTRACT': 'PROCUREMENT',
 }
@@ -56,6 +56,7 @@ STATUS_DOMAINS = {
     'CHANGE': ('CHANGESTATUS', '변경 상태', CHANGE_STATUSES, 'change', 'DRAFT'),
     'RELEASE': ('RELEASESTATUS', '릴리스 상태', RELEASE_STATUSES, 'change', 'PLANNING'),
     'WORK_ORDER': ('WOSTATUS', '작업지시 상태', WORK_ORDER_STATUSES, 'change', 'OPEN'),
+    'KNOWLEDGE': ('KBSTATUS', '지식 상태', KNOWLEDGE_STATUSES, 'change', 'DRAFT'),
     'ASSET': ('ASSETSTATUS', '자산 상태', ASSET_STATUSES, 'asset', 'UNVERIFIED'),
     'CI': ('CISTATUS', '구성항목 상태', CI_STATUSES, 'cmdb', 'ACTIVE'),
     'PURCHASE_REQUISITION': ('PRSTATUS', '구매 요청 상태', REQUISITION_STATUSES, 'purchase', 'PENDING'),

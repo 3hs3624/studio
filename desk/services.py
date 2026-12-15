@@ -215,6 +215,9 @@ def authorize_command(p, operation, target):
     if operation.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[operation[:operation.index('_')+1]]).authorize(p,operation,target);return
+    if operation.startswith(('kb_','brd_')):
+        from .knowledge import authorize as kb_authorize
+        kb_authorize(p,operation,target);return
     if operation.startswith(('wo_','vrt_')):
         from .change_work import authorize as work_authorize
         work_authorize(p,operation,target);return
@@ -383,6 +386,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('itsm_'):
                 from .itsm_flow import replay as itsm_replay
                 result=itsm_replay(p,operation,data,result,target)
+            if operation.startswith(('kb_','brd_')):
+                from .knowledge import replay as kb_replay
+                result=kb_replay(p,operation,data,result,target)
             if operation.startswith(('wo_','vrt_')):
                 from .change_work import replay as work_replay
                 result=work_replay(p,operation,data,result,target)
@@ -413,6 +419,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith(('sam_','rpt_','hr_')):
         from importlib import import_module
         return import_module({'sam_':'desk.sam','rpt_':'desk.reports','hr_':'desk.hr_sync'}[op[:op.index('_')+1]]).mutate(p,op,data,request_id,target)
+    if op.startswith(('kb_','brd_')):
+        from .knowledge import mutate as kb_mutate
+        return kb_mutate(p,op,data,request_id,target)
     if op.startswith(('wo_','vrt_')):
         from .change_work import mutate as work_mutate
         return work_mutate(p,op,data,request_id,target)
@@ -546,8 +555,10 @@ def mutate(p, op, data, request_id, target, subtarget):
         return ticket_data(p,t),200
 
     if op == 'transition':
-        check_fields(data,['action','reason','resolution','expected_version'],['action','expected_version'])
+        check_fields(data,['action','reason','resolution','register_knowledge','expected_version'],['action','expected_version'])
         version(t,data)
+        from .knowledge import wants
+        register = wants(data)
         action = data['action']
         if not isinstance(action,str) or action not in TRANSITIONS:
             fail('INVALID_ACTION','지원하지 않는 동작입니다.')
@@ -574,6 +585,9 @@ def mutate(p, op, data, request_id, target, subtarget):
         history(p,t,old,note(p,t,reason or resolution))
         status_changed(p,'INCIDENT',t)
         record(p,t,'INCIDENT_'+action,request_id,{'status':old},{'status':t.status,'version':t.row_version})
+        if register and action=='RESOLVE':
+            from .knowledge import from_record
+            from_record(p,'INCIDENT',t,request_id)
         from .sla import transition
         transition(t,action,p)
         return ticket_data(p,t),200

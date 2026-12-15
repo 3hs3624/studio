@@ -32,6 +32,10 @@
 
 양쪽 상세 화면의 "이관 기록"에서 상대 건 번호와 진행 상태를 보고 이동합니다.
 
+## 지식관리 · 장애 전파 (ADR-020)
+
+[ADR-020](adr/020-knowledge-and-incident-broadcast.md) 참고. 화면 `/knowledge`, API `GET/POST /api/v1/knowledge`(q·kind·status), `GET /api/v1/knowledge/<id>`, `POST /api/v1/knowledge/<id>/update·actions`(PUBLISH·REVISE·RETIRE), `GET/POST /api/v1/incidents/<id>/broadcasts`(message·group_ids·person_ids). 장애 `transitions`(RESOLVE)와 문제 `actions`(KNOWN_ERROR·RESOLVE)는 `register_knowledge: true`를 받습니다.
+
 ## API
 
 | 메서드·경로 | 명령 |

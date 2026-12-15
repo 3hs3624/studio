@@ -1116,10 +1116,118 @@ def _with_itsm(key, build):
     return wrapped
 
 
+def _with_knowledge(key, build):
+    """Related knowledge (ADR-020) on incident and problem screens, the "지식 등록" choice when resolving, and the
+    incident broadcast (장애 전파) command with its history."""
+    def wrapped():
+        from . import knowledge as kb
+        from .templatetags.desk_tags import local_time
+        sc = build()
+        serialize, tabs = sc['serialize'], sc['tabs']
+
+        def ser(o, p):
+            d = serialize(o, p)
+            if key == 'INCIDENT': d['can_broadcast'] = kb.can_broadcast(p, o)
+            return d
+        sc['serialize'] = ser
+
+        def related(p, obj, params):
+            rows = kb.related(p, key, obj)
+            if not rows and not kb.writer(p): return None
+            return dict(kind='table', columns=['지식', '유형', '상태', '분류'], empty='관련 지식이 없습니다. 해결 시 "지식 등록"을 선택하면 초안이 만들어집니다.',
+                        note='제목의 단어로 찾은 게시 지식과 이 건에서 등록한 지식입니다. 전체 검색은 지식 · FAQ 메뉴에서 합니다.',
+                        rows=[[dict(text=f'{a.number} · {a.title}', url=f'/knowledge/{a.id}'), kb.KIND_LABELS[a.kind], kb.STATUS_LABELS[a.status], a.category or '—'] for a in rows])
+
+        def sent(p, obj, params):
+            if not (s.staff(p, obj) or s.manager(p)): return None
+            rows = kb.broadcasts(obj)
+            if not rows: return None
+            return dict(kind='timeline', empty='', items=[dict(title=f'전파 {b.recipients}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message) for b in rows])
+        extra = {'knowledge': ('관련 지식', related)}
+        if key == 'INCIDENT': extra['broadcasts'] = ('장애 전파 이력', sent)
+        sc['tabs'] = lambda: {**tabs(), **extra}
+        sections = list(sc['sections'])
+        add = [dict(title='관련 지식', related='knowledge')] + ([dict(title='장애 전파 이력', related='broadcasts')] if key == 'INCIDENT' else [])
+        sc['sections'] = sections[:-1] + add + sections[-1:]
+        register = dict(key='register_knowledge', label='지식 등록 · 이 건으로 KEDB 초안을 만듭니다', type='checkbox')
+        inputs = dict(sc['actions']['inputs'])
+        for action in (['RESOLVE'] if key == 'INCIDENT' else ['KNOWN_ERROR', 'RESOLVE']):
+            if action in inputs: inputs[action] = list(inputs[action]) + [register]
+        sc['actions'] = dict(sc['actions'], inputs=inputs)
+        if key == 'INCIDENT':
+            def choices(p, obj):
+                from .models import Group as G, Person as P
+                return {'brd_groups': [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')],
+                        'brd_people': [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]}
+            sc['commands'] = list(sc.get('commands', [])) + [
+                dict(key='broadcast', label='전파 발송', title='장애 전파', url='/api/v1/incidents/{id}/broadcasts', version=True, choices=choices,
+                     when=lambda p, d: d.get('can_broadcast'),
+                     note='접수 단계에서 영향 범위가 넓으면 전파합니다. 고른 작업그룹의 구성원과 사용자에게 알림함·메일·메신저(설정된 채널)로 보냅니다.',
+                     fields=[dict(key='message', label='전파 내용 (영향 범위·우회 방법·예상 복구 시각)', type='textarea', required=True),
+                             dict(key='group_ids', label='작업그룹 (복수 선택)', type='multiselect', choices='brd_groups'),
+                             dict(key='person_ids', label='사용자 (복수 선택)', type='multiselect', choices='brd_people')])]
+        return sc
+    return wrapped
+
+
+def _knowledge():
+    from . import knowledge as kb
+    from .templatetags.desk_tags import local_time
+
+    def serialize(o, p):
+        d = kb.data(p, o, True)
+        d['subtitle'] = ' · '.join(x for x in [kb.KIND_LABELS[d['kind']], d['category'], '요청자 공개' if d['audience'] == 'PUBLIC' else '내부용',
+                                               f"출처 {d['source']['number']}" if d.get('source') else ''] if x)
+        o._screen_data = d
+        return d
+
+    def tabs():
+        def body(p, obj, params):
+            d = obj._screen_data
+            pairs = [(label, d[k]) for k, label in (('symptom', '증상 · 질문'), ('cause', '원인'), ('resolution', '해결 · 답변 · 우회 방법')) if d.get(k)]
+            return dict(kind='pairs', pairs=pairs)
+
+        def source(p, obj, params):
+            d = obj._screen_data
+            if not d.get('source'): return None
+            src = d['source']
+            return dict(kind='timeline', empty='', items=[dict(title=f"{src['number']} 에서 등록", link=dict(url=src['url'], label='원 건 보기 →') if src.get('url') else None)])
+        return {'body': ('내용', body), 'source': ('출처', source)}
+    kinds = [dict(value=k, label=v) for k, v in kb.KIND_LABELS.items()]
+    audience = [dict(value='INTERNAL', label='내부용 · 담당자만'), dict(value='PUBLIC', label='요청자 공개 · 게시 후 포털 검색')]
+    fields = [dict(key='kind', label='유형', type='select', options=kinds, required=True, no_blank=True),
+              dict(key='title', label='제목', type='text', required=True), dict(key='symptom', label='증상 · 질문', type='textarea'),
+              dict(key='cause', label='원인', type='textarea'), dict(key='resolution', label='해결 · 답변 · 우회 방법', type='textarea', required=True),
+              dict(key='keywords', label='검색어 (쉼표 구분)', type='text'), dict(key='category', label='분류', type='text'),
+              dict(key='audience', label='공개 범위', type='select', options=audience, required=True, no_blank=True)]
+    reason = dict(key='reason', label='사유', type='text')
+    return dict(
+        object='KNOWLEDGE', base='/knowledge', eyebrow='KNOWLEDGE', title='지식 · FAQ',
+        description='FAQ, 알려진 오류(KEDB), 처리 가이드를 찾습니다. 담당자는 초안을 작성하고, 서비스·변경 관리자가 게시합니다.',
+        list_title='지식 목록', empty='찾는 지식이 없습니다.', page_scope='knowledge',
+        query=kb.query, serialize=serialize, list_serialize=lambda o, p: kb.data(p, o), get=kb.get,
+        search=lambda q: Q(title__icontains=q) | Q(keywords__icontains=q) | Q(symptom__icontains=q) | Q(number__icontains=q), search_label='제목 · 검색어 · 증상',
+        filters=[dict(param='kind', label='유형', values=list(kb.KIND_LABELS), field='kind', error='유형을 확인하십시오.', labels=kb.KIND_LABELS.get),
+                 dict(param='status', label='상태', values=list(kb.STATUS_LABELS), field='status', error='상태를 확인하십시오.', labels=kb.STATUS_LABELS.get)],
+        list_columns=['title', 'kind', 'category', 'status', 'updated_at'], link_sub='number',
+        value_labels={'kind': lambda v, d: kb.KIND_LABELS.get(v, v), 'status': lambda v, d: kb.STATUS_LABELS.get(v, v), 'updated_at': lambda v, d: local_time(v)},
+        heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
+        sections=[dict(title='내용', related='body'), dict(title='출처', related='source')],
+        tabs=tabs, choices=lambda p, obj: {},
+        actions=dict(url='/api/v1/knowledge/{id}/actions', field='action', allowed='allowed_actions', label='지식 처리',
+                     labels={'PUBLISH': '게시', 'REVISE': '개정(초안으로)', 'RETIRE': '폐기'},
+                     inputs={'PUBLISH': [reason], 'REVISE': [reason], 'RETIRE': [dict(reason, label='사유 (필수)', required=True)]}),
+        edit=dict(when='can_edit', method='POST', url='/api/v1/knowledge/{id}/update', title='지식 수정', button='수정 저장', fields=fields),
+        commands=[],
+        create=dict(allowed=lambda p: kb.writer(p), url='/api/v1/knowledge', title='지식 등록', eyebrow='KNOWLEDGE', button='초안 저장', link='+ 지식 등록',
+                    description='초안으로 저장한 뒤 관리자가 게시합니다.', fields=fields),
+    )
+
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_itsm('SERVICE_REQUEST', _service_request), 'INCIDENT': _with_itsm('INCIDENT', _incident),
-           'CHANGE': _with_itsm('CHANGE', _change), 'PROBLEM': _with_itsm('PROBLEM', _problem), 'RELEASE': _release,
-           'WORK_ORDER': _work_order}
+           'SERVICE_REQUEST': _with_itsm('SERVICE_REQUEST', _service_request), 'INCIDENT': _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident)),
+           'CHANGE': _with_itsm('CHANGE', _change), 'PROBLEM': _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)), 'RELEASE': _release,
+           'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge}
 
 
 def screen(key):
