@@ -95,4 +95,5 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | PR-6a | 플러그인 종류 `intake_adapter` 추가, 접수 어댑터 3종(Alertmanager·Zabbix·메일 원문) ([ADR-024](adr/024-intake-adapter-plugins.md)) | 구현 |
 | PR-6b | 문자(SMS·LMS) 알림 채널, CTI 발신자 조회 화면·API ([ADR-025](adr/025-sms-channel-and-cti-lookup.md)) | 구현 |
 | PR-6c | 그룹웨어 결재 연계(서비스 요청·변경 승인 문서 발송, 서명 회신을 지정 승인자 결정으로 반영) ([ADR-026](adr/026-groupware-approval-bridge.md)) | 구현 |
-| PR-6d+ | Jenkins/GitHub·CI 자동 수집, 웹 문서함, 룰 테이블, 보고서 디자이너, 실시간 SLM | 예정 |
+| PR-6d | 배포 파이프라인 연계(Jenkins·GitHub Actions를 변경 작업지시에서 실행, 서명 회신으로 결과 기록) ([ADR-027](adr/027-deployment-pipelines.md)) | 구현 |
+| PR-6e+ | CI 자동 수집, 웹 문서함, 룰 테이블, 보고서 디자이너, 실시간 SLM | 예정 |

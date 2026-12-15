@@ -830,7 +830,7 @@ def _change():
     reason = dict(key='reason', label='사유', type='text')
     return dict(
         object='CHANGE', base='/work/changes', eyebrow='CHANGE MANAGEMENT', title='변경 관리',
-        description='변경 요청의 위험 평가, 승인, 작업 일정, 결과와 사후 검토를 관리합니다. 실제 배포 실행은 연계 도구에서 수행합니다.',
+        description='변경 요청의 위험 평가, 승인, 작업 일정, 결과와 사후 검토를 관리합니다. 배포는 작업지시에서 등록된 Jenkins·GitHub 파이프라인으로 실행할 수 있습니다.',
         links=[('/work/releases', '릴리스 →')], list_extras=list_extras,
         list_title='변경 목록', empty='등록된 변경 요청이 없습니다.', page_scope='change_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.change_data(p, o), get=get,
@@ -1081,10 +1081,16 @@ def _work_order():
     from .templatetags.desk_tags import change_label, local_time
 
     def serialize(o, p):
+        from . import pipelines as pl
         d = cw.work_data(p, o, True)
         d['subtitle'] = ' · '.join([f"변경 {d['change']['number']}", d['group']['name'], f"작업자 {display(d['assignee'])}" if d['assignee'] else '그룹 큐'])
+        d['can_run_pipeline'] = pl.can_run(p, o) and pl.pipelines_for(p).exists()
         o._screen_data = d
         return d
+
+    def choices(p, obj):
+        from . import pipelines as pl
+        return {'pipelines': [dict(value=str(c.id), label=f'{c.name} · {pl.KIND_LABELS[c.kind]}') for c in pl.pipelines_for(p)]}
 
     def tabs():
         def body(p, obj, params):
@@ -1104,7 +1110,15 @@ def _work_order():
             if not cc.staff(p): return dict(kind='pairs', pairs=[('변경', f"{c['number']} · {c['title']} ({change_label(c['status'])})")])
             return dict(kind='timeline', empty='', items=[dict(title=f"{c['number']} · {c['title']} ({change_label(c['status'])})",
                                                                link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →'))])
-        return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('관련 변경', change)}
+        def runs(p, obj, params):
+            from . import pipelines as pl
+            rows = obj.pipeline_runs.select_related('connector', 'requested_by').order_by('-created_at')[:20]
+            return dict(kind='table', columns=['파이프라인', '상태', '요청자', '요청 시각', '종료 시각', '실행 기록'], empty='이 작업지시에서 실행한 배포가 없습니다.',
+                        note='작업 중인 작업지시의 작업자가 등록된 Jenkins 작업·GitHub Actions 워크플로를 실행합니다. 결과는 파이프라인 회신으로 갱신되며, 작업 완료는 작업자가 직접 처리합니다.',
+                        rows=[[r.connector.name, pl.LABELS[r.status] + (f' ({r.last_error})' if r.last_error else ''), r.requested_by.display_name,
+                               local_time(r.created_at.isoformat()), local_time(r.finished_at.isoformat()) if r.finished_at else '—',
+                               dict(url=r.external_url, text='열기 →') if r.external_url else '—'] for r in rows])
+        return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('관련 변경', change), 'pipelines': ('배포 실행', runs)}
     reason = dict(key='reason', label='메모', type='text')
     return dict(
         object='WORK_ORDER', base='/work/change-tasks', eyebrow='CHANGE MANAGEMENT', title='변경 작업지시',
@@ -1117,13 +1131,17 @@ def _work_order():
         value_labels={'status': lambda v, d: change_label(v), 'planned_start': lambda v, d: local_time(v),
                       'change': lambda v, d: d['change']['number'] if isinstance(d.get('change'), dict) else v},
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
-        sections=[dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='관련 변경', related='change')],
-        tabs=tabs, choices=lambda p, obj: {},
+        sections=[dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='관련 변경', related='change'),
+                  dict(title='배포 실행', related='pipelines')],
+        tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/work-orders/{id}/actions', field='action', allowed='allowed_actions', label='작업 처리',
                      labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'CANCEL': '작업지시 취소'},
                      inputs={'TAKE': [reason], 'START': [reason], 'DONE': [dict(key='result', label='작업 결과 (필수)', type='textarea', required=True)],
                              'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
-        commands=[],
+        commands=[dict(key='pl_run', label='실행 요청', title='배포 파이프라인 실행', url='/api/v1/work-orders/{id}/pipeline-runs', version=True, choices=choices,
+                       when=lambda p, d: d.get('can_run_pipeline'),
+                       note='요청은 대기열에 쌓이고 플랫폼 작업자가 Jenkins·GitHub에 전달합니다. 변경·작업지시 번호와 실행 번호가 파라미터로 전달됩니다.',
+                       fields=[dict(key='pipeline_id', label='파이프라인', type='select', choices='pipelines', required=True, no_blank=True)])],
     )
 
 

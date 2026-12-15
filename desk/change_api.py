@@ -93,6 +93,7 @@ def work_order(request, id):
 
 @endpoint(['POST'])
 def work_order_command(request, id, action):
+    if action == 'pipeline-runs': return command(request, 'pl_run', id)  # ADR-027
     if action != 'actions': s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, 'wo_action', id)
 
