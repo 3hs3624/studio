@@ -26,6 +26,8 @@
 
 3. 결과 건수: created, updated, unchanged, conflicts, relations, failed(행별 오류 최대 200개). 수집 관계도 화면과 같이 의존 순환(RUNS_ON·HOSTED_BY·DEPENDS_ON)을 만들면 그 관계만 건너뛰고 `RELATION_CYCLE` 오류를 남깁니다. 레코드에 `software: [{"name", "version"}]`가 있으면 그 CI의 설치 소프트웨어를 갱신하고 software 건수를 더합니다(SAM, [ADR-010](adr/010-sam-reports-hr-sync.md)).
 
+수집 도구가 직접 보내는 경우에는 CI 자동 수집기를 씁니다([ADR-028](adr/028-discovery-collectors.md)). 수집기 토큰으로 `POST /api/discovery/<id>`에 정규 레코드나 도구 원본(Ansible facts·AWS EC2·Kubernetes 노드, 수집 어댑터 플러그인)을 보내면 위와 같은 대사를 수집기 실행 계정 이름으로 실행합니다.
+
 | 충돌 | 생기는 경우 | 반영(ACCEPT) | 기각(REJECT) |
 |---|---|---|---|
 | 속성 충돌 | 우선순위가 낮은 출처가 다른 값을 보냄 | 값을 적용하고 그 출처를 소유자로 | 현재 값 유지, 같은 값은 다시 올리지 않음 |

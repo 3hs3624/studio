@@ -221,6 +221,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('pl_'):
         from .pipelines import authorize as pl_authorize
         pl_authorize(p,operation,target);return
+    if operation.startswith('dc_'):
+        from .discovery import authorize as dc_authorize
+        dc_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -407,6 +410,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('pl_'):
                 from .pipelines import replay as pl_replay
                 result=pl_replay(p,operation,data,result,target)
+            if operation.startswith('dc_'):
+                from .discovery import replay as dc_replay
+                result=dc_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -455,6 +461,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('pl_'):
         from .pipelines import mutate as pl_mutate
         return pl_mutate(p,op,data,request_id,target)
+    if op.startswith('dc_'):
+        from .discovery import mutate as dc_mutate
+        return dc_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)

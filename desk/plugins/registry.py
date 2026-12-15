@@ -54,7 +54,7 @@ def build_registry(plugins):
             raise ValueError('Invalid intake adapter')
         if plugin.kind != 'intake_adapter' and plugin.intake_kind:
             raise ValueError('Invalid intake adapter')
-        if plugin.kind not in ('transform','numbering','intake_adapter') or not set(plugin.capabilities) <= {'plugin.preview','plugin.issue'} or 'plugin.preview' not in plugin.capabilities:
+        if plugin.kind not in ('transform','numbering','intake_adapter','discovery_adapter') or not set(plugin.capabilities) <= {'plugin.preview','plugin.issue'} or 'plugin.preview' not in plugin.capabilities:
             raise ValueError('Invalid plugin capability')
         keys = [field.get('key') for field in plugin.settings_fields]
         if len(set(keys)) != len(keys) or any(not isinstance(key,str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',key) for key in keys):

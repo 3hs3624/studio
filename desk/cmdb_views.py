@@ -38,6 +38,12 @@ def home(request):
         if c['is_cmdb_manager']:
             c.update(conflicts=[cmdb.conflict_data(x) for x in ReconciliationConflict.objects.filter(organization=p.organization, status='OPEN').select_related('source', 'ci').order_by('created_at')[:50]],
                      runs=ReconciliationRun.objects.filter(organization=p.organization).select_related('source', 'actor').order_by('-created_at')[:10])
+            from . import discovery
+            from .models import DiscoveryCollector
+            from .permissions import people_with
+            c.update(collectors=[discovery.collector_data(x) for x in DiscoveryCollector.objects.filter(organization=p.organization)
+                                 .select_related('run_as', 'source', 'last_run').order_by('code')],
+                     discovery_adapters=discovery.adapters(), collector_people=people_with(p.organization, 'cmdb.manage'))
     return _render(request, 'cmdb.html', build)
 
 
