@@ -226,9 +226,12 @@ def update_ci(p, data, request_id, target):
         if type(data['portal_visible']) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
         ci.portal_visible = data['portal_visible']
     values = _attributes(data.get('attributes'))
-    if values or 'type' in data:
+    if values or ci.type != before['type']:
         from .ci_attributes import check
-        check(p.organization, ci.type, values, False, ci.attributes)
+        if ci.type != before['type']:  # new type: the whole resulting attribute set must satisfy its definitions
+            check(p.organization, ci.type, {**ci.attributes, **values}, True)
+        else:
+            check(p.organization, ci.type, values, False, ci.attributes)
     for key, value in values.items(): _set(ci, key, value, MANUAL)
     s.bump(ci); ci.save()
     s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={'status': ci.status, **{k: _value(ci, k) for k in CORE}, 'reason': s.text(data, 'reason', 500)})

@@ -29,6 +29,7 @@ KIND_LABELS = {'EMAIL': '메일 접수', 'EVENT': '이벤트 수신'}
 SEVERITY = {'CRITICAL': (1, 1), 'MAJOR': (1, 2), 'MINOR': (2, 2), 'WARNING': (2, 3), 'INFO': (3, 3)}
 SEVERITY_LABELS = {'CRITICAL': '치명', 'MAJOR': '주요', 'MINOR': '경미', 'WARNING': '경고', 'INFO': '정보'}
 OUTCOME_LABELS = {'CREATED': '장애 등록', 'COMMENTED': '기존 장애에 추가', 'CLEARED': '해소 기록', 'IGNORED': '무시', 'REJECTED': '거부'}
+BODY_LIMIT = 9000  # business commands accept 10,000 characters; the rest is room for generated prefixes and notes
 NUMBER = re.compile(r'INC-[0-9A-F]{32}')
 FIELDS = ['code', 'name', 'kind', 'run_as_id', 'impact', 'urgency', 'min_severity', 'accept_unknown', 'rate_limit', 'active']
 
@@ -187,7 +188,7 @@ def _email(c, data, request_id):
     s.check_fields(data, ['message_id', 'from', 'subject', 'body'], ['message_id', 'from'])
     external_id = _str(data, 'message_id', 200)
     sender = _str(data, 'from', 254).lower()
-    subject, body = _str(data, 'subject', 500, False), _str(data, 'body', 20000, False)
+    subject, body = _str(data, 'subject', 500, False), _str(data, 'body', BODY_LIMIT, False)
     previous = IntakeMessage.objects.filter(channel=c, external_id=external_id).select_related('ticket').first()
     if previous: return {**message_data(previous), 'duplicate': True}, 200
     if '@' not in sender: s.fail('INVALID_PAYLOAD', 'from은 메일 주소여야 합니다.')
@@ -199,7 +200,7 @@ def _email(c, data, request_id):
         t = Ticket.objects.filter(organization=c.organization, type='INCIDENT', number=found.group(0)).first()
         if t and t.status != 'CLOSED':
             try:
-                _comment(c, person, t, external_id, f'[메일 회신] {subject}\n\n{body}'.strip(), request_id)
+                _comment(c, person, t, external_id, f'[메일 회신] {subject[:200]}\n\n{body}'.strip(), request_id)
                 return _log(c, external_id, 'COMMENTED', t, '보낸 사람의 기존 장애에 댓글로 추가', **log), 201
             except s.BusinessError:
                 pass  # no right to comment: handled as a new mail below
@@ -219,7 +220,7 @@ def _event(c, data, request_id):
     status = data.get('status', 'PROBLEM')
     if severity not in SEVERITY: s.fail('INVALID_PAYLOAD', 'severity는 ' + ', '.join(INTAKE_SEVERITIES) + ' 중 하나입니다.')
     if status not in ('PROBLEM', 'OK'): s.fail('INVALID_PAYLOAD', 'status는 PROBLEM 또는 OK입니다.')
-    summary, detail, ci_ref = _str(data, 'summary', 200), _str(data, 'detail', 20000, False), _str(data, 'ci', 200, False)
+    summary, detail, ci_ref = _str(data, 'summary', 200), _str(data, 'detail', BODY_LIMIT, False), _str(data, 'ci', 200, False)
     previous = IntakeMessage.objects.filter(channel=c, external_id=external_id).select_related('ticket').first()
     if previous: return {**message_data(previous), 'duplicate': True}, 200
     log = dict(alert_key=alert_key, severity=severity, subject=summary)

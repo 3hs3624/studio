@@ -89,6 +89,8 @@ class IntakeTests(CatalogFixtures, TestCase):
         self.assertEqual(Ticket.objects.filter(type='INCIDENT').count(), 1)
         self.assertEqual(Comment.objects.filter(ticket=t).count(), 2)
         self.send(ch, {'event_id': 'e9', 'alert_key': 'k', 'severity': 'BAD', 'summary': 'x'}, 422)
+        long = self.send(ch, {'event_id': 'e10', 'alert_key': 'disk:full', 'severity': 'CRITICAL', 'summary': '재발생', 'detail': 'x' * 15000})
+        self.assertEqual(long['outcome'], 'CREATED')  # long details are cut to fit, never dropped
         email = self.channel('EMAIL')
         self.send({**ch, 'token': email['token']}, {'event_id': 'e4', 'alert_key': 'k', 'summary': 'x'}, 401)  # token of another channel
         IntakeChannel.objects.filter(id=ch['id']).update(rate_limit=1, calls=0, window_started=None)
@@ -111,6 +113,11 @@ class IntakeTests(CatalogFixtures, TestCase):
         self.post(self.manager, f"/api/v1/cmdb/cis/{ci['id']}", {'attributes': {'cpu_cores': 'many'}, 'expected_version': 1, 'reason': 'x'}, 422)
         # Other types are not bound by SERVER attributes.
         self.post(self.manager, '/api/v1/cmdb/cis', {'ci_no': 'NW9', 'name': 'sw', 'type': 'NETWORK', 'reason': '등록'}, 201)
+        nw = ConfigurationItem.objects.get(ci_no='NW9')
+        err = self.post(self.manager, f'/api/v1/cmdb/cis/{nw.id}', {'type': 'SERVER', 'expected_version': nw.row_version, 'reason': 'x'}, 422)
+        self.assertEqual(err['error']['code'], 'REQUIRED_ATTRIBUTES')
+        self.post(self.manager, '/api/v1/cmdb/type-attributes', {'ci_type': 'DB', 'key': 'engine', 'label': '엔진', 'data_type': 'TEXT'}, 201)
+        self.post(self.manager, '/api/v1/cmdb/type-attributes', {'key': 'engine', 'label': '엔진', 'data_type': 'NUMBER'}, 409)
         self.post(self.manager, f"/api/v1/cmdb/type-attributes/{cpu['id']}", {'required': False, 'expected_version': 1})
         page = self.client.get(f"/cis/{ci['id']}").content.decode()
         self.assertIn('구성 속성', page); self.assertIn('IDC A-3', page); self.assertIn('2026-03-02', page)

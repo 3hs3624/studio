@@ -71,6 +71,8 @@ def _fields(p, d, payload, creating):
             s.fail('DUPLICATE_KEY', '같은 유형에 같은 속성 키가 있습니다.', 409)
         if d.ci_type and CiTypeAttribute.objects.filter(organization=p.organization, ci_type='', key=d.key).exists():
             s.fail('DUPLICATE_KEY', '공통 기본항목과 같은 키는 쓸 수 없습니다.', 409)
+        if not d.ci_type and CiTypeAttribute.objects.filter(organization=p.organization, key=d.key).exclude(ci_type='').exists():
+            s.fail('DUPLICATE_KEY', '유형별 속성에서 이미 쓰는 키는 공통 기본항목으로 만들 수 없습니다.', 409)
     if 'label' in payload: d.label = s.text(payload, 'label', 200)
     if 'data_type' in payload:
         if payload['data_type'] not in TYPES: s.fail('INVALID_TYPE', '자료형은 TEXT, NUMBER, DATE, BOOLEAN 중 하나입니다.')
