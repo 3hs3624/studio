@@ -26,6 +26,7 @@ MENUS={
  'change-tasks':('변경 작업지시',('/work/change-tasks',),('/api/v1/work-orders',),'service.work'),
  'releases':('릴리스 관리',('/work/releases',),('/api/v1/releases',),'service.work'),
  'knowledge':('지식 · FAQ',('/knowledge',),('/api/v1/knowledge',),''),
+ 'slm':('서비스 수준 관리',('/slm',),('/api/v1/slm',),'service.manage'),
  'ci':('구성항목 대장',('/cis',),('/api/v1/cis',),''),
  'cmdb':('CMDB 대사·영향·기준선',('/work/cmdb',),('/api/v1/cmdb',),'resource.read'),
  'asset-home':('IT자산 현황',('/systems/asset',),(),''),

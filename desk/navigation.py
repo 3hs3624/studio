@@ -9,7 +9,7 @@ SYSTEMS = [
 def navigation(path, c):
     key = 'portal'
     if path.startswith('/work/licenses'): key='asset'
-    elif path.startswith(('/systems/service','/portal/','/work/','/catalog','/approvals','/cis')): key='service'
+    elif path.startswith(('/systems/service','/portal/','/work/','/catalog','/approvals','/cis','/knowledge','/slm')): key='service'
     elif path.startswith(('/systems/asset','/assets','/my-assets','/procurement','/inventory','/contracts','/work/licenses')): key='asset'
     elif path.startswith(('/systems/resource','/resources/')): key='resource'
     elif path.startswith('/admin/'): key='admin'
@@ -23,6 +23,7 @@ def navigation(path, c):
         group('서비스 이용', [('서비스 현황','/systems/service',True),('서비스 카탈로그','/catalog',True),('지식 · FAQ','/knowledge',True),('전체 서비스 요청' if c.get('is_admin') else '내 서비스 요청','/portal/requests',True),('내 장애 요청','/portal/incidents',True),('서비스 승인함','/approvals',True),('워크플로우 업무·결재','/processes',True)])
         group('서비스 운영',[('장애 처리','/work/incidents',c['can_work']),('서비스 요청 처리','/work/requests',c['can_work'])])
         group('변경 통제',[('문제 관리','/work/problems',c.get('can_change',False)),('변경 관리','/work/changes',c.get('can_change',False)),('변경 작업지시','/work/change-tasks',c['can_work']),('릴리스 관리','/work/releases',c.get('can_change',False))])
+        group('서비스 수준 관리',[('SLA 계약 · KPI 실적','/slm/contracts',c.get('is_service_manager',False))])
         group('구성 관리',[('구성항목 대장','/cis',True),('CMDB 대사·영향·기준선','/work/cmdb',c.get('can_cmdb',False))])
     elif key=='asset':
         group('자산 관리',[('자산 현황','/systems/asset',True),('자산 대장','/assets',True),('내 지급 자산','/my-assets',True)])

@@ -32,7 +32,7 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED'], 'CHANGE': ['CLOSED', 'CANCELLED'
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}'}[key].format(ident)
 
 
 # ---------------------------------------------------------------- delegation (대결)

@@ -1224,10 +1224,186 @@ def _knowledge():
     )
 
 
+def _sla_contract():
+    """SLA contract (ADR-021): service catalog (group → service → KPI), monthly results and overall score per 차수."""
+    from django.utils import timezone
+    from . import slm
+    from .models import SlaContract, SlaKpiDefinition, SlaKpiResult, Group as G
+    from .templatetags.desk_tags import local_time
+
+    def serialize(o, p):
+        d = slm.data(p, o, True)
+        d['heading_line'] = f"{d['number']} · {d['code']} · {d['degree']}차"
+        d['subtitle'] = ' · '.join(x for x in [d['customer'], f"{d['starts_on']} ~ {d['ends_on']}", f"KPI {d['kpi_count']}개 · 가중치 합 {d['weight_total']}"] if x)
+        o._screen_data = d
+        return d
+
+    def _year(params):
+        try:
+            y = int(params.get('year') or timezone.localdate().year)
+            return y if 2000 <= y <= 2100 else timezone.localdate().year
+        except ValueError:
+            return timezone.localdate().year
+
+    def tabs():
+        def catalog(p, obj, params):
+            d = obj._screen_data
+            names = {n['id']: n for n in d['services']}
+            rows = []
+            for n in d['services']:
+                if n['level'] != 'GROUP': continue
+                services = [x for x in d['services'] if x['parent_id'] == n['id']]
+                if not services: rows.append([n['name'], '—', '—', '', '', '', '', '', ''])
+                for sv in services:
+                    lines = [l for l in d['kpis'] if l['service_id'] == sv['id']]
+                    if not lines: rows.append([n['name'], sv['name'], '—', '', '', '', '', '', ''])
+                    for l in lines:
+                        k = l['kpi']
+                        rows.append([n['name'], sv['name'], f"{k['name']} ({k['code']})", slm.MEASURE_LABELS[k['measure']], slm.PERIOD_LABELS[k['period']],
+                                     f"{l['target']} {k['unit']}", f"{l['minimum']} {k['unit']}", l['weight'], l['group']['name'] if l['group'] else '전체'])
+            return dict(kind='table', columns=['서비스그룹', '서비스', 'KPI', '측정', '주기', '목표', '최소', '가중치', '집계 범위'], rows=rows,
+                        note=f"1단계 서비스그룹 → 2단계 서비스 → 3단계 KPI. 가중치 합계 {d['weight_total']} (적용하려면 100).",
+                        empty='서비스그룹을 먼저 등록하십시오.')
+
+        def results(p, obj, params):
+            d = obj._screen_data
+            if not d['kpis']: return None
+            year = _year(params)
+            found = {}
+            for r in SlaKpiResult.objects.filter(contract_kpi__contract=obj, period_end__year=year):
+                found[(str(r.contract_kpi_id), r.period_end.month)] = r
+            rows = []
+            for l in d['kpis']:
+                cells = [f"{l['kpi']['name']} ({l['kpi']['unit']})"]
+                for m in range(1, 13):
+                    r = found.get((l['id'], m))
+                    cells.append('—' if not r else '대상 없음' if r.value is None else f"{slm._dec(r.value)} · {slm._dec(r.score)}점")
+                rows.append(cells)
+            return dict(kind='table', columns=['KPI', *[f'{m}월' for m in range(1, 13)]], rows=rows,
+                        note=f'{year}년 실적 · 점수(목표 달성 100점, 최소~목표 60~100점, 최소 미달 0점). 분기·연 지표는 기간이 끝나는 월에 표시합니다. 다른 연도는 주소에 ?year=YYYY.',
+                        empty='')
+
+        def scores(p, obj, params):
+            year = _year(params)
+            months, total = slm.month_scores(obj, year)
+            if not months: return dict(kind='table', columns=['월', '종합점수', '등급', '반영 가중치'], rows=[], empty=f'{year}년 집계된 실적이 없습니다.')
+            rows = [[f'{year}-{m:02d}', slm._dec(v['score']), slm.grade(v['score']), f"{slm._dec(v['coverage'])}%"] for m, v in sorted(months.items())]
+            return dict(kind='table', columns=['월', '종합점수', '등급', '반영 가중치'], rows=rows, empty='',
+                        note=f'{year}년 종합점수 {slm._dec(total)}점 ({slm.grade(total)}) · 월 점수 = 실적이 있는 KPI 점수의 가중 평균, 연 점수 = 월 점수 평균. 등급: 탁월 95 · 우수 90 · 보통 80 · 미흡 70 이상, 그 미만 불량.')
+
+        def degrees(p, obj, params):
+            rows = SlaContract.objects.filter(organization=obj.organization, code=obj.code).order_by('degree')
+            return dict(kind='timeline', empty='', items=[dict(title=f'{c.degree}차 · {c.starts_on} ~ {c.ends_on} · {slm.STATUS_LABELS[c.status]}', at=c.created_at.isoformat(),
+                                                               link=dict(url=f'/slm/contracts/{c.id}', label='보기 →') if c.id != obj.id else None) for c in rows])
+        return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees)}
+
+    def choices(p, obj):
+        d = obj._screen_data
+        slm.ensure(p.organization)
+        return {'slm_groups': [dict(value=n['id'], label=n['name']) for n in d['services'] if n['level'] == 'GROUP'],
+                'slm_services': [dict(value=n['id'], label=n['name']) for n in d['services'] if n['level'] == 'SERVICE'],
+                'slm_pool': [dict(value=str(k.id), label=f'{k.name} ({k.code} · {slm.MEASURE_LABELS[k.measure]} · {k.unit})')
+                             for k in SlaKpiDefinition.objects.filter(organization=p.organization, active=True).order_by('code')],
+                'slm_scope': [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'slm_items': [dict(value=l['id'], label=f"KPI · {l['kpi']['name']}") for l in d['kpis']] + [dict(value=n['id'], label=f"{'서비스그룹' if n['level'] == 'GROUP' else '서비스'} · {n['name']}") for n in d['services']],
+                'slm_manual': [dict(value=l['id'], label=f"{l['kpi']['name']} ({slm.PERIOD_LABELS[l['kpi']['period']]} · {l['kpi']['unit']})") for l in d['kpis'] if l['kpi']['measure'] == 'MANUAL']}
+
+    def list_extras(p):
+        if not slm.can_manage(p): return dict(sections=[], commands=[])
+        slm.ensure(p.organization)
+        pool = list(SlaKpiDefinition.objects.filter(organization=p.organization).order_by('code'))
+        sections = []
+        today = timezone.localdate()
+        active = list(slm.query(p).filter(status='ACTIVE').order_by('code'))
+        if active:
+            rows = []
+            for c in active:
+                months, total = slm.month_scores(c, today.year)
+                last = max(months) if months else None
+                rows.append([dict(text=f'{c.name} ({c.degree}차)', url=f'/slm/contracts/{c.id}'), c.customer or '—',
+                             f"{today.year}-{last:02d} · {slm._dec(months[last]['score'])}점" if last else '—', f'{slm._dec(total)}점 · {slm.grade(total)}' if total is not None else '—'])
+            sections.append(dict(title=f'적용 중 계약 종합점수 ({today.year}년)', related=dict(kind='table', columns=['계약', '고객', '최근 월 점수', '연 점수'], rows=rows, empty='')))
+        sections.append(dict(title='KPI Pool', related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
+            note='계약의 3단계 KPI는 이 Pool에서 고릅니다. 자동 집계 지표는 장애·서비스요청·변경 기록에서 매월 계산하고, 수기 지표는 계약 화면에서 실적을 입력합니다.',
+            rows=[[k.code, k.name, slm.MEASURE_LABELS[k.measure], slm.PERIOD_LABELS[k.period], k.unit, slm.DIRECTION_LABELS[k.direction], k.formula or '—', '사용' if k.active else '중지'] for k in pool])))
+        periods = [dict(value=k, label=v) for k, v in slm.PERIOD_LABELS.items()]
+        commands = [dict(key='kpidef', label='KPI 등록', title='KPI Pool · 지표 등록', url='/api/v1/slm/kpis', constants=json.dumps({'measure': 'MANUAL'}),
+                         inputs=[dict(key='code', label='코드 (영문 대문자·숫자)', type='text', required=True), dict(key='name', label='지표명', type='text', required=True),
+                                 dict(key='unit', label='단위 (%, 점, 건, 시간 …)', type='text', required=True, value='%'),
+                                 dict(key='direction', label='방향', type='select', no_blank=True, required=True, options=[dict(value=k, label=v) for k, v in slm.DIRECTION_LABELS.items()]),
+                                 dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=periods),
+                                 dict(key='formula', label='산식 · 측정 방법', type='text'), dict(key='description', label='설명', type='textarea')])]
+        for k in pool:
+            commands.append(dict(key=f'kpidef_{k.code.lower()}', label='저장', title=f'KPI · {k.name}', url=f'/api/v1/slm/kpis/{k.id}',
+                                 constants=json.dumps({'expected_version': k.row_version}),
+                                 inputs=[dict(key='name', label='지표명', type='text', required=True, value=k.name),
+                                         dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=periods, value=k.period),
+                                         dict(key='formula', label='산식 · 측정 방법', type='text', value=k.formula),
+                                         dict(key='active', label='사용', type='checkbox', value=k.active)]))
+        return dict(sections=sections, commands=commands)
+
+    version = lambda p, d: {}
+    reason = dict(key='reason', label='사유', type='text')
+    fields = [dict(key='name', label='계약명', type='text', required=True), dict(key='customer', label='고객(수요 기관)', type='text'),
+              dict(key='provider', label='서비스 제공자', type='text'), dict(key='starts_on', label='계약 시작일', type='date', required=True),
+              dict(key='ends_on', label='계약 종료일', type='date', required=True), dict(key='description', label='설명', type='textarea')]
+    month = dict(key='month', label='측정 월 (YYYY-MM)', type='text', required=True)
+    url = '/api/v1/slm/contracts/{id}/'
+    return dict(
+        object='SLA_CONTRACT', base='/slm/contracts', eyebrow='SERVICE LEVEL', title='SLA 계약 · KPI 실적',
+        description='SLA 계약을 차수별로 관리하고, 서비스그룹 → 서비스 → KPI 3단계 카탈로그의 목표·최소 수준·가중치와 월 실적, 계약 종합점수를 확인합니다.',
+        list_title='SLA 계약 목록', empty='등록된 SLA 계약이 없습니다.', page_scope='slm_contract_page', list_extras=list_extras,
+        query=slm.query, serialize=serialize, list_serialize=lambda o, p: slm.data(p, o), get=slm.get,
+        search=lambda q: Q(name__icontains=q) | Q(code__icontains=q) | Q(customer__icontains=q) | Q(number__icontains=q), search_label='계약명 · 코드 · 고객',
+        filters=[dict(param='status', label='상태', values=list(slm.STATUS_LABELS), field='status', error='상태를 확인하십시오.', labels=slm.STATUS_LABELS.get)],
+        list_columns=['name', 'degree', 'customer', 'starts_on', 'ends_on', 'status'], link_sub='number',
+        value_labels={'status': lambda v, d: slm.STATUS_LABELS.get(v, v), 'degree': lambda v, d: f'{v}차'},
+        heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
+        sections=[dict(title='계약 정보', attributes=['code', 'degree', 'customer', 'provider', 'starts_on', 'ends_on', 'description']),
+                  dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='종합점수', related='scores'),
+                  dict(title='월별 실적', related='results'), dict(title='차수 이력', related='degrees')],
+        tabs=tabs, choices=choices,
+        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리',
+                     labels={'ACTIVATE': '적용 (같은 코드의 이전 차수 종료)', 'CLOSE': '계약 종료'},
+                     inputs={'ACTIVATE': [reason], 'CLOSE': [reason]}),
+        edit=dict(when='can_edit', method='POST', url=url + 'update', title='계약 정보 수정', button='수정 저장', fields=fields),
+        commands=[
+            dict(key='slm_group', label='서비스그룹 추가', title='1단계 · 서비스그룹 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'),
+                 constants=lambda p, d: {'level': 'GROUP'}, fields=[dict(key='name', label='서비스그룹명', type='text', required=True), dict(key='description', label='설명', type='text')]),
+            dict(key='slm_service', label='서비스 추가', title='2단계 · 서비스 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
+                 constants=lambda p, d: {'level': 'SERVICE'}, fields=[dict(key='parent_id', label='서비스그룹', type='select', choices='slm_groups', required=True),
+                                                                     dict(key='name', label='서비스명', type='text', required=True), dict(key='description', label='설명', type='text')]),
+            dict(key='slm_kpi', label='KPI 추가', title='3단계 · KPI 추가', url=url + 'kpis', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
+                 note='높을수록 좋은 지표는 최소 ≤ 목표, 낮을수록 좋은 지표는 최소 ≥ 목표로 입력합니다. 가중치 합계가 100이 되어야 적용할 수 있습니다.',
+                 fields=[dict(key='service_id', label='서비스', type='select', choices='slm_services', required=True),
+                         dict(key='kpi_id', label='KPI (Pool)', type='select', choices='slm_pool', required=True),
+                         dict(key='target', label='목표 수준', type='number', required=True), dict(key='minimum', label='최소 수준', type='number', required=True),
+                         dict(key='weight', label='가중치', type='number', required=True),
+                         dict(key='group_id', label='집계 범위 · 작업그룹 (자동 지표, 비우면 전체)', type='select', choices='slm_scope')]),
+            dict(key='slm_remove', label='삭제', title='카탈로그 항목 삭제', url=url + 'remove', version=True, when=lambda p, d: d.get('can_edit') and (d['kpis'] or d['services']), choices=choices,
+                 fields=[dict(key='item_id', label='삭제할 항목 (하위 항목이 없어야 함)', type='select', choices='slm_items', required=True)]),
+            dict(key='slm_aggregate', label='집계', title='월 실적 집계', url=url + 'aggregate', version=True, when=lambda p, d: d.get('can_measure'),
+                 note='자동 집계 지표를 다시 계산합니다(수기 지표는 그대로). 지난달 실적은 매월 초 자동으로 집계됩니다.', fields=[month]),
+            dict(key='slm_result', label='실적 저장', title='수기 KPI 실적 입력', url=url + 'results', version=True, choices=choices,
+                 when=lambda p, d: d.get('can_measure') and any(l['kpi']['measure'] == 'MANUAL' for l in d['kpis']),
+                 note='분기 지표는 3·6·9·12월, 연 지표는 12월로 입력합니다.',
+                 fields=[dict(key='line_id', label='KPI', type='select', choices='slm_manual', required=True), month,
+                         dict(key='value', label='실적 값', type='number', required=True), dict(key='note', label='근거 · 비고', type='text')]),
+            dict(key='slm_renew', label='다음 차수 만들기', title='차수 갱신', url=url + 'renew', version=True, when=lambda p, d: d.get('can_renew'),
+                 redirect='/slm/contracts/', redirect_field='id',
+                 note='서비스 카탈로그와 KPI를 복사한 다음 차수를 작성 중 상태로 만듭니다. 적용하면 현재 차수는 종료됩니다.',
+                 fields=[dict(key='starts_on', label='계약 시작일', type='date', required=True), dict(key='ends_on', label='계약 종료일', type='date', required=True)]),
+        ],
+        create=dict(allowed=lambda p: slm.can_manage(p), url='/api/v1/slm/contracts', title='SLA 계약 등록', eyebrow='SERVICE LEVEL', button='계약 저장', link='+ SLA 계약 등록',
+                    description='1차 계약을 작성 중 상태로 만든 뒤 서비스 카탈로그와 KPI를 등록하고 적용합니다.',
+                    fields=[dict(key='code', label='계약 코드 (영문 대문자·숫자, 차수 간 공통)', type='text', required=True), *fields]),
+    )
+
+
 SCREENS = {'ASSET': _asset, 'CI': _ci, 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
            'SERVICE_REQUEST': _with_itsm('SERVICE_REQUEST', _service_request), 'INCIDENT': _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident)),
            'CHANGE': _with_itsm('CHANGE', _change), 'PROBLEM': _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)), 'RELEASE': _release,
-           'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge}
+           'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract}
 
 
 def screen(key):

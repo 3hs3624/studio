@@ -2286,3 +2286,107 @@ class IncidentBroadcast(Base):
     sent_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     class Meta:
         indexes = [models.Index(fields=['organization', 'ticket', 'created_at'])]
+
+
+# --- Service level management (SLM): SLA contracts by 차수, service catalog, KPI pool and monthly results (ADR-021) ---
+SLA_CONTRACT_STATUSES = ['DRAFT', 'ACTIVE', 'CLOSED']
+KPI_MEASURES = ['AUTO', 'MANUAL']
+KPI_PERIODS = ['MONTHLY', 'QUARTERLY', 'YEARLY']
+
+
+class SlaKpiDefinition(Base):
+    """KPI Pool entry: a reusable indicator (measure type, unit, period, direction) that contracts pick from."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    formula = models.CharField(max_length=500, blank=True)  # 산식 (human-readable)
+    measure = models.CharField(max_length=10, default='MANUAL')
+    metric = models.CharField(max_length=40, blank=True)  # built-in calculation for AUTO indicators
+    unit = models.CharField(max_length=20, default='%')
+    direction = models.CharField(max_length=10, default='HIGHER')
+    period = models.CharField(max_length=10, default='MONTHLY')
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='slm_kpi_code'),
+                       models.CheckConstraint(condition=Q(measure__in=KPI_MEASURES), name='slm_kpi_measure'),
+                       models.CheckConstraint(condition=Q(period__in=KPI_PERIODS), name='slm_kpi_period'),
+                       models.CheckConstraint(condition=Q(direction__in=['HIGHER', 'LOWER']), name='slm_kpi_direction'),
+                       models.CheckConstraint(condition=Q(measure='MANUAL') | ~Q(metric=''), name='slm_kpi_auto_metric')]
+
+
+class SlaContract(Base):
+    """An SLA contract revision (차수). Renewal creates the next 차수 as a draft copy of the structure."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    number = models.CharField(max_length=40, unique=True)
+    code = models.CharField(max_length=40)
+    degree = models.PositiveSmallIntegerField(default=1)
+    name = models.CharField(max_length=200)
+    customer = models.CharField(max_length=200, blank=True)
+    provider = models.CharField(max_length=200, blank=True)
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    description = models.TextField(blank=True)
+    status = models.CharField(max_length=10, default='DRAFT')
+    previous = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    activated_at = models.DateTimeField(null=True)
+    closed_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code', 'degree'], name='slm_contract_degree'),
+                       models.CheckConstraint(condition=Q(status__in=SLA_CONTRACT_STATUSES), name='slm_contract_status'),
+                       models.CheckConstraint(condition=Q(ends_on__gte=F('starts_on')), name='slm_contract_period')]
+        indexes = [models.Index(fields=['organization', 'status', 'code'])]
+
+
+class SlaServiceNode(Base):
+    """Service catalog of a contract: level 1 service group, level 2 service (KPIs are level 3)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    contract = models.ForeignKey(SlaContract, on_delete=models.PROTECT, related_name='nodes')
+    parent = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='children')
+    level = models.CharField(max_length=10)
+    name = models.CharField(max_length=200)
+    description = models.CharField(max_length=500, blank=True)
+    order = models.PositiveSmallIntegerField(default=0)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=(Q(level='GROUP', parent__isnull=True) | Q(level='SERVICE', parent__isnull=False)), name='slm_node_level')]
+
+
+class SlaContractKpi(Base):
+    """A KPI of a contract service with its target, minimum level and weight."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    contract = models.ForeignKey(SlaContract, on_delete=models.PROTECT, related_name='kpis')
+    service = models.ForeignKey(SlaServiceNode, on_delete=models.PROTECT, related_name='kpis')
+    kpi = models.ForeignKey(SlaKpiDefinition, on_delete=models.PROTECT, related_name='+')
+    target = models.DecimalField(max_digits=12, decimal_places=2)
+    minimum = models.DecimalField(max_digits=12, decimal_places=2)
+    weight = models.DecimalField(max_digits=5, decimal_places=2)
+    group = models.ForeignKey(Group, null=True, on_delete=models.PROTECT, related_name='+')  # optional scope for AUTO indicators
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['service', 'kpi'], name='slm_contract_kpi_once'),
+                       models.CheckConstraint(condition=Q(weight__gt=0, weight__lte=100), name='slm_contract_kpi_weight')]
+
+
+class SlaKpiResult(Base):
+    """Result of one contract KPI for one measurement period (month, quarter or year)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    contract_kpi = models.ForeignKey(SlaContractKpi, on_delete=models.PROTECT, related_name='results')
+    period_start = models.DateField()
+    period_end = models.DateField()
+    value = models.DecimalField(max_digits=14, decimal_places=2, null=True)  # null: no data in the period (not scored)
+    numerator = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    denominator = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    score = models.DecimalField(max_digits=6, decimal_places=2, null=True)
+    level = models.CharField(max_length=10, blank=True)  # MET / MINIMUM / BELOW / NODATA
+    source = models.CharField(max_length=10)
+    note = models.CharField(max_length=500, blank=True)
+    recorded_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['contract_kpi', 'period_start'], name='slm_result_period'),
+                       models.CheckConstraint(condition=Q(source__in=KPI_MEASURES), name='slm_result_source')]
