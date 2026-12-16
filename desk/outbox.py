@@ -8,8 +8,10 @@ from .models import OutboxEvent
 logger = logging.getLogger(__name__)
 
 def deliver(event):
-    """Local event sink only; e-mail/messenger delivery lives in notification_delivery (ADR-002)."""
-    logger.info('outbox event=%s type=%s',event.id,event.event_type)
+    """Hand a recorded change to the publish channels (ADR-038); e-mail/messenger delivery lives in notification_delivery (ADR-002)."""
+    from .publishing import dispatch
+    queued=dispatch(event)
+    logger.info('outbox event=%s type=%s published=%s',event.id,event.event_type,queued)
 
 def process_one(event_id):
     with transaction.atomic():
