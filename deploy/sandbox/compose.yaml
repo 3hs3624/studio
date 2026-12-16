@@ -1,0 +1,33 @@
+# Integration sandbox (roadmap G2, ADR-034): real tools behind a TLS gateway for acceptance tests.
+# Not for production. Start:  docker compose -f deploy/sandbox/compose.yaml --profile acceptance up --abort-on-container-exit --exit-code-from acceptance
+name: studio-sandbox
+services:
+  mailpit:            # SMTP server with an HTTP API to read what arrived
+    image: axllent/mailpit:v1.27
+  dex:                # OpenID Connect provider (static client and one static user)
+    image: dexidp/dex:v2.43.1
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    volumes: ["./dex.yaml:/etc/dex/config.yaml:ro"]
+  alertmanager:       # Prometheus Alertmanager posting firing alerts to the studio intake channel
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes: ["./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro", "shared:/shared:ro"]
+  gateway:            # HTTPS with a local CA: studio only calls HTTPS hosts on its allow list
+    image: caddy:2-alpine
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    networks:
+      default:
+        aliases: [idp.sandbox.test, api.sandbox.test, groupware.sandbox.test, hooks.sandbox.test]
+  acceptance:         # runs desk.test_sandbox_acceptance against the services above
+    image: ${SANDBOX_PYTHON_IMAGE:-python:3.12-slim}
+    profiles: ["acceptance"]
+    working_dir: /app
+    volumes: ["../..:/app", "caddy_data:/caddy:ro", "shared:/shared"]
+    environment:
+      SANDBOX_SKIP_INSTALL: ${SANDBOX_SKIP_INSTALL:-0}
+      PYTHONPATH: ${SANDBOX_PYTHONPATH:-}
+    command: ["sh", "deploy/sandbox/run-acceptance.sh"]
+    depends_on: [mailpit, dex, alertmanager, gateway]
+volumes:
+  caddy_data: {}
+  shared: {}

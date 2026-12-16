@@ -1,0 +1,35 @@
+name: Integration sandbox
+# Acceptance against real integration tools (SMTP, OIDC, Alertmanager, HTTPS endpoints) in deploy/sandbox (ADR-034).
+# Runs weekly, on demand, and on pull requests that touch integration code.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+  pull_request:
+    paths:
+      - 'deploy/sandbox/**'
+      - 'desk/test_sandbox_acceptance.py'
+      - 'desk/integrations/**'
+      - 'desk/notification_delivery.py'
+      - 'desk/sso.py'
+      - 'desk/sso_views.py'
+      - 'desk/intake.py'
+      - 'desk/intake_api.py'
+      - 'desk/plugins/intake_adapters.py'
+      - 'desk/groupware.py'
+      - 'desk/management/commands/check_integrations.py'
+      - 'requirements.txt'
+      - '.github/workflows/integration-sandbox.yml'
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f deploy/sandbox/compose.yaml --profile acceptance up --abort-on-container-exit --exit-code-from acceptance
+      - if: always()
+        run: docker compose -f deploy/sandbox/compose.yaml --profile acceptance logs --no-color gateway dex alertmanager | tail -200
+      - if: always()
+        run: docker compose -f deploy/sandbox/compose.yaml --profile acceptance down -v

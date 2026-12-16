@@ -91,3 +91,34 @@ class CheckIntegrationsTests(Fixtures, TestCase):
                 override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'):
             code, results = self.run_command()
         self.assertEqual(results['메일']['status'], 'OK')
+
+    def test_connectors_checked_without_sending(self):
+        from .models import GroupwareConnector, IntakeChannel, IntegrationDefinition, PipelineConnector
+        NotificationChannel.objects.filter(name='설정 누락').delete()
+        IntegrationNetworkPolicy.objects.filter(organization=self.org).update(allowed_hosts=['idp.example.com', 'hooks.slack.com', 'gw.example.com'])
+        GroupwareConnector.objects.create(organization=self.org, url='https://gw.example.com/approvals', encrypted_secret=seal({'secret': 'x' * 16}), updated_by=self.admin)
+        PipelineConnector.objects.create(organization=self.org, code='DEPLOY', name='deploy', kind='JENKINS', url='https://jenkins.internal/job/x',
+                                         encrypted_credentials=seal({}), updated_by=self.admin)
+        IntegrationDefinition.objects.create(organization=self.org, code='DRAFT', name='draft', protocol='REST', run_as=self.admin, updated_by=self.admin)
+        IntakeChannel.objects.create(organization=self.org, code='MAIL', name='mail', kind='EMAIL', run_as=self.agent, updated_by=self.admin)
+        public = [(2, 1, 6, '', ('93.184.216.34', 443))]
+        with patch('desk.sso.http_request', side_effect=fake_idp), patch('socket.getaddrinfo', return_value=public), \
+                patch('desk.integrations.transport.request', side_effect=AssertionError('must not send')):
+            code, results = self.run_command()
+        self.assertEqual(code, 1)
+        self.assertEqual(results['groupware']['status'], 'OK')
+        self.assertEqual((results['DEPLOY']['status'], results['DEPLOY']['detail']), ('FAILED', 'HOST_NOT_ALLOWED'))
+        self.assertEqual((results['DRAFT']['status'], results['DRAFT']['detail']), ('FAILED', 'no published version'))
+        self.assertEqual((results['MAIL']['status'], results['MAIL']['detail']), ('FAILED', 'token not issued'))
+
+    def test_webhook_client_pinned_to_older_version_still_counts(self):
+        from .models import IntegrationClient, IntegrationDefinition, IntegrationVersion
+        NotificationChannel.objects.filter(name='설정 누락').delete()
+        d = IntegrationDefinition.objects.create(organization=self.org, code='INBOUND', name='inbound', protocol='WEBHOOK', run_as=self.admin, updated_by=self.admin)
+        v1 = IntegrationVersion.objects.create(organization=self.org, definition=d, version=1, settings={}, published_by=self.admin, reason='v1', digest='a')
+        v2 = IntegrationVersion.objects.create(organization=self.org, definition=d, version=2, settings={}, published_by=self.admin, reason='v2', digest='b')
+        IntegrationDefinition.objects.filter(id=d.id).update(published=v2)
+        IntegrationClient.objects.create(organization=self.org, version=v1, name='erp', issued=True, created_by=self.admin)
+        with patch('desk.sso.http_request', side_effect=fake_idp):
+            code, results = self.run_command()
+        self.assertEqual((code, results['INBOUND']['status']), (0, 'OK'))

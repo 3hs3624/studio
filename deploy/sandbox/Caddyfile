@@ -1,0 +1,28 @@
+{
+	local_certs
+	skip_install_trust
+}
+
+idp.sandbox.test {
+	reverse_proxy dex:5556
+}
+
+# REST API stand-in for API · data integration jobs.
+api.sandbox.test {
+	header Content-Type application/json
+	respond /status `{"value":"sandbox-ok"}` 200
+	respond 404
+}
+
+# Groupware approval endpoint stand-in: accepts the signed document and returns a document id.
+groupware.sandbox.test {
+	header Content-Type application/json
+	respond /approvals `{"document_id":"GW-SANDBOX-1"}` 200
+	respond 404
+}
+
+# Generic signed webhook receiver for notification channels.
+hooks.sandbox.test {
+	respond /notify 204
+	respond 404
+}
