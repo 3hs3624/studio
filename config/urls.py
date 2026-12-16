@@ -1,10 +1,13 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
+from desk import ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
 urlpatterns = [
+    path('healthz',ops_health.healthz),
+    path('readyz',ops_health.readyz),
+    path('metrics',ops_health.metrics),
     path('sso/<slug:slug>/start',sso_views.sso_start),
     path('sso/<slug:slug>/callback',sso_views.sso_callback),
     path('console/sso',sso_views.sso_providers),

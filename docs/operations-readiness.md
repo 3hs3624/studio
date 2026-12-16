@@ -1,0 +1,81 @@
+# 운영 준비 절차 (G3)
+
+운영 투입 전과 정기 점검에서 실행하는 절차입니다. 결정 배경은 [ADR-035](adr/035-operations-readiness.md).
+
+## 1. 상태 점검 주소
+
+| 주소 | 용도 | 정상 | 비정상 |
+|---|---|---|---|
+| `GET /healthz` | 생존(liveness). 프로세스 재시작 판단 | 200 `{"status":"ok"}` | 응답 없음 |
+| `GET /readyz` | 준비(readiness). 트래픽 투입 판단 | 200, `checks.database`·`checks.migrations` 모두 `ok` | 503, 실패 항목 표시 |
+
+- 내부망에서 HTTP로 불러도 HTTPS로 리다이렉트하지 않습니다. `Host` 헤더는 `ALLOWED_HOSTS`에 있어야 합니다.
+- Docker Compose(`deploy/compose.yaml`)와 로컬 분리 구성의 헬스체크는 `/readyz`를 씁니다.
+
+## 2. Prometheus 지표
+
+1. 비밀 저장소에 긴 무작위 값을 `METRICS_TOKEN`으로 넣고 서비스를 재시작합니다. 값이 없으면 `/metrics`는 404입니다.
+2. 수집 설정 예:
+
+```yaml
+scrape_configs:
+  - job_name: studio
+    metrics_path: /metrics
+    authorization: {type: Bearer, credentials_file: /etc/prometheus/studio-token}
+    static_configs: [{targets: ['studio-web:8000']}]
+```
+
+3. 경보 규칙 예: `studio_ready == 0` 5분 지속, `studio_queue_pending > 100` 15분 지속, `increase(studio_failures_24h[1h]) > 0`.
+
+지표는 전 조직 합계입니다. 원인 확인과 재처리는 콘솔 > 플랫폼 운영 > 연계 운영 현황에서 합니다. 토큰은 내부망 HTTP로 전달되므로 지표 수집 경로를 외부에 공개하지 마십시오.
+
+## 3. 백업 복원 리허설
+
+운영 DB 백업이 실제로 복원되는지 분기 1회 이상, 그리고 버전 업그레이드 전에 확인합니다.
+
+```bash
+# PostgreSQL, CREATE DATABASE 권한이 있는 계정
+python manage.py backup_rehearsal --output /backup/studio-$(date +%Y%m%d).dump
+
+# 관리형 DB 등 권한이 없을 때: 소유자 계정으로 빈 DB를 먼저 만들고
+#   CREATE DATABASE studio_restore_check OWNER studio;
+python manage.py backup_rehearsal --existing --restore-database studio_restore_check
+#   확인 후 DROP DATABASE studio_restore_check;
+
+# 결과를 증적으로 보관
+python manage.py backup_rehearsal --json > rehearsal-$(date +%Y%m%d).json
+```
+
+- PASS/FAIL, 표 수, 행 수, 백업 크기, 백업·복원 소요 시간이 나옵니다. 복원 소요 시간을 복구 시간 목표(RTO) 검토에 씁니다.
+- CHANGED는 백업 중 사용자가 데이터를 바꾼 표입니다. 실패가 아닙니다. 정확한 비교가 필요하면 업무 시간 밖에 실행합니다.
+- MISMATCH가 있으면 종료 코드 1입니다. 백업 도구 버전(`pg_dump` 16)과 서버 버전을 확인하고, 해결 전까지 그 백업으로 복원하지 마십시오.
+- Docker 이미지에는 `pg_dump`·`pg_restore` 16이 들어 있습니다. 컨테이너에서 `docker compose exec web python manage.py backup_rehearsal ...`로 실행합니다.
+- CI `temporary-access` 작업이 같은 리허설을 매 PR마다 실제 운영 이미지로 실행합니다.
+
+## 4. 보안 자동 점검
+
+- CI `security` 작업: `pip-audit --strict`로 요구사항 파일의 알려진 취약점을, `manage.py check --deploy --fail-level WARNING`으로 운영 보안 설정(HTTPS 리다이렉트, HSTS, 보안 쿠키 등)을 점검합니다.
+- 로컬에서 같은 점검:
+
+```bash
+pip install pip-audit==2.10.1
+pip-audit --strict -r requirements.txt -r deploy/requirements.txt -r requirements-e2e.txt
+SECRET_KEY=$(python -c 'import secrets;print(secrets.token_urlsafe(50))') ALLOWED_HOSTS=itsm.example.com \
+  DB_ENGINE=postgresql DB_NAME=studio DB_USER=studio DB_HOST=localhost STUDIO_ENVIRONMENT=production \
+  python manage.py check --deploy --fail-level WARNING
+```
+
+- 취약점이 나오면 같은 LTS 안의 패치 버전으로 올리고 ADR 또는 작업 기록에 이유를 남깁니다(AGENTS.md 공통 원칙 8).
+
+## 5. 성능 재측정
+
+운영과 같은 사양(CPU·메모리·디스크·PostgreSQL 설정)의 **일회용** DB에서 실행합니다. 이 명령은 조직과 장애 10만 건을 만들고 지우지 않습니다.
+
+```bash
+DB_ENGINE=postgresql DB_NAME=studio_bench ... python manage.py migrate
+python manage.py benchmark_catalog --yes --tickets 100000 --runs 20 > docs/perf/$(date +%Y-%m-%d)-<환경>.md
+```
+
+- 기준: 목록 1페이지 p95 1초 이하(로드맵 기본값). 개발 컨테이너 기준 결과는 [docs/perf/2026-12-14-engine-p6.md](perf/2026-12-14-engine-p6.md)(p95 0.25초 이하)입니다.
+- 결과 파일에 하드웨어 사양과 PostgreSQL 주요 설정(`shared_buffers`, `work_mem`)을 함께 적습니다.
+- 운영 하드웨어 수치는 고객 환경 확정 후 측정합니다. 현재 **미측정**입니다.

@@ -26,7 +26,7 @@ def initialize():
 
 
 def health():
-    request = urllib.request.Request('http://127.0.0.1:8000/login/', headers={
+    request = urllib.request.Request('http://127.0.0.1:8000/readyz', headers={
         'Host': os.environ['APP_HOST'], 'X-Forwarded-Proto': 'https'})
     with urllib.request.urlopen(request, timeout=3) as response:
         if response.status != 200:

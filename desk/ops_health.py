@@ -1,0 +1,112 @@
+"""Operational probes for load balancers and monitoring (ADR-035).
+
+/healthz  liveness: the process answers; touches nothing else.
+/readyz   readiness: the database answers and no migration is pending.
+/metrics  Prometheus text: queue depth and 24-hour failures summed over all organizations.
+          Off (404) unless METRICS_TOKEN is set; then a matching Bearer token is required.
+
+These endpoints carry no session and no organization data, so they sit outside menu access.
+"""
+import os
+from datetime import timedelta
+
+from django.db import DEFAULT_DB_ALIAS, connections
+from django.db.migrations.executor import MigrationExecutor
+from django.db.models import Count, Q
+from django.http import HttpResponse, JsonResponse
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+from django.views.decorators.http import require_GET
+
+OUTBOX_MAX_ATTEMPTS = 5
+WINDOW = timedelta(hours=24)
+
+
+def _no_store(response):
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+@require_GET
+def healthz(request):
+    return _no_store(JsonResponse({'status': 'ok'}))
+
+
+def readiness():
+    """Return (ok, checks). Never raises: a failing check is reported, not thrown."""
+    checks = {}
+    try:
+        with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+        checks['database'] = 'ok'
+    except Exception as exc:  # any driver error means "not ready"
+        checks['database'] = 'error: ' + type(exc).__name__
+        return False, checks
+    try:
+        executor = MigrationExecutor(connections[DEFAULT_DB_ALIAS])
+        pending = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        checks['migrations'] = 'ok' if not pending else f'pending: {len(pending)}'
+    except Exception as exc:
+        checks['migrations'] = 'error: ' + type(exc).__name__
+    return all(v == 'ok' for v in checks.values()), checks
+
+
+@require_GET
+def readyz(request):
+    ok, checks = readiness()
+    return _no_store(JsonResponse({'status': 'ok' if ok else 'unavailable', 'checks': checks}, status=200 if ok else 503))
+
+
+def collect(now=None):
+    """Return a list of (name, help, value) gauges, summed over all organizations."""
+    from .models import GroupwareApproval, IntakeMessage, IntegrationJob, NotificationDelivery, OutboxEvent, PipelineRun
+    now = now or timezone.now()
+    since = now - WINDOW
+    n = NotificationDelivery.objects.aggregate(
+        pending=Count('id', filter=Q(status='PENDING')), failed=Count('id', filter=Q(status='FAILED', created_at__gte=since)))
+    bad = Q(status__in=['FAILED', 'MAPPING_FAILED', 'UNKNOWN'])
+    j = IntegrationJob.objects.aggregate(
+        pending=Count('id', filter=Q(status__in=['QUEUED', 'RUNNING'])), failed=Count('id', filter=bad & Q(completed_at__gte=since)))
+    g = GroupwareApproval.objects.aggregate(
+        pending=Count('id', filter=Q(status='QUEUED')), failed=Count('id', filter=Q(status='FAILED', updated_at__gte=since)))
+    pbad = Q(status__in=['ERROR', 'UNKNOWN'])
+    p = PipelineRun.objects.aggregate(
+        pending=Count('id', filter=Q(status='QUEUED')), failed=Count('id', filter=pbad & Q(updated_at__gte=since)))
+    o = OutboxEvent.objects.aggregate(
+        pending=Count('id', filter=Q(processed_at__isnull=True, attempts__lt=OUTBOX_MAX_ATTEMPTS)),
+        failed=Count('id', filter=Q(processed_at__isnull=True, attempts__gte=OUTBOX_MAX_ATTEMPTS, created_at__gte=since)))
+    rejected = IntakeMessage.objects.filter(outcome='REJECTED', created_at__gte=since).count()
+    rows = []
+    for kind, d in (('notification', n), ('integration_job', j), ('groupware', g), ('pipeline', p), ('outbox', o)):
+        rows.append(('studio_queue_pending', 'Items waiting to be processed.', {'kind': kind}, d['pending']))
+    for kind, d in (('notification', n), ('integration_job', j), ('groupware', g), ('pipeline', p), ('outbox', o)):
+        rows.append(('studio_failures_24h', 'Failures in the last 24 hours.', {'kind': kind}, d['failed']))
+    rows.append(('studio_failures_24h', 'Failures in the last 24 hours.', {'kind': 'intake'}, rejected))
+    return rows
+
+
+def render(rows, ready):
+    out, seen = [], set()
+    for name, help_text, labels, value in rows:
+        if name not in seen:
+            seen.add(name)
+            out += [f'# HELP {name} {help_text}', f'# TYPE {name} gauge']
+        label = ','.join(f'{k}="{v}"' for k, v in labels.items())
+        out.append(f'{name}{{{label}}} {value}')
+    out += ['# HELP studio_ready 1 when the database answers and no migration is pending.', '# TYPE studio_ready gauge',
+            f'studio_ready {1 if ready else 0}']
+    return '\n'.join(out) + '\n'
+
+
+@require_GET
+def metrics(request):
+    token = os.environ.get('METRICS_TOKEN', '')
+    if not token:
+        return HttpResponse(status=404)
+    header = request.headers.get('Authorization', '')
+    if not header.startswith('Bearer ') or not constant_time_compare(header[7:], token):
+        return _no_store(HttpResponse('unauthorized\n', status=401, content_type='text/plain'))
+    ready, _ = readiness()
+    body = render(collect() if ready else [], ready)
+    return _no_store(HttpResponse(body, content_type='text/plain; version=0.0.4; charset=utf-8'))
