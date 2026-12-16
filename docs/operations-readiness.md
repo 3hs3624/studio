@@ -49,6 +49,7 @@ python manage.py backup_rehearsal --json > rehearsal-$(date +%Y%m%d).json
 - 임시 DB 이름이 이미 있으면 명령은 지우지 않고 멈춥니다. 이전 `--keep` 결과라면 직접 삭제한 뒤 다시 실행합니다.
 - PASS/FAIL, 표 수, 행 수, 백업 크기, 백업·복원 소요 시간이 나옵니다. 복원 소요 시간을 복구 시간 목표(RTO) 검토에 씁니다.
 - CHANGED는 백업 중 사용자가 데이터를 바꾼 표입니다. 실패가 아닙니다. 정확한 비교가 필요하면 업무 시간 밖에 실행합니다.
+- `pg_dump`·`pg_restore` 주 버전이 서버와 다르면 실행을 거부합니다(새 버전 도구의 백업이 이전 서버에 복원되지 않는 경우가 있음, 예: 17 → 16).
 - MISMATCH가 있으면 종료 코드 1입니다. 백업 도구 버전(`pg_dump` 16)과 서버 버전을 확인하고, 해결 전까지 그 백업으로 복원하지 마십시오.
 - Docker 이미지에는 `pg_dump`·`pg_restore` 16이 들어 있습니다. 컨테이너에서 `docker compose exec web python manage.py backup_rehearsal ...`로 실행합니다.
 - CI `temporary-access` 작업이 같은 리허설을 매 PR마다 실제 운영 이미지로 실행합니다.

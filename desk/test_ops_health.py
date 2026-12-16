@@ -133,6 +133,14 @@ class SqliteBackupRehearsalTests(TransactionTestCase):
 
 
 class BackupTransactionGuardTests(TestCase):
+    @skipUnless(connection.vendor == 'postgresql', 'PostgreSQL client version check')
+    def test_refuses_client_tools_of_another_major_version(self):
+        from .management.commands import backup_rehearsal as cmd
+        with mock.patch.object(cmd, 'client_major', return_value=connection.pg_version // 10000 + 1), \
+             mock.patch.object(connection, 'in_atomic_block', False), mock.patch.object(cmd.shutil, 'which', return_value='/x'):
+            with self.assertRaisesMessage(CommandError, 'differs from the server'):
+                call_command('backup_rehearsal', stdout=io.StringIO())
+
     def test_refuses_to_run_inside_a_transaction(self):
         with self.assertRaisesMessage(CommandError, 'outside a database transaction'):
             call_command('backup_rehearsal', stdout=io.StringIO())

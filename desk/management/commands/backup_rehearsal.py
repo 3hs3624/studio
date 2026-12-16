@@ -18,6 +18,7 @@ Passwords are passed to pg_dump/pg_restore through PGPASSWORD and never printed.
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -45,6 +46,13 @@ def pg_counts(cursor):
         cursor.execute(f'SELECT COUNT(*) FROM public.{_quote(n)}')
         out[n] = cursor.fetchone()[0]
     return out
+
+
+def client_major(tool):
+    """Major version of a PostgreSQL client tool, from e.g. 'pg_dump (PostgreSQL) 16.4'."""
+    out = subprocess.run([tool, '--version'], capture_output=True, text=True).stdout
+    match = re.search(r'\)\s+(\d+)', out)
+    return int(match.group(1)) if match else None
 
 
 def compare(before, after, restored):
@@ -144,6 +152,14 @@ class Command(BaseCommand):
         for tool in ('pg_dump', 'pg_restore'):
             if not shutil.which(tool):
                 raise CommandError(f'{tool} not found; install the PostgreSQL 16 client tools (the Docker image includes them).')
+        conn.ensure_connection()
+        server_major = conn.pg_version // 10000
+        for tool in ('pg_dump', 'pg_restore'):
+            major = client_major(tool)
+            if major != server_major:
+                # A newer pg_dump writes settings an older server rejects on restore (e.g. 17's transaction_timeout on 16).
+                raise CommandError(f'{tool} major version {major} differs from the server ({server_major}); '
+                                   f'use the PostgreSQL {server_major} client tools (the Docker image includes them).')
         cfg = conn.settings_dict
         name = cfg['NAME']
         scratch = o['restore_database'] or f'{name}_restore_check'
