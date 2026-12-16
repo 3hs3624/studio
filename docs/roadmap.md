@@ -112,7 +112,7 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | G2 | 연동 샌드박스(Mailpit·Dex·Alertmanager·Caddy HTTPS, 인수 테스트 5개, 주간 CI)와 `check_integrations` 커넥터 점검 ([ADR-034](adr/034-integration-sandbox.md)). Jenkins·kind는 제외 | 구현 |
 | G3 | 운영 점검: `/healthz`·`/readyz`·`/metrics`, `backup_rehearsal`(SQLite 백업 API, PostgreSQL pg_dump/pg_restore), CI 보안 작업(pip-audit, `check --deploy`), Django 5.2.20 보안 패치, 성능 재측정 절차 ([ADR-035](adr/035-operations-readiness.md)). 운영 하드웨어 측정은 고객 환경 확정 후 | 구현 |
 | H1 | 범용 결정 테이블: 조건식 행(FIRST)으로 우선순위·자동 할당·이관 허용, 순환·최소 부하 배정, 기존 규칙 가져오기·기록 시험 ([ADR-036](adr/036-decision-tables.md)) | 구현 |
-| H2 | 예약 작업 콘솔(워커 작업 주기·활성·이력) | 예정 |
+| H2 | 예약 작업 콘솔: 등록 작업 11종의 사용·주기·즉시 실행·실행 기록, 다중 워커 임대, 워커 생존 신호·지표 ([ADR-037](adr/037-scheduled-job-console.md)). 조직별 파라미터는 제외 | 구현 |
 | H3a | 객체 구조·발행 채널(기존 API 연계 위에 객체 이벤트 발행) | 예정 |
 | H3b | 수신 서비스·외부 시스템(인증 통합, 기존 커넥터 공통화) | 예정 |
 | I1 | 시작 센터(역할별 홈) | 예정 |

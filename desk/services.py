@@ -236,6 +236,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('dt_'):
         from .decision_tables import authorize as dt_authorize
         dt_authorize(p,operation,target);return
+    if operation.startswith('sj_'):
+        from .scheduler import authorize as sj_authorize
+        sj_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -437,6 +440,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('dt_'):
                 from .decision_tables import replay as dt_replay
                 result=dt_replay(p,operation,data,result,target)
+            if operation.startswith('sj_'):
+                from .scheduler import replay as sj_replay
+                result=sj_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -500,6 +506,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('dt_'):
         from .decision_tables import mutate as dt_mutate
         return dt_mutate(p,op,data,request_id,target)
+    if op.startswith('sj_'):
+        from .scheduler import mutate as sj_mutate
+        return sj_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)

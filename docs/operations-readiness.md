@@ -25,7 +25,9 @@ scrape_configs:
     static_configs: [{targets: ['studio-web:8000']}]
 ```
 
-3. 경보 규칙 예: `studio_ready == 0` 5분 지속, `studio_queue_pending > 100` 15분 지속, `increase(studio_failures_24h[1h]) > 0`.
+3. 경보 규칙 예: `studio_ready == 0` 5분 지속, `studio_queue_pending > 100` 15분 지속, `increase(studio_failures_24h[1h]) > 0`, `studio_worker_seconds_since_heartbeat > 120 or studio_worker_seconds_since_heartbeat == -1`(워커 정지), `studio_job_failing == 1` 10분 지속.
+
+워커 작업별 상태·주기·실행 기록은 콘솔 > 플랫폼 운영 > 예약 작업에서 봅니다([ADR-037](adr/037-scheduled-job-console.md)). 이 화면은 `STUDIO_PLATFORM_OPERATORS`에 사용자 이름을 넣은 운영자만 씁니다.
 
 지표는 전 조직 합계입니다. 원인 확인과 재처리는 콘솔 > 플랫폼 운영 > 연계 운영 현황에서 합니다. 토큰은 내부망 HTTP로 전달되므로 지표 수집 경로를 외부에 공개하지 마십시오.
 

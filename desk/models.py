@@ -2731,3 +2731,45 @@ class DecisionTable(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='decision_table_code'),
                        models.UniqueConstraint(fields=['organization', 'object_key', 'purpose'], condition=Q(active=True), name='decision_table_one_active'),
                        models.CheckConstraint(condition=Q(purpose__in=['PRIORITY', 'ASSIGNMENT', 'TRANSFER']), name='decision_table_purpose')]
+
+
+class ScheduledJob(Base):
+    """Platform-wide schedule of one code-registered background job (ADR-037). Not organization scoped:
+    each job processes the due work of every organization, so only platform operators change it."""
+    code = models.CharField(max_length=40, unique=True)
+    active = models.BooleanField(default=True)
+    interval_seconds = models.PositiveIntegerField()
+    next_run_at = models.DateTimeField(null=True)
+    run_requested = models.BooleanField(default=False)  # "run now": the next worker cycle runs it, even when switched off
+    lease_owner = models.CharField(max_length=120, blank=True)
+    lease_until = models.DateTimeField(null=True)
+    last_started_at = models.DateTimeField(null=True)
+    last_finished_at = models.DateTimeField(null=True)
+    last_success_at = models.DateTimeField(null=True)
+    last_status = models.CharField(max_length=10, blank=True)  # OK | ERROR
+    last_count = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
+    updated_by = models.CharField(max_length=150, blank=True)  # username of the platform operator
+    row_version = models.PositiveIntegerField(default=1)
+
+
+class ScheduledJobRun(Base):
+    """History of job runs that did work, failed, or were started by hand (idle runs are not kept)."""
+    job = models.ForeignKey(ScheduledJob, on_delete=models.CASCADE, related_name='runs')
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField()
+    status = models.CharField(max_length=10)
+    count = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True)
+    worker = models.CharField(max_length=120)
+    trigger = models.CharField(max_length=10)  # SCHEDULE | MANUAL
+    class Meta:
+        indexes = [models.Index(fields=['job', '-started_at'])]
+
+
+class WorkerHeartbeat(Base):
+    worker = models.CharField(max_length=120, unique=True)
+    host = models.CharField(max_length=200)
+    pid = models.PositiveIntegerField()
+    started_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()

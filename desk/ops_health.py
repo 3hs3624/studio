@@ -83,6 +83,18 @@ def collect(now=None):
     for kind, d in (('notification', n), ('integration_job', j), ('groupware', g), ('pipeline', p), ('outbox', o)):
         rows.append(('studio_failures_24h', 'Failures in the last 24 hours.', {'kind': kind}, d['failed']))
     rows.append(('studio_failures_24h', 'Failures in the last 24 hours.', {'kind': 'intake'}, rejected))
+    # Scheduled jobs and worker liveness (ADR-037).
+    from .models import ScheduledJob, WorkerHeartbeat
+    jobs = list(ScheduledJob.objects.order_by('code'))  # samples of one metric stay together (exposition format)
+    for job in jobs:
+        rows.append(('studio_job_failing', 'Scheduled job whose last run ended in an error.', {'job': job.code}, 1 if job.last_status == 'ERROR' else 0))
+    for job in jobs:
+        if job.last_success_at:
+            rows.append(('studio_job_seconds_since_success', 'Seconds since the scheduled job last succeeded.', {'job': job.code},
+                         int((now - job.last_success_at).total_seconds())))
+    seen = WorkerHeartbeat.objects.order_by('-last_seen_at').values_list('last_seen_at', flat=True).first()
+    rows.append(('studio_worker_seconds_since_heartbeat', 'Seconds since any worker last reported; -1 when none ever did.', {},
+                 int((now - seen).total_seconds()) if seen else -1))
     return rows
 
 
@@ -93,7 +105,7 @@ def render(rows, ready):
             seen.add(name)
             out += [f'# HELP {name} {help_text}', f'# TYPE {name} gauge']
         label = ','.join(f'{k}="{v}"' for k, v in labels.items())
-        out.append(f'{name}{{{label}}} {value}')
+        out.append(f'{name}{{{label}}} {value}' if label else f'{name} {value}')
     out += ['# HELP studio_ready 1 when the database answers and no migration is pending.', '# TYPE studio_ready gauge',
             f'studio_ready {1 if ready else 0}']
     return '\n'.join(out) + '\n'

@@ -834,3 +834,20 @@ def process_timeouts(now=None,limit=50):
             if not actor.active or not actor.user.is_active or not actor.organization.active:continue
             timeout_task(actor,run,task,now);count+=1
     return count
+
+
+def process_waits(now=None, limit=50):
+    """Worker entry point for workflow time waits (WAIT nodes whose time has come). Returns runs advanced."""
+    from .models import Organization
+    now = now or timezone.now(); count = 0
+    due = list(ProcessTask.objects.filter(kind='WAIT', status='OPEN', due_at__lte=now, run__status__in=['ACTIVE', 'BLOCKED']).values_list('run_id', flat=True).distinct()[:limit])
+    for ident in due:
+        with transaction.atomic():
+            candidate = ProcessRun.objects.get(id=ident); Organization.objects.select_for_update().get(pk=candidate.organization_id); run = ProcessRun.objects.select_for_update().get(pk=ident)
+            if run.status not in ('ACTIVE', 'BLOCKED'): continue
+            tokens = []; actor = run.started_by
+            if not actor.active or not actor.user.is_active or not actor.organization.active: continue
+            for task in run.tasks.filter(kind='WAIT', status='OPEN', due_at__lte=now):
+                task.status = 'COMPLETED'; task.save(update_fields=['status']); node = next(n for n in run.graph['nodes'] if n['key'] == task.node_key); tokens.append((node['next'], task.frames)); event(actor, run, 'WAIT_ELAPSED', task.node_key, {'worker': True})
+            if tokens: run.row_version += 1; advance(actor, run, tokens); count += 1
+    return count
