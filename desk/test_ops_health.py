@@ -154,3 +154,18 @@ class PostgresBackupRehearsalTests(TransactionTestCase):
         with connection.cursor() as cursor:
             cursor.execute('SELECT 1 FROM pg_database WHERE datname=%s', [report['scratch_database']])
             self.assertIsNone(cursor.fetchone())
+
+    def test_refuses_to_replace_an_existing_scratch_database(self):
+        name = connection.settings_dict['NAME'] + '_keep_me'
+        with connection.cursor() as cursor:
+            cursor.execute(f'CREATE DATABASE "{name}"')
+        try:
+            with self.assertRaisesMessage(CommandError, 'already exists'):
+                call_command('backup_rehearsal', '--restore-database', name, stdout=io.StringIO())
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT 1 FROM pg_database WHERE datname=%s', [name])
+                self.assertIsNotNone(cursor.fetchone())
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute(f'DROP DATABASE IF EXISTS "{name}"')
+

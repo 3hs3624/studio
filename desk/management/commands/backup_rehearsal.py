@@ -8,7 +8,8 @@ restored, with backup size and the time each step took.
 SQLite:      sqlite3 online backup API into a file, then integrity_check on the copy.
 PostgreSQL:  pg_dump (custom format) and pg_restore --no-owner --no-acl into a scratch
              database on the same server (default ``<name>_restore_check``), which is
-             created and dropped by the command. On a managed service that forbids
+             created and dropped by the command. An existing database of that name is
+             never dropped: the command stops and asks for another name or ``--existing``. On a managed service that forbids
              CREATE DATABASE, create an empty database first and pass ``--existing``.
 
 A table whose live row count changed while the backup was running is reported as
@@ -167,8 +168,11 @@ class Command(BaseCommand):
         created = False
         try:
             if not o['existing']:
+                # Never drop a database this run did not create: an existing name may be unrelated or kept evidence.
                 with psycopg.connect(dbname=name, autocommit=True, **params) as admin:
-                    admin.execute(f'DROP DATABASE IF EXISTS {_quote(scratch)}')
+                    if admin.execute('SELECT 1 FROM pg_database WHERE datname=%s', [scratch]).fetchone():
+                        raise CommandError(f'Database {scratch} already exists. Drop it yourself, choose another --restore-database, '
+                                           'or pass --existing to restore into it.')
                     admin.execute(f'CREATE DATABASE {_quote(scratch)}')
                 created = True
             restore = ['pg_restore', *common, '--no-owner', '--no-acl', '--exit-on-error', '--dbname', scratch]

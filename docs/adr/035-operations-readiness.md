@@ -25,7 +25,7 @@
    - 워커 생존 신호(heartbeat)는 H2 예약 작업 콘솔에서 작업 실행 이력과 함께 추가한다.
 3. **백업 복원 리허설** `manage.py backup_rehearsal`
    - SQLite: 온라인 백업 API로 복사본을 만들고 `PRAGMA integrity_check` 후 표별 행 수를 비교한다.
-   - PostgreSQL: `pg_dump --format=custom --no-owner --no-acl` → 임시 DB(`<이름>_restore_check`)에 `pg_restore` → 표별 행 수 비교 → 임시 DB 삭제. `CREATE DATABASE` 권한이 없는 관리형 DB는 빈 DB를 미리 만들고 `--existing`으로 실행한다.
+   - PostgreSQL: `pg_dump --format=custom --no-owner --no-acl` → 임시 DB(`<이름>_restore_check`)에 `pg_restore` → 표별 행 수 비교 → 임시 DB 삭제. 같은 이름의 DB가 이미 있으면 지우지 않고 멈춘다(이번 실행이 만든 DB만 삭제). `CREATE DATABASE` 권한이 없는 관리형 DB는 빈 DB를 미리 만들고 `--existing`으로 실행한다.
    - 백업 도중 행 수가 바뀐 표는 CHANGED로 표시하고 실패로 보지 않는다. 그 밖의 차이는 실패(종료 코드 1)다. 결과에 백업 크기, 백업·복원 소요 시간을 남겨 복구 시간 목표(RTO) 근거로 쓴다.
    - 트랜잭션 안에서는 실행을 거부한다(SQLite 백업이 자기 쓰기 잠금을 기다리며 멈추고, `pg_dump`는 미확정 행을 보지 못한다).
    - 비밀번호는 `PGPASSWORD` 환경 변수로만 넘기고 출력하지 않는다.

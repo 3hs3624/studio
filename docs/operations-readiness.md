@@ -46,6 +46,7 @@ python manage.py backup_rehearsal --existing --restore-database studio_restore_c
 python manage.py backup_rehearsal --json > rehearsal-$(date +%Y%m%d).json
 ```
 
+- 임시 DB 이름이 이미 있으면 명령은 지우지 않고 멈춥니다. 이전 `--keep` 결과라면 직접 삭제한 뒤 다시 실행합니다.
 - PASS/FAIL, 표 수, 행 수, 백업 크기, 백업·복원 소요 시간이 나옵니다. 복원 소요 시간을 복구 시간 목표(RTO) 검토에 씁니다.
 - CHANGED는 백업 중 사용자가 데이터를 바꾼 표입니다. 실패가 아닙니다. 정확한 비교가 필요하면 업무 시간 밖에 실행합니다.
 - MISMATCH가 있으면 종료 코드 1입니다. 백업 도구 버전(`pg_dump` 16)과 서버 버전을 확인하고, 해결 전까지 그 백업으로 복원하지 마십시오.
