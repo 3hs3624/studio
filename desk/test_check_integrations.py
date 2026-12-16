@@ -110,3 +110,15 @@ class CheckIntegrationsTests(Fixtures, TestCase):
         self.assertEqual((results['DEPLOY']['status'], results['DEPLOY']['detail']), ('FAILED', 'HOST_NOT_ALLOWED'))
         self.assertEqual((results['DRAFT']['status'], results['DRAFT']['detail']), ('FAILED', 'no published version'))
         self.assertEqual((results['MAIL']['status'], results['MAIL']['detail']), ('FAILED', 'token not issued'))
+
+    def test_webhook_client_pinned_to_older_version_still_counts(self):
+        from .models import IntegrationClient, IntegrationDefinition, IntegrationVersion
+        NotificationChannel.objects.filter(name='설정 누락').delete()
+        d = IntegrationDefinition.objects.create(organization=self.org, code='INBOUND', name='inbound', protocol='WEBHOOK', run_as=self.admin, updated_by=self.admin)
+        v1 = IntegrationVersion.objects.create(organization=self.org, definition=d, version=1, settings={}, published_by=self.admin, reason='v1', digest='a')
+        v2 = IntegrationVersion.objects.create(organization=self.org, definition=d, version=2, settings={}, published_by=self.admin, reason='v2', digest='b')
+        IntegrationDefinition.objects.filter(id=d.id).update(published=v2)
+        IntegrationClient.objects.create(organization=self.org, version=v1, name='erp', issued=True, created_by=self.admin)
+        with patch('desk.sso.http_request', side_effect=fake_idp):
+            code, results = self.run_command()
+        self.assertEqual((code, results['INBOUND']['status']), (0, 'OK'))

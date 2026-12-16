@@ -23,7 +23,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from desk import services as s
 from desk.integrations.transport import TransportError, address
-from desk.models import (DiscoveryCollector, GroupwareConnector, IdentityProvider, IntakeChannel, IntegrationDefinition,
+from desk.models import (DiscoveryCollector, GroupwareConnector, IdentityProvider, IntakeChannel, IntegrationClient, IntegrationDefinition,
                          NotificationChannel, Organization, Person, PipelineConnector)
 from desk.notification_delivery import ADAPTERS
 from desk.sso import SSOError, discovery, _get_json
@@ -140,7 +140,8 @@ class Command(BaseCommand):
             if not d.published_id:
                 out.append({'kind': kind, 'name': d.code, 'status': 'FAILED', 'detail': 'no published version'})
             elif d.protocol == 'WEBHOOK':  # inbound: callers come to studio
-                clients = d.published.integrationclient_set.filter(active=True, issued=True).count()
+                # Clients stay pinned to the version they were issued for, so count every version of the definition.
+                clients = IntegrationClient.objects.filter(version__definition=d, active=True, issued=True).count()
                 out.append({'kind': kind, 'name': d.code, 'status': 'OK' if clients else 'FAILED',
                             'detail': f'{clients} active client(s) with issued secret' if clients else 'no active client with issued secret'})
             else:
