@@ -46,6 +46,27 @@ python manage.py check_integrations --send-test --actor <연계 관리자 사용
 - `--send-test`는 채널마다 시험 메시지 1건을 콘솔의 "테스트 발송"과 같은 감사 대상 명령(`ntf_test`)으로 보냅니다. `integration.manage` 권한이 없는 사용자는 거부됩니다.
 - 비밀값은 출력하지 않습니다. 실패가 하나라도 있으면 종료 코드 1입니다.
 - SAML 등 미구현 프로토콜은 `SKIPPED`로 표시합니다.
+- 2026-12-16(G2)부터 연계 커넥터도 보내지 않고 점검합니다. API · 데이터 연계(게시 버전, 호출 주소의 허용 호스트·DNS가 허용 주소로 해석되는지, 웹훅 수신형은 비밀값이 발급된 활성 클라이언트), 그룹웨어·배포 파이프라인(주소의 허용 호스트·DNS), 메일·이벤트 접수 채널과 CI 수집기(토큰 발급 여부)입니다.
+
+## 2-1. 연동 샌드박스 (G2)
+
+고객 계정이 나오기 전에 실제 도구로 프로토콜을 검증하는 일회용 환경입니다([ADR-034](adr/034-integration-sandbox.md)). `deploy/sandbox/compose.yaml`이 다음을 띄우고, `acceptance` 컨테이너가 `desk.test_sandbox_acceptance`를 실행합니다.
+
+| 도구 | 역할 | 검증 내용 |
+|---|---|---|
+| Mailpit | SMTP 서버 + 수신함 API | 이메일 채널 테스트 발송이 SMTP로 도착 |
+| Dex | OpenID Connect 공급자 | discovery·JWKS 점검, 정적 사용자로 실제 로그인(인가 코드·PKCE·토큰 교환·서명 검증·이메일 연결) |
+| Prometheus Alertmanager | 모니터링 경보 발송 | Alertmanager가 보낸 웹훅이 접수 채널(어댑터 `intake.alertmanager`)에서 장애로 등록 |
+| Caddy (로컬 CA) | HTTPS 게이트웨이 | 허용 호스트·사설 대역 규칙을 지난 HTTPS 호출: 일반 웹훅 알림, REST API 연계 호출, 그룹웨어 결재 문서 전송 |
+
+```bash
+docker compose -f deploy/sandbox/compose.yaml --profile acceptance up --abort-on-container-exit --exit-code-from acceptance
+docker compose -f deploy/sandbox/compose.yaml --profile acceptance down -v
+```
+
+- CI는 `.github/workflows/integration-sandbox.yml`에서 매주, 수동 실행, 연계 코드를 바꾼 PR에서 같은 명령을 실행합니다.
+- `SANDBOX=1`이 없으면 이 테스트는 건너뜁니다. 일반 `manage.py test`에는 Docker가 필요 없습니다.
+- 샌드박스 통과는 **프로토콜 검증**입니다. 고객 시스템의 설정·방화벽·인증서는 3절의 고객 환경 인수로 따로 확인합니다. Jenkins·GitHub Actions, Kubernetes 수집, SMS·CTI, 실제 그룹웨어 제품은 샌드박스에 없으며 모의 응답 테스트만 있습니다.
 
 ## 3. 고객 환경 인수 절차
 
@@ -60,5 +81,6 @@ python manage.py check_integrations --send-test --actor <연계 관리자 사용
 ## 4. 현재 상태
 
 - 브라우저 E2E 11개: 로컬 Chromium(Playwright 1.63)에서 통과. CI `browser-e2e` 결과는 PR에 기록합니다.
-- `check_integrations`: 모의 IdP·Slack 응답으로 자동 테스트 3개 통과.
+- `check_integrations`: 모의 IdP·Slack 응답과 커넥터 점검으로 자동 테스트 5개 통과.
+- 연동 샌드박스(2026-12-16): Mailpit·Dex·Alertmanager·Caddy HTTPS로 5개 시나리오 통과(로컬 Docker). CI `integration-sandbox` 결과는 PR에 기록합니다.
 - 실제 고객 Entra ID·메신저·SMTP 시험: 시험 계정 발급 전이라 **미검증**.

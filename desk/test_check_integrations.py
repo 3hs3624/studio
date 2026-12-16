@@ -91,3 +91,22 @@ class CheckIntegrationsTests(Fixtures, TestCase):
                 override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'):
             code, results = self.run_command()
         self.assertEqual(results['메일']['status'], 'OK')
+
+    def test_connectors_checked_without_sending(self):
+        from .models import GroupwareConnector, IntakeChannel, IntegrationDefinition, PipelineConnector
+        NotificationChannel.objects.filter(name='설정 누락').delete()
+        IntegrationNetworkPolicy.objects.filter(organization=self.org).update(allowed_hosts=['idp.example.com', 'hooks.slack.com', 'gw.example.com'])
+        GroupwareConnector.objects.create(organization=self.org, url='https://gw.example.com/approvals', encrypted_secret=seal({'secret': 'x' * 16}), updated_by=self.admin)
+        PipelineConnector.objects.create(organization=self.org, code='DEPLOY', name='deploy', kind='JENKINS', url='https://jenkins.internal/job/x',
+                                         encrypted_credentials=seal({}), updated_by=self.admin)
+        IntegrationDefinition.objects.create(organization=self.org, code='DRAFT', name='draft', protocol='REST', run_as=self.admin, updated_by=self.admin)
+        IntakeChannel.objects.create(organization=self.org, code='MAIL', name='mail', kind='EMAIL', run_as=self.agent, updated_by=self.admin)
+        public = [(2, 1, 6, '', ('93.184.216.34', 443))]
+        with patch('desk.sso.http_request', side_effect=fake_idp), patch('socket.getaddrinfo', return_value=public), \
+                patch('desk.integrations.transport.request', side_effect=AssertionError('must not send')):
+            code, results = self.run_command()
+        self.assertEqual(code, 1)
+        self.assertEqual(results['groupware']['status'], 'OK')
+        self.assertEqual((results['DEPLOY']['status'], results['DEPLOY']['detail']), ('FAILED', 'HOST_NOT_ALLOWED'))
+        self.assertEqual((results['DRAFT']['status'], results['DRAFT']['detail']), ('FAILED', 'no published version'))
+        self.assertEqual((results['MAIL']['status'], results['MAIL']['detail']), ('FAILED', 'token not issued'))
