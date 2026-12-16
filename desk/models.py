@@ -2710,3 +2710,24 @@ class TransferRoute(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'source_key', 'target_key'], name='transfer_route_once')]
+
+
+class DecisionTable(Base):
+    """Generic decision table (ADR-036): ordered rows of condition -> outputs, first match wins.
+    One active table per organization, object and purpose replaces the fixed rule for that purpose."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=60)
+    purpose = models.CharField(max_length=20)  # PRIORITY | ASSIGNMENT | TRANSFER
+    rows = models.JSONField(default=list)  # [{label, when: condition or null, then: {...}, active}]
+    state = models.JSONField(default=dict)  # round-robin cursors by row index
+    active = models.BooleanField(default=False)
+    description = models.CharField(max_length=500, blank=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='decision_table_code'),
+                       models.UniqueConstraint(fields=['organization', 'object_key', 'purpose'], condition=Q(active=True), name='decision_table_one_active'),
+                       models.CheckConstraint(condition=Q(purpose__in=['PRIORITY', 'ASSIGNMENT', 'TRANSFER']), name='decision_table_purpose')]

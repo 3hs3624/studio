@@ -233,6 +233,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('rule_'):
         from .itsm_rules import authorize as rule_authorize
         rule_authorize(p,operation,target);return
+    if operation.startswith('dt_'):
+        from .decision_tables import authorize as dt_authorize
+        dt_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -431,6 +434,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('rule_'):
                 from .itsm_rules import replay as rule_replay
                 result=rule_replay(p,operation,data,result,target)
+            if operation.startswith('dt_'):
+                from .decision_tables import replay as dt_replay
+                result=dt_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -491,6 +497,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('rule_'):
         from .itsm_rules import mutate as rule_mutate
         return rule_mutate(p,op,data,request_id,target)
+    if op.startswith('dt_'):
+        from .decision_tables import mutate as dt_mutate
+        return dt_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)
@@ -599,7 +608,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         t = Ticket.objects.create(organization=p.organization,number='INC-'+uuid.uuid4().hex.upper(),
                                   title=title,description=description,requested_by=p,group=group)
         from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
-        Incident.objects.create(ticket=t,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency))
+        Incident.objects.create(ticket=t,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))
         for item in links:
             attach(p,t,item)
         history(p,t,'')
