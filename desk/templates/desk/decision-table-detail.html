@@ -1,0 +1,16 @@
+{% extends 'desk/base.html' %}{% load static %}{% block content %}<div class="page-heading"><div><p class="eyebrow">DECISION TABLE · {{ table.code }}</p><h1>{{ table.name }}</h1><p class="muted">{{ table.object_label }} · {{ table.purpose_label }} · {% if table.active %}사용 중{% else %}사용 안 함{% endif %} · 버전 {{ table.version }}</p></div><a class="button secondary" href="/console/decision-tables">목록</a></div>
+<section class="panel form-panel"><h2>행 편집</h2>
+<p class="muted">행은 위에서부터 평가하며 처음 맞는 행의 결과(then)가 적용됩니다. <code>when</code>은 조건식(비우면 항상 맞음)이고 형식은 조건 관리와 같습니다: <code>{"field": "priority", "op": "lte", "value": 2}</code>, <code>{"all": [...]}</code>, <code>{"any": [...]}</code>, <code>{"not": ...}</code>, <code>{"ref": "코드"}</code>.</p>
+{% if table.purpose == 'PRIORITY' %}<p class="muted">결과: <code>{"priority": 1~5}</code>. 맞는 행이 없으면 ITSM 규칙의 우선순위 표가 정합니다.</p>
+{% elif table.purpose == 'ASSIGNMENT' %}<p class="muted">결과: <code>{"group_id": "…", "strategy": "FIXED|ROUND_ROBIN|LEAST_LOADED", "assignee_id": "…(FIXED만)", "notify": true}</code>. {% for k, v in strategies %}<b>{{ k }}</b> {{ v }}{% if not forloop.last %}, {% endif %}{% endfor %}. 맞는 행이 없으면 자동 할당하지 않습니다.</p>
+<details><summary>작업그룹 식별자</summary><ul>{% for g in groups %}<li>{{ g.name }}: <code>{{ g.id }}</code></li>{% endfor %}</ul></details>
+{% else %}<p class="muted">결과: <code>{"target": "CHANGE|PROBLEM|INCIDENT", "allow": false, "message": "안내 문구"}</code>. 대상별로 처음 맞는 행이 정하며, 맞는 행이 없으면 허용합니다. 이관 경로 자체와 이관 가능 상태는 ITSM 규칙에서 정합니다.</p>{% endif %}
+<details><summary>조건에 쓸 수 있는 항목</summary><ul>{% for f in inputs %}<li><code>{{ f.key }}</code> {{ f.label }} ({{ f.type }})</li>{% endfor %}</ul></details>
+<form data-config-form data-url="/api/v1/decision-tables/{{ table.id }}" data-method="PATCH">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="{{ table.version }}">
+<label>행(JSON 목록)<textarea data-json="rows" rows="18" spellcheck="false">{{ rows_json }}</textarea></label>
+<div class="form-row"><label class="check"><input type="checkbox" data-field="active"{% if table.active %} checked{% endif %}>사용</label><label>변경 사유<input data-field="reason" required maxlength="500"></label></div>
+<div class="form-footer"><button type="submit">저장</button></div></form></section>
+<section class="panel form-panel"><h2>기존 기록으로 시험</h2><p class="muted">저장된 행을 기존 기록 하나에 적용하면 어느 행이 맞는지 보여 줍니다. 아무것도 바꾸지 않습니다.</p>
+<form data-simulate="/api/v1/decision-tables/{{ table.id }}/simulate"><div class="form-error error" role="alert" hidden></div><div class="form-row"><label>기록 번호 또는 식별자<input name="record" required></label></div><div class="form-footer"><button class="secondary" type="submit">시험</button></div></form>
+<pre id="dt-simulation" hidden></pre></section>
+<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/decision-tables.js' %}" defer></script>{% endblock %}

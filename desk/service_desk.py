@@ -159,7 +159,7 @@ def set_priority(p, data, request_id, target):
     row = RequestPriority.objects.filter(ticket=t).first()
     before = dict(impact=row.impact, urgency=row.urgency, priority=row.priority) if row else None
     from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
-    level = rule_priority(p.organization, 'SERVICE_REQUEST', impact, urgency)
+    level = rule_priority(p.organization, 'SERVICE_REQUEST', impact, urgency, t)
     if row:
         row.impact, row.urgency, row.priority, row.updated_by = impact, urgency, level, p
         row.row_version += 1; row.save()
@@ -279,34 +279,51 @@ def matches(r, t):
     return True
 
 
+def _apply(p, key, t, group, assignee, reason, request_id, audit):
+    old_group, old_status = t.group_id, t.status
+    t.group = group
+    if assignee: t.assignee = assignee
+    if key == 'INCIDENT' and t.status == 'NEW': t.status = 'ASSIGNED'  # same as a manual group assignment: the group can pick it up
+    s.bump(t)
+    if t.status != old_status: s.history(p, t, old_status, reason)
+    WorkAssignment.objects.create(organization=t.organization, object_key=key, object_id=t.id, kind='PERSON' if assignee else 'GROUP',
+                                  from_group_id=old_group, to_group=group, to_person=assignee, reason=reason, actor=p)
+    s.record(p, t, 'AUTO_ASSIGNED', request_id, after={**audit, 'group': group.name, 'assignee': str(assignee.id) if assignee else None})
+
+
 def auto_assign(p, key, t, request_id):
-    """Apply the first matching active rule to a just-created record. Returns the rule or None."""
+    """Apply the active ASSIGNMENT decision table (ADR-036) or, without one, the first matching active rule to a
+    just-created record. Returns the rule, the decision table, or None."""
+    from . import decision_tables as dt
+    decided = dt.assignment(t.organization, key, t)
+    if decided is not None:
+        table, index, row = decided
+        if row is None: return None
+        group, assignee = dt.choose(table, index, row, key)
+        if not group: return None
+        name = f'{table.name} · {row["label"] or index + 1}'
+        _apply(p, key, t, group, assignee, f'결정 테이블: {name}', request_id,
+               {'decision_table': table.code, 'row': index, 'strategy': row['then'].get('strategy', 'FIXED')})
+        if row['then'].get('notify', True): _notify(t, name, group, assignee, '결정 테이블')
+        return table
     for r in AssignmentRule.objects.filter(organization=t.organization, object_key=key, active=True, group__active=True).select_related('group', 'assignee').order_by('order', 'created_at'):
         if not matches(r, t): continue
         assignee = r.assignee if r.assignee_id and eligible(r.group, r.assignee) else None  # otherwise the group queue
-        old_group, old_status = t.group_id, t.status
-        t.group = r.group
-        if assignee: t.assignee = assignee
-        if key == 'INCIDENT' and t.status == 'NEW': t.status = 'ASSIGNED'  # same as a manual group assignment: the group can pick it up
-        s.bump(t)
-        if t.status != old_status: s.history(p, t, old_status, f'자동 할당 규칙: {r.name}')
-        WorkAssignment.objects.create(organization=t.organization, object_key=key, object_id=t.id, kind='PERSON' if assignee else 'GROUP',
-                                      from_group_id=old_group, to_group=r.group, to_person=assignee, reason=f'자동 할당 규칙: {r.name}', actor=p)
-        s.record(p, t, 'AUTO_ASSIGNED', request_id, after={'rule': str(r.id), 'group': r.group.name, 'assignee': str(assignee.id) if assignee else None})
-        if r.notify: _notify(t, r, assignee)
+        _apply(p, key, t, r.group, assignee, f'자동 할당 규칙: {r.name}', request_id, {'rule': str(r.id)})
+        if r.notify: _notify(t, r.name, r.group, assignee, '자동 할당 규칙')
         return r
     return None
 
 
-def _notify(t, r, assignee):
-    people = [assignee] if assignee else [m.person for m in Membership.objects.filter(group=r.group, person__active=True, person__user__is_active=True).select_related('person')]
+def _notify(t, name, group, assignee, source):
+    people = [assignee] if assignee else [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person')]
     from .itsm_flow import url
     link = url('INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', t.id)
     subject = f"[{'장애' if t.type == 'INCIDENT' else '서비스 요청'} 배정] {t.number} {t.title}"[:200]
     key = uuid.uuid4().hex
     for person in {x.id: x for x in people}.values():
         Notification.objects.create(organization=t.organization, recipient=person, ticket=t, kind='WORK_ASSIGNED', subject=subject,
-                                    body=f'자동 할당 규칙 "{r.name}"에 따라 {r.group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.',
+                                    body=f'{source} "{name}"에 따라 {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.',
                                     link=link, object_key='INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', object_id=t.id, dispatch_key=key)
 
 

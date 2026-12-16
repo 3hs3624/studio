@@ -20,7 +20,10 @@ def require(p):
 
 # ---- priority matrix ------------------------------------------------------------------------------------
 
-def priority(org, process, impact, urgency):
+def priority(org, process, impact, urgency, ticket=None):
+    from .decision_tables import priority as table_priority  # an active PRIORITY decision table decides first (ADR-036)
+    level = table_priority(org, process, impact, urgency, ticket)
+    if level: return level
     row = PriorityRule.objects.filter(organization=org, process=process, impact=impact, urgency=urgency).values_list('priority', flat=True).first()
     return row or impact + urgency - 1
 
