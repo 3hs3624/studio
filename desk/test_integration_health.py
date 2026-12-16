@@ -99,3 +99,26 @@ class IntegrationHealthTests(Bridge, CatalogFixtures, TestCase):
         other = Organization.objects.create(name='other-org')
         e = OutboxEvent.objects.create(organization=other, event_type='X', entity_id=uuid.uuid4(), attempts=5)
         self.post(self.admin, {'kind': 'OUTBOX', 'id': str(e.id), 'reason': 'x'}, 404)
+
+    def test_api_failures_counted_when_they_end_and_sso_failures_persist(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .integrations import service
+        from .models import IdentityProvider, IntegrationDefinition, IntegrationJob, IntegrationNetworkPolicy, IntegrationVersion
+        IntegrationNetworkPolicy.objects.create(organization=self.org, allowed_hosts=['api.example.com'], updated_by=self.admin)
+        definition = IntegrationDefinition.objects.create(organization=self.org, code='HR', name='인사 조회', protocol='REST', run_as=self.admin, updated_by=self.admin)
+        settings, _ = service.validate(self.admin, definition, dict(url='https://api.example.com/x', method='GET', input_fields=[], response_mapping={'answer': {'path': 'value'}}))
+        version = IntegrationVersion.objects.create(organization=self.org, definition=definition, version=1, settings=settings, published_by=self.admin, reason='t', digest='x')
+        now = timezone.now()
+        ok = service.enqueue(self.admin, version, {}, 'ok')
+        IntegrationJob.objects.filter(id=ok.id).update(status='SUCCESS', completed_at=now - timedelta(hours=1))
+        old = service.enqueue(self.admin, version, {}, 'old')  # queued two days ago, failed just now
+        IntegrationJob.objects.filter(id=old.id).update(status='FAILED', created_at=now - timedelta(days=2), completed_at=now - timedelta(minutes=5))
+        row = next(r for r in health.overview(self.admin) if r['kind'] == 'API')
+        self.assertEqual((row['state'], row['failed_24h']), ('FAIL', 1))
+        IdentityProvider.objects.create(organization=self.org, slug='corp-health', name='사내 계정', active=True, issuer='https://idp.example.com',
+                                        client_id='studio', updated_by=self.admin)
+        self.client.logout()
+        self.assertEqual(self.client.get('/sso/corp-health/callback').status_code, 302)  # SSO disabled -> failure, rolled back login
+        row = next(r for r in health.overview(self.admin) if r['kind'] == 'SSO')
+        self.assertEqual(row['failed_24h'], 1)

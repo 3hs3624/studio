@@ -71,8 +71,9 @@ def overview(p):
     for c in IntegrationDefinition.objects.filter(organization=org).order_by('code'):
         jobs = IntegrationJob.objects.filter(version__definition=c)
         bad = Q(status__in=['FAILED', 'MAPPING_FAILED', 'UNKNOWN'])
-        d = jobs.aggregate(ok=Max('completed_at', filter=Q(status='SUCCESS')), bad=Max('created_at', filter=bad),
-                           failed=Count('id', filter=bad & Q(created_at__gte=since)),
+        # completed_at is set when a job ends in FAILED, MAPPING_FAILED or UNKNOWN; a retried job keeps its old created_at.
+        d = jobs.aggregate(ok=Max('completed_at', filter=Q(status='SUCCESS')), bad=Max('completed_at', filter=bad),
+                           failed=Count('id', filter=bad & Q(completed_at__gte=since)),
                            pending=Count('id', filter=Q(status__in=['QUEUED', 'RUNNING'])),
                            oldest=Min('created_at', filter=Q(status__in=['QUEUED', 'RUNNING'])))
         warn = '' if c.published_id else '게시 버전 없음'
@@ -109,11 +110,12 @@ def overview(p):
         rows.append(_row('DISCOVERY', c.name, c.code, c.active, ok, bad, failed, 0, None, '/work/cmdb', now, warn))
     providers = list(IdentityProvider.objects.filter(organization=org).order_by('name'))
     if providers:
-        denied = SecurityEvent.objects.filter(organization=org, action__in=['SSO_DENIED', 'SSO_NOT_LINKED'])
+        # SSO_FAILED is written by the callback after the login transaction rolled back, with the provider's organization.
+        denied = SecurityEvent.objects.filter(organization=org, action='SSO_FAILED')
         d = denied.aggregate(bad=Max('created_at'), failed=Count('id', filter=Q(created_at__gte=since)))
         for c in providers:
             ok = ExternalIdentity.objects.filter(provider=c).aggregate(x=Max('last_login_at'))['x']
-            # Denials are recorded per organization, not per provider: every provider shows the organization's count.
+            # Failures are recorded per organization, not per provider: every provider shows the organization's count.
             rows.append(_row('SSO', c.name, c.slug, c.active, ok, d['bad'], d['failed'], 0, None, '/console/sso', now))
     exhausted = Q(processed_at__isnull=True, attempts__gte=OUTBOX_MAX_ATTEMPTS)
     waiting = Q(processed_at__isnull=True, attempts__lt=OUTBOX_MAX_ATTEMPTS)
@@ -146,9 +148,9 @@ def failures(p, limit=100):
     for e in OutboxEvent.objects.filter(organization=org, processed_at__isnull=True, attempts__gte=OUTBOX_MAX_ATTEMPTS, created_at__gte=since).order_by('-created_at')[:limit]:
         out.append(dict(kind='OUTBOX', id=str(e.id), target='내부 이벤트 큐', subject=e.event_type, error=e.last_error,
                         attempts=e.attempts, at=e.created_at, retry=True, link=''))
-    for j in IntegrationJob.objects.filter(organization=org, status__in=['FAILED', 'MAPPING_FAILED', 'UNKNOWN'], created_at__gte=since).select_related('version__definition').order_by('-created_at')[:limit]:
+    for j in IntegrationJob.objects.filter(organization=org, status__in=['FAILED', 'MAPPING_FAILED', 'UNKNOWN'], completed_at__gte=since).select_related('version__definition').order_by('-completed_at')[:limit]:
         out.append(dict(kind='API', id=str(j.id), target=j.version.definition.name, subject=j.status, error=j.error_code,
-                        attempts=j.attempts, at=j.created_at, retry=False, link=f'/console/integrations/{j.version.definition_id}#history'))
+                        attempts=j.attempts, at=j.completed_at, retry=False, link=f'/console/integrations/{j.version.definition_id}#history'))
     for r in PipelineRun.objects.filter(organization=org, status__in=['ERROR', 'UNKNOWN'], updated_at__gte=since).select_related('connector').order_by('-updated_at')[:limit]:
         out.append(dict(kind='PIPELINE', id=str(r.id), target=r.connector.name, subject=r.status, error=r.last_error,
                         attempts=r.attempts, at=r.updated_at, retry=False, link=f'/work/change-tasks/{r.work_order_id}'))
