@@ -83,8 +83,12 @@ class DecisionTableTests(CatalogFixtures, TestCase):
         AssignmentRule.objects.create(organization=self.org, name='메일', object_key='INCIDENT', order=10, keywords='메일, MAIL', group=self.other_group,
                                       assignee=self.other_agent, updated_by=self.manager)
         AssignmentRule.objects.create(organization=self.org, name='네트워크 부서', object_key='INCIDENT', order=20, department=dept, group=self.group, updated_by=self.manager)
+        stale = AssignmentRule.objects.create(organization=self.org, name='옛 담당자', object_key='INCIDENT', order=30, keywords='모니터', group=self.group,
+                                              assignee=self.agent, updated_by=self.manager)
+        Membership.objects.filter(group=self.group, person=self.agent).delete()  # the agent left the group after the rule was saved
         AssignmentRule.objects.create(organization=self.org, name='꺼진 규칙', object_key='INCIDENT', order=5, keywords='프린터', group=self.group, active=False, updated_by=self.manager)
-        cases = [dict(title='접속 불가', description='mail 서버 응답 없음'), dict(title='프린터', description='x', who=self.peer), dict(title='프린터', description='x')]
+        cases = [dict(title='접속 불가', description='mail 서버 응답 없음'), dict(title='프린터', description='x', who=self.peer), dict(title='프린터', description='x'),
+                 dict(title='모니터 깜빡임', description='x')]
 
         def outcome():
             out = []
@@ -96,7 +100,9 @@ class DecisionTableTests(CatalogFixtures, TestCase):
         self.assertEqual(legacy[0][:2], (self.other_group.id, self.other_agent.id))
         self.assertEqual(legacy[1][0], self.group.id)
         imported = self.send(self.manager, 'post', '/api/v1/decision-tables/import', {'code': 'INC_ASSIGN', 'name': '가져옴', 'object_key': 'INCIDENT', 'purpose': 'ASSIGNMENT'}, 201)
-        self.assertEqual(len(imported['rows']), 3)
+        self.assertEqual(len(imported['rows']), 4)
+        self.assertNotIn('assignee_id', imported['rows'][3]['then'])
+        self.assertEqual(legacy[3][:2], (self.group.id, None))
         self.assertFalse(imported['rows'][0]['active'])  # the disabled rule stays disabled
         self.send(self.manager, 'patch', f"/api/v1/decision-tables/{imported['id']}", {'active': True, 'reason': '전환', 'expected_version': imported['version']})
         self.assertEqual(outcome(), legacy)
@@ -161,3 +167,14 @@ class DecisionTableTests(CatalogFixtures, TestCase):
         self.client.force_login(self.agent.user)
         self.assertEqual(self.client.get('/console/decision-tables').status_code, 403)
         self.assertEqual(self.client.get(f"/api/v1/decision-tables/{table['id']}/simulate", {'record': t.number}).status_code, 403)
+
+    def test_simulation_hides_restricted_fields(self):
+        from unittest import mock
+        table = self.table('PRIORITY', 'INCIDENT', [{'label': '모두 P4', 'when': None, 'then': {'priority': 4}}], active=False)
+        t = Ticket.objects.get(id=self.incident(title='비밀 프로젝트 장애')['id'])
+        self.client.force_login(self.manager.user)
+        with mock.patch('desk.objects.hidden_keys', return_value={'title'}):
+            got = self.client.get(f"/api/v1/decision-tables/{table['id']}/simulate", {'record': t.number}).json()
+        self.assertNotIn('title', got['inputs'])
+        self.assertEqual(got['then'], {'priority': 4})
+

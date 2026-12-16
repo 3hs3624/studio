@@ -277,7 +277,7 @@ def _from_priority_matrix(org, process):
 def _from_assignment_rules(org, key):
     rows = []
     # Rules of inactive groups never apply (ADR-022), so they are not copied.
-    for r in AssignmentRule.objects.filter(organization=org, object_key=key, group__active=True).select_related('catalog_item', 'department').order_by('order', 'created_at'):
+    for r in AssignmentRule.objects.filter(organization=org, object_key=key, group__active=True).select_related('catalog_item', 'department', 'group', 'assignee__user').order_by('order', 'created_at'):
         parts = []
         words = [w.strip() for w in (r.keywords or '').split(',') if w.strip()]
         if words:  # the fixed rule matches any word in the title or the description (casefolded, like 'contains')
@@ -288,7 +288,9 @@ def _from_assignment_rules(org, key):
         if r.catalog_item_id: parts.append({'field': 'catalog_item', 'op': 'eq', 'value': r.catalog_item.code})
         if r.department_id: parts.append({'field': 'department', 'op': 'eq', 'value': r.department.code})
         then = {'group_id': str(r.group_id), 'strategy': 'FIXED', 'notify': r.notify}
-        if r.assignee_id: then['assignee_id'] = str(r.assignee_id)
+        from .service_desk import eligible
+        if r.assignee_id and eligible(r.group, r.assignee):  # an ineligible assignee falls back to the group queue at runtime too
+            then['assignee_id'] = str(r.assignee_id)
         rows.append({'label': r.name[:200], 'active': r.active, 'then': then, 'when': {'all': parts} if parts else None})
     return rows
 
@@ -320,7 +322,8 @@ def simulate(p, t, record_id):
         ctx = context(p.organization, t.object_key, obj, 'PRIORITY', impact, urgency)
     else:
         ctx = context(p.organization, t.object_key, obj, t.purpose)
-    hidden = objects.hidden_keys(p, t.object_key, obj, ctx) if t.purpose != 'PRIORITY' else set()
+    # Field restrictions apply to every purpose; conditional restrictions see the full object values.
+    hidden = objects.hidden_keys(p, t.object_key, obj, objects.values(p.organization, t.object_key, obj))
     if t.purpose == 'TRANSFER':
         from .itsm_flow import ROUTES
         matches = []
