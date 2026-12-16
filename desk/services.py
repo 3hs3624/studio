@@ -190,7 +190,7 @@ def record(p, obj, action, request_id, before=None, after=None):
                              entity_type=obj.__class__.__name__,entity_id=obj.id,
                              before_data=before or {},after_data=after or {},request_id=request_id)
     OutboxEvent.objects.create(organization=p.organization,event_type=action,entity_id=obj.id,
-                               payload={'request_id':str(request_id)})
+                               payload={'request_id':str(request_id),'entity_type':obj.__class__.__name__})
     return event
 
 def history(p, t, old, reason=''):
@@ -239,6 +239,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('sj_'):
         from .scheduler import authorize as sj_authorize
         sj_authorize(p,operation,target);return
+    if operation.startswith('pub_'):
+        from .publishing import authorize as pub_authorize
+        pub_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -443,6 +446,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('sj_'):
                 from .scheduler import replay as sj_replay
                 result=sj_replay(p,operation,data,result,target)
+            if operation.startswith('pub_'):
+                from .publishing import replay as pub_replay
+                result=pub_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -509,6 +515,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('sj_'):
         from .scheduler import mutate as sj_mutate
         return sj_mutate(p,op,data,request_id,target)
+    if op.startswith('pub_'):
+        from .publishing import mutate as pub_mutate
+        return pub_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)

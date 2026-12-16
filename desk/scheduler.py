@@ -40,6 +40,11 @@ def _integration_jobs():
     return 1 if process_one() else 0
 
 
+def _outbox():
+    from .outbox import drain
+    return drain(100)
+
+
 def _notifications():
     from .notification_delivery import drain
     return drain(20)
@@ -93,6 +98,7 @@ def _reports():
 # code: (label, function, default interval seconds). Order is the run order inside one worker cycle.
 JOBS = {
     'INTEGRATION_JOBS': ('API·데이터 연계 실행 큐', _integration_jobs, 2),
+    'OUTBOX': ('내부 이벤트 처리·발행 채널', _outbox, 2),
     'NOTIFICATIONS': ('알림 발송', _notifications, 2),
     'ESCALATIONS': ('에스컬레이션', _escalations, 2),
     'WORKFLOW_TIMEOUTS': ('워크플로우 태스크 기한', _workflow_timeouts, 2),
