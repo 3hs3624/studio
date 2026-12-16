@@ -37,22 +37,26 @@ class SchedulerTests(Fixtures, TestCase):
     def test_claim_is_exclusive_and_respects_schedule(self):
         scheduler.ensure()
         now = timezone.now()
-        self.assertTrue(scheduler.claim('REPORTS', 'w1', now))
-        self.assertFalse(scheduler.claim('REPORTS', 'w2', now))  # leased by w1
-        self.assertFalse(scheduler.claim('REPORTS', 'w2', now, force=True))
-        self.assertTrue(scheduler.claim('REPORTS', 'w2', now + scheduler.LEASE + timedelta(seconds=1)))  # lease expired
+        self.assertEqual(scheduler.claim('REPORTS', 'w1', now), 'SCHEDULE')
+        self.assertIsNone(scheduler.claim('REPORTS', 'w2', now))  # leased by w1
+        self.assertIsNone(scheduler.claim('REPORTS', 'w2', now, force=True))
+        ScheduledJob.objects.filter(code='REPORTS').update(run_requested=True)  # "run now" during w1's run waits for the lease
+        self.assertIsNone(scheduler.claim('REPORTS', 'w2', now))
+        self.assertTrue(ScheduledJob.objects.get(code='REPORTS').run_requested)
+        self.assertEqual(scheduler.claim('REPORTS', 'w2', now + scheduler.LEASE + timedelta(seconds=1)), 'MANUAL')  # lease expired
+        self.assertFalse(ScheduledJob.objects.get(code='REPORTS').run_requested)
         ScheduledJob.objects.filter(code='SLM_LIVE').update(next_run_at=now + timedelta(minutes=5))
-        self.assertFalse(scheduler.claim('SLM_LIVE', 'w1', now))
-        self.assertTrue(scheduler.claim('SLM_LIVE', 'w1', now, force=True))
+        self.assertIsNone(scheduler.claim('SLM_LIVE', 'w1', now))
+        self.assertEqual(scheduler.claim('SLM_LIVE', 'w1', now, force=True), 'SCHEDULE')
         ScheduledJob.objects.filter(code='GROUPWARE').update(active=False)
-        self.assertFalse(scheduler.claim('GROUPWARE', 'w1', now, force=True))
+        self.assertIsNone(scheduler.claim('GROUPWARE', 'w1', now, force=True))
         ScheduledJob.objects.filter(code='GROUPWARE').update(run_requested=True)
-        self.assertTrue(scheduler.claim('GROUPWARE', 'w1', now))  # "run now" works even when switched off
+        self.assertEqual(scheduler.claim('GROUPWARE', 'w1', now), 'MANUAL')  # "run now" works even when switched off
 
     def test_run_records_work_errors_and_reschedules(self):
         scheduler.ensure()
         with mock.patch.dict(scheduler.JOBS, {'REPORTS': ('보고서', lambda: 3, 2)}):
-            self.assertTrue(scheduler.claim('REPORTS', 'w1', timezone.now()))
+            self.assertEqual(scheduler.claim('REPORTS', 'w1', timezone.now()), 'SCHEDULE')
             self.assertEqual(scheduler.run('REPORTS', 'w1'), 3)
         job = ScheduledJob.objects.get(code='REPORTS')
         self.assertEqual((job.last_status, job.last_count, job.lease_owner), ('OK', 3, ''))
@@ -72,6 +76,26 @@ class SchedulerTests(Fixtures, TestCase):
             scheduler.claim('REPORTS', 'w1', timezone.now(), force=True)
             scheduler.run('REPORTS', 'w1')
         self.assertEqual(ScheduledJobRun.objects.filter(job=job).count(), 2)  # idle runs are not kept
+
+    def test_lease_is_renewed_while_a_long_job_runs(self):
+        scheduler.ensure()
+        renewed = []
+        real = scheduler._Renewer
+
+        class Fast(real):
+            def run(inner):  # no database access here: the test transaction holds the SQLite write lock
+                renewed.append(('started', inner.code, inner.worker))
+                inner.done.wait(5)
+                renewed.append(('stopped', inner.done.is_set()))
+        with mock.patch.object(scheduler, '_Renewer', Fast), mock.patch.dict(scheduler.JOBS, {'REPORTS': ('보고서', lambda: __import__('time').sleep(0.2) or 0, 2)}):
+            trigger = scheduler.claim('REPORTS', 'w1', timezone.now())
+            scheduler.run('REPORTS', 'w1', trigger)
+        self.assertEqual(renewed, [('started', 'REPORTS', 'w1'), ('stopped', True)])  # ran alongside the job, stopped with it
+        self.assertEqual(ScheduledJob.objects.get(code='REPORTS').lease_owner, '')
+        scheduler.claim('REPORTS', 'w1', timezone.now() - timedelta(minutes=4), force=True)
+        self.assertTrue(scheduler.renew('REPORTS', 'w1'))
+        self.assertGreater(ScheduledJob.objects.get(code='REPORTS').lease_until, timezone.now() + timedelta(minutes=4))
+        self.assertFalse(scheduler.renew('REPORTS', 'w2'))
 
     def test_one_failing_job_does_not_stop_the_cycle(self):
         calls = []

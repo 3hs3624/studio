@@ -5,7 +5,8 @@ platform-wide schedule row (ScheduledJob): active flag, interval, next run, leas
 
 - Registry: JOBS below. Jobs are code (like Maximo cron task classes); operators change only schedule and state.
 - Claiming: a worker takes a due job with one conditional UPDATE (active, next_run_at <= now, no live lease), so
-  several workers never run the same job at once. A lease expires after LEASE so a crashed worker cannot block it.
+  several workers never run the same job at once. A running job renews its lease every RENEW_EVERY; a lease
+  expires after LEASE, so only a crashed worker loses the job to another.
 - A job that did work is due again at once (drain); an idle one waits its interval. Errors are caught per job,
   stored (class and first line, 300 chars) and do not stop the other jobs.
 - History keeps runs that did work, failed or were started by hand, at most KEEP per job.
@@ -15,6 +16,7 @@ platform-wide schedule row (ScheduledJob): active flag, interval, next run, leas
 """
 import os
 import socket
+import threading
 import uuid
 from datetime import timedelta
 
@@ -27,6 +29,7 @@ from . import services as s
 from .models import ScheduledJob, ScheduledJobRun, WorkerHeartbeat
 
 LEASE = timedelta(minutes=5)
+RENEW_EVERY = timedelta(minutes=1)
 KEEP = 500
 MIN_INTERVAL, MAX_INTERVAL = 1, 86400
 HEARTBEAT_EVERY = timedelta(seconds=10)
@@ -130,12 +133,39 @@ def heartbeat(worker, started_at, now=None, force=False):
 
 
 def claim(code, worker, now, force=False):
-    """Take the job's lease if it is due or was requested by hand (force: any active job, for --once runs).
-    True when this worker may run it."""
-    due = (Q() if force else Q(next_run_at__isnull=True) | Q(next_run_at__lte=now)) & Q(active=True)
+    """Take the job's lease. Returns 'MANUAL' when a "run now" request was consumed, 'SCHEDULE' when the job was
+    due (force: any active job, for --once runs), or None when another worker holds it or it is not due.
+    The request flag is cleared in the same UPDATE that takes the lease, so a request made while a run is in
+    progress waits for the next claim instead of being lost."""
     free = Q(lease_until__isnull=True) | Q(lease_until__lt=now)
-    return ScheduledJob.objects.filter(free, due | Q(run_requested=True), code=code).update(
-        lease_owner=worker, lease_until=now + LEASE, last_started_at=now) == 1
+    lease = dict(lease_owner=worker, lease_until=now + LEASE, last_started_at=now)
+    if ScheduledJob.objects.filter(free, code=code, run_requested=True).update(run_requested=False, **lease) == 1:
+        return 'MANUAL'
+    due = (Q() if force else Q(next_run_at__isnull=True) | Q(next_run_at__lte=now)) & Q(active=True)
+    return 'SCHEDULE' if ScheduledJob.objects.filter(free, due, code=code).update(**lease) == 1 else None
+
+
+def renew(code, worker):
+    """Extend this worker's lease; returns False when the worker no longer holds it."""
+    return ScheduledJob.objects.filter(code=code, lease_owner=worker).update(lease_until=timezone.now() + LEASE) == 1
+
+
+class _Renewer(threading.Thread):
+    """Extends the lease while a long job runs, so a healthy run never loses ownership to another worker."""
+    def __init__(self, code, worker):
+        super().__init__(daemon=True)
+        self.code, self.worker, self.done = code, worker, threading.Event()
+
+    def run(self):
+        from django.db import connection
+        try:
+            while not self.done.wait(RENEW_EVERY.total_seconds()):
+                try:
+                    renew(self.code, self.worker)
+                except Exception:  # a missed renewal only shortens the lease; the job itself keeps running
+                    pass
+        finally:
+            connection.close()
 
 
 def _record(job, started, finished, status, count, error, worker, trigger):
@@ -145,20 +175,24 @@ def _record(job, started, finished, status, count, error, worker, trigger):
     if old: ScheduledJobRun.objects.filter(id__in=old).delete()
 
 
-def run(code, worker):
+def run(code, worker, trigger='SCHEDULE'):
     """Run one claimed job and release its lease. Returns the work count (0 on error)."""
     label, func, _ = JOBS[code]
-    trigger = 'MANUAL' if ScheduledJob.objects.filter(code=code, run_requested=True).exists() else 'SCHEDULE'
     started = timezone.now()
     status, count, error = 'OK', 0, ''
+    renewer = _Renewer(code, worker)
+    renewer.start()
     try:
         count = _count(func())
     except Exception as exc:  # one failing job must not stop the others
         status, error = 'ERROR', f'{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ""}'[:300]
+    finally:
+        renewer.done.set()
+        renewer.join()
     finished = timezone.now()
     job = ScheduledJob.objects.get(code=code)
     nxt = finished if count and status == 'OK' else finished + timedelta(seconds=job.interval_seconds)
-    fields = dict(run_requested=False, lease_owner='', lease_until=None, last_finished_at=finished, last_status=status, last_count=count, last_error=error, next_run_at=nxt)
+    fields = dict(lease_owner='', lease_until=None, last_finished_at=finished, last_status=status, last_count=count, last_error=error, next_run_at=nxt)
     if status == 'OK': fields['last_success_at'] = finished
     ScheduledJob.objects.filter(code=code, lease_owner=worker).update(**fields)
     _record(job, started, finished, status, count, error, worker, trigger)
@@ -171,8 +205,9 @@ def tick(worker, force=False):
     ensure()
     progress = False
     for code in JOBS:
-        if claim(code, worker, timezone.now(), force):
-            progress = bool(run(code, worker)) or progress
+        trigger = claim(code, worker, timezone.now(), force)
+        if trigger:
+            progress = bool(run(code, worker, trigger)) or progress
     return progress
 
 
