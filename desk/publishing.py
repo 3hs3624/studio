@@ -216,8 +216,9 @@ def preview(p, channel, record_id):
     if not _visible(reader, key, obj): s.fail('NOT_VISIBLE', '연계 실행 계정이 이 기록을 볼 수 없어 발행되지 않습니다.', 409)
     from django.utils import timezone
     body = message(channel.structure, obj, 'PREVIEW', timezone.now(), reader)
-    hidden = objects.hidden_keys(p, key, obj, objects.values(p.organization, key, obj))
-    body['data'] = {k: v for k, v in body['data'].items() if k not in hidden}  # the operator sees no more than they may read
+    # the operator sees no more than they may read, relationship fields included (ROW and HIDDEN of related objects)
+    own = objects.readable_values(p, key, obj, relations=True)
+    body['data'] = {k: own[k] for k in body['data'] if k in own}
     return body
 
 

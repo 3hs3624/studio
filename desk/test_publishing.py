@@ -118,6 +118,13 @@ class PublishingTests(CatalogFixtures, TestCase):
         out = self.send(self.manager, 'get', f"/api/v1/publish-channels/{c['id']}/preview", {'record': t['id']}, 200)
         self.assertEqual(out['action'], 'PREVIEW')
         self.send(self.manager, 'get', f"/api/v1/publish-channels/{c['id']}/preview", {}, 400)
+        real = publishing.objects.readable_values
+        def operator_view(person, key, obj, relations=False):  # the operator may read less than the run-as account
+            data = real(person, key, obj, relations)
+            return {k: v for k, v in data.items() if k != 'title'} if relations else data
+        with mock.patch.object(publishing.objects, 'readable_values', side_effect=operator_view):
+            out = self.send(self.manager, 'get', f"/api/v1/publish-channels/{c['id']}/preview", {'record': t['id']}, 200)
+        self.assertEqual(set(out['data']), {'number', 'status'})
         with mock.patch.object(publishing, '_visible', return_value=False):
             self.send(self.manager, 'get', f"/api/v1/publish-channels/{c['id']}/preview", {'record': t['id']}, 409)
 
