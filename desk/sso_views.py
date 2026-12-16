@@ -33,7 +33,13 @@ def sso_callback(request, slug):
     try:
         person, idp_mfa = sso.complete(request, slug)
     except sso.SSOError as exc:
-        evidence('SSO_FAILED', None, request)
+        # Recorded after complete() rolled back, and under the provider's organization so the integration
+        # operations console (ADR-033) can count SSO failures; denials raised inside the transaction do not persist.
+        import uuid
+        from .models import IdentityProvider, SecurityEvent
+        provider = IdentityProvider.objects.filter(slug=slug).only('organization_id').first()
+        SecurityEvent.objects.create(organization_id=provider.organization_id if provider else None, person=None, action='SSO_FAILED',
+                                     request_id=getattr(request, 'request_id', uuid.uuid4()))
         return redirect('/login/?sso_error=' + exc.code)
     destination = request.session.pop('sso_next', '/')
     from .security_policy import state

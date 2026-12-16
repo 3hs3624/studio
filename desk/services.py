@@ -227,6 +227,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('doc_'):
         from .documents import authorize as doc_authorize
         doc_authorize(p,operation,target);return
+    if operation.startswith('ih_'):
+        from .integration_health import authorize as ih_authorize
+        ih_authorize(p,operation,target);return
     if operation.startswith('rule_'):
         from .itsm_rules import authorize as rule_authorize
         rule_authorize(p,operation,target);return
@@ -422,6 +425,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('doc_'):
                 from .documents import replay as doc_replay
                 result=doc_replay(p,operation,data,result,target)
+            if operation.startswith('ih_'):
+                from .integration_health import replay as ih_replay
+                result=ih_replay(p,operation,data,result,target)
             if operation.startswith('rule_'):
                 from .itsm_rules import replay as rule_replay
                 result=rule_replay(p,operation,data,result,target)
@@ -479,6 +485,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('doc_'):
         from .documents import mutate as doc_mutate
         return doc_mutate(p,op,data,request_id,target)
+    if op.startswith('ih_'):
+        from .integration_health import mutate as ih_mutate
+        return ih_mutate(p,op,data,request_id,target)
     if op.startswith('rule_'):
         from .itsm_rules import mutate as rule_mutate
         return rule_mutate(p,op,data,request_id,target)

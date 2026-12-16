@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
+from desk import integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -21,6 +21,7 @@ urlpatterns = [
     path('api/pipeline/<uuid:connector_id>/event',intake_api.pipeline_event),
     path('api/discovery/<uuid:collector_id>',cmdb_api.discovery_receive),
     path('api/integration-clients/<uuid:client_id>/jobs/<uuid:job_id>',integration_views.receive),
+    path('console/integration-health',integration_health_views.page),path('api/v1/integration-health',integration_health_views.api),path('api/v1/integration-health/<str:kind>',integration_health_views.api),
     path('console/integrations',integration_views.manage),
     path('console/integrations/<uuid:id>',integration_views.manage),
     path('api/v1/integrations/spec',integration_views.import_spec),
