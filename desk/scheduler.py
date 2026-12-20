@@ -95,6 +95,11 @@ def _reports():
     return run_due()
 
 
+def _inbound_purge():
+    from .inbound import purge
+    return purge()
+
+
 # code: (label, function, default interval seconds). Order is the run order inside one worker cycle.
 JOBS = {
     'INTEGRATION_JOBS': ('API·데이터 연계 실행 큐', _integration_jobs, 2),
@@ -109,6 +114,7 @@ JOBS = {
     'GROUPWARE': ('그룹웨어 결재 문서 전송', _groupware, 2),
     'PIPELINES': ('배포 파이프라인 실행', _pipelines, 2),
     'REPORTS': ('예약 보고서', _reports, 2),
+    'INBOUND_PURGE': ('외부 시스템 수신 기록 정리(30일)', _inbound_purge, 3600),
 }
 
 

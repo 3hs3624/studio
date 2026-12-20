@@ -2822,3 +2822,47 @@ class PublishMessage(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['channel', 'event_id'], name='publish_message_once')]
         indexes = [models.Index(fields=['channel', '-created_at'])]
+
+
+INBOUND_KINDS = ('API_CLIENT', 'INTAKE', 'DISCOVERY', 'PIPELINE', 'GROUPWARE')
+
+
+class ExternalSystem(Base):
+    """An external system that calls studio (ADR-039): one switch and one source-network allowlist for every
+    machine entry point bound to it (API clients, intake channels, discovery collectors, pipeline and groupware
+    callbacks). Endpoint credentials stay on each endpoint."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.CharField(max_length=500, blank=True)
+    active = models.BooleanField(default=True)
+    allowed_networks = models.JSONField(default=list)  # CIDR strings; empty = any source
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='external_system_code')]
+
+
+class ExternalSystemEndpoint(Base):
+    """Binds one machine entry point to an external system. An endpoint belongs to at most one system."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    system = models.ForeignKey(ExternalSystem, on_delete=models.PROTECT, related_name='endpoints')
+    kind = models.CharField(max_length=12)
+    endpoint_id = models.UUIDField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['kind', 'endpoint_id'], name='external_endpoint_once'),
+                       models.CheckConstraint(condition=Q(kind__in=INBOUND_KINDS), name='external_endpoint_kind')]
+
+
+class InboundCall(Base):
+    """One call to a bound entry point: HTTP status and error code only (never the body or credentials)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    system = models.ForeignKey(ExternalSystem, on_delete=models.PROTECT, related_name='calls')
+    kind = models.CharField(max_length=12)
+    endpoint_id = models.UUIDField()
+    status = models.PositiveSmallIntegerField()
+    error_code = models.CharField(max_length=40, blank=True)
+    source_ip = models.CharField(max_length=45, blank=True)
+    class Meta:
+        indexes = [models.Index(fields=['system', '-created_at']), models.Index(fields=['created_at'])]

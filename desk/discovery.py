@@ -15,7 +15,7 @@ import secrets
 
 from django.db import transaction
 from django.utils import timezone
-from django.utils.crypto import constant_time_compare
+from .inbound import token_matches
 
 from . import services as s
 from .models import DiscoveryCollector, DiscoverySource, Organization, Person
@@ -155,12 +155,12 @@ def _records(c, raw):
 def receive(collector_id, token, raw, request_id):
     from .cmdb import reconcile
     c = DiscoveryCollector.objects.select_related('organization').filter(id=collector_id, active=True, issued=True).first()
-    if not c or not c.organization.active or not token or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
+    if not c or not c.organization.active or not token_matches(token, c.token_hash):
         s.fail('COLLECTOR_AUTH_FAILED', 'CI 수집기 인증에 실패했습니다.', 401)
     with transaction.atomic():
         c = DiscoveryCollector.objects.select_for_update().select_related('organization', 'source', 'run_as__user').get(pk=c.id)
         # Re-check the token on the locked row: a rotation committed while this call waited revokes it.
-        if not c.active or not c.issued or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
+        if not c.active or not c.issued or not token_matches(token, c.token_hash):
             s.fail('COLLECTOR_AUTH_FAILED', 'CI 수집기 인증에 실패했습니다.', 401)
         actor = c.run_as
         if not actor.active or not actor.user.is_active or not can_manage(actor):

@@ -242,6 +242,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('pub_'):
         from .publishing import authorize as pub_authorize
         pub_authorize(p,operation,target);return
+    if operation.startswith('xs_'):
+        from .inbound import authorize as xs_authorize
+        xs_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -449,6 +452,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('pub_'):
                 from .publishing import replay as pub_replay
                 result=pub_replay(p,operation,data,result,target)
+            if operation.startswith('xs_'):
+                from .inbound import replay as xs_replay
+                result=xs_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -518,6 +524,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('pub_'):
         from .publishing import mutate as pub_mutate
         return pub_mutate(p,op,data,request_id,target)
+    if op.startswith('xs_'):
+        from .inbound import mutate as xs_mutate
+        return xs_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)
