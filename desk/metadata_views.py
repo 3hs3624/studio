@@ -122,9 +122,26 @@ def packages_console(request):
         for kind, _, obj, _ in rows:
             counts.setdefault(packages._package_of(obj), {}).setdefault(kind, 0)
             counts[packages._package_of(obj)][kind] += 1
+        from . import standard_packages
         c.update(package_rows=[dict(code=code, name=name, counts=sorted(counts.get(code, {}).items())) for code, name in PACKAGES.items()],
-                 component_total=len(rows))
+                 component_total=len(rows), standard_rows=standard_packages.overview(p.organization))
     return _render(request, 'packages.html', build)
+
+
+STANDARD_STATUS = dict(NEW='신규', SAME='동일', UPGRADE='업그레이드', CUSTOMIZED='로컬 변경', CONFLICT='충돌', REMOVED='제공 중단')
+STANDARD_STATE = dict(NOT_INSTALLED='미설치', UPGRADE_AVAILABLE='업그레이드 가능', CURRENT='최신', NEWER_INSTALLED='설치 버전이 더 높음')
+
+
+@login_required
+def standard_package_console(request, code):
+    """Three-way compare of one standard package and its install/upgrade form (ADR-042)."""
+    from . import standard_packages
+    def build(c, p):
+        view = standard_packages.compare(p.organization, code)
+        for row in view['rows']: row['label'] = STANDARD_STATUS[row['status']]
+        c.update(pkg=view, state_label=STANDARD_STATE[view['state']], status_labels=STANDARD_STATUS,
+                 overridable=[r for r in view['rows'] if r['status'] in standard_packages.OVERRIDABLE])
+    return _render(request, 'standard-package.html', build)
 
 
 # ---- generated SYSTEM application screens (ADR-017) ----

@@ -548,11 +548,14 @@ def review(actor, data, request_id):
 def authorize(actor, operation, target):
     from .permissions import require
     from .security_policy import require_recent
-    if operation not in ('pkg_import', 'pkg_review'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
+    if operation not in ('pkg_import', 'pkg_review', 'pkg_std_install'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
     require(actor, 'workflow.review' if operation == 'pkg_review' else 'config.manage'); require_recent(actor)
 
 
 def mutate(actor, operation, data, request_id, target):
+    if operation == 'pkg_std_install':
+        from .standard_packages import install
+        return install(actor, data, request_id)
     return (review if operation == 'pkg_review' else apply)(actor, data, request_id)
 
 

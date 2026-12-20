@@ -1,0 +1,119 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "ITSM_STD",
+ "package_version": "1.0.0",
+ "name": "ITSM 표준 구성",
+ "description": "장애 관리 기본 조건식·목록·통지 템플릿",
+ "components": [
+  {
+   "kind": "condition",
+   "key": "STD_INC_OPEN",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "STD_INC_OPEN",
+    "name": "미해결 장애",
+    "description": "해결·종료되지 않은 장애",
+    "object_key": "INCIDENT",
+    "expression": {
+     "field": "status",
+     "op": "not_in",
+     "value": [
+      "RESOLVED",
+      "CLOSED"
+     ]
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "STD_INC_P1",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "STD_INC_P1",
+    "name": "긴급 장애",
+    "description": "우선순위 1 미해결 장애",
+    "object_key": "INCIDENT",
+    "expression": {
+     "all": [
+      {
+       "ref": "STD_INC_OPEN"
+      },
+      {
+       "field": "priority",
+       "op": "eq",
+       "value": 1
+      }
+     ]
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "STD_INC_P1_NOTICE",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "STD_INC_P1_NOTICE",
+    "name": "긴급 장애 안내",
+    "object_key": "INCIDENT",
+    "subject": "[긴급] {{number}} {{title}}",
+    "body": "긴급 장애가 등록되었습니다.\n번호: {{number}}\n상태: {{status}}",
+    "recipients": [
+     {
+      "kind": "OBJECT_ROLE",
+      "role": "assignee"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "list",
+   "key": "STD_INC_OPEN",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "STD_INC_OPEN",
+    "name": "미해결 장애",
+    "columns": [
+     "number",
+     "title",
+     "status",
+     "priority",
+     "assignee"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "STD_INC_OPEN"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "STD_INC_P1",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "STD_INC_P1",
+    "name": "긴급 장애",
+    "columns": [
+     "number",
+     "title",
+     "status",
+     "assignee",
+     "created_at"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "STD_INC_P1"
+    }
+   }
+  }
+ ]
+}
