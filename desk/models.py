@@ -2773,3 +2773,52 @@ class WorkerHeartbeat(Base):
     pid = models.PositiveIntegerField()
     started_at = models.DateTimeField()
     last_seen_at = models.DateTimeField()
+
+
+class ObjectStructure(Base):
+    """Message shape of one business object for integrations (ADR-038): which attributes and relationship
+    fields leave the system. Only listed fields are sent, read with the integration's run-as person's rights."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=60)
+    fields = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='object_structure_code')]
+
+
+class PublishChannel(Base):
+    """Publishes an object structure to a published outbound integration when the object changes (ADR-038)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    structure = models.ForeignKey(ObjectStructure, on_delete=models.PROTECT, related_name='channels')
+    integration = models.ForeignKey(IntegrationDefinition, on_delete=models.PROTECT, related_name='+')
+    actions = models.JSONField(default=list)  # audit action codes; empty = every recorded change of the object
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='publish_channel_code')]
+
+
+class PublishMessage(Base):
+    """One decision of a channel about one recorded change: queued as an integration job, or skipped with a reason."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    channel = models.ForeignKey(PublishChannel, on_delete=models.PROTECT, related_name='messages')
+    event_id = models.UUIDField()  # OutboxEvent id
+    action = models.CharField(max_length=80)
+    object_key = models.CharField(max_length=60)
+    object_id = models.UUIDField()
+    status = models.CharField(max_length=10)  # QUEUED | SKIPPED
+    reason = models.CharField(max_length=200, blank=True)
+    job = models.ForeignKey(IntegrationJob, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['channel', 'event_id'], name='publish_message_once')]
+        indexes = [models.Index(fields=['channel', '-created_at'])]
