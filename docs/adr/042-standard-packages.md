@@ -9,7 +9,7 @@ ADR-015의 구성 패키지는 한 조직의 구성을 JSON으로 내보내고 �
 
 ## 결정
 
-1. **표준 패키지 파일**: 제품은 표준 구성을 `desk/package_library/<코드>.json`에 둔다. 형식은 ADR-015의 `studio-package` 1판에 `package_code`(파일 이름과 같음), `package_version`(주.부.수), `name`, `description`을 더한 것이다. 첫 제공분은 `ITSM_STD` 1.0.0(미해결·긴급 장애 조건식과 목록, 긴급 장애 안내 템플릿), `ITAM_STD` 1.0.0(자산 대장 목록, 자산 관리 안내 템플릿)이다. 워크플로·화면 정의는 독립 검토(ADR-016)가 필요하므로 표준 패키지에 넣지 않는다.
+1. **표준 패키지 파일**: 제품은 표준 구성을 `desk/package_library/<코드>.json`에 둔다. 형식은 ADR-015의 `studio-package` 1판에 `package_code`(파일 이름과 같음), `package_version`(주.부.수), `name`, `description`을 더한 것이다. 첫 제공분은 `ITSM_STD` 1.0.0(미해결·긴급 장애 조건식과 목록, 긴급 장애 안내 템플릿), `ITAM_STD` 1.0.0(자산 대장 목록, 자산 관리 안내 템플릿)이다. 워크플로·화면 정의는 독립 검토(ADR-016)가 필요하므로 표준 패키지에 넣지 않는다(2026-12-20 K4에서 제공 버전 검토 후 설치로 허용, [ADR-046](046-reviewed-workflows-in-standard-packages.md)).
 2. **설치 기준본**: 조직이 설치하면 `InstalledPackage`(조직·코드 고유)에 설치 버전과 그때의 구성 요소 목록(기준본)을 보관한다.
 3. **3자 비교**: 기준본(B)·제공본(N)·현재 구성(C)을 구성 요소(종류·키)별로 비교한다.
    - 신규: 현재 없음 / 동일: C = N / 업그레이드: C = B ≠ N(제품만 바꿈)

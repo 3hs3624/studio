@@ -464,8 +464,11 @@ def validate_manifest(manifest):
     return sorted(items, key=lambda i: ORDER.index(i['kind']))
 
 
-def apply(actor, data, request_id):
-    """Import a manifest (command pkg_import). Returns per-component results; nothing is kept on dry_run or any failure."""
+def apply(actor, data, request_id, review_digest=None):
+    """Import a manifest (command pkg_import). Returns per-component results; nothing is kept on dry_run or any failure.
+
+    review_digest: a standard package install (K4) is reviewed as the shipped package version, whose digest
+    differs from the subset of components the install applies."""
     s.check_fields(data, ['manifest', 'dry_run', 'reason'], ['manifest', 'reason'])
     reason = s.text(data, 'reason', 500)
     dry_run = data.get('dry_run', False)
@@ -496,7 +499,7 @@ def apply(actor, data, request_id):
         review = None
         if any(items[i]['kind'] == 'process' for i in pending):
             from .models import PackageReview
-            review = PackageReview.objects.filter(organization=actor.organization, digest=digest, consumed_at__isnull=True).exclude(reviewer=actor).select_related('reviewer__user').order_by('-created_at').first()
+            review = PackageReview.objects.filter(organization=actor.organization, digest=review_digest or digest, consumed_at__isnull=True).exclude(reviewer=actor).select_related('reviewer__user').order_by('-created_at').first()
             if review and not _can_review(review.reviewer): review = None
             if not review and not dry_run:
                 s.fail('PACKAGE_REVIEW_REQUIRED', '워크플로·화면 정의를 게시하려면 다른 검토자가 이 패키지를 먼저 검토해야 합니다.', 409)
@@ -560,14 +563,17 @@ def review(actor, data, request_id):
 def authorize(actor, operation, target):
     from .permissions import require
     from .security_policy import require_recent
-    if operation not in ('pkg_import', 'pkg_review', 'pkg_std_install'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
-    require(actor, 'workflow.review' if operation == 'pkg_review' else 'config.manage'); require_recent(actor)
+    if operation not in ('pkg_import', 'pkg_review', 'pkg_std_install', 'pkg_std_review'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
+    require(actor, 'workflow.review' if operation in ('pkg_review', 'pkg_std_review') else 'config.manage'); require_recent(actor)
 
 
 def mutate(actor, operation, data, request_id, target):
     if operation == 'pkg_std_install':
         from .standard_packages import install
         return install(actor, data, request_id)
+    if operation == 'pkg_std_review':
+        from .standard_packages import review as review_standard
+        return review_standard(actor, data, request_id)
     return (review if operation == 'pkg_review' else apply)(actor, data, request_id)
 
 

@@ -129,7 +129,7 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | K1 | 조건식 현재 사용자 비교(ME·MY_GROUP_MEMBERS·MY_DEPARTMENT), 본인 건만 보기(ROW), 선택 항목 기본값·CURRENT_USER 자동 기본값 ([ADR-043](adr/043-current-user-conditions-and-defaults.md)) | 구현 |
 | K2 | 권한 일원화: 사용자 객체 앱 역할로 화면 액션·워크플로·값 변경 허용, 상세 화면 기본 속성 숨김은 생성 화면(ADR-017)으로 해소 확인 ([ADR-044](adr/044-app-roles-grant-object-actions.md)) | 구현 |
 | K3 | 사용자 객체 상태 머신: 상태 속성 지정, 전이(시작·결과 상태·역할·조건) 정의, 모든 쓰기 경로 강제, 상태 변경 버튼·노코드 액션·워크플로 노드, 패키지 이관 ([ADR-045](adr/045-custom-object-state-machine.md)) | 구현 |
-| K4 | 검토 완료 워크플로를 표준 패키지에 포함, 실증 앱 2.0 | 예정 |
+| K4 | 표준 패키지에 워크플로 정의 포함(제공 버전 독립 검토 후 설치, 선행 패키지 지정), 실증 앱 2.0 흐름 패키지 `ACCESS_REQUEST_FLOW`·`VULN_REMEDIATION_FLOW` ([ADR-046](adr/046-reviewed-workflows-in-standard-packages.md)) | 구현 |
 | L1~L4 | 운영 규모 부하 시험, 이중화·무중단 업그레이드, 보안·개인정보 강화, 설치 점검·기초 데이터 일괄 적재 | 예정 |
 | M1~M3 | 유사 티켓·지식·담당자 추천, Teams·Slack 양방향 ChatOps, 취약점 경보 연계 | 예정 |
 | N1~N4 | 고객 실연동 인수, SAML·인사, ERP·감가상각, 고객 선택 기능(다국어·모바일 등) | 고객 확정 후 |

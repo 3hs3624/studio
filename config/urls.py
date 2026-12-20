@@ -61,6 +61,7 @@ urlpatterns = [
     path('api/v1/metadata/packages/review',api.metadata_package_review),
     path('api/v1/metadata/standard-packages',api.standard_packages),
     path('api/v1/metadata/standard-packages/install',api.standard_package_install),
+    path('api/v1/metadata/standard-packages/review',api.standard_package_review),
     path('api/v1/metadata/standard-packages/<str:code>',api.standard_packages),
     path('console/packages',metadata_views.packages_console),
     path('console/packages/standard/<str:code>',metadata_views.standard_package_console),

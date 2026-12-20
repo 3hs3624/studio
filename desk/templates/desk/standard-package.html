@@ -7,6 +7,11 @@
 <div class="table-wrap"><table id="std-compare"><thead><tr><th>종류</th><th>키</th><th>객체</th><th>판정</th><th>제품 변경 필드</th><th>로컬 변경 필드</th><th>제공본과 다른 필드</th></tr></thead><tbody>
 {% for r in pkg.rows %}<tr data-status="{{ r.status }}"><td>{{ r.kind }}</td><td>{{ r.key }}</td><td>{{ r.object_key|default:"—" }}</td><td>{{ r.label }}</td><td>{{ r.vendor_changes|join:", "|default:"—" }}</td><td>{{ r.local_changes|join:", "|default:"—" }}</td><td>{{ r.differs|join:", "|default:"—" }}</td></tr>{% endfor %}
 </tbody></table></div></section>
+{% if pkg.requires %}<section class="panel"><h2>선행 패키지</h2><p>{% for r in pkg.requires %}<a href="/console/packages/standard/{{ r }}"><code>{{ r }}</code></a>{% if not forloop.last %} · {% endif %}{% endfor %} 를 먼저 설치해야 합니다.</p></section>{% endif %}
+{% if pkg.review.required %}<section class="panel form-panel" id="std-review"><h2>정의 검토</h2><p class="muted">이 패키지는 워크플로·화면 정의를 게시합니다. 설치하는 사람과 다른 검토 권한자가 제공 버전 {{ pkg.shipped_version }}을 먼저 검토해야 설치할 수 있습니다.</p>
+<p>{% if pkg.review.reviewer %}검토 완료: {{ pkg.review.reviewer }} (다음 설치에 사용){% else %}검토 대기{% endif %}</p>
+<form data-config-form data-url="/api/v1/metadata/standard-packages/review" data-reload="1">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="code" value="{{ pkg.code }}">
+<div class="form-row"><label>검토 의견<input data-field="reason" required maxlength="500"></label></div><div class="form-footer"><button class="secondary" type="submit">제공 버전 검토 완료</button></div></form></section>{% endif %}
 {% if pkg.state != 'NEWER_INSTALLED' %}
 <section class="panel form-panel"><h2>{% if pkg.installed_version %}업그레이드{% else %}설치{% endif %}</h2><p class="muted">신규·업그레이드 항목을 적용합니다. 로컬 변경·충돌 항목은 아래에서 고른 것만 제공본으로 덮어쓰고, 나머지는 현재 구성을 유지합니다. 먼저 "검증만"으로 결과를 확인하십시오.</p>
 <form data-config-form data-url="/api/v1/metadata/standard-packages/install" data-result="#std-result">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
