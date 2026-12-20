@@ -802,3 +802,8 @@ def standard_packages(request,code=None):
 @endpoint(['POST'])
 def standard_package_install(request):
     return command(request,'pkg_std_install')
+
+@endpoint(['POST'])
+def standard_package_review(request):
+    """Independent review of a shipped package version with workflow definitions (K4, ADR-046)."""
+    return command(request,'pkg_std_review')

@@ -47,8 +47,9 @@ class StandardPackageTests(NoCodeHelpers, Fixtures, TestCase):
 
     def test_shipped_packages_install_cleanly(self):
         library = standard_packages.library()
-        self.assertEqual(set(library), {'ITSM_STD', 'ITAM_STD', 'ACCESS_REQUEST_APP', 'VULN_REMEDIATION_APP'})
+        self.assertEqual(set(library), {'ITSM_STD', 'ITAM_STD', 'ACCESS_REQUEST_APP', 'VULN_REMEDIATION_APP', 'ACCESS_REQUEST_FLOW', 'VULN_REMEDIATION_FLOW'})
         for code, doc in library.items():
+            if doc.get('requires'): continue  # add-on packages (K4) are installed after their base: test_standard_package_flows
             view = self.compare(code)
             self.assertEqual(view['state'], 'NOT_INSTALLED')
             self.assertEqual(view['counts']['NEW'], len(doc['components']))

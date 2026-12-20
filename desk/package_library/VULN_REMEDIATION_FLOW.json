@@ -1,0 +1,108 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "VULN_REMEDIATION_FLOW",
+ "package_version": "1.0.0",
+ "name": "보안 취약점 조치 흐름",
+ "description": "보안 취약점 조치 앱에 상태 전이(등록→조치 시작→조치 완료, 위험 수용·재조치는 서비스 관리자)를 더합니다.",
+ "requires": [
+  "VULN_REMEDIATION_APP"
+ ],
+ "packages": [
+  "CUSTOM"
+ ],
+ "components": [
+  {
+   "kind": "state",
+   "key": "ENT_SEC_VULN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "status_attribute": "state"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_SEC_VULN.ACCEPT",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [
+     "SERVICE_MANAGER"
+    ],
+    "condition": null,
+    "from_values": [
+     "OPEN",
+     "IN_PROGRESS"
+    ],
+    "to_value": "ACCEPTED",
+    "label": "위험 수용"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_SEC_VULN.FIX",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": null,
+    "from_values": [
+     "IN_PROGRESS"
+    ],
+    "to_value": "FIXED",
+    "label": "조치 완료"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_SEC_VULN.REGISTER",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": null,
+    "from_values": [],
+    "to_value": "OPEN",
+    "label": "등록"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_SEC_VULN.REOPEN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [
+     "SERVICE_MANAGER"
+    ],
+    "condition": null,
+    "from_values": [
+     "FIXED",
+     "ACCEPTED"
+    ],
+    "to_value": "IN_PROGRESS",
+    "label": "재조치"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_SEC_VULN.START",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": null,
+    "from_values": [
+     "OPEN"
+    ],
+    "to_value": "IN_PROGRESS",
+    "label": "조치 시작"
+   }
+  }
+ ]
+}

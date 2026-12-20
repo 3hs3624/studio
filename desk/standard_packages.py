@@ -18,6 +18,11 @@ organization's current configuration (C) classifies each component:
 
 Installing applies NEW and UPGRADE components plus the CUSTOMIZED/CONFLICT components the operator lists in
 overwrite, then stores the shipped component list as the new baseline. A downgrade is refused.
+
+Packages may ship workflow, approval and screen definitions and their bindings (K4, ADR-046). Publishing those
+needs an independent review like any package import: a person with workflow.review other than the installer
+reviews the shipped package version (command pkg_std_review), and the install then publishes the definitions with
+that reviewer. A package may name other standard packages it needs (requires); they must be installed first.
 """
 import json
 import re
@@ -46,8 +51,9 @@ def _load(path):
     if not isinstance(code, str) or not re.match(r'^[A-Z][A-Z0-9_]{1,39}$', code) or path.stem != code:
         s.fail('INVALID_PACKAGE', f'{path.name}: package_code가 파일 이름과 같아야 합니다.', 422)
     version_key(doc.get('package_version'))
-    if any(item['kind'] in packages.PROCESS_KINDS for item in doc['components']):
-        s.fail('INVALID_PACKAGE', f'{path.name}: 표준 패키지에는 워크플로·화면 정의를 넣지 않습니다.', 422)
+    requires = doc.get('requires', [])
+    if not isinstance(requires, list) or any(not isinstance(r, str) or r == code for r in requires):
+        s.fail('INVALID_PACKAGE', f'{path.name}: requires는 다른 표준 패키지 코드 목록입니다.', 422)
     keys = [(item['kind'], item['key']) for item in doc['components']]
     if len(keys) != len(set(keys)): s.fail('INVALID_PACKAGE', f'{path.name}: 구성 요소 키가 중복됩니다.', 422)
     return doc
@@ -104,7 +110,34 @@ def compare(organization, code):
     else: state = 'CURRENT'
     return dict(code=code, name=doc.get('name', code), description=doc.get('description', ''), shipped_version=shipped_version,
                 installed_version=installed_version, installed_at=installed.installed_at.isoformat() if installed else None,
-                row_version=installed.row_version if installed else 0, state=state, counts=counts, rows=rows)
+                row_version=installed.row_version if installed else 0, state=state, counts=counts, rows=rows,
+                requires=doc.get('requires', []), review=review_state(organization, doc))
+
+
+def digest(doc):
+    """What a reviewer approves: the shipped components of this package version."""
+    return packages.manifest_digest(dict(components=doc['components'], package=f"{doc['package_code']}@{doc['package_version']}"))
+
+
+def has_definitions(doc):
+    return any(item['kind'] in packages.PROCESS_KINDS for item in doc['components'])
+
+
+def review_state(organization, doc):
+    from .models import PackageReview
+    row = PackageReview.objects.filter(organization=organization, digest=digest(doc), consumed_at__isnull=True).select_related('reviewer').order_by('-created_at').first()
+    return dict(required=has_definitions(doc), reviewer=row.reviewer.display_name if row else None, reviewer_id=str(row.reviewer_id) if row else None)
+
+
+def review(actor, data, request_id):
+    """Independent review of a shipped standard package version that publishes definitions (command pkg_std_review)."""
+    from .models import PackageReview
+    s.check_fields(data, ['code', 'reason'], ['code', 'reason'])
+    doc = shipped(s.text(data, 'code', 40))
+    if not has_definitions(doc): s.fail('REVIEW_NOT_NEEDED', '워크플로·화면 정의가 없는 패키지는 검토 없이 설치합니다.', 409)
+    row = PackageReview.objects.create(organization=actor.organization, digest=digest(doc), reviewer=actor, reason=s.text(data, 'reason', 500))
+    s.record(actor, row, 'STANDARD_PACKAGE_REVIEWED', request_id, after=dict(code=doc['package_code'], version=doc['package_version'], digest=row.digest, reason=row.reason))
+    return dict(id=str(row.id), code=doc['package_code'], version=doc['package_version']), 201
 
 
 def overview(organization):
@@ -129,13 +162,15 @@ def install(actor, data, request_id):
         s.fail('VERSION_CONFLICT', '다른 사용자가 이 패키지를 먼저 설치했습니다. 새로 고친 뒤 다시 비교하십시오.', 409)
     if view['state'] == 'NEWER_INSTALLED':
         s.fail('PACKAGE_DOWNGRADE', f'설치된 버전({view["installed_version"]})이 제공 버전({view["shipped_version"]})보다 높아 낮출 수 없습니다.', 409)
+    missing = [r for r in doc.get('requires', []) if not InstalledPackage.objects.filter(organization=actor.organization, code=r).exists()]
+    if missing: s.fail('PACKAGE_REQUIRES', '먼저 설치해야 하는 표준 패키지: ' + ', '.join(missing), 409)
     status = {r['ref']: r['status'] for r in view['rows']}
     bad = [ref for ref in overwrite if status.get(ref) not in OVERRIDABLE]
     if bad: s.fail('INVALID_INPUT', '덮어쓰기는 로컬 변경·충돌 구성 요소에만 지정할 수 있습니다: ' + ', '.join(bad[:5]), 422)
     chosen = {r['ref'] for r in view['rows'] if r['status'] in APPLIED} | set(overwrite)
     manifest = dict(format=packages.FORMAT, version=packages.FORMAT_VERSION, packages=[code],
                     components=[item for item in doc['components'] if f'{item["kind"]}:{item["key"]}' in chosen])
-    result, _ = packages.apply(actor, dict(manifest=manifest, dry_run=dry_run, reason=reason), request_id)
+    result, _ = packages.apply(actor, dict(manifest=manifest, dry_run=dry_run, reason=reason), request_id, review_digest=digest(doc))
     kept = [r['ref'] for r in view['rows'] if r['status'] in OVERRIDABLE and r['ref'] not in chosen]
     result.update(code=code, version=doc['package_version'], previous_version=view['installed_version'], kept=kept,
                   removed=[r['ref'] for r in view['rows'] if r['status'] == 'REMOVED'])
