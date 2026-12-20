@@ -125,7 +125,7 @@ def fields_for(p, key):
 def _expr(entry):
     if entry['kind'] == 'physical':
         from .physical import _field, qn
-        return RawSQL(f"{qn(entry['table'])}.{qn(entry['column'])}", (), output_field=_field(entry['type'], entry['options']))
+        return RawSQL(f"{qn(entry['table'])}.{qn(entry['column'])}", (), output_field=_field(entry['type'], entry['options']))  # nosec B611
     return F(entry['path'])
 
 

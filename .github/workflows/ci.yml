@@ -124,9 +124,11 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: pip install -r requirements.txt pip-audit==2.10.1
+      - run: pip install -r requirements.txt pip-audit==2.10.1 bandit==1.8.6
       - name: Known vulnerabilities in pinned dependencies
         run: pip-audit --strict -r requirements.txt -r deploy/requirements.txt -r requirements-e2e.txt
+      - name: Secure-coding static analysis, medium severity and confidence or higher (ADR-049)
+        run: bandit -q -r desk config deploy -x desk/migrations,'desk/test_*' -ll -ii
       - name: Django deployment checklist with production settings
         env:
           ALLOWED_HOSTS: itsm.example.com

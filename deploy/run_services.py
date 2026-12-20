@@ -17,7 +17,7 @@ def main():
     port=os.environ.get('PORT','10000')
     if not port.isdigit():raise SystemExit('PORT must be numeric')
     grace=_number('GRACEFUL_TIMEOUT','25');drain_seconds=_number('DRAIN_SECONDS','5')
-    drain_file=os.environ.get('DRAIN_FILE','/tmp/studio-draining')
+    drain_file=os.environ.get('DRAIN_FILE','/tmp/studio-draining')  # nosec B108
     os.environ['DRAIN_FILE']=drain_file
     try:os.remove(drain_file)
     except FileNotFoundError:pass

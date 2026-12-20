@@ -132,7 +132,8 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | K4 | 표준 패키지에 워크플로 정의 포함(제공 버전 독립 검토 후 설치, 선행 패키지 지정), 실증 앱 2.0 흐름 패키지 `ACCESS_REQUEST_FLOW`·`VULN_REMEDIATION_FLOW` ([ADR-046](adr/046-reviewed-workflows-in-standard-packages.md)) | 구현 |
 | L1 | 부하 시험 도구(`seed_load`·`load_test`, 표준 라이브러리), 장애 10만 건·100명 측정, 목록 색인·구성 조회 캐시 등 병목 개선 ([ADR-047](adr/047-load-test-and-hot-path-fixes.md), [측정](perf/2026-12-20-load-test.md)) | 구현 |
 | L2 | 무중단 업그레이드: 마이그레이션 안전성 검사(CI), expand/contract 규칙, 종료 전 drain, 이중화 참조 구성(웹 2·작업자 2·프록시) ([ADR-048](adr/048-rolling-upgrade-and-ha.md), [절차](zero-downtime-upgrade.md), [훈련](perf/2026-12-20-rolling-upgrade-drill.md)) | 구현 |
-| L3~L4 | 보안·개인정보 강화, 설치 점검·기초 데이터 일괄 적재 | 예정 |
+| L3 | 보안·개인정보: 동적 점검(`security_probe`, 8개 항목), 시큐어코딩 정적 분석 CI 게이트, 개인정보 접속기록(접속지 IP·조회·내려받기·월 점검 기록) ([ADR-049](adr/049-security-testing-and-privacy-access-log.md), [요건 대응](security-privacy-requirements.md)) | 구현 |
+| L4 | 설치 점검·기초 데이터 일괄 적재 | 예정 |
 | M1~M3 | 유사 티켓·지식·담당자 추천, Teams·Slack 양방향 ChatOps, 취약점 경보 연계 | 예정 |
 | N1~N4 | 고객 실연동 인수, SAML·인사, ERP·감가상각, 고객 선택 기능(다국어·모바일 등) | 고객 확정 후 |
 | O1 | 파일럿·인수·v1.0 출시 | 고객 확정 후 |

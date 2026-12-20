@@ -116,6 +116,7 @@ urlpatterns = [
     path('console/roles/<str:id>', identity_views.roles),
     path('console/groups', identity_views.groups),
     path('console/groups/<str:id>', identity_views.groups),
+    path('console/privacy-access', identity_views.privacy_access),
     path('console/security', identity_views.security_policies),
     path('console/security/<str:category>', identity_views.security_policies),
     path('api/v1/management/<str:kind>', api.identity_command),

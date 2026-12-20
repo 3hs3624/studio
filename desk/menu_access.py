@@ -49,7 +49,7 @@ MENUS={
  'codes':('콘솔 · 공통코드',('/console/codes',),('/api/v1/admin/code-groups',),'code.read'),
  'users':('콘솔 · 사용자 관리',('/console/users',),(),'users.manage'),
  'access':('콘솔 · 조직·권한',('/console/access','/console/roles','/console/groups','/admin/access'),('/api/v1/organization-access','/api/v1/admin/persons','/api/v1/admin/groups'),'iam.manage'),
- 'security':('콘솔 · 보안 관리',('/console/security',),(),'security.manage'),
+ 'security':('콘솔 · 보안 관리',('/console/security','/console/privacy-access'),(),'security.manage'),
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
  'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm','/console/itsm-rules','/console/decision-tables'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels','/api/v1/itsm-rules','/api/v1/decision-tables'),'service.manage'),
 }

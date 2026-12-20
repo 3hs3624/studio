@@ -35,7 +35,7 @@ def _quote(name):
 
 def sqlite_counts(conn):
     names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
-    return {n: conn.execute(f'SELECT COUNT(*) FROM {_quote(n)}').fetchone()[0] for n in names}
+    return {n: conn.execute(f'SELECT COUNT(*) FROM {_quote(n)}').fetchone()[0] for n in names}  # nosec B608
 
 
 def pg_counts(cursor):
@@ -43,7 +43,7 @@ def pg_counts(cursor):
     names = [r[0] for r in cursor.fetchall()]
     out = {}
     for n in names:
-        cursor.execute(f'SELECT COUNT(*) FROM public.{_quote(n)}')
+        cursor.execute(f'SELECT COUNT(*) FROM public.{_quote(n)}')  # nosec B608
         out[n] = cursor.fetchone()[0]
     return out
 

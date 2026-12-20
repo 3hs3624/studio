@@ -6,7 +6,13 @@ class RequestIDMiddleware:
 
     def __call__(self, request):
         request.request_id = str(uuid.uuid4())
-        response = self.get_response(request)
+        from .request_context import CLIENT_IP
+        from .security_policy import client_ip
+        token = CLIENT_IP.set(client_ip(request) or None)
+        try:
+            response = self.get_response(request)
+        finally:
+            CLIENT_IP.reset(token)
         response['X-Request-ID'] = request.request_id
         if request.path.startswith('/api/'):
             response['Cache-Control'] = 'no-store'

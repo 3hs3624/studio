@@ -207,7 +207,7 @@ def _search(person, app, entity, query):
         from .physical import _id
         where = ' OR '.join(f'LOWER({qn(c)}) LIKE %s' for c in texts)
         needle = '%' + query.lower().replace('\\', '').replace('%', '').replace('_', '') + '%'
-        return rows.filter(pk__in=RawSQL(f'SELECT id FROM {qn(obj.table)} WHERE organization_id = %s AND ({where})', [_id(app.organization_id)] + [needle] * len(texts)))
+        return rows.filter(pk__in=RawSQL(f'SELECT id FROM {qn(obj.table)} WHERE organization_id = %s AND ({where})', [_id(app.organization_id)] + [needle] * len(texts)))  # nosec B608,B611
     ids = [r.id for r in rows.order_by('-created_at')[:1000] if query.lower() in ' '.join(str(v) for v in r.values.values()).lower()]
     return rows.filter(id__in=ids)
 
