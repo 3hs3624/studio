@@ -1,0 +1,4 @@
+{% extends 'desk/base.html' %}{% block content %}
+<div class="section-heading portal-section-heading"><div><h2>{{ start_center.name }}</h2><p class="muted">역할에 맞게 구성된 시작 화면입니다. <a href="/?classic=1">기본 홈 보기</a></p></div>{% if start_centers|length > 1 %}<nav class="todo-scopes" aria-label="시작 센터">{% for x in start_centers %}<a href="/?sc={{ x.code }}" {% if x.code == start_center.code %}aria-current="true"{% endif %}>{{ x.name }}</a>{% endfor %}</nav>{% endif %}</div>
+{% include 'desk/start-center-portlets.html' %}
+{% endblock %}

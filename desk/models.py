@@ -2866,3 +2866,19 @@ class InboundCall(Base):
     source_ip = models.CharField(max_length=45, blank=True)
     class Meta:
         indexes = [models.Index(fields=['system', '-created_at']), models.Index(fields=['created_at'])]
+
+
+class StartCenter(Base):
+    """A role-based home page (ADR-040): ordered portlets shown as a tab on '/' to people holding one of the roles."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=100)
+    roles = models.JSONField(default=list)  # built-in role codes, custom role ids, or EVERYONE
+    priority = models.PositiveSmallIntegerField(default=100)  # lower first
+    portlets = models.JSONField(default=list)
+    active = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='start_center_code')]

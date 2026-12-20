@@ -91,6 +91,18 @@ def context(request):
 @login_required
 def home(request):
     c=context(request)
+    from .start_centers import applicable,render as render_center
+    centers=applicable(c['actor'])
+    if centers and request.GET.get('classic')!='1':
+        # Role-based start centers (ADR-040): one tab per center; the standard portal stays at /?classic=1.
+        code=request.GET.get('sc')
+        current=next((x for x in centers if x.code==code),centers[0])
+        portlets=render_center(c['actor'],current,request)
+        if any(x['type']=='INBOX' for x in portlets):
+            from .dashboard_tasks import dashboard
+            c.update(dashboard(c['actor'],request))
+        c.update(start_centers=centers,start_center=current,portlets=portlets)
+        return render(request,'desk/start-center.html',c)
     from .delivery import overview
     c.update(overview(c['actor']))
     from .dashboard_tasks import dashboard
