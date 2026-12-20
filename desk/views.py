@@ -461,6 +461,10 @@ def object_configuration(request,key=None):
                      transitions=[statemachine.data(t) for t in catalog.transitions.all()],
                      status_domain=catalog.attributes.get(key=catalog.status_attribute).domain if catalog.status_attribute else None)
             c['status_values']=list(c['status_domain'].values.all()) if c['status_domain'] else []
+            if c['is_custom']:  # K3 (ADR-045): operator-defined status attribute and transitions of a custom object
+                field=statemachine.status_field(org,key)
+                c.update(status_field=field,custom_status_values=statemachine.status_values(org,field) if field else [],
+                         status_candidates=[a for a in objects.attributes(org,key) if a.type in ('choice','code')])
             published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
             edit=request.GET.get('attribute','')
             c.update(object_label=spec['label'],base_fields=objects.base_fields(key),

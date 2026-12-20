@@ -34,8 +34,9 @@ from . import services as s
 
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
-ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'template', 'action', 'escalation',
-         'list', 'signature', 'restriction', 'transition', 'app', 'property',
+# status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
+ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'state', 'transition', 'template', 'action', 'escalation',
+         'list', 'signature', 'restriction', 'app', 'property',
          'process', 'object_screen', 'object_workflow', 'process_binding']
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
@@ -223,10 +224,14 @@ def components(organization):
         data = dict(code=r.code, kind=r.kind, attribute=r.attribute, roles=r.roles, active=r.active)
         if r.condition: data['condition'] = _strip(r.condition)
         result.append(('restriction', r.code, r.object_key, data))
+    from .models import MetaObject
+    for o in MetaObject.objects.filter(organization=organization, kind='CUSTOM').exclude(status_attribute='').order_by('key'):
+        result.append(('state', o.key, o.key, dict(status_attribute=o.status_attribute)))
     for t in MetaStatusTransition.objects.filter(organization=organization).select_related('object').order_by('object__key', 'action'):
-        if t.active and not t.roles and not t.condition and not t.label_override: continue  # registered default: nothing to carry
-        result.append(('transition', f'{t.object.key}.{t.action}', t.object.key,
-                       dict(active=t.active, label_override=t.label_override, roles=t.roles, condition=_strip(t.condition) if t.condition else None)))
+        if t.system and t.active and not t.roles and not t.condition and not t.label_override: continue  # registered default: nothing to carry
+        data = dict(active=t.active, label_override=t.label_override, roles=t.roles, condition=_strip(t.condition) if t.condition else None)
+        if not t.system: data.update(from_values=t.from_values, to_value=t.to_value, label=t.label)  # custom objects carry the whole transition
+        result.append(('transition', f'{t.object.key}.{t.action}', t.object.key, data))
     for app in MetaApp.objects.filter(organization=organization).select_related('object').order_by('code'):
         data = dict(object=app.object.key, title=app.title, description=app.description, roles=app.roles, menu=app.menu, active=app.active)
         from .app_runtime import generated
@@ -352,6 +357,13 @@ def _step(actor, kind, key, data, object_key=''):
         return [('entity_save', None, dict(code=data['code'], name=data['name'], fields=fields, junction=data.get('junction') or {}, expected_version=version(entity))),
                 ('entity_publish', data['code'], {})]
     if kind in ('attribute', 'relationship', 'signature', 'transition'): object_key = key.split('.', 1)[0]
+    if kind == 'state':
+        from .models import MetaObject
+        from .metadata import ensure
+        ensure(org)  # an entity published earlier in this import becomes a catalog object here
+        row = MetaObject.objects.filter(organization=org, key=key, kind='CUSTOM').first()
+        if not row: s.fail('PACKAGE_REFERENCE', f'사용자 객체 {key}가 대상 조직에 없습니다. 엔티티를 함께 가져오십시오.', 422)
+        return [('meta_status', key, dict(status_attribute=data.get('status_attribute', ''), expected_version=row.row_version))]
     if kind == 'attribute':
         row = ObjectAttribute.objects.filter(organization=org, object_key=object_key, key=data['key']).first()
         if payload.get('code_group_id'): payload['code_group_id'] = _resolve(actor, payload['code_group_id'], '@code:')
@@ -377,9 +389,9 @@ def _step(actor, kind, key, data, object_key=''):
     if kind == 'transition':
         action = key.split('.', 1)[1]
         row = MetaStatusTransition.objects.filter(organization=org, object__key=object_key, action=action).first()
-        if not row: s.fail('NOT_FOUND', f'상태 전이 {key}가 이 버전에 없습니다.', 404)
+        if not row and 'to_value' not in data: s.fail('NOT_FOUND', f'상태 전이 {key}가 이 버전에 없습니다.', 404)
         payload = {k: v for k, v in payload.items() if not (k == 'condition' and v is None)}
-        return [('meta_transition', key.replace('.', ':', 1), dict(payload, expected_version=row.row_version))]
+        return [('meta_transition', key.replace('.', ':', 1), dict(payload, expected_version=version(row)))]
     if kind == 'app':
         row = MetaApp.objects.filter(organization=org, code=key).first()
         if row and row.kind == 'SYSTEM': payload.pop('object', None)

@@ -209,6 +209,8 @@ def create_record(actor, payload, request_id, target):
     if str(schema.id) != str(s.identifier(payload['schema_version_id'])):
         s.fail('VERSION_CONFLICT', '게시된 정의가 변경되었습니다. 입력 화면을 다시 확인하십시오.', 409)
     values = validate_values(actor, schema, payload['values'])
+    from .statemachine import check_change
+    check_change(actor, 'ENT_' + entity.code, {}, values, create=True)  # K3: creation transitions decide the starting status
     junction_values = {}
     if schema.junction:
         junction_values = dict(junction_left_id=values[schema.junction['left_field']],
@@ -263,6 +265,8 @@ def update_record(actor, entity, record_id, payload, request_id):
     scalar_schema = SimpleNamespace(entity=entity, fields=[f for f in schema.fields if f['type'] != 'reference'])
     merged = {k: v for k, v in {**record.values, **changes}.items() if k not in references and k in {f['key'] for f in scalar_schema.fields}}
     cleaned = validate_values(actor, scalar_schema, merged, create=False)
+    from .statemachine import check_change
+    check_change(actor, 'ENT_' + entity.code, record.values, cleaned, record)  # K3: status changes follow the configured transitions
     before = dict(record.values)
     record.values = {**{k: v for k, v in record.values.items() if k in references}, **cleaned}
     from django.utils import timezone

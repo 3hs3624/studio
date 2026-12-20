@@ -349,7 +349,14 @@ def validate(actor,kind,raw):
                         if ref not in {f['key'] for f in fields}:s.fail('INVALID_ACTION','선언된 업무 항목만 연결하십시오.')
                         converted[name]={'dialog':ref}
                     else:converted[name]=item
-                node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
+                from .objects import is_custom
+                if is_custom(object_key):
+                    # custom objects run a configured transition (K3, ADR-045) and take no inputs
+                    from .models import MetaStatusTransition
+                    if converted or not MetaStatusTransition.objects.filter(organization=actor.organization,object__key=object_key,action=value.get('status_action'),system=False).exists():
+                        s.fail('INVALID_ACTION','이 사용자 객체에 정의된 상태 전이를 선택하십시오(입력 없음).')
+                    node.update(status_action=value.get('status_action'),inputs={})
+                else:node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
     def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])

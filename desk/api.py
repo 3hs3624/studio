@@ -593,6 +593,11 @@ def object_start(request,key,id):
 def object_action(request,key,id):
     return command(request,'obj_action',key+':'+str(id))
 
+@endpoint(['POST'])
+def object_transition(request,key,id):
+    """Run one configured status transition of a custom object record (K3, ADR-045)."""
+    return command(request,'obj_transition',key+':'+str(id))
+
 @endpoint(['GET'])
 def object_list(request,key,code):
     """Rows of a designed list (List designer) for the signed-in reader."""
@@ -710,6 +715,11 @@ def metadata_apply(request):
 @endpoint(['POST'])
 def metadata_transition(request,key,action):
     return command(request,'meta_transition',key+':'+action)
+
+@endpoint(['POST'])
+def metadata_status_attribute(request,key):
+    """Status attribute of a custom object (K3, ADR-045)."""
+    return command(request,'meta_status',key)
 
 
 # ---- Application Designer and application runtime (engine P3, ADR-013) ----

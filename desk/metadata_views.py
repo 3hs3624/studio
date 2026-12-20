@@ -99,6 +99,10 @@ def app_record(request, code, id=None):
         app = applications.get_app(p, code)
         row, data = applications.record(p, app, id) if id else (None, None)
         hidden, locked = applications.restrictions(p, app, row)
+        if row is not None:
+            from .statemachine import status_field, custom_rows
+            field = status_field(p.organization, app.object.key)
+            if field and custom_rows(p.organization, app.object.key): locked = set(locked) | {field['key']}  # changed only through transitions (K3)
         sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked)
         if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
         panel = None
@@ -106,7 +110,7 @@ def app_record(request, code, id=None):
             from .objects import panel as object_panel
             panel = object_panel(p, app.object.key, row)
             if panel: panel = dict(panel, fields=[], groups=[])  # values are edited in the generated form; keep workflow and actions
-            if panel and not panel['binding'] and not panel['actions']: panel = None
+            if panel and not panel['binding'] and not panel['actions'] and not panel['transitions']: panel = None
         c.update(app=app, record=data, sections=sections, can_write=applications.can_open(p, app, write=True), object_panel=panel, _template='app-record.html')
     return _runtime(request, build)
 
