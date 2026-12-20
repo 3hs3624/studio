@@ -73,3 +73,84 @@ def workbook(sheets):
         for i, (_, rows) in enumerate(sheets):
             z.writestr(f'xl/worksheets/sheet{i + 1}.xml', _sheet(rows))
     return buf.getvalue()
+
+
+# ---- reader (L4, ADR-050) ----
+
+MAX_UNCOMPRESSED = 50 * 1024 * 1024
+MAX_CELLS = 500000
+_NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+_REL = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id'
+
+
+class ReadError(ValueError):
+    pass
+
+
+def _xml(z, name):
+    from xml.etree import ElementTree as ET
+    info = z.getinfo(name)
+    if info.file_size > MAX_UNCOMPRESSED: raise ReadError('파일이 너무 큽니다.')
+    data = z.read(name)
+    if b'<!DOCTYPE' in data[:2048].upper() or b'<!ENTITY' in data.upper(): raise ReadError('허용되지 않는 XML 선언이 있습니다.')
+    return ET.fromstring(data)  # nosec B314
+
+
+def _ref_column(ref):
+    letters = ''.join(ch for ch in ref if ch.isalpha())
+    n = 0
+    for ch in letters.upper(): n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def read(data):
+    """Read the cell values of every sheet: {sheet name: [[str, ...], ...]} in sheet order.
+
+    Values come back as text as shown in the file: shared and inline strings, numbers as written (integers
+    without ".0"), booleans as "TRUE"/"FALSE". Formulas are never evaluated; their cached value is used.
+    Dates stored as serial numbers stay numbers, so templates ask for dates typed as text (YYYY-MM-DD).
+    """
+    try: z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile: raise ReadError('xlsx 파일이 아닙니다.') from None
+    with z:
+        if sum(i.file_size for i in z.infolist()) > MAX_UNCOMPRESSED: raise ReadError('압축을 푼 크기가 너무 큽니다.')
+        try:
+            book = _xml(z, 'xl/workbook.xml')
+            rels = _xml(z, 'xl/_rels/workbook.xml.rels')
+        except KeyError: raise ReadError('통합 문서 구조를 찾을 수 없습니다.') from None
+        targets = {r.get('Id'): r.get('Target') for r in rels}
+        shared = []
+        if 'xl/sharedStrings.xml' in z.namelist():
+            for si in _xml(z, 'xl/sharedStrings.xml').iter(_NS + 'si'):
+                shared.append(''.join(t.text or '' for t in si.iter(_NS + 't')))
+        out, cells = {}, 0
+        for sheet in book.iter(_NS + 'sheet'):
+            target = targets.get(sheet.get(_REL), '')
+            path = target.lstrip('/') if target.startswith('/') else 'xl/' + target
+            try: root = _xml(z, path)
+            except KeyError: raise ReadError(f'시트 {sheet.get("name")}를 찾을 수 없습니다.') from None
+            rows = []
+            for row in root.iter(_NS + 'row'):
+                values = {}
+                for c in row.iter(_NS + 'c'):
+                    cells += 1
+                    if cells > MAX_CELLS: raise ReadError('셀이 너무 많습니다.')
+                    kind, v = c.get('t'), c.find(_NS + 'v')
+                    if kind == 'inlineStr':
+                        text = ''.join(t.text or '' for t in c.iter(_NS + 't'))
+                    elif kind == 's' and v is not None:
+                        try: text = shared[int(v.text)]
+                        except (ValueError, IndexError): raise ReadError('공유 문자열 참조가 잘못되었습니다.') from None
+                    elif kind == 'b' and v is not None:
+                        text = 'TRUE' if v.text == '1' else 'FALSE'
+                    else:
+                        text = v.text if v is not None and v.text is not None else ''
+                        if kind not in ('str', 'e') and re.fullmatch(r'-?\d+\.0+', text): text = text.split('.')[0]
+                    values[_ref_column(c.get('r', '')) if c.get('r') else len(values)] = text
+                if values:
+                    width = max(values) + 1
+                    rows.append([values.get(i, '') for i in range(width)])
+                else:
+                    rows.append([])
+            out[sheet.get('name')] = rows
+        return out

@@ -110,3 +110,9 @@ python manage.py load_test --base-url http://<서버>:8000 --accounts /tmp/load-
 - 릴리스 전 `python manage.py check_migration_safety`가 통과해야 합니다(CI `sqlite` job).
 - 이중화 참조 구성: `docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml up -d --build --wait`
 - `/readyz`는 drain 중 `draining: yes`로 503을 돌려줍니다. 로드밸런서 상태 확인은 `/readyz`, 프로세스 생존 확인은 `/healthz`를 씁니다.
+
+## 7. 설치 점검과 초기 구축 적재 (L4, ADR-050)
+
+- 운영 전환 전 `python manage.py check_install`로 설정·DB·관리자·워커·백업 도구를 점검합니다. FAIL이 있으면 종료 코드 1입니다.
+- 기초 데이터는 `python manage.py initial_load --template ...`로 양식을 받아 채우고, 검증 실행 뒤 `--apply`로 반영합니다.
+- 절차: [installation-and-initial-load.md](installation-and-initial-load.md)
