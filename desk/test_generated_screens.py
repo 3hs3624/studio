@@ -390,7 +390,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_dialogs_follow_roles(self):
         t = self.create()
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
-        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign', 'broadcast'])  # service manager is staff
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign', 'broadcast', 'recommendation'])  # service manager is staff
         option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_assign')['inputs'][0]['options'][0]
         self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
         t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})

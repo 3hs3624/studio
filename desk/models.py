@@ -2909,3 +2909,30 @@ class InstalledPackage(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='installed_package_code')]
+
+
+RECOMMENDATION_KINDS = ['SIMILAR', 'KNOWLEDGE', 'ASSIGNEE']
+RECOMMENDATION_OUTCOMES = ['ADOPTED', 'DISMISSED']
+
+
+class RecommendationFeedback(Base):
+    """What a worker did with one recommendation on an incident or service request (ADR-051).
+
+    Recommendations themselves are computed when the record is opened and are not stored; a row is written only
+    when someone adopts or dismisses one, with the score and the reasons shown at that moment, so adoption rates
+    and the basis of each choice can be audited later. Rows are never changed.
+    """
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name='recommendation_feedback')
+    kind = models.CharField(max_length=10)
+    target_id = models.CharField(max_length=64)
+    target_label = models.CharField(max_length=300)
+    outcome = models.CharField(max_length=10)
+    score = models.PositiveSmallIntegerField(default=0)
+    reasons = models.JSONField(default=list)
+    note = models.CharField(max_length=500, blank=True)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=RECOMMENDATION_KINDS), name='recommendation_kind'),
+                       models.CheckConstraint(condition=Q(outcome__in=RECOMMENDATION_OUTCOMES), name='recommendation_outcome')]
+        indexes = [models.Index(fields=['organization', 'ticket', 'kind']), models.Index(fields=['organization', 'created_at'])]
