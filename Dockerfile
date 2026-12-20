@@ -21,4 +21,4 @@ RUN --mount=type=secret,id=proxy_ca \
     && chown -R studio:studio /app/staticfiles \
     && chmod 755 /app/deploy/start-render
 USER studio
-CMD ["gunicorn","config.wsgi:application","--bind","0.0.0.0:8000","--workers","2","--timeout","60","--access-logfile","-","--error-logfile","-"]
+CMD ["gunicorn","config.wsgi:application","--bind","0.0.0.0:8000","--workers","2","--timeout","60","--graceful-timeout","25","--access-logfile","-","--error-logfile","-"]

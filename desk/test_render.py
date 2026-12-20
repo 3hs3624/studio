@@ -1,5 +1,5 @@
 import io
-import os
+import os, signal
 import secrets
 from unittest.mock import patch
 from django.test import TestCase, SimpleTestCase
@@ -89,6 +89,28 @@ class RenderEntrypointTests(SimpleTestCase):
             result=subprocess.run(['sh',str(root/'deploy/start-render')],env={**os.environ,'PATH':str(folder)+':'+os.environ['PATH'],'STEP_LOG':str(log),'NEON_MIGRATION_TARGET_URL':'not-logged'},capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0)
             self.assertEqual(log.read_text().splitlines(),['deploy/migrate_postgres.py'])
+
+    def test_sigterm_drains_before_stopping_gunicorn(self):
+        import tempfile
+        from deploy.run_services import main
+        from unittest.mock import MagicMock
+        handlers={};events=[]
+        with tempfile.TemporaryDirectory() as d:
+            flag=os.path.join(d,'draining')
+            web=MagicMock();web.poll.return_value=None
+            web.terminate.side_effect=lambda:events.append(('terminate',os.path.exists(flag)))
+            def fake_sleep(seconds):
+                if not handlers.get('fired'):handlers['fired']=True;handlers[signal.SIGTERM]()
+            env={'PORT':'10000','STUDIO_RUN_WORKER':'0','DRAIN_FILE':flag,'DRAIN_SECONDS':'1','GRACEFUL_TIMEOUT':'3'}
+            with patch('deploy.run_services.subprocess.Popen',side_effect=[web]) as spawn,\
+                 patch('deploy.run_services.signal.signal',side_effect=lambda sig,fn:handlers.__setitem__(sig,fn)),\
+                 patch('deploy.run_services.time.sleep',side_effect=fake_sleep),patch.dict(os.environ,env):
+                self.assertEqual(main(),0)
+            self.assertEqual(spawn.call_count,1)
+            self.assertIn('--graceful-timeout',spawn.call_args.args[0])
+            self.assertEqual(events,[('terminate',True)])
+            self.assertFalse(os.path.exists(flag))
+            web.wait.assert_called_with(timeout=8)
 
     def test_worker_failure_stops_web_and_propagates_error(self):
         from deploy.run_services import main

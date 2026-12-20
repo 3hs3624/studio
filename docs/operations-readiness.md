@@ -100,3 +100,10 @@ python manage.py load_test --base-url http://<서버>:8000 --accounts /tmp/load-
 - 기본 기준: 단계별 p95 1초, 오류율 1%. 넘으면 종료 코드 1입니다(`--p95-ms`, `--max-error-rate`로 조정).
 - 포화점을 보려면 `--users 50 --think-ms 1000`처럼 간격을 줄입니다.
 - 개발 컨테이너 결과: [docs/perf/2026-12-20-load-test.md](perf/2026-12-20-load-test.md) (100명 p95 0.6초 이하, 포화 약 42 req/s).
+
+## 6. 무중단 업그레이드와 이중화 (L2, ADR-048)
+
+- 롤링 업그레이드 순서, 종료 전 drain, expand/contract 규칙: [zero-downtime-upgrade.md](zero-downtime-upgrade.md)
+- 릴리스 전 `python manage.py check_migration_safety`가 통과해야 합니다(CI `sqlite` job).
+- 이중화 참조 구성: `docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml up -d --build --wait`
+- `/readyz`는 drain 중 `draining: yes`로 503을 돌려줍니다. 로드밸런서 상태 확인은 `/readyz`, 프로세스 생존 확인은 `/healthz`를 씁니다.

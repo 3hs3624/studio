@@ -1,0 +1,54 @@
+# High-availability reference (ADR-048). Use on top of compose.yaml:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml up -d --build --wait
+# - migrate: one-shot job; runs migrations, static files and local accounts once per release.
+# - web: two or more stateless gunicorn instances; the proxy balances them and drops any whose /readyz fails.
+# - worker: scheduled jobs; several may run side by side because each job is claimed with a lease (ADR-037).
+# Rolling upgrade order and the expand/contract rule: docs/operations/zero-downtime-upgrade.md.
+services:
+  migrate:
+    image: studio-local-access:latest
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file: .env
+    environment:
+      DEBUG: '0'
+      AUTH_MODE: local
+      DB_ENGINE: postgresql
+      DB_NAME: studio
+      DB_USER: studio
+      DB_HOST: database
+    volumes: ["./access:/run/access", "static:/app/staticfiles"]
+    depends_on:
+      database: {condition: service_healthy}
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && python manage.py bootstrap_local_access --credential-file /run/access/temporary-accounts.json"]
+    restart: "no"
+  web:
+    deploy:
+      replicas: 2
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    environment:
+      STUDIO_RUN_WORKER: '0'   # workers run as their own service below
+      DRAIN_SECONDS: '5'       # /readyz answers 503 this long before gunicorn stops (proxy checks every 2 s)
+      GRACEFUL_TIMEOUT: '25'   # 5 + 25 < stop_grace_period 35 s
+    command: ["python", "deploy/run_services.py"]
+  worker:
+    image: studio-local-access:latest
+    restart: unless-stopped
+    stop_grace_period: 35s
+    deploy:
+      replicas: 2
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file: .env
+    environment:
+      DEBUG: '0'
+      AUTH_MODE: local
+      DB_ENGINE: postgresql
+      DB_NAME: studio
+      DB_USER: studio
+      DB_HOST: database
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    command: ["python", "manage.py", "run_platform_worker"]
+  proxy:
+    volumes:
+      - ./Caddyfile.ha:/etc/caddy/Caddyfile:ro
