@@ -1,5 +1,7 @@
 # 화면·엔티티 구성 개선 진행 기록
 
+> **2026-12-16 안내:** 이 문서는 2026-11-16 시점 기록이며 이후 갱신하지 않습니다. 아래 "이후 단계" 중 실제 DB 타입 매핑·물리 스키마 적용·색인(구성 적용, [ADR-011](adr/011-metadata-catalog-engine.md)), 목록·대화상자 디자이너와 규칙·후속 작업·알림 실행([노코드 명세](no-code-platform.md)), 설정 게시·패키지([ADR-015](adr/015-configuration-packages.md)), 사용자/부서/역할별 화면·행·필드 접근([ADR-014](adr/014-custom-objects-in-automation-security.md))은 2026-12-13~14에 부분 구현했습니다. 현재 상태는 [구현 현황](first-slice/implementation-status.md)을 봅니다.
+
 기준: 2026-11-16, 구현 main `2f4fb35ece8033b5111e500ca953b09d967f6960`.
 Render도 같은 커밋으로 live임을 확인했습니다. 최신 기능 명세와 산출물은 [문서 목록](deliverables/README.md)을 참조합니다.
 참고: IT / Dev / [STEG] BootCamp 교육자료 v6.7

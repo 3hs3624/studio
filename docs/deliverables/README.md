@@ -1,5 +1,7 @@
 # 통합 ITSM 산출물
 
+> **2026-12-16 안내:** 아래 Google Drive 산출물과 화면·항목 상세는 2026-11-16 코드 기준이며, 이후 메타데이터 엔진(P0~P6)·노코드 구성·ITSM PR-1~6i 변경을 반영하지 않았습니다. 현재 기능 범위는 [구현 현황](../first-slice/implementation-status.md)을 봅니다. 재생성은 아래 절차로 별도 진행해야 합니다.
+
 기준일: 2026-11-16 (KST). 구현 기준 main `2f4fb35ece8033b5111e500ca953b09d967f6960`.
 
 기존 Google 문서 ID를 유지해 내용을 갱신했습니다. 위치: [내 드라이브 > ChatGPT > Studio](https://drive.google.com/drive/folders/1EcLumP9y5m_ETDOO4duzDzKz_VJSaEfU).
