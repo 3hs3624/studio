@@ -1,0 +1,49 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "ITAM_STD",
+ "package_version": "1.0.0",
+ "name": "ITAM 표준 구성",
+ "description": "자산 관리 기본 목록·통지 템플릿",
+ "components": [
+  {
+   "kind": "list",
+   "key": "STD_ASSET_ALL",
+   "object_key": "ASSET",
+   "data": {
+    "code": "STD_ASSET_ALL",
+    "name": "자산 대장",
+    "columns": [
+     "asset_no",
+     "name",
+     "model",
+     "status",
+     "custodian"
+    ],
+    "sort_key": "asset_no",
+    "sort_desc": false,
+    "page_size": 50,
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "STD_ASSET_NOTICE",
+   "object_key": "ASSET",
+   "data": {
+    "code": "STD_ASSET_NOTICE",
+    "name": "자산 관리 안내",
+    "object_key": "ASSET",
+    "subject": "[자산] {{asset_no}} {{name}}",
+    "body": "담당 자산의 정보가 변경되었습니다.\n자산 번호: {{asset_no}}\n상태: {{status}}",
+    "recipients": [
+     {
+      "kind": "OBJECT_ROLE",
+      "role": "custodian"
+     }
+    ],
+    "active": true
+   }
+  }
+ ]
+}

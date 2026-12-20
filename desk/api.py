@@ -776,3 +776,19 @@ def metadata_package_import(request):
 @endpoint(['POST'])
 def metadata_package_review(request):
     return command(request,'pkg_review')
+
+
+@endpoint(['GET'])
+def standard_packages(request,code=None):
+    """Shipped standard packages with installed/shipped versions, or one package's three-way compare (ADR-042)."""
+    from .permissions import require
+    from . import standard_packages as std
+    require(request.actor,'config.manage')
+    query(request,[])
+    if code: return std.compare(request.actor.organization,code)
+    return {'items':std.overview(request.actor.organization)}
+
+
+@endpoint(['POST'])
+def standard_package_install(request):
+    return command(request,'pkg_std_install')

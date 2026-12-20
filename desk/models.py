@@ -2882,3 +2882,20 @@ class StartCenter(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='start_center_code')]
+
+
+class InstalledPackage(Base):
+    """A standard configuration package installed in an organization (ADR-042).
+
+    baseline is the package's component list as last installed: comparing it with the shipped version and with
+    the organization's current configuration tells a vendor change from a local customization (three-way compare).
+    """
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    version = models.CharField(max_length=20)
+    baseline = models.JSONField(default=list)
+    installed_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    installed_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='installed_package_code')]

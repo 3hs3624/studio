@@ -1,0 +1,18 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>표준 패키지 · {{ pkg.code }}</h1><p class="muted">{{ pkg.name }}{% if pkg.description %} — {{ pkg.description }}{% endif %}</p></div><a class="secondary" href="/console/packages">구성 패키지</a></div>
+<section class="panel"><h2>버전</h2>
+<dl class="facts"><dt>제공 버전</dt><dd>{{ pkg.shipped_version }}</dd><dt>설치 버전</dt><dd>{{ pkg.installed_version|default:"미설치" }}</dd><dt>상태</dt><dd id="std-state">{{ state_label }}</dd>{% if pkg.installed_at %}<dt>설치 시각</dt><dd>{{ pkg.installed_at }}</dd>{% endif %}</dl>
+<p class="muted">신규 {{ pkg.counts.NEW }} · 동일 {{ pkg.counts.SAME }} · 업그레이드 {{ pkg.counts.UPGRADE }} · 로컬 변경 {{ pkg.counts.CUSTOMIZED }} · 충돌 {{ pkg.counts.CONFLICT }} · 제공 중단 {{ pkg.counts.REMOVED }}</p></section>
+<section class="panel"><h2>구성 요소 비교</h2><p class="muted">기준본(마지막 설치), 제공본(이번 제품 버전), 현재 구성을 비교합니다. 업그레이드는 제품만 바뀐 항목, 로컬 변경은 조직만 바꾼 항목, 충돌은 양쪽이 모두 바꿨거나 같은 키의 로컬 정의가 이미 있는 항목입니다.</p>
+<div class="table-wrap"><table id="std-compare"><thead><tr><th>종류</th><th>키</th><th>객체</th><th>판정</th><th>제품 변경 필드</th><th>로컬 변경 필드</th><th>제공본과 다른 필드</th></tr></thead><tbody>
+{% for r in pkg.rows %}<tr data-status="{{ r.status }}"><td>{{ r.kind }}</td><td>{{ r.key }}</td><td>{{ r.object_key|default:"—" }}</td><td>{{ r.label }}</td><td>{{ r.vendor_changes|join:", "|default:"—" }}</td><td>{{ r.local_changes|join:", "|default:"—" }}</td><td>{{ r.differs|join:", "|default:"—" }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% if pkg.state != 'NEWER_INSTALLED' %}
+<section class="panel form-panel"><h2>{% if pkg.installed_version %}업그레이드{% else %}설치{% endif %}</h2><p class="muted">신규·업그레이드 항목을 적용합니다. 로컬 변경·충돌 항목은 아래에서 고른 것만 제공본으로 덮어쓰고, 나머지는 현재 구성을 유지합니다. 먼저 "검증만"으로 결과를 확인하십시오.</p>
+<form data-config-form data-url="/api/v1/metadata/standard-packages/install" data-result="#std-result">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<input type="hidden" data-field="code" value="{{ pkg.code }}"><input type="hidden" data-field="expected_version" data-number value="{{ pkg.row_version }}">
+{% if overridable %}<label>제공본으로 덮어쓸 항목<select data-field="overwrite" multiple size="{{ overridable|length }}">{% for r in overridable %}<option value="{{ r.ref }}">{{ r.label }} · {{ r.kind }} {{ r.key }}</option>{% endfor %}</select></label>{% endif %}
+<div class="form-row"><label class="check"><input type="checkbox" data-field="dry_run" checked>검증만 (적용하지 않음)</label><label>사유<input data-field="reason" required maxlength="500"></label></div>
+<div class="form-footer"><button class="primary" type="submit">{% if pkg.installed_version %}업그레이드 실행{% else %}설치 실행{% endif %}</button></div></form>
+<pre id="std-result" hidden></pre></section>{% endif %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

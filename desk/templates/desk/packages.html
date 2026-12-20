@@ -1,5 +1,9 @@
 {% extends base_template %}{% load static %}{% block content %}
 <div class="page-heading"><div><h1>구성 패키지</h1><p class="muted">조직의 구성(엔티티, 확장 속성, 조건식, 액션, 에스컬레이션, 템플릿, 목록, 보안 제한, 상태 전이, 앱, 시스템 속성)을 패키지로 내보내고 다른 조직·환경에 가져옵니다. 가져오기는 각 구성 요소를 운영자 화면과 같은 명령으로 실행하며, 하나라도 실패하면 전부 되돌립니다.</p></div><a class="secondary" href="/console/objects">데이터베이스 구성</a></div>
+<section class="panel"><h2>표준 패키지</h2><p class="muted">제품이 제공하는 표준 구성입니다. 설치하면 기준본을 보관하고, 새 제품 버전이 더 높은 버전을 제공하면 기준본·제공본·현재 구성을 비교해 업그레이드할 항목과 로컬 변경·충돌 항목을 구분해 보여 줍니다.</p>
+<div class="table-wrap"><table><thead><tr><th>패키지</th><th>제공 버전</th><th>설치 버전</th><th>상태</th><th>비교</th></tr></thead><tbody>
+{% for p in standard_rows %}<tr><td>{{ p.code }} · {{ p.name }}</td><td>{{ p.shipped_version }}</td><td>{{ p.installed_version|default:"—" }}</td><td data-std-state="{{ p.state }}">{% if p.state == 'NOT_INSTALLED' %}미설치{% elif p.state == 'UPGRADE_AVAILABLE' %}업그레이드 가능{% elif p.state == 'CURRENT' %}최신{% else %}설치 버전이 더 높음{% endif %}{% if p.counts.CONFLICT %} · 충돌 {{ p.counts.CONFLICT }}{% endif %}</td><td><a href="/console/packages/standard/{{ p.code }}">비교·설치</a></td></tr>{% empty %}<tr><td colspan="5">제공되는 표준 패키지가 없습니다.</td></tr>{% endfor %}
+</tbody></table></div></section>
 <section class="panel"><h2>내보내기</h2><p class="muted">현재 구성 요소 {{ component_total }}개. 워크플로·화면 정의, 사용자·역할 부여, 업무 데이터는 포함하지 않습니다.</p>
 <div class="table-wrap"><table><thead><tr><th>패키지</th><th>구성 요소</th><th>내보내기</th></tr></thead><tbody>
 <tr><td>전체</td><td>{{ component_total }}개</td><td><a href="/api/v1/metadata/packages?download=1">JSON 내려받기</a></td></tr>
