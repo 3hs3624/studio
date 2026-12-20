@@ -2994,3 +2994,53 @@ class ChatEvent(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['connector', 'event_id'], name='chat_event_once')]
         indexes = [models.Index(fields=['organization', 'created_at'])]
+
+
+VULN_SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+VULN_FEED_FORMATS = ['NORMALIZED', 'TRIVY']
+
+
+class VulnFeed(Base):
+    """A vulnerability scanner that pushes findings (SEC-01, ADR-053), authenticated by its own bearer token.
+    Findings become records of the vulnerability remediation app (standard package VULN_REMEDIATION_APP)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    format = models.CharField(max_length=12, default='NORMALIZED')
+    run_as = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    owner = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    due_days = models.JSONField(default=dict)
+    min_severity = models.CharField(max_length=10, default='LOW')
+    token_hash = models.CharField(max_length=64, blank=True)
+    issued = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='vuln_feed_code'),
+                       models.CheckConstraint(condition=Q(format__in=VULN_FEED_FORMATS), name='vuln_feed_format'),
+                       models.CheckConstraint(condition=Q(min_severity__in=VULN_SEVERITIES), name='vuln_feed_min_severity')]
+
+
+class VulnFinding(Base):
+    """One vulnerability on one target, deduplicated across scans. `record_id` is the remediation record it opened."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    feed = models.ForeignKey(VulnFeed, on_delete=models.PROTECT, related_name='findings')
+    dedupe_key = models.CharField(max_length=64)
+    vuln_id = models.CharField(max_length=200)
+    cve = models.CharField(max_length=30, blank=True)
+    title = models.CharField(max_length=200)
+    severity = models.CharField(max_length=10)
+    host = models.CharField(max_length=200, blank=True)
+    asset = models.ForeignKey(Asset, null=True, on_delete=models.PROTECT, related_name='+')
+    ci = models.ForeignKey(ConfigurationItem, null=True, on_delete=models.PROTECT, related_name='+')
+    record_id = models.UUIDField(null=True)
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    occurrences = models.PositiveIntegerField(default=1)
+    reopened = models.PositiveIntegerField(default=0)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'dedupe_key'], name='vuln_finding_once'),
+                       models.CheckConstraint(condition=Q(severity__in=VULN_SEVERITIES), name='vuln_finding_severity')]
+        indexes = [models.Index(fields=['organization', 'feed', '-last_seen'])]
