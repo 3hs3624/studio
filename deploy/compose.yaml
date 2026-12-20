@@ -24,6 +24,7 @@ services:
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
     restart: unless-stopped
+    stop_grace_period: 35s  # longer than gunicorn's 25 s graceful timeout (ADR-048)
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     env_file: .env
     environment:

@@ -19,6 +19,7 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py check_migration_safety
       - run: python manage.py test --verbosity 2
       - run: python manage.py migrate
       - run: python manage.py migrate desk zero
@@ -87,6 +88,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python deploy/configure.py
+      - name: Validate the HA reference layout (ADR-048)
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml config --quiet
       - run: docker compose -f deploy/compose.yaml up -d --build --wait --wait-timeout 180
       - run: docker compose -f deploy/compose.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/studio-root.crt
       - run: python deploy/check_access.py --ca /tmp/studio-root.crt

@@ -1,7 +1,8 @@
 """Operational probes for load balancers and monitoring (ADR-035).
 
 /healthz  liveness: the process answers; touches nothing else.
-/readyz   readiness: the database answers and no migration is pending.
+/readyz   readiness: the database answers, no migration is pending and the instance is not draining
+          (the file named by DRAIN_FILE exists while it shuts down, ADR-048).
 /metrics  Prometheus text: queue depth and 24-hour failures summed over all organizations.
           Off (404) unless METRICS_TOKEN is set; then a matching Bearer token is required.
 
@@ -35,6 +36,10 @@ def healthz(request):
 def readiness():
     """Return (ok, checks). Never raises: a failing check is reported, not thrown."""
     checks = {}
+    drain_file = os.environ.get('DRAIN_FILE', '')
+    if drain_file and os.path.exists(drain_file):
+        checks['draining'] = 'yes'
+        return False, checks
     try:
         with connections[DEFAULT_DB_ALIAS].cursor() as cursor:
             cursor.execute('SELECT 1')

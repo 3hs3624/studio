@@ -56,6 +56,19 @@ class ProbeTests(CatalogFixtures, TestCase):
         self.assertEqual(r.json(), {'status': 'unavailable', 'checks': {'database': 'error: RuntimeError'}})
 
     @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_readiness_fails_while_draining(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            flag = os.path.join(d, 'draining')
+            with mock.patch.dict(os.environ, {'DRAIN_FILE': flag}):
+                self.assertEqual(self.client.get('/readyz').status_code, 200)
+                open(flag, 'w').close()
+                r = self.client.get('/readyz')
+                self.assertEqual(r.status_code, 503)
+                self.assertEqual(r.json()['checks'], {'draining': 'yes'})
+                self.assertEqual(self.client.get('/healthz').status_code, 200)
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
     def test_metrics_are_off_unless_a_token_is_configured(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop('METRICS_TOKEN', None)
