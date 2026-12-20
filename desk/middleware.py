@@ -63,7 +63,8 @@ class SecurityPolicyMiddleware:
                         from .api import error
                         return error(request,'SESSION_EXPIRED','세션이 만료되었습니다.',403)
                     return redirect('/login/')
-                session.last_seen_at=now;session.save(update_fields=['last_seen_at'])
+                if (now-session.last_seen_at).total_seconds()>=60:  # idle limits are minutes: one write a minute, not per request (L1)
+                    session.last_seen_at=now;session.save(update_fields=['last_seen_at'])
                 if not allowed_ip(person,request):
                     from django.http import HttpResponse
                     return HttpResponse('허용되지 않은 관리 접속 경로입니다.',status=403)

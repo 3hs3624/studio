@@ -65,7 +65,7 @@ def staff(p, t):
     return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
 def ticket_query(p, queue=False):
-    q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by','group','assignee','sla_instance')
+    q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by__profile','group','assignee__profile','sla_instance')
     from .data_access import restrict
     q=restrict(p,'incidents',q,'requested_by','assignee_id')
     from .object_security import row_filter

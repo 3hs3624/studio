@@ -137,7 +137,9 @@ class Ticket(Base):
                        models.CheckConstraint(condition=(Q(type='INCIDENT',status__in=STATUSES)|Q(type='SERVICE_REQUEST',status__in=REQUEST_STATUSES)),name='ticket_type_status')]
         indexes = [models.Index(fields=['organization', 'requested_by', '-created_at', '-id']),
                    models.Index(fields=['organization', 'group', 'status', '-created_at']),
-                   models.Index(fields=['organization', 'assignee', 'status', '-created_at'])]
+                   models.Index(fields=['organization', 'assignee', 'status', '-created_at']),
+                   # newest-first queues and lists of one ticket type (L1 load test, ADR-047)
+                   models.Index(fields=['organization', 'type', '-created_at', '-id'], name='ticket_org_type_recent')]
 
 class Incident(models.Model):
     ticket = models.OneToOneField(Ticket, primary_key=True, on_delete=models.PROTECT)
