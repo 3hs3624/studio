@@ -27,6 +27,10 @@ def options(organization, key):
     from .models import ActionDefinition
     result = dict(FIXED_OPTIONS)
     result.update({'STATUS:' + a: '상태 변경 · ' + a for a in status_actions(key)})
+    from .objects import is_custom
+    if is_custom(key):
+        from .statemachine import custom_rows
+        result.update({'STATUS:' + r.action: '상태 변경 · ' + (r.label_override or r.label) for r in custom_rows(organization, key)})
     result.update({'ACTION:' + a.code: '액션 · ' + a.name for a in ActionDefinition.objects.filter(organization=organization, object_key=key, invocable=True)})
     return result
 

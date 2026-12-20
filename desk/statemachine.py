@@ -10,7 +10,18 @@ services.execute for all buttons, APIs, no-code actions, workflows and imports:
 
 The screens' allowed-action lists drop disabled transitions through `disabled()`. Business invariants
 (required inputs, approvals, freezes ...) stay in the commands.
+
+Custom objects (ENT_<code>, K3, ADR-045) have no business command: the operator names a choice/code
+attribute as the object's status attribute and defines the transitions (system=False rows). Every write
+path of a custom record (entity screens, generated apps, no-code SET_ATTRIBUTE, workflows, imports) passes
+`check_change`: once transitions exist, a status change needs an active transition from the old to the new
+value whose roles and condition hold, and a new record starts only in a status that a creation transition
+(empty from_values) allows, if any is defined. `run` executes one named transition (screen button, no-code
+CHANGE_STATUS action, workflow).
 """
+import re
+import uuid
+
 from . import services as s
 from .models import MetaObject, MetaStatusTransition
 
@@ -148,19 +159,166 @@ def data(row):
 
 def save(actor, target, payload, request_id):
     from .object_security import _roles, _condition
-    s.check_fields(payload, ['active', 'label_override', 'roles', 'condition', 'expected_version', 'reason'], ['active', 'label_override', 'roles', 'expected_version', 'reason'])
     key, _, action = target.partition(':')
+    custom = _custom_object(actor.organization, key)
+    shape = ['from_values', 'to_value', 'label'] if custom else []
+    s.check_fields(payload, ['active', 'label_override', 'roles', 'condition', 'expected_version', 'reason'] + shape,
+                   ['active', 'label_override', 'roles', 'expected_version', 'reason'] + shape)
     row = MetaStatusTransition.objects.select_for_update().filter(organization=actor.organization, object__key=key, action=action).first()
-    if not row: s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+    if not row and not custom: s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
     expected = payload.get('expected_version')
-    if type(expected) is not int or expected != row.row_version: s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    before = data(row) if row else {}
+    if custom:
+        if not ACTION_CODE.match(action or ''): s.fail('INVALID_TRANSITION', '전이 코드는 영문 대문자로 시작하는 2~40자(대문자·숫자·_)입니다.')
+        field = status_field(actor.organization, key)
+        if not field: s.fail('STATUS_ATTRIBUTE_REQUIRED', '먼저 상태 속성(선택 목록 속성)을 지정하십시오.', 409)
+        allowed = set(status_values(actor.organization, field))
+        sources, to_value, default_label = payload['from_values'], payload['to_value'], payload['label']
+        if (not isinstance(sources, list) or len(sources) > 30 or len(set(map(str, sources))) != len(sources)
+                or any(not isinstance(v, str) or v not in allowed for v in sources)):
+            s.fail('INVALID_TRANSITION', '시작 상태는 상태 속성의 값 목록에서 중복 없이 고르십시오(비우면 등록 시 시작 상태).')
+        if not isinstance(to_value, str) or to_value not in allowed or to_value in sources:
+            s.fail('INVALID_TRANSITION', '결과 상태는 시작 상태와 다른 상태 속성의 값이어야 합니다.')
+        if not isinstance(default_label, str) or not 0 < len(default_label.strip()) <= 100: s.fail('INVALID_TRANSITION', '전이 이름은 1~100자입니다.')
+        if row is None:
+            row = MetaStatusTransition(organization=actor.organization, object=custom, action=action, system=False, row_version=0)
+        row.from_values, row.to_value, row.label = sources, to_value, default_label.strip()
     if type(payload['active']) is not bool: s.fail('INVALID_TRANSITION', '사용 여부를 확인하십시오.')
     label = payload['label_override']
     if not isinstance(label, str) or len(label.strip()) > 100: s.fail('INVALID_TRANSITION', '표시 이름은 100자 이내입니다.')
     roles = _roles(actor, payload['roles']); condition = _condition(actor, key, payload.get('condition'))
     reason = s.text(payload, 'reason', 500)
-    before = data(row)
     row.active, row.label_override, row.roles, row.condition = payload['active'], label.strip(), roles, condition
     row.row_version += 1; row.save()
     s.record(actor, row, 'STATUS_TRANSITION_SAVED', request_id, before=before, after=dict(data(row), object_key=key, reason=reason))
     return data(row), 200
+
+
+# ---- custom objects (K3, ADR-045) ----
+
+ACTION_CODE = re.compile(r'^[A-Z][A-Z0-9_]{1,39}$')
+
+
+def _custom_object(organization, key):
+    from .objects import is_custom
+    if not is_custom(key): return None
+    from .models import MetaObject
+    return MetaObject.objects.filter(organization=organization, key=key, kind='CUSTOM', active=True).first()
+
+
+def status_field(organization, key):
+    """The status attribute of a custom object as a schema field, or None (no state machine)."""
+    obj = _custom_object(organization, key)
+    if not obj or not obj.status_attribute: return None
+    from .objects import attributes, attribute_field
+    field = next((attribute_field(a) for a in attributes(organization, key) if a.key == obj.status_attribute), None)
+    return field if field and field['type'] in ('choice', 'code') else None
+
+
+def status_values(organization, field):
+    if field.get('code_group_id'):
+        from .models import CommonCodeItem
+        return list(CommonCodeItem.objects.filter(organization=organization, group_id=field['code_group_id'], active=True).values_list('code', flat=True))
+    return list(field.get('options') or [])
+
+
+def custom_rows(organization, key):
+    return list(MetaStatusTransition.objects.filter(organization=organization, object__key=key, system=False))
+
+
+def _passes(person, key, row, obj, data):
+    """None when the transition may run for person on these values, else the refusal (code, message, status)."""
+    from .object_security import role_keys, _holds
+    name = row.label_override or row.label
+    if row.roles and not (set(row.roles) & role_keys(person)): return ('TRANSITION_FORBIDDEN', f'"{name}" 상태 변경 권한이 없습니다.', 403)
+    if row.condition and not _holds(row.condition, person.organization, key, obj, data, person):
+        return ('TRANSITION_CONDITION', f'"{name}" 상태 변경 조건을 만족하지 않습니다.', 409)
+    return None
+
+
+def check_change(person, key, before, after, obj=None, create=False):
+    """Refuse a write of a custom record that the configured state machine does not allow."""
+    field = status_field(person.organization, key)
+    if not field: return
+    rows = custom_rows(person.organization, key)
+    if not rows: return
+    attribute = field['key']
+    new = after.get(attribute)
+    if create:
+        initial = [r for r in rows if not r.from_values]
+        if not initial: return
+        candidates = [r for r in initial if r.active and r.to_value == new]
+        if not candidates: s.fail('TRANSITION_NOT_ALLOWED', f'{field["label"]}: 등록할 때 시작할 수 없는 상태입니다.', 409)
+        condition_data = after
+    else:
+        old = before.get(attribute)
+        if old == new: return
+        candidates = [r for r in rows if r.active and old in r.from_values and r.to_value == new]
+        if not candidates: s.fail('TRANSITION_NOT_ALLOWED', f'{field["label"]}: {old or "(없음)"}에서 {new or "(없음)"}(으)로 바꾸는 전이가 없습니다.', 409)
+        condition_data = before  # like system transitions, the condition is checked on the record before the change
+    refusals = [_passes(person, key, r, obj, condition_data) for r in candidates]
+    if all(refusals):
+        code, message, status = refusals[0]
+        s.fail(code, message, status)
+
+
+def available(person, key, obj, current):
+    """Transitions this person may run on the record now (screen buttons)."""
+    field = status_field(person.organization, key)
+    if not field: return []
+    from .object_security import signature_allows
+    status = current.get(field['key'])
+    result = []
+    for row in sorted(custom_rows(person.organization, key), key=lambda r: r.action):
+        if not row.active or status not in row.from_values: continue
+        if _passes(person, key, row, obj, current) or not signature_allows(person, key, 'STATUS:' + row.action, obj, current): continue
+        result.append(dict(action=row.action, label=row.label_override or row.label, to_value=row.to_value))
+    return result
+
+
+def run(person, key, obj, action, request_id=None):
+    """Execute one named transition of a custom record (screen button, no-code action, workflow)."""
+    from .objects import store, values
+    from .object_security import require_signature
+    field = status_field(person.organization, key)
+    row = MetaStatusTransition.objects.filter(organization=person.organization, object__key=key, action=action, system=False).first()
+    if not field or not row: s.fail('INVALID_ACTION', '이 객체에 정의된 상태 전이가 아닙니다.')
+    name = row.label_override or row.label
+    if not row.active: s.fail('TRANSITION_DISABLED', f'"{name}" 상태 변경은 사용 중지되었습니다.', 409)
+    current = values(person.organization, key, obj)
+    if current.get(field['key']) not in row.from_values: s.fail('TRANSITION_NOT_ALLOWED', f'현재 상태에서는 "{name}"을(를) 실행할 수 없습니다.', 409)
+    refusal = _passes(person, key, row, obj, current)
+    if refusal: s.fail(*refusal)
+    require_signature(person, key, 'STATUS:' + action, obj)
+    request_id = request_id or uuid.uuid4()
+    store(person, key, obj, {field['key']: row.to_value}, source='TRANSITION', request_id=request_id)
+    s.record(person, obj, 'OBJECT_STATUS_CHANGED', request_id,
+             before={'status': current.get(field['key'])}, after={'object_key': key, 'action': action, 'status': row.to_value})
+    return {'id': str(obj.id), 'action': action, 'status': row.to_value}
+
+
+def set_status_attribute(actor, key, payload, request_id):
+    """Command meta_status: choose (or clear) the status attribute of a custom object."""
+    from .models import MetaObject
+    s.check_fields(payload, ['status_attribute', 'expected_version', 'reason'], ['status_attribute', 'expected_version', 'reason'])
+    obj = MetaObject.objects.select_for_update().filter(organization=actor.organization, key=key, kind='CUSTOM').first()
+    if not obj: s.fail('UNSUPPORTED_FOR_SYSTEM', '상태 속성은 사용자 객체에서만 지정합니다. 시스템 객체의 상태는 업무 명령이 정합니다.', 409)
+    expected = payload['expected_version']
+    if type(expected) is not int or expected != obj.row_version: s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    reason = s.text(payload, 'reason', 500)
+    attribute = payload['status_attribute']
+    if not isinstance(attribute, str): s.fail('INVALID_STATUS_ATTRIBUTE', '상태 속성을 확인하십시오.')
+    before = obj.status_attribute
+    obj.status_attribute = attribute
+    if attribute:
+        obj.save(update_fields=['status_attribute'])  # status_field reads the row
+        field = status_field(actor.organization, key)
+        if not field: s.fail('INVALID_STATUS_ATTRIBUTE', '상태 속성은 사용자 객체의 선택 목록(choice) 또는 공통 코드(code) 속성이어야 합니다.')
+        allowed = set(status_values(actor.organization, field))
+        stale = sorted({v for r in custom_rows(actor.organization, key) for v in r.from_values + [r.to_value]} - allowed)
+        if stale: s.fail('INVALID_STATUS_ATTRIBUTE', '정의된 전이가 쓰는 상태값이 이 속성에 없습니다: ' + ', '.join(stale), 409)
+    obj.row_version += 1; obj.save(update_fields=['status_attribute', 'row_version'])
+    s.record(actor, obj, 'OBJECT_STATUS_ATTRIBUTE_SAVED', request_id, before={'status_attribute': before},
+             after={'object_key': key, 'status_attribute': attribute, 'reason': reason})
+    return {'key': key, 'status_attribute': attribute, 'version': obj.row_version}, 200
