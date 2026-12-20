@@ -229,7 +229,8 @@ def build(owner, params):
     if params['condition']:
         from .conditions import validate as validate_condition
         available = fields(owner.organization, key)
-        q, exact = translate(owner.organization, key, validate_condition({'ref': params['condition']}, available, owner, owner.organization), available)
+        from .conditions import bind
+        q, exact = translate(owner.organization, key, bind(validate_condition({'ref': params['condition']}, available, owner, owner.organization), owner), available)
         if not exact: s.fail('INVALID_CONDITION', '데이터베이스 조건으로 바꿀 수 없는 조건식입니다.')
         qs = qs.filter(q)
     names, heads, kinds = [], [], []

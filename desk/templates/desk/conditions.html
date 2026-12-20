@@ -6,7 +6,7 @@
 <div class="form-row"><label>코드<input data-field="code" value="{{ condition.code }}" required pattern="[A-Z][A-Z0-9_]*" maxlength="40" {% if condition %}readonly{% endif %}></label><label>이름<input data-field="name" value="{{ condition.name }}" required maxlength="200"></label>
 <label>대상 객체<select data-field="object_key" {% if condition %}disabled{% endif %}><option value="">공통(항목 키만 검사)</option>{% for o in object_types %}<option value="{{ o.key }}" {% if condition.object_key == o.key %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select></label></div>
 <label>설명<input data-field="description" value="{{ condition.description }}" maxlength="1000"></label>
-<label>조건식 JSON <small>all / any / not / ref, 연산자: {{ operators|join:', ' }}, 항목 간 비교는 value_field</small><textarea data-json="expression" rows="10" class="code">{{ expression_text }}</textarea></label>
+<label>조건식 JSON <small>all / any / not / ref, 연산자: {{ operators|join:', ' }}, 항목 간 비교는 value_field, 사용자 항목의 현재 사용자 비교는 value_context(ME: eq/ne, MY_GROUP_MEMBERS·MY_DEPARTMENT: in/not_in)</small><textarea data-json="expression" rows="10" class="code">{{ expression_text }}</textarea></label>
 <label class="check"><input type="checkbox" data-field="active" {% if not condition or condition.active %}checked{% endif %}>사용</label><label>변경 사유<input data-field="reason" required maxlength="500"></label><input type="hidden" data-field="expected_version" data-number value="{{ condition.row_version|default:0 }}">
 {% if condition %}<input type="hidden" data-field="object_key" value="{{ condition.object_key }}">{% endif %}
 <div class="form-footer"><button class="primary" type="submit">저장</button></div></form></section>{% endif %}

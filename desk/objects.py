@@ -554,7 +554,7 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
         else: merged[name] = cleaned
     from .data_types import default_value
     for name, field in definitions.items():
-        if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field)
+        if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field, actor)
     if source == 'USER':
         context = dict(values(actor.organization, key, obj), **merged)
         flags = screen_flags(actor.organization, key, context)

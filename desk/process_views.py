@@ -100,7 +100,7 @@ def inbox(request,id=None):
                 graph=engine.compile_graph(actor,value)
                 from .data_types import default_value
                 import json
-                graph['fields']=[dict(f,value=default_value(f) if ('default' in f or 'default_function' in f) else '',display_json=json.dumps(default_value(f),ensure_ascii=False) if f['type'] in ('json','entityset') and 'default' in f else '') for f in graph.get('fields',[])]
+                graph['fields']=[dict(f,value=default_value(f,actor) if ('default' in f or 'default_function' in f) else '',display_json=json.dumps(default_value(f),ensure_ascii=False) if f['type'] in ('json','entityset') and 'default' in f else '') for f in graph.get('fields',[])]
                 c.update(start_version=value,start_graph=graph)
         return render(request,'desk/process-inbox.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)

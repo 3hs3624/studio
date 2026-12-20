@@ -152,7 +152,7 @@ def values_validate(fields,values,required=True,actor=None,apply_defaults=False)
         key=field['key']
         if apply_defaults and key not in values and ('default' in field or 'default_function' in field):
             from .data_types import default_value
-            values={**values,key:default_value(field)}
+            values={**values,key:default_value(field,actor)}
         if key not in values:
             if required and field['required']:s.fail('REQUIRED_FIELD',field['label']+' 항목을 입력하십시오.')
             continue
