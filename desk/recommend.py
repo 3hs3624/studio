@@ -1,0 +1,289 @@
+"""Recommendations on incidents and service requests (AI-01, ADR-051).
+
+A worker who opens an incident or a service request sees three kinds of suggestion:
+
+- SIMILAR: earlier records of the same kind that share words in the title or description, or the same CI or asset.
+- KNOWLEDGE: published knowledge articles that share words with the record, or that were registered from one of
+  the similar records.
+- ASSIGNEE: eligible members of the record's work group, ranked by how many similar records they handled and by
+  how much open work they hold now.
+
+Every suggestion carries a score (0-100) and the reasons behind it, in words. Nothing is decided automatically:
+the worker adopts or dismisses a suggestion, and that choice is stored (RecommendationFeedback) with the score and
+reasons shown at the time. Adopting an assignee runs the ordinary assignment command, with its own checks.
+
+The engine is built in and deterministic (word overlap, shared resources, workload). It reads only what the
+worker may read: candidate records come from the worker's own queries, and a record whose title or description is
+hidden from the worker (field restriction) is never used. No data leaves the system. An external AI ranker is not
+shipped; PROVIDERS is the place to add one as an opt-in extension (see docs/recommendations.md).
+"""
+import re
+from datetime import timedelta
+
+from django.db.models import Count, Q
+from django.utils import timezone
+
+from . import services as s
+from .models import KnowledgeArticle, Membership, RecommendationFeedback, Ticket, TicketResource
+
+KIND_LABELS = {'SIMILAR': '유사 건', 'KNOWLEDGE': '지식', 'ASSIGNEE': '담당자'}
+OUTCOME_LABELS = {'ADOPTED': '채택', 'DISMISSED': '부적합'}
+KEYS = ('INCIDENT', 'SERVICE_REQUEST')
+DONE = {'INCIDENT': ('RESOLVED', 'CLOSED'), 'SERVICE_REQUEST': ('FULFILLED', 'CLOSED')}
+OPEN = {'INCIDENT': ('ASSIGNED', 'IN_PROGRESS', 'PENDING'), 'SERVICE_REQUEST': ('APPROVED', 'IN_PROGRESS')}
+WINDOW_DAYS = 365
+CANDIDATES = 200
+LIMIT = 5
+MIN_SCORE = 25
+WORD = re.compile(r'[0-9A-Za-z가-힣]{2,}')
+# words that say nothing about the problem itself
+STOP = {'문의', '요청', '확인', '관련', '부탁', '드립니다', '합니다', '있습니다', '없습니다', '안됨', '안됩니다', '오류가', '문제가', '발생',
+        'the', 'and', 'for', 'with', 'not', 'please', 'error', 'issue'}
+
+
+def tokens(text):
+    return {w.casefold() for w in WORD.findall(text or '') if w.casefold() not in STOP}
+
+
+def _jaccard(a, b):
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def key_of(t):
+    return t.type if t.type in KEYS else None
+
+
+def load(p, ident, lock=False):
+    """The incident or service request, through the same checks as its own screen."""
+    t = Ticket.objects.filter(organization=p.organization, id=s.identifier(ident)).only('type').first()
+    if not t or t.type not in KEYS: s.fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
+    from .itsm_flow import _load
+    return t.type, _load(p, t.type, ident, lock)
+
+
+def can_view(p, key, t):
+    """Recommendations are for the people who work the record, not for its requester."""
+    if key == 'INCIDENT': return s.staff(p, t)
+    from .catalog import request_staff
+    return request_staff(p, t)
+
+
+def _hidden(p, key, obj):
+    from .objects import hidden_keys
+    return hidden_keys(p, key, obj)
+
+
+def _visible(p, key):
+    if key == 'INCIDENT': return s.ticket_query(p, True)
+    from .catalog import request_query
+    return request_query(p)
+
+
+def _resources(ids):
+    out = {}
+    for r in TicketResource.objects.filter(ticket_id__in=ids).select_related('asset', 'ci'):
+        target = ('ci', r.ci_id, r.ci.name) if r.ci_id else ('asset', r.asset_id, getattr(r.asset, 'name', '') or str(r.asset_id))
+        out.setdefault(r.ticket_id, set()).add(target)
+    return out
+
+
+def _dismissed(t, kind):
+    return set(RecommendationFeedback.objects.filter(ticket=t, kind=kind, outcome='DISMISSED').values_list('target_id', flat=True))
+
+
+def _scored(p, key, t, limit):
+    """Similar records with their score and reasons, best first (dismissed ones included; callers filter)."""
+    title, body = tokens(t.title), tokens(t.description)
+    mine = {(k, i) for k, i, _ in _resources([t.id]).get(t.id, set())}
+    if not title and not body and not mine: return []
+    since = timezone.now() - timedelta(days=WINDOW_DAYS)
+    cond = Q()
+    for w in sorted(title, key=len, reverse=True)[:6]: cond |= Q(title__icontains=w)
+    for w in sorted(body - title, key=len, reverse=True)[:4]: cond |= Q(description__icontains=w)
+    if mine:
+        cond |= Q(resources__ci_id__in=[i for k, i in mine if k == 'ci']) | Q(resources__asset_id__in=[i for k, i in mine if k == 'asset'])
+    qs = _visible(p, key).exclude(id=t.id).filter(created_at__gte=since).filter(cond).distinct().order_by('-created_at')
+    rows = list(qs[:CANDIDATES])
+    shared = _resources([c.id for c in rows])
+    out = []
+    for c in rows:
+        hidden = _hidden(p, key, c)
+        if 'title' in hidden or 'description' in hidden: continue  # never rank on text the worker may not read
+        ct, cb = tokens(c.title), tokens(c.description)
+        common_title = sorted(title & ct)
+        common_body = (body | title) & (cb | ct) - set(common_title)
+        same = [name for k, i, name in shared.get(c.id, set()) if (k, i) in mine]
+        score = 60 * _jaccard(title, ct) + 20 * _jaccard(body, cb) + (20 if same else 0)
+        if c.status in DONE[key]: score += 5
+        score = min(100, round(score))
+        if score < MIN_SCORE: continue
+        reasons = []
+        if common_title: reasons.append('제목 단어 일치: ' + ', '.join(common_title[:5]))
+        if common_body: reasons.append(f'본문 단어 {len(common_body)}개 일치')
+        if same: reasons.append('같은 구성항목·자산: ' + ', '.join(sorted(same)[:3]))
+        if c.status in DONE[key]: reasons.append('처리 완료 건')
+        out.append((score, c, reasons, hidden))
+    out.sort(key=lambda x: (-x[0], -x[1].created_at.timestamp()))
+    return out[:limit]
+
+
+def _url(key, t):
+    from .itsm_flow import url
+    return url(key, t.id)
+
+
+def similar(p, key, t, scored=None):
+    off = _dismissed(t, 'SIMILAR')
+    items = []
+    for score, c, reasons, hidden in (scored if scored is not None else _scored(p, key, t, 20)):
+        if str(c.id) in off: continue
+        extra = {}
+        if key == 'INCIDENT' and 'resolution' not in hidden:
+            res = getattr(getattr(c, 'incident', None), 'resolution', '') or ''
+            if res: extra['resolution'] = res[:300]
+        items.append(dict(kind='SIMILAR', id=str(c.id), label=f'{c.number} · {c.title}', url=_url(key, c), score=score, reasons=reasons,
+                          status=c.status, assignee=s.person_data(c.assignee) if c.assignee_id else None, **extra))
+        if len(items) >= LIMIT: break
+    return items
+
+
+def knowledge(p, key, t, scored):
+    from . import knowledge as kb
+    words = tokens(t.title) | tokens(t.description)
+    sources = {c.id: c.number for _, c, _, _ in scored}
+    qs = kb.query(p).filter(status='PUBLISHED')
+    cond = Q(source_id__in=list(sources)) if sources else Q()
+    for w in sorted(words, key=len, reverse=True)[:8]: cond |= Q(title__icontains=w) | Q(keywords__icontains=w) | Q(symptom__icontains=w)
+    if not cond: return []
+    off = _dismissed(t, 'KNOWLEDGE')
+    items = []
+    for a in qs.filter(cond).order_by('-updated_at')[:CANDIDATES]:
+        if str(a.id) in off: continue
+        hidden = _hidden(p, 'KNOWLEDGE', a)
+        if 'title' in hidden: continue
+        text = tokens(a.title) | tokens(a.keywords) | (set() if 'symptom' in hidden else tokens(a.symptom))
+        common = sorted(words & text)
+        score = 70 * (len(common) / len(words) if words else 0)
+        reasons = ['단어 일치: ' + ', '.join(common[:5])] if common else []
+        if a.source_id in sources:
+            score += 30
+            reasons.append(f'유사 건 {sources[a.source_id]}에서 등록')
+        if a.kind == 'KEDB':
+            score += 5
+            reasons.append('알려진 오류(KEDB)')
+        score = min(100, round(score))
+        if score < MIN_SCORE: continue
+        items.append(dict(kind='KNOWLEDGE', id=str(a.id), label=f'{a.number} · {a.title}', url=f'/knowledge/{a.id}', score=score, reasons=reasons))
+    items.sort(key=lambda x: -x['score'])
+    return items[:LIMIT]
+
+
+def assignees(p, key, t, scored):
+    from .itsm_flow import can_assign
+    if not can_assign(p, key, t): return []
+    members = [m.person for m in Membership.objects.filter(group_id=t.group_id, person__active=True, person__user__is_active=True)
+               .select_related('person__profile', 'person__user') if 'AGENT' in s.roles(m.person)]
+    if not members: return []
+    handled = {}
+    for _, c, _, _ in scored:
+        if c.assignee_id and c.status in DONE[key]: handled.setdefault(c.assignee_id, []).append(c.number)
+    load_ = dict(Ticket.objects.filter(organization=p.organization, type=key, status__in=OPEN[key], assignee_id__in=[m.id for m in members])
+                 .values('assignee_id').annotate(n=Count('id')).values_list('assignee_id', 'n'))
+    off = _dismissed(t, 'ASSIGNEE')
+    items = []
+    for m in members:
+        if m.id == t.assignee_id or str(m.id) in off: continue
+        done, open_ = handled.get(m.id, []), load_.get(m.id, 0)
+        score = min(60, 20 * len(done)) + max(0, 30 - 6 * open_) + 10
+        reasons = [f'유사 건 {len(done)}건 처리: ' + ', '.join(done[:3])] if done else []
+        reasons.append(f'현재 진행 {open_}건')
+        reasons.append(f'작업그룹 {t.group.name} 구성원')
+        items.append(dict(kind='ASSIGNEE', id=str(m.id), label=m.display_name, score=min(100, score), reasons=reasons, person=s.person_data(m)))
+    items.sort(key=lambda x: (-x['score'], x['label']))
+    return items[:3]
+
+
+# Opt-in re-rankers (e.g. an external AI service) can be listed here. Each is called with (person, key, ticket,
+# result) and returns the result; none is shipped, so recommendations never leave the system by default.
+PROVIDERS = []
+
+
+def recommend(p, key, t):
+    if not can_view(p, key, t): s.fail('FORBIDDEN', '추천은 처리 담당자만 볼 수 있습니다.', 403)
+    scored = _scored(p, key, t, 20)
+    result = dict(object=key, id=str(t.id), similar=similar(p, key, t, scored), knowledge=knowledge(p, key, t, scored),
+                  assignees=assignees(p, key, t, scored))
+    for provider in PROVIDERS: result = provider(p, key, t, result)
+    return result
+
+
+def items(result):
+    return result['similar'] + result['knowledge'] + result['assignees']
+
+
+def feedback_data(f):
+    return dict(id=str(f.id), kind=f.kind, target_id=f.target_id, target_label=f.target_label, outcome=f.outcome, score=f.score,
+                reasons=f.reasons, note=f.note, actor=s.person_data(f.actor), created_at=f.created_at.isoformat())
+
+
+def history(t):
+    return list(RecommendationFeedback.objects.filter(ticket=t).select_related('actor__profile').order_by('-created_at')[:50])
+
+
+def stats(p, days=90):
+    """Adoption by kind over the last `days` days, for service managers."""
+    if not s.manager(p): s.fail('FORBIDDEN', '추천 채택 현황은 서비스 관리자만 볼 수 있습니다.', 403)
+    since = timezone.now() - timedelta(days=days)
+    rows = RecommendationFeedback.objects.filter(organization=p.organization, created_at__gte=since).values('kind', 'outcome').annotate(n=Count('id'))
+    out = {k: dict(kind=k, label=KIND_LABELS[k], adopted=0, dismissed=0) for k in KIND_LABELS}
+    for r in rows: out[r['kind']]['adopted' if r['outcome'] == 'ADOPTED' else 'dismissed'] += r['n']
+    for v in out.values():
+        total = v['adopted'] + v['dismissed']
+        v['adoption_rate'] = round(100 * v['adopted'] / total, 1) if total else None
+    return dict(days=days, kinds=list(out.values()))
+
+
+# ---------------------------------------------------------------- command
+
+def feedback(p, data, request_id, target):
+    """Adopt or dismiss one current recommendation. Adopting an assignee assigns the record to that person."""
+    s.check_fields(data, ['kind', 'target_id', 'outcome', 'note', 'expected_version'], ['kind', 'target_id', 'outcome'])
+    if data['kind'] not in KIND_LABELS: s.fail('INVALID_FIELD', '추천 구분을 확인하십시오.')
+    if data['outcome'] not in OUTCOME_LABELS: s.fail('INVALID_FIELD', '채택 또는 부적합을 고르십시오.')
+    note = s.text(data, 'note', 500, required=data['outcome'] == 'DISMISSED')
+    key, t = load(p, target, lock=True)
+    current = {(i['kind'], i['id']): i for i in items(recommend(p, key, t))}
+    item = current.get((data['kind'], str(data['target_id'])))
+    if not item: s.fail('NOT_RECOMMENDED', '지금 추천 목록에 없는 항목입니다. 화면을 새로 고치십시오.', 409)
+    assignment = None
+    if data['kind'] == 'ASSIGNEE' and data['outcome'] == 'ADOPTED':
+        from . import itsm_flow
+        if 'expected_version' not in data: s.fail('INVALID_SCHEMA', '담당자 채택에는 expected_version이 필요합니다.', 400)
+        reason = note or ('추천 담당자 채택 · ' + ' / '.join(item['reasons']))
+        assignment, _ = itsm_flow.assign(p, key, {'group_id': str(t.group_id), 'assignee_id': item['id'], 'reason': reason[:2000],
+                                                  'expected_version': data['expected_version']}, request_id, str(t.id))
+    row = RecommendationFeedback.objects.create(organization=p.organization, ticket=t, kind=item['kind'], target_id=item['id'],
+                                                target_label=item['label'][:300], outcome=data['outcome'], score=item['score'],
+                                                reasons=item['reasons'], note=note, actor=p)
+    s.record(p, t, f'RECOMMENDATION_{data["outcome"]}', request_id, None,
+             {'kind': row.kind, 'target_id': row.target_id, 'score': row.score, 'reasons': row.reasons})
+    out = feedback_data(row)
+    if assignment: out['assignment'] = assignment
+    return out, 200
+
+
+OPS = {'rec_feedback': feedback}
+
+
+def authorize(p, op, target):
+    if op not in OPS: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+
+
+def replay(p, op, data, result, target):
+    key, t = load(p, target)
+    if not can_view(p, key, t): s.fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
+    return result
+
+
+def mutate(p, op, data, request_id, target):
+    return OPS[op](p, data, request_id, target)

@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
+from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, recommend_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -194,6 +194,7 @@ urlpatterns = [
     path('api/v1/incidents/<uuid:id>/transitions',api.transitions),
     path('api/v1/incidents/<uuid:id>/comments',api.comments),path('api/v1/incidents/<uuid:id>/activity',api.activity),
     path('api/v1/incidents/<uuid:id>/resources',api.resources),path('api/v1/incidents/<uuid:id>/broadcasts',knowledge_api.broadcasts),
+    path('api/v1/recommendations/stats',recommend_api.stats),path('api/v1/recommendations/<uuid:id>',recommend_api.recommendations),
     path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
     path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),
     path('api/v1/requests/<uuid:id>/priority',service_desk_api.request_priority),

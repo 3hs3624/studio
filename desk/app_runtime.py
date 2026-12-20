@@ -1218,6 +1218,65 @@ def _with_knowledge(key, build):
     return wrapped
 
 
+def _with_recommendations(key, build):
+    """Recommendations (AI-01, ADR-051): similar records, knowledge and assignees with score and reasons, and the
+    command that adopts or dismisses one. Shown only to the people who work the record."""
+    def wrapped():
+        from . import recommend as rec
+        sc = build()
+        tabs = sc['tabs']
+
+        def current(p, obj):
+            if not hasattr(obj, '_recommendations'):
+                obj._recommendations = rec.recommend(p, key, obj) if rec.can_view(p, key, obj) else None
+            return obj._recommendations
+
+        def section(p, obj, params):
+            result = current(p, obj)
+            if result is None: return None
+            rows = []
+            for i in rec.items(result):
+                label = dict(text=i['label'], url=i['url']) if i.get('url') else i['label']
+                why = ' · '.join(i['reasons'])
+                if i.get('resolution'): why += f" · 해결: {i['resolution'][:120]}"
+                rows.append([rec.KIND_LABELS[i['kind']], label, str(i['score']), why])
+            return dict(kind='table', columns=['구분', '추천', '점수', '근거'], rows=rows,
+                        empty='추천할 유사 건·지식·담당자가 없습니다.',
+                        note='제목·본문 단어, 같은 구성항목·자산, 담당자의 유사 건 처리 이력과 현재 진행 건수로 계산합니다. 자동으로 적용되지 않으며, 채택·부적합 판단은 기록됩니다.')
+
+        def decided(p, obj, params):
+            if current(p, obj) is None: return None
+            rows = rec.history(obj)
+            if not rows: return None
+            return dict(kind='timeline', empty='', items=[dict(title=f'{rec.KIND_LABELS[f.kind]} {rec.OUTCOME_LABELS[f.outcome]} · {f.target_label}', at=f.created_at.isoformat(),
+                                                               actor=f.actor.display_name, text=f.note or ' · '.join(f.reasons)) for f in rows])
+        sc['tabs'] = lambda: {**tabs(), 'recommendations': ('추천', section), 'recommendation_feedback': ('추천 채택 기록', decided)}
+        sections = list(sc['sections'])
+        sc['sections'] = sections[:-1] + [dict(title='추천', related='recommendations'), dict(title='추천 채택 기록', related='recommendation_feedback')] + sections[-1:]
+
+        def choices(p, obj):
+            result = current(p, obj) or dict(similar=[], knowledge=[], assignees=[])
+            return {'rec_items': [dict(value=f"{i['kind']}:{i['id']}", label=f"{rec.KIND_LABELS[i['kind']]} · {i['label']} ({i['score']})",
+                                       extra={'kind': i['kind'], 'target_id': i['id']}) for i in rec.items(result)]}
+        outcomes = [dict(value='ADOPTED', label='채택 · 담당자는 바로 할당합니다'), dict(value='DISMISSED', label='부적합 · 다시 추천하지 않습니다')]
+        sc['commands'] = list(sc.get('commands', [])) + [
+            dict(key='recommendation', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
+                 when=lambda p, d: d.get('can_recommend'),
+                 note='채택한 담당자는 작업그룹을 유지한 채 할당되고 담당 이력에 근거가 남습니다. 부적합은 사유가 필요합니다.',
+                 fields=[dict(key='rec_item', label='추천 항목', type='select', choices='rec_items', required=True, extra_only=True),
+                         dict(key='outcome', label='판단', type='select', options=outcomes, required=True, no_blank=True),
+                         dict(key='note', label='메모 · 부적합 사유', type='textarea')])]
+        serialize = sc['serialize']
+
+        def ser(o, p):
+            d = serialize(o, p)
+            d['can_recommend'] = rec.can_view(p, key, o)
+            return d
+        sc['serialize'] = ser
+        return sc
+    return wrapped
+
+
 def _knowledge():
     from . import knowledge as kb
     from .templatetags.desk_tags import local_time
@@ -1668,8 +1727,8 @@ def _with_documents(key, build):
 
 
 SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request))),
-           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident)))),
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request)))),
+           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident))))),
            'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _change))),
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)))),
            'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}

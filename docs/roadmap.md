@@ -136,6 +136,7 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | L2 | 무중단 업그레이드: 마이그레이션 안전성 검사(CI), expand/contract 규칙, 종료 전 drain, 이중화 참조 구성(웹 2·작업자 2·프록시) ([ADR-048](adr/048-rolling-upgrade-and-ha.md), [절차](zero-downtime-upgrade.md), [훈련](perf/2026-12-20-rolling-upgrade-drill.md)) | 구현 |
 | L3 | 보안·개인정보: 동적 점검(`security_probe`, 8개 항목), 시큐어코딩 정적 분석 CI 게이트, 개인정보 접속기록(접속지 IP·조회·내려받기·월 점검 기록) ([ADR-049](adr/049-security-testing-and-privacy-access-log.md), [요건 대응](security-privacy-requirements.md)) | 구현 |
 | L4 | 설치 점검(`check_install`), 초기 구축 적재(`initial_load`, 엑셀 양식 10개 시트, 업무 명령 경유·검증 실행·재실행 안전) ([ADR-050](adr/050-install-check-and-initial-load.md), [절차](installation-and-initial-load.md)) | 구현 |
-| M1~M3 | 유사 티켓·지식·담당자 추천, Teams·Slack 양방향 ChatOps, 취약점 경보 연계 | 예정 |
+| M1 | 유사 건·지식·담당자 추천(점수·근거, 채택·부적합 기록, 담당자 채택 시 할당, 외부 AI는 옵트인 확장점) ([ADR-051](adr/051-recommendations.md), [명세](recommendations.md)) | 구현 |
+| M2~M3 | Teams·Slack 양방향 ChatOps, 취약점 경보 연계 | 예정 |
 | N1~N4 | 고객 실연동 인수, SAML·인사, ERP·감가상각, 고객 선택 기능(다국어·모바일 등) | 고객 확정 후 |
 | O1 | 파일럿·인수·v1.0 출시 | 고객 확정 후 |
