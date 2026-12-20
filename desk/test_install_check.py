@@ -57,6 +57,8 @@ class InstallCheckTests(Fixtures, TestCase):
         with self.assertRaises(SystemExit):
             call_command('check_install', stdout=out)
         text = out.getvalue()
-        self.assertIn('| FAIL | 데이터베이스 종류 | sqlite', text)
+        from django.db import connection
+        if connection.vendor == 'sqlite': self.assertIn('| FAIL | 데이터베이스 종류 | sqlite', text)
+        else: self.assertIn('| OK | 데이터베이스 종류 | PostgreSQL', text)
         self.assertIn('| OK | 마이그레이션 | 모두 적용 |', text)
         self.assertIn('판정: 실패', text)
