@@ -2834,7 +2834,7 @@ class PublishMessage(Base):
         indexes = [models.Index(fields=['channel', '-created_at'])]
 
 
-INBOUND_KINDS = ('API_CLIENT', 'INTAKE', 'DISCOVERY', 'PIPELINE', 'GROUPWARE')
+INBOUND_KINDS = ('API_CLIENT', 'INTAKE', 'DISCOVERY', 'PIPELINE', 'GROUPWARE', 'CHATOPS', 'VULN_FEED')
 
 
 class ExternalSystem(Base):
@@ -2936,3 +2936,61 @@ class RecommendationFeedback(Base):
         constraints = [models.CheckConstraint(condition=Q(kind__in=RECOMMENDATION_KINDS), name='recommendation_kind'),
                        models.CheckConstraint(condition=Q(outcome__in=RECOMMENDATION_OUTCOMES), name='recommendation_outcome')]
         indexes = [models.Index(fields=['organization', 'ticket', 'kind']), models.Index(fields=['organization', 'created_at'])]
+
+
+CHATOPS_KINDS = ['SLACK', 'TEAMS']
+
+
+class ChatOpsConnector(Base):
+    """Two-way messenger link of an organization (COL-01, ADR-052): where Slack slash commands or a Teams outgoing
+    webhook post, and the sealed secret that signs them (Slack signing secret, Teams security token)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=10)
+    name = models.CharField(max_length=100)
+    encrypted_secret = models.TextField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'kind'], name='chatops_connector_kind'),
+                       models.CheckConstraint(condition=Q(kind__in=CHATOPS_KINDS), name='chatops_kind')]
+
+
+class ChatLinkCode(Base):
+    """A one-time code a person creates in studio and types in the messenger to link their messenger account."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    code_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True)
+
+
+class ChatAccountLink(Base):
+    """A messenger account linked to a person. Commands from that account run as the person, with their rights."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    connector = models.ForeignKey(ChatOpsConnector, on_delete=models.PROTECT, related_name='links')
+    external_user = models.CharField(max_length=200)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    active = models.BooleanField(default=True)
+    revoked_at = models.DateTimeField(null=True)
+    revoked_reason = models.CharField(max_length=40, blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['connector', 'external_user'], condition=Q(active=True), name='chat_link_active_user')]
+        indexes = [models.Index(fields=['organization', 'person'])]
+
+
+class ChatEvent(Base):
+    """One received messenger command. The unique event id makes a re-delivered event a no-op."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    connector = models.ForeignKey(ChatOpsConnector, on_delete=models.PROTECT, related_name='events')
+    event_id = models.CharField(max_length=200)
+    external_user = models.CharField(max_length=200)
+    person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    command = models.CharField(max_length=20)
+    status = models.CharField(max_length=10)
+    error_code = models.CharField(max_length=40, blank=True)
+    reply = models.TextField(blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['connector', 'event_id'], name='chat_event_once')]
+        indexes = [models.Index(fields=['organization', 'created_at'])]

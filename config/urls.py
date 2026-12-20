@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, recommend_api, slm_api, service_desk_api, intake_api
+from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, recommend_api, chatops_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -21,6 +21,7 @@ urlpatterns = [
     path('api/integration-clients/<uuid:client_id>/call',integration_views.receive),
     path('api/intake/<uuid:channel_id>/<str:kind>',intake_api.receive),
     path('api/groupware/<uuid:connector_id>/decision',intake_api.groupware_decision),
+    path('api/chatops/<uuid:connector_id>',chatops_api.receive),
     path('api/pipeline/<uuid:connector_id>/event',intake_api.pipeline_event),
     path('api/discovery/<uuid:collector_id>',cmdb_api.discovery_receive),
     path('api/integration-clients/<uuid:client_id>/jobs/<uuid:job_id>',integration_views.receive),
@@ -194,6 +195,8 @@ urlpatterns = [
     path('api/v1/incidents/<uuid:id>/transitions',api.transitions),
     path('api/v1/incidents/<uuid:id>/comments',api.comments),path('api/v1/incidents/<uuid:id>/activity',api.activity),
     path('api/v1/incidents/<uuid:id>/resources',api.resources),path('api/v1/incidents/<uuid:id>/broadcasts',knowledge_api.broadcasts),
+    path('api/v1/chatops/connectors',chatops_api.connectors),path('api/v1/chatops/connectors/<uuid:id>',chatops_api.connectors),
+    path('api/v1/chatops/links',chatops_api.links),path('api/v1/chatops/links/<uuid:id>/revoke',chatops_api.revoke),
     path('api/v1/recommendations/stats',recommend_api.stats),path('api/v1/recommendations/<uuid:id>',recommend_api.recommendations),
     path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
     path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),

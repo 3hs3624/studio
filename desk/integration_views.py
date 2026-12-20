@@ -11,13 +11,20 @@ from .models import IntegrationDefinition,IntegrationCredential,IntegrationJob,I
 from .integrations import service, specs
 from .integrations.transport import unseal
 
+def chatops_panels(actor):
+    from .models import ChatOpsConnector
+    from .chatops import KIND_LABELS
+    found={c.kind:c for c in ChatOpsConnector.objects.filter(organization=actor.organization)}
+    return [dict(kind=k,label=v,connector=found.get(k),links=found[k].links.filter(active=True).count() if k in found else 0) for k,v in KIND_LABELS.items()]
+
 @login_required
 def manage(request,id=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'integration.manage')
         selected=service.definition(actor,id) if id else None
         c.update(integrations=IntegrationDefinition.objects.filter(organization=actor.organization).order_by('code'),integration=selected,integration_protocols=service.PROTOCOLS.items(),integration_auth=service.AUTH.items(),integration_credentials=IntegrationCredential.objects.filter(organization=actor.organization),integration_executors=people_with(actor.organization,'integration.invoke'),integration_network=IntegrationNetworkPolicy.objects.filter(organization=actor.organization).first(),integration_versions=selected.versions.order_by('-version') if selected else [],integration_jobs=IntegrationJob.objects.filter(organization=actor.organization,version__definition=selected).order_by('-created_at')[:50] if selected else [],integration_clients=IntegrationClient.objects.filter(organization=actor.organization,version__definition=selected) if selected else [],
-                 groupware=GroupwareConnector.objects.filter(organization=actor.organization).first(),pipelines=PipelineConnector.objects.filter(organization=actor.organization).order_by('code'))
+                 groupware=GroupwareConnector.objects.filter(organization=actor.organization).first(),pipelines=PipelineConnector.objects.filter(organization=actor.organization).order_by('code'),
+                 chatops=chatops_panels(actor))
         return render(request,'desk/integrations.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
 
