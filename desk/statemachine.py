@@ -133,7 +133,7 @@ def guard(person, operation, data, target):
     if row.condition:
         from .objects import queryset
         obj = queryset(person.organization, key).filter(id=target).first()
-        if obj and not _holds(row.condition, person.organization, key, obj):
+        if obj and not _holds(row.condition, person.organization, key, obj, person=person):
             s.fail('TRANSITION_CONDITION', f'"{row.label_override or row.label}" 상태 변경 조건을 만족하지 않습니다.', 409)
 
 

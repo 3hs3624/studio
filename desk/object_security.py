@@ -31,18 +31,19 @@ def options(organization, key):
     return result
 
 
-def _holds(condition, organization, key, obj, data=None):
+def _holds(condition, organization, key, obj, data=None, person=None):
+    """Condition of a signature option, data restriction or transition for `obj`; current-user leaves bind to `person`."""
     if not condition: return True
-    from .conditions import evaluate
+    from .conditions import evaluate, bind
     from .objects import values, fields
-    return evaluate(condition, data if data is not None else values(organization, key, obj), fields(organization, key))
+    return evaluate(bind(condition, person), data if data is not None else values(organization, key, obj), fields(organization, key))
 
 
 def signature_allows(person, key, option, obj, data=None):
     row = ObjectSignature.objects.filter(organization=person.organization, object_key=key, option=option, active=True).first()
     if not row: return True
     if row.roles and not (set(row.roles) & role_keys(person)): return False
-    return _holds(row.condition, person.organization, key, obj, data)
+    return _holds(row.condition, person.organization, key, obj, data, person)
 
 
 def require_signature(person, key, option, obj):
@@ -76,7 +77,7 @@ def restricted_attributes(person, key, obj, data=None):
     from .objects import values
     data = data if data is not None else values(person.organization, key, obj)
     for row in rows:
-        if _holds(row.condition, person.organization, key, obj, data):
+        if _holds(row.condition, person.organization, key, obj, data, person):
             (hidden if row.kind == 'HIDDEN' else locked).add(row.attribute)
     return hidden, locked
 
@@ -86,7 +87,7 @@ def row_hidden(person, key, obj, data=None):
     if not rows: return False
     from .objects import values
     data = data if data is not None else values(person.organization, key, obj)
-    return any(_holds(row.condition, person.organization, key, obj, data) for row in rows)
+    return any(_holds(row.condition, person.organization, key, obj, data, person) for row in rows)
 
 
 def has_row_restrictions(person, key):
@@ -104,7 +105,8 @@ def row_filter(person, key, queryset):
     available = fields(person.organization, key)
     for row in rows:
         if not row.condition: return queryset.none()
-        q, exact = translate(person.organization, key, row.condition, available)
+        from .conditions import bind
+        q, exact = translate(person.organization, key, bind(row.condition, person), available)
         if exact: queryset = queryset.exclude(q)
     return queryset
 

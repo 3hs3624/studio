@@ -245,6 +245,7 @@ def translate(organization, key, expr, fields):
         return (~part, True) if exact else (Q(), False)
     if 'ref' in expr: return translate(organization, key, expr['snapshot'], fields)
     if 'value_field' in expr: return Q(), False
+    if 'value_context' in expr: return NONE, True  # not bound to a person: matches nothing, like evaluate()
     field = next((f for f in fields if f['key'] == expr['field']), None)
     if field is None or '.' in expr['field']: return Q(), False
     op, value = expr['op'], expr.get('value')

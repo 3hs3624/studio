@@ -642,7 +642,7 @@ def condition_evaluate(request):
     else:
         values=data.get('values',{})
         if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')
-    return {'result':conditions.evaluate(expression,values,fields),'normalized':expression}
+    return {'result':conditions.evaluate(conditions.bind(expression,request.actor),values,fields),'normalized':expression}
 
 
 @endpoint(['POST'])

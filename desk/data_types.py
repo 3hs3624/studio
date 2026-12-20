@@ -39,18 +39,25 @@ def metadata(field):
     if result.get('minimum',-math.inf)>result.get('maximum',math.inf):s.fail('INVALID_FIELD_OPTIONS','최소값은 최대값 이하여야 합니다.')
     if 'default' in field and 'default_function' in field:s.fail('INVALID_FIELD_OPTIONS','기본값과 자동 기본값은 하나만 설정하십시오.')
     if 'default' in field:
-        if field['type'] in ('person','reference','choice','code'):s.fail('INVALID_FIELD_OPTIONS','참조·선택 항목의 기본값은 연결 규칙으로 설정하십시오.')
-        result['default']=scalar(field,field['default'])
+        if field['type'] in ('person','reference','code'):s.fail('INVALID_FIELD_OPTIONS','참조·공통코드·사용자 항목의 기본값은 자동 기본값(사용자: CURRENT_USER)이나 연결 규칙으로 설정하십시오.')
+        if field['type']=='choice':
+            # a fixed choice default must be one of the field's own options (checked again by the schema owner)
+            if not isinstance(field['default'],str) or (isinstance(field.get('options'),list) and field['default'] not in [v.strip() for v in field['options'] if isinstance(v,str)]):
+                s.fail('INVALID_FIELD_OPTIONS','선택 항목의 기본값은 선택지 중 하나여야 합니다.')
+            result['default']=field['default'].strip()
+        else:result['default']=scalar(field,field['default'])
     if 'default_function' in field:
-        allowed={'CURRENT_TIMESTAMP':'datetime','CURRENT_DATE':'date','UUID':'uuid'}
+        allowed={'CURRENT_TIMESTAMP':'datetime','CURRENT_DATE':'date','UUID':'uuid','CURRENT_USER':'person'}
         fn=field['default_function']
         if not isinstance(fn,str) or allowed.get(fn)!=field['type']:s.fail('INVALID_FIELD_OPTIONS','해당 유형에서 허용된 자동 기본값을 선택하십시오.')
         result['default_function']=fn
     return result
 
-def default_value(field):
+def default_value(field,actor=None):
+    """Initial value of a field. CURRENT_USER needs the acting person (None without one: no default)."""
     from django.utils import timezone
     fn=field.get('default_function')
+    if fn=='CURRENT_USER':return str(actor.id) if actor is not None else None
     if fn=='CURRENT_TIMESTAMP':return timezone.now().isoformat()
     if fn=='CURRENT_DATE':return timezone.localdate().isoformat()
     if fn=='UUID':return str(uuid.uuid4())
