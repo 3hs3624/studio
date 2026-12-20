@@ -20,6 +20,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from . import services as s
+from .access_cache import read_cached
 from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
                      SystemProperty, ObjectAttribute, ObjectRelationship, EntityDefinition, EntitySchemaVersion,
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
@@ -305,6 +306,7 @@ def label(row):
     return row.label_override or row.label
 
 
+@read_cached('label_overrides')
 def label_overrides(organization, key):
     """Operator label overrides of an object's attributes, applied by objects.fields for the no-code layer."""
     return dict(MetaAttribute.objects.filter(organization=organization, object__key=key, active=True).exclude(label_override='')

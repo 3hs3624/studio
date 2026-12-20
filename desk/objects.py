@@ -17,6 +17,7 @@ import re
 import uuid
 from django.db import transaction
 from . import services as s
+from .access_cache import read_cached
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
                      Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback)
@@ -384,6 +385,7 @@ def _schema_attributes(organization, key):
             for i, f in enumerate(schema.fields) if f.get('type') != 'reference']
 
 
+@read_cached('object_attributes')
 def attributes(organization, key, active=True):
     if is_custom(key): return _schema_attributes(organization, key)
     query = ObjectAttribute.objects.filter(organization=organization, object_key=key)

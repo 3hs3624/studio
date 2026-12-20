@@ -29,6 +29,10 @@ FIELDS = {
 LABELS = {'password':'비밀번호 생성·수명','login':'로그인 실패·잠금','session':'세션·재인증','account':'계정 수명','access':'관리자 접근·MFA','audit':'감사·개인정보'}
 
 
+from .access_cache import read_cached
+
+
+@read_cached('security_policy')
 def policy(org,category):
     value={key:meta[0] for key,meta in FIELDS[category].items()}
     saved=SecurityPolicy.objects.filter(organization=org,category=category).first()

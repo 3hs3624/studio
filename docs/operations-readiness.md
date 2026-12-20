@@ -83,3 +83,20 @@ python manage.py benchmark_catalog --yes --tickets 100000 --runs 20 > docs/perf/
 - 기준: 목록 1페이지 p95 1초 이하(로드맵 기본값). 개발 컨테이너 기준 결과는 [docs/perf/2026-12-14-engine-p6.md](perf/2026-12-14-engine-p6.md)(p95 0.25초 이하)입니다.
 - 결과 파일에 하드웨어 사양과 PostgreSQL 주요 설정(`shared_buffers`, `work_mem`)을 함께 적습니다.
 - 운영 하드웨어 수치는 고객 환경 확정 후 측정합니다. 현재 **미측정**입니다.
+
+### 5.1 동시 사용자 부하 시험 (L1, ADR-047)
+
+실제 서버(gunicorn)를 띄운 상태에서, 다른 셸에서 가상 사용자를 돌립니다. 일회용 DB와 계정만 씁니다.
+
+```bash
+export LOAD_TEST_PASSWORD=<12자 이상, 저장소에 쓰지 않음>
+python manage.py seed_load --yes --agents 20 --requesters 80 --tickets 100000 --accounts /tmp/load-accounts.json
+# 서버: TLS 종료 프록시 뒤 형태라면 TRUST_PROXY_HEADERS=1 로 띄우고 아래에 --forwarded-https
+python manage.py load_test --base-url http://<서버>:8000 --accounts /tmp/load-accounts.json \
+  --users 100 --duration 120 --ramp 40 --think-ms 10000 --forwarded-https \
+  --report docs/perf/$(date +%Y-%m-%d)-load-<환경>.md
+```
+
+- 기본 기준: 단계별 p95 1초, 오류율 1%. 넘으면 종료 코드 1입니다(`--p95-ms`, `--max-error-rate`로 조정).
+- 포화점을 보려면 `--users 50 --think-ms 1000`처럼 간격을 줄입니다.
+- 개발 컨테이너 결과: [docs/perf/2026-12-20-load-test.md](perf/2026-12-20-load-test.md) (100명 p95 0.6초 이하, 포화 약 42 req/s).

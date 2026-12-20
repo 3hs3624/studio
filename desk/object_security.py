@@ -9,6 +9,7 @@ Both only narrow what the existing business authorization already allows:
 """
 import re
 from . import services as s
+from .access_cache import read_cached
 from .access_graph import role_rows
 from .models import ObjectSignature, DataRestriction
 
@@ -67,10 +68,14 @@ def command_signature(person, operation, data, target):
     if obj: require_signature(person, key, option, obj)
 
 
+@read_cached('data_restrictions')
+def _restrictions(organization, key):
+    return list(DataRestriction.objects.filter(organization=organization, object_key=key, active=True))
+
+
 def _applicable(person, key, kinds):
     roles = role_keys(person)
-    return [r for r in DataRestriction.objects.filter(organization=person.organization, object_key=key, active=True, kind__in=kinds)
-            if not r.roles or set(r.roles) & roles]
+    return [r for r in _restrictions(person.organization, key) if r.kind in kinds and (not r.roles or set(r.roles) & roles)]
 
 
 def restricted_attributes(person, key, obj, data=None):
