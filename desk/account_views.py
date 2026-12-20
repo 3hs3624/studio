@@ -22,10 +22,15 @@ def refresh(request,person):
     LoginSession.objects.get_or_create(session_key=request.session.session_key,defaults=dict(organization=person.organization,person=person))
 
 
+def chat_links(person):
+    from .models import ChatAccountLink
+    return ChatAccountLink.objects.filter(person=person,active=True).select_related('connector').order_by('-created_at')
+
+
 @login_required
 def account_security(request):
     person=Person.objects.select_related('user','organization').get(user=request.user)
-    credential=state(person);error='';notice='';codes=[]
+    credential=state(person);error='';notice='';codes=[];chat_code=''
     if request.method=='POST':
         try:
             with transaction.atomic():
@@ -72,6 +77,16 @@ def account_security(request):
                         credential.mfa_secret='';credential.recovery_hashes=[];credential.save()
                         person.session_epoch=uuid.uuid4();person.save(update_fields=['session_epoch']);request.session.cycle_key();refresh(request,person)
                         request.session.pop('mfa_verified_for',None);notice='MFA를 해제했습니다.';evidence('MFA_DISABLED',person,request)
+                    elif action=='chat_code':
+                        from .chatops import issue_code,CODE_MINUTES
+                        chat_code=issue_code(person);notice=f'메신저 연결 코드를 만들었습니다. {CODE_MINUTES}분 안에 메신저에서 "link 코드"를 입력하십시오.'
+                    elif action=='chat_unlink':
+                        from .chatops import _revoke
+                        from .models import ChatAccountLink
+                        try:link=ChatAccountLink.objects.filter(person=person,active=True,id=uuid.UUID(request.POST.get('link_id',''))).first()
+                        except ValueError:link=None
+                        if not link:raise ValidationError('연결을 찾을 수 없습니다.')
+                        _revoke(link,'USER_UNLINKED');notice='메신저 연결을 해제했습니다.';evidence('CHAT_UNLINKED',person,request)
                     else:raise ValidationError('허용되지 않은 작업입니다.')
         except ValidationError as exc:
             error=' '.join(exc.messages)
@@ -86,7 +101,7 @@ def account_security(request):
         if not request.session.get('pending_mfa_seed'):request.session['pending_mfa_seed']=mfa.encrypt(mfa.new_secret())
         secret=mfa.decrypt(request.session['pending_mfa_seed'])
     response=render(request,'desk/account-security.html',dict(actor=person,org=person.organization,
-        error=error,notice=notice,recovery_codes=codes,mfa_enabled=bool(credential.mfa_secret),mfa_secret=secret,
+        error=error,notice=notice,recovery_codes=codes,chat_code=chat_code,chat_links=chat_links(person),mfa_enabled=bool(credential.mfa_secret),mfa_secret=secret,
         provisioning_uri='otpauth://totp/IT-Operations:'+person.user.username+'?'+urlencode(dict(secret=secret,issuer='IT-Operations')) if secret else '',
         password_due=password_due(person),password_policy=policy(person.organization,'password')))
     response['Cache-Control']='no-store, private'

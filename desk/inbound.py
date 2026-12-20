@@ -22,14 +22,14 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from . import services as s
-from .models import (INBOUND_KINDS, DiscoveryCollector, ExternalSystem, ExternalSystemEndpoint, GroupwareConnector,
+from .models import (INBOUND_KINDS, ChatOpsConnector, DiscoveryCollector, ExternalSystem, ExternalSystemEndpoint, GroupwareConnector,
                      InboundCall, IntakeChannel, IntegrationClient, PipelineConnector)
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 MAX_NETWORKS = 50
 KEEP_DAYS = 30
 KIND_LABELS = {'API_CLIENT': '게시 API 호출 계정', 'INTAKE': '메일·이벤트 접수 채널', 'DISCOVERY': 'CI 자동 수집기',
-               'PIPELINE': '배포 파이프라인 회신', 'GROUPWARE': '그룹웨어 결재 회신'}
+               'PIPELINE': '배포 파이프라인 회신', 'GROUPWARE': '그룹웨어 결재 회신', 'CHATOPS': '메신저 명령(ChatOps)', 'VULN_FEED': '취약점 점검 결과 수신'}
 
 
 # ---- common authentication helpers (used by every Bearer entry point) -------------------------------------
@@ -59,6 +59,8 @@ def _rows(org):
         out.append(('PIPELINE', c.id, f'{c.code} · {c.name}', 'GitHub 서명' if c.kind == 'GITHUB' else 'HMAC 서명', c.active))
     for c in GroupwareConnector.objects.filter(organization=org):
         out.append(('GROUPWARE', c.id, '그룹웨어 결재', 'HMAC 서명', c.active))
+    for c in ChatOpsConnector.objects.filter(organization=org):
+        out.append(('CHATOPS', c.id, f'{c.kind} · {c.name}', 'Slack 서명' if c.kind == 'SLACK' else 'Teams HMAC', c.active))
     return out
 
 
@@ -125,7 +127,8 @@ def guarded(kind, arg):
 def purge():
     """Scheduled job: keep inbound call records for KEEP_DAYS days."""
     deleted, _ = InboundCall.objects.filter(created_at__lt=timezone.now() - timedelta(days=KEEP_DAYS)).delete()
-    return deleted
+    from .chatops import purge as chat_purge  # messenger command log and link codes (ADR-052)
+    return deleted + chat_purge(KEEP_DAYS)
 
 
 # ---- configuration -----------------------------------------------------------------------------------------
