@@ -109,6 +109,12 @@ def resolve_inputs(inputs, dialog_values):
 def change_status(actor, key, obj, action, inputs, request_id=None):
     """Run the object's business command for `action` as `actor`. Raises BusinessError on any refusal."""
     from .object_security import require_signature
+    from .objects import is_custom
+    if is_custom(key):  # custom objects: the configured transition itself (K3, ADR-045)
+        from .statemachine import run
+        result = run(actor, key, obj, action, request_id)
+        obj.refresh_from_db()
+        return result
     if action not in status_actions(key): s.fail('INVALID_ACTION', '이 객체에서 지원하지 않는 상태 변경입니다.')
     operation, field, accepted, required = STATUS_ACTIONS[key][action]
     missing = [INPUT_LABELS.get(n, n) for n in required if not inputs.get(n)]

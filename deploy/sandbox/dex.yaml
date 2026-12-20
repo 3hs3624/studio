@@ -1,0 +1,19 @@
+issuer: https://idp.sandbox.test/dex
+storage:
+  type: memory
+web:
+  http: 0.0.0.0:5556
+oauth2:
+  skipApprovalScreen: true
+enablePasswordDB: true
+staticClients:
+  - id: studio-sandbox
+    name: studio sandbox
+    secret: sandbox-client-secret
+    redirectURIs: ["http://acceptance:8090/sso/sandbox/callback"]
+staticPasswords:
+  # password: sandbox-password (sandbox only)
+  - email: employee@example.com
+    hash: "$2b$10$H7ePhufglb12g7aj32AIDuypXtI8bEsIdaCHlApWfA55tSnlNJsx."
+    username: employee
+    userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"

@@ -4,6 +4,7 @@ from django.views.decorators.csrf import csrf_exempt
 from .api import endpoint, command, query, body, error
 from . import services as s, cmdb
 from .models import CIBaseline, DiscoverySource, ReconciliationConflict, ReconciliationRun
+from .inbound import guarded
 
 
 @endpoint(['GET', 'POST'])
@@ -138,14 +139,15 @@ def collectors(request, id=None):
 
 
 @csrf_exempt
+@guarded('DISCOVERY', 'collector_id')
 def discovery_receive(request, collector_id):
     """Machine endpoint: a discovery tool pushes CI records with the collector's bearer token. Never cookie-authenticated."""
     from django.http import JsonResponse
     from . import discovery
     try:
         if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
-        value = request.headers.get('Authorization', '')
-        token = value[7:] if value.startswith('Bearer ') else ''
+        from .inbound import bearer
+        token = bearer(request)
         result, status = discovery.receive(collector_id, token, request.body, getattr(request, 'request_id', ''))
         return JsonResponse(result, status=status)
     except s.BusinessError as exc:

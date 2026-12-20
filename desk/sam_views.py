@@ -42,7 +42,7 @@ def report_list(request):
         from . import report_designer
         objects = report_designer.objects_for(p)
         c.update(datasets=reports.available(p), designer_objects=objects, designer_buckets=report_designer.BUCKETS.items(),
-                 designer_funcs=report_designer.FUNCS.items(), designer_charts=report_designer.CHARTS.items(), designer_sorts=report_designer.SORTS.items(), reports=[reports.definition_data(d, p) for d in reports.visible(p).order_by('code')[:200]],
+                 designer_funcs=report_designer.FUNCS.items(), designer_charts=report_designer.CHARTS.items(), designer_sorts=report_designer.SORTS.items(), designer_layouts=report_designer.LAYOUTS.items(), reports=[reports.definition_data(d, p) for d in reports.visible(p).order_by('code')[:200]],
                  people=Person.objects.filter(organization=p.organization, active=True).select_related('profile').order_by('profile__full_name')[:500])
     return _render(request, 'reports.html', build)
 
@@ -57,8 +57,24 @@ def report_detail(request, id):
         from . import report_designer
         c.update(report=reports.definition_data(d, p), last=last, readable=readable,
                  chart=report_designer.chart(d.params, last) if d.dataset == 'DESIGNER' else None,
+                 pivot=report_designer.crosstab(d.params, last) if d.dataset == 'DESIGNER' else None,
                  runs=[reports.run_data(r, False) for r in d.runs.select_related('actor').order_by('-created_at')[:20]])
     return _render(request, 'report-detail.html', build)
+
+
+@login_required
+def report_xlsx(request, id, run):
+    try:
+        p = context(request)['actor']
+        d = reports.get_results(p, id)
+        r = d.runs.filter(id=s.identifier(run), status='OK').first()
+        if not r: s.fail('NOT_FOUND', '실행 결과를 찾을 수 없습니다.', 404)
+    except s.BusinessError as exc:
+        return HttpResponse(exc.message, status=exc.status)
+    response = HttpResponse(reports.xlsx_bytes(d, r), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    response['Content-Disposition'] = f'attachment; filename="report-{d.code}-{r.created_at:%Y%m%d%H%M}.xlsx"'
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @login_required

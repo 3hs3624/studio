@@ -27,7 +27,7 @@ def check():
         env={**os.environ,'DEBUG':'1','DATABASE_URL':'','DB_ENGINE':'postgresql','DB_HOST':'database','DB_NAME':databases[0],'DB_USER':role,'DB_PASSWORD':password}
         subprocess.run(['python','manage.py','migrate','--noinput'],env=env,check=True,stdout=subprocess.DEVNULL)
         # Real auth hashes, organization, histories and all model tables.
-        subprocess.run(['python','manage.py','bootstrap_local_access','--credential-file','/tmp/migration-test-accounts-'+suffix+'.json'],env=env,check=True,stdout=subprocess.DEVNULL)
+        subprocess.run(['python','manage.py','bootstrap_local_access','--credential-file','/tmp/migration-test-accounts-'+suffix+'.json'],env=env,check=True,stdout=subprocess.DEVNULL)  # nosec B108
         with psycopg.connect(dsns[2], autocommit=True) as occupied:
             occupied.execute('CREATE TABLE existing_data(id integer PRIMARY KEY)')
         try:
@@ -65,7 +65,7 @@ def check():
                 conn.execute(sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(name)))
             conn.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))
         try:
-            os.unlink('/tmp/migration-test-accounts-'+suffix+'.json')
+            os.unlink('/tmp/migration-test-accounts-'+suffix+'.json')  # nosec B108
         except FileNotFoundError:
             pass
 

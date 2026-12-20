@@ -1,6 +1,6 @@
 # 개발 로드맵
 
-기준일: 2026-12-16 (main `ba8a062`). 현재 상태는 [구현 현황](first-slice/implementation-status.md)과 [기능 대응표 요약](maximo-feature-matrix.md#구현-상태-요약-2026-12-16), 남은 과제는 이 문서 끝의 [현재 남은 과제](#현재-남은-과제-2026-12-16)를 우선합니다. 아래 초기 단계표는 전체 제품 확장 방향이며 현재 미구현 목록으로 읽지 않습니다.
+기준일: 2026-12-20 (main `10a5c00`). 현재 상태는 [구현 현황](first-slice/implementation-status.md)과 [기능 대응표 요약](maximo-feature-matrix.md#구현-상태-요약-2026-12-20), 남은 과제는 이 문서 끝의 [최종 완성 계획](#최종-완성-계획-klm고객-확정no-2026-12-20)을 우선합니다. 아래 초기 단계표는 전체 제품 확장 방향이며 현재 미구현 목록으로 읽지 않습니다.
 
 ## 계획 원칙
 
@@ -69,7 +69,7 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 |---|---|---|---|
 | A | 검증·안정화: 브라우저 E2E, 실연동 점검 명령·인수 절차 | 2~3주 | 완료(고객 실연동 시험은 계정 발급 대기) ([절차](e2e-and-integration-acceptance.md)) |
 | B | 문제·알려진 오류(ITSM-11), 변경 요청·위험·승인·일정·동결·복구·검토(CHG-01~03), 릴리스(REL-01) | 8~11주 | 부분 구현 ([명세](change-management.md)) |
-| C | 노코드 잔여 한계: 기존 화면 데이터 제한, 목록 조건 DB 질의, 인바운드 생성 | 3~5주 | 구현([ADR-007](adr/007-condition-query-and-inbound-create.md)); 상세 화면 HIDDEN 기본 속성은 남은 한계 |
+| C | 노코드 잔여 한계: 기존 화면 데이터 제한, 목록 조건 DB 질의, 인바운드 생성 | 3~5주 | 구현([ADR-007](adr/007-condition-query-and-inbound-create.md)); 상세 화면 HIDDEN 기본 속성은 생성 화면 전환으로 해소([ADR-044](adr/044-app-roles-grant-object-actions.md)) |
 | D | CMDB 대사(CFG-03)·영향 분석·기준선(CFG-04) | 5~7주 | 부분 구현 ([명세](cmdb.md), [ADR-008](adr/008-cmdb-reconciliation-impact-baseline.md)) |
 | E | 재고 실사(INV-02)·반품(PRC-02)·계약 만료(CTR-01)·비용 집계(FIN-01) | 3~4주 | 부분 구현 ([ADR-009](adr/009-asset-lifecycle-completion.md)) |
 | F | SAM(SAM-01~03)·보고서(RPT-01)·인사·ERP 연동(INT-03) | 6~8주 | 부분 구현([ADR-010](adr/010-sam-reports-hr-sync.md)); ERP·SAML·직무 기반 역할 부여는 후속 |
@@ -104,15 +104,38 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 | PR-6h | 보고서 디자이너(업무 객체·그룹 기준 2개·날짜 단위·집계·조건식·막대/선 그래프, 소유자·수신자별 권한·숨김 속성 재검사) ([ADR-031](adr/031-report-designer.md)) | 구현 |
 | PR-6i | 실시간 SLM(측정 기간 진행 중 KPI 현재 값·점수, 위험·위반 장애, 1분 갱신 화면, 기간 중 미달 경보) ([ADR-032](adr/032-realtime-slm.md)) | 구현 |
 
-## 현재 남은 과제 (2026-12-16)
+## 다음 단계 G→H→I→J (2026-12-16)
 
-위 A~F, 엔진 P0~P6, ITSM PR-1~6i는 모두 main에 병합했습니다. 남은 과제는 아래와 같습니다. 우선순위와 일정은 정하지 않았습니다.
+ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 실환경 준비를 진행한다. 계획 문서: [Studio 다음 단계 계획](https://claude.ai/artifact/3ULhh4wH4tMKHAHSurtdRv). 규모는 개발자 1명 기준 14~19주 [추정].
 
-| 구분 | 과제 | 근거 |
+| 단계 | 범위 | 상태 |
 |---|---|---|
-| 실연동 검증 | 고객 IdP(Entra ID)·SMTP·메신저·SMS 게이트웨이·그룹웨어·Jenkins/GitHub·모니터링·수집 도구와 실제 연결 시험 | [인수 절차](e2e-and-integration-acceptance.md), 각 ADR의 "미검증" |
-| 미구현 연동 | SAML, ERP, 끌어오기형 CI 수집 | [ADR-010](adr/010-sam-reports-hr-sync.md), [ADR-028](adr/028-discovery-collectors.md) |
-| 기능 잔여 | 회계 전표·감가상각, 코어·가상화 라이선스 규칙, 지식 전문 검색, Office 미리보기·바이러스 검사, 부하 분산 할당, 계약별 등급표·패널티 | [기능 대응표](maximo-feature-matrix.md) 각 절 |
-| 9.1 확장 | ChatOps(COL-01 양방향), AI 추천·가상 상담(AI-01·02), IT/OT 보안 경보(SEC-01) | 위 9.1 확장 범위 |
-| 운영 준비 | 대상 고객·배포 방식(SaaS/설치형)·성능·복구 목표 확정, 운영 환경 배포·외부 로그인 검수 | [README](../README.md) 초기 가정 |
-| 산출물 | Google Drive의 기능명세서·화면설계서·테이블정의서·코드정의서를 현재 코드 기준으로 재생성 (현재 2026-11-16 기준) | [산출물 목록](deliverables/README.md) |
+| G1 | 연계 운영 콘솔(연계별 최근 성공·실패·대기, 실패 건 안전 재처리) ([ADR-033](adr/033-integration-operations-console.md)) | 구현 |
+| G2 | 연동 샌드박스(Mailpit·Dex·Alertmanager·Caddy HTTPS, 인수 테스트 5개, 주간 CI)와 `check_integrations` 커넥터 점검 ([ADR-034](adr/034-integration-sandbox.md)). Jenkins·kind는 제외 | 구현 |
+| G3 | 운영 점검: `/healthz`·`/readyz`·`/metrics`, `backup_rehearsal`(SQLite 백업 API, PostgreSQL pg_dump/pg_restore), CI 보안 작업(pip-audit, `check --deploy`), Django 5.2.20 보안 패치, 성능 재측정 절차 ([ADR-035](adr/035-operations-readiness.md)). 운영 하드웨어 측정은 고객 환경 확정 후 | 구현 |
+| H1 | 범용 결정 테이블: 조건식 행(FIRST)으로 우선순위·자동 할당·이관 허용, 순환·최소 부하 배정, 기존 규칙 가져오기·기록 시험 ([ADR-036](adr/036-decision-tables.md)) | 구현 |
+| H2 | 예약 작업 콘솔: 등록 작업 11종의 사용·주기·즉시 실행·실행 기록, 다중 워커 임대, 워커 생존 신호·지표 ([ADR-037](adr/037-scheduled-job-console.md)). 조직별 파라미터는 제외 | 구현 |
+| H3a | 객체 구조·발행 채널: 업무 객체 변경을 정한 항목만 담아 게시된 REST·GraphQL 연계로 발행(동작·조건 필터, 실행 계정 권한, 중복 방지), 내부 이벤트 큐를 워커 `OUTBOX` 작업으로 처리 ([ADR-038](adr/038-object-structures-publish-channels.md)). MQ·사용자 정의 객체는 제외 | 구현 |
+| H3b | 외부 시스템·공통 수신 게이트: 기존 수신 경로 5종(게시 API·접수 채널·CI 수집기·파이프라인·그룹웨어 회신)을 외부 시스템 단위로 묶어 일괄 중지·발신 네트워크 제한·호출 기록, Bearer 인증 공통화 ([ADR-039](adr/039-external-systems-inbound-gate.md)). 수신 데이터 반영은 기존 게시 API가 담당, 외부 시스템 단위 합산 한도·mTLS는 제외 | 구현 |
+| I1 | 시작 센터: 역할별 홈 탭, 포틀릿 5종(내가 할 일·목록 결과·KPI·바로가기·공지), 목록 설계를 읽는 사람 권한으로 실행 ([ADR-040](adr/040-start-centers.md)). 개인화·차트 포틀릿은 제외 | 구현 |
+| I2 | 보고서 디자이너 확장: 적용된 확장 속성(`x_` 컬럼)·1:1 관계 속성으로 그룹·집계, 교차표 배치, 모든 보고서 Excel 내려받기 ([ADR-041](adr/041-report-designer-extensions.md)). 다대다 관계·관계 조건식·Excel 서식은 제외 | 구현 |
+| J1 | 표준 패키지 분리·버전 비교: 제품 제공 표준 구성(`ITSM_STD`·`ITAM_STD`) 설치 기준본, 기준본·제공본·현재 구성 3자 비교(신규·업그레이드·로컬 변경·충돌·제공 중단), 충돌 항목 선택 덮어쓰기, 하향 설치 거부 ([ADR-042](adr/042-standard-packages.md)). 필드 단위 자동 병합은 제외 | 구현 |
+| J2 | 노코드 실증 앱 2종: 접근권한 신청(`ACCESS_REQUEST_APP`)·보안 취약점 조치(`VULN_REMEDIATION_APP`)를 코드 없이 구성해 표준 패키지로 제공, 시나리오 테스트로 검증. 확인된 한계(선택 항목 기본값, 현재 사용자 조건, 앱 역할과 액션 권한, 사용자 객체 상태 전이)는 [실증 기록](no-code-pilot-apps.md) | 구현 |
+
+## 최종 완성 계획 K→L→M→(고객 확정)→N→O (2026-12-20)
+
+사용자가 2026-12-20 최종 완성(v1.0) 계획을 승인했다([계획 문서](https://claude.ai/artifact/DybUPBxLAvcQ4zx22EPJP5)). K·L·M은 고객 없이, N·O는 고객 확정 후 진행한다. 규모는 개발자 1명 기준 [추정]이다.
+
+| 단계 | 범위 | 상태 |
+|---|---|---|
+| K1 | 조건식 현재 사용자 비교(ME·MY_GROUP_MEMBERS·MY_DEPARTMENT), 본인 건만 보기(ROW), 선택 항목 기본값·CURRENT_USER 자동 기본값 ([ADR-043](adr/043-current-user-conditions-and-defaults.md)) | 구현 |
+| K2 | 권한 일원화: 사용자 객체 앱 역할로 화면 액션·워크플로·값 변경 허용, 상세 화면 기본 속성 숨김은 생성 화면(ADR-017)으로 해소 확인 ([ADR-044](adr/044-app-roles-grant-object-actions.md)) | 구현 |
+| K3 | 사용자 객체 상태 머신: 상태 속성 지정, 전이(시작·결과 상태·역할·조건) 정의, 모든 쓰기 경로 강제, 상태 변경 버튼·노코드 액션·워크플로 노드, 패키지 이관 ([ADR-045](adr/045-custom-object-state-machine.md)) | 구현 |
+| K4 | 표준 패키지에 워크플로 정의 포함(제공 버전 독립 검토 후 설치, 선행 패키지 지정), 실증 앱 2.0 흐름 패키지 `ACCESS_REQUEST_FLOW`·`VULN_REMEDIATION_FLOW` ([ADR-046](adr/046-reviewed-workflows-in-standard-packages.md)) | 구현 |
+| L1 | 부하 시험 도구(`seed_load`·`load_test`, 표준 라이브러리), 장애 10만 건·100명 측정, 목록 색인·구성 조회 캐시 등 병목 개선 ([ADR-047](adr/047-load-test-and-hot-path-fixes.md), [측정](perf/2026-12-20-load-test.md)) | 구현 |
+| L2 | 무중단 업그레이드: 마이그레이션 안전성 검사(CI), expand/contract 규칙, 종료 전 drain, 이중화 참조 구성(웹 2·작업자 2·프록시) ([ADR-048](adr/048-rolling-upgrade-and-ha.md), [절차](zero-downtime-upgrade.md), [훈련](perf/2026-12-20-rolling-upgrade-drill.md)) | 구현 |
+| L3 | 보안·개인정보: 동적 점검(`security_probe`, 8개 항목), 시큐어코딩 정적 분석 CI 게이트, 개인정보 접속기록(접속지 IP·조회·내려받기·월 점검 기록) ([ADR-049](adr/049-security-testing-and-privacy-access-log.md), [요건 대응](security-privacy-requirements.md)) | 구현 |
+| L4 | 설치 점검·기초 데이터 일괄 적재 | 예정 |
+| M1~M3 | 유사 티켓·지식·담당자 추천, Teams·Slack 양방향 ChatOps, 취약점 경보 연계 | 예정 |
+| N1~N4 | 고객 실연동 인수, SAML·인사, ERP·감가상각, 고객 선택 기능(다국어·모바일 등) | 고객 확정 후 |
+| O1 | 파일럿·인수·v1.0 출시 | 고객 확정 후 |

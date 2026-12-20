@@ -65,7 +65,7 @@ def staff(p, t):
     return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
 def ticket_query(p, queue=False):
-    q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by','group','assignee','sla_instance')
+    q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by__profile','group','assignee__profile','sla_instance')
     from .data_access import restrict
     q=restrict(p,'incidents',q,'requested_by','assignee_id')
     from .object_security import row_filter
@@ -190,7 +190,7 @@ def record(p, obj, action, request_id, before=None, after=None):
                              entity_type=obj.__class__.__name__,entity_id=obj.id,
                              before_data=before or {},after_data=after or {},request_id=request_id)
     OutboxEvent.objects.create(organization=p.organization,event_type=action,entity_id=obj.id,
-                               payload={'request_id':str(request_id)})
+                               payload={'request_id':str(request_id),'entity_type':obj.__class__.__name__})
     return event
 
 def history(p, t, old, reason=''):
@@ -227,9 +227,27 @@ def authorize_command(p, operation, target):
     if operation.startswith('doc_'):
         from .documents import authorize as doc_authorize
         doc_authorize(p,operation,target);return
+    if operation.startswith('ih_'):
+        from .integration_health import authorize as ih_authorize
+        ih_authorize(p,operation,target);return
     if operation.startswith('rule_'):
         from .itsm_rules import authorize as rule_authorize
         rule_authorize(p,operation,target);return
+    if operation.startswith('dt_'):
+        from .decision_tables import authorize as dt_authorize
+        dt_authorize(p,operation,target);return
+    if operation.startswith('sj_'):
+        from .scheduler import authorize as sj_authorize
+        sj_authorize(p,operation,target);return
+    if operation.startswith('pub_'):
+        from .publishing import authorize as pub_authorize
+        pub_authorize(p,operation,target);return
+    if operation.startswith('xs_'):
+        from .inbound import authorize as xs_authorize
+        xs_authorize(p,operation,target);return
+    if operation.startswith('sc_'):
+        from .start_centers import authorize as sc_authorize
+        sc_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -422,9 +440,27 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('doc_'):
                 from .documents import replay as doc_replay
                 result=doc_replay(p,operation,data,result,target)
+            if operation.startswith('ih_'):
+                from .integration_health import replay as ih_replay
+                result=ih_replay(p,operation,data,result,target)
             if operation.startswith('rule_'):
                 from .itsm_rules import replay as rule_replay
                 result=rule_replay(p,operation,data,result,target)
+            if operation.startswith('dt_'):
+                from .decision_tables import replay as dt_replay
+                result=dt_replay(p,operation,data,result,target)
+            if operation.startswith('sj_'):
+                from .scheduler import replay as sj_replay
+                result=sj_replay(p,operation,data,result,target)
+            if operation.startswith('pub_'):
+                from .publishing import replay as pub_replay
+                result=pub_replay(p,operation,data,result,target)
+            if operation.startswith('xs_'):
+                from .inbound import replay as xs_replay
+                result=xs_replay(p,operation,data,result,target)
+            if operation.startswith('sc_'):
+                from .start_centers import replay as sc_replay
+                result=sc_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -479,9 +515,27 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('doc_'):
         from .documents import mutate as doc_mutate
         return doc_mutate(p,op,data,request_id,target)
+    if op.startswith('ih_'):
+        from .integration_health import mutate as ih_mutate
+        return ih_mutate(p,op,data,request_id,target)
     if op.startswith('rule_'):
         from .itsm_rules import mutate as rule_mutate
         return rule_mutate(p,op,data,request_id,target)
+    if op.startswith('dt_'):
+        from .decision_tables import mutate as dt_mutate
+        return dt_mutate(p,op,data,request_id,target)
+    if op.startswith('sj_'):
+        from .scheduler import mutate as sj_mutate
+        return sj_mutate(p,op,data,request_id,target)
+    if op.startswith('pub_'):
+        from .publishing import mutate as pub_mutate
+        return pub_mutate(p,op,data,request_id,target)
+    if op.startswith('xs_'):
+        from .inbound import mutate as xs_mutate
+        return xs_mutate(p,op,data,request_id,target)
+    if op.startswith('sc_'):
+        from .start_centers import mutate as sc_mutate
+        return sc_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)
@@ -590,7 +644,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         t = Ticket.objects.create(organization=p.organization,number='INC-'+uuid.uuid4().hex.upper(),
                                   title=title,description=description,requested_by=p,group=group)
         from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
-        Incident.objects.create(ticket=t,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency))
+        Incident.objects.create(ticket=t,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))
         for item in links:
             attach(p,t,item)
         history(p,t,'')

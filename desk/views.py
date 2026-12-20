@@ -91,6 +91,18 @@ def context(request):
 @login_required
 def home(request):
     c=context(request)
+    from .start_centers import applicable,render as render_center
+    centers=applicable(c['actor'])
+    if centers and request.GET.get('classic')!='1':
+        # Role-based start centers (ADR-040): one tab per center; the standard portal stays at /?classic=1.
+        code=request.GET.get('sc')
+        current=next((x for x in centers if x.code==code),centers[0])
+        portlets=render_center(c['actor'],current,request)
+        if any(x['type']=='INBOX' for x in portlets):
+            from .dashboard_tasks import dashboard
+            c.update(dashboard(c['actor'],request))
+        c.update(start_centers=centers,start_center=current,portlets=portlets)
+        return render(request,'desk/start-center.html',c)
     from .delivery import overview
     c.update(overview(c['actor']))
     from .dashboard_tasks import dashboard
@@ -313,7 +325,7 @@ def entity_management(request, id=None):
             for field in schema.fields:
                 item = dict(field)
                 from .data_types import default_value
-                initial=default_value(field)
+                initial=default_value(field, actor)
                 item['initial_value']=initial if initial is not None else ''
                 item['initial_display']=__import__('json').dumps(initial,ensure_ascii=False) if field['type'] in ('json','entityset') and initial is not None else item['initial_value']
                 if field['type'] in ('choice','code'):
@@ -449,6 +461,10 @@ def object_configuration(request,key=None):
                      transitions=[statemachine.data(t) for t in catalog.transitions.all()],
                      status_domain=catalog.attributes.get(key=catalog.status_attribute).domain if catalog.status_attribute else None)
             c['status_values']=list(c['status_domain'].values.all()) if c['status_domain'] else []
+            if c['is_custom']:  # K3 (ADR-045): operator-defined status attribute and transitions of a custom object
+                field=statemachine.status_field(org,key)
+                c.update(status_field=field,custom_status_values=statemachine.status_values(org,field) if field else [],
+                         status_candidates=[a for a in objects.attributes(org,key) if a.type in ('choice','code')])
             published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
             edit=request.GET.get('attribute','')
             c.update(object_label=spec['label'],base_fields=objects.base_fields(key),

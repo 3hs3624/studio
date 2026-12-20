@@ -20,6 +20,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from . import services as s
+from .access_cache import read_cached
 from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
                      SystemProperty, ObjectAttribute, ObjectRelationship, EntityDefinition, EntitySchemaVersion,
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
@@ -271,7 +272,7 @@ def sync(organization):
         if not version: continue
         obj, changed = _upsert(MetaObject, dict(organization=organization, key='ENT_' + entity.code),
                                dict(label=version.name, kind='CUSTOM', package='CUSTOM', storage='ENTITY', source=str(entity.id),
-                                    natural_key='', status_attribute='', active=True))
+                                    natural_key='', active=True))  # status_attribute is the operator's choice (K3, ADR-045)
         custom.append(obj.id); counts['objects'] += changed
         seen = []
         for position, f in enumerate(version.fields):
@@ -305,6 +306,7 @@ def label(row):
     return row.label_override or row.label
 
 
+@read_cached('label_overrides')
 def label_overrides(organization, key):
     """Operator label overrides of an object's attributes, applied by objects.fields for the no-code layer."""
     return dict(MetaAttribute.objects.filter(organization=organization, object__key=key, active=True).exclude(label_override='')
@@ -388,7 +390,10 @@ def authorize(actor, operation, target):
         pass
     elif operation == 'meta_transition':
         key, _, action = (target or '').partition(':')
-        if not get_object(actor.organization, key).transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+        obj = get_object(actor.organization, key)
+        if obj.kind != 'CUSTOM' and not obj.transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+    elif operation == 'meta_status':
+        get_object(actor.organization, target)
     elif operation == 'meta_property':
         if target not in PROPERTIES: s.fail('NOT_FOUND', '등록되지 않은 시스템 속성입니다.', 404)
     else:
@@ -415,6 +420,9 @@ def mutate(actor, operation, data, request_id, target):
     if operation == 'meta_transition':
         from .statemachine import save
         return save(actor, target, data, request_id)
+    if operation == 'meta_status':
+        from .statemachine import set_status_attribute
+        return set_status_attribute(actor, target, data, request_id)
     if operation == 'meta_app':
         from .applications import save
         return save(actor, target, data, request_id)

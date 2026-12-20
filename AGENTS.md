@@ -39,6 +39,7 @@ python manage.py runserver 127.0.0.1:8000
 ```bash
 DEBUG=1 python manage.py check
 DEBUG=1 python manage.py makemigrations --check --dry-run
+DEBUG=1 python manage.py check_migration_safety      # 무중단 업그레이드 검사(ADR-048)
 DEBUG=1 python manage.py test --verbosity 2
 ```
 

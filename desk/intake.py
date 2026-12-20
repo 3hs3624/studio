@@ -291,8 +291,8 @@ def receive(channel_id, kind, token, raw, request_id):
     """Authenticate the channel token and handle one call atomically. Returns (result, status).
     A call through an adapter may carry several items; each is deduped on its own external id."""
     c = IntakeChannel.objects.select_related('organization').filter(id=channel_id, active=True, issued=True).first()
-    from django.utils.crypto import constant_time_compare
-    if not c or not c.organization.active or c.kind != kind or not token or not constant_time_compare(hashlib.sha256(token.encode()).hexdigest(), c.token_hash):
+    from .inbound import token_matches
+    if not c or not c.organization.active or c.kind != kind or not token_matches(token, c.token_hash):
         s.fail('CHANNEL_AUTH_FAILED', '접수 채널 인증에 실패했습니다.', 401)
     with transaction.atomic():
         Organization.objects.select_for_update().get(pk=c.organization_id)

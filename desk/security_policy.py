@@ -24,11 +24,16 @@ FIELDS = {
   'max_sessions':(3,1,10,'동시 세션 수'),'reauth_minutes':(10,1,30,'민감 작업 재인증 유효시간(분)')},
  'account': {'inactive_days':(0,0,365,'미접속 계정 제한(일, 0=미사용)'),'default_expiry_days':(0,0,365,'신규 계정 기본 사용기간(일, 0=별도 종료일)')},
  'access': {'admin_mfa_required':(False,None,None,'관리 기능 MFA 필수'),'admin_allowed_cidrs':('',None,None,'관리자 허용 IP/CIDR(쉼표 구분, 비움=제한 없음)')},
- 'audit': {'minimum_retention_days':(365,90,3650,'감사 이력 최소 보존기간(일)'), 'mask_contacts':(True,None,None,'개인정보 기본 마스킹')},
+ 'audit': {'minimum_retention_days':(365,90,3650,'감사 이력 최소 보존기간(일)'), 'mask_contacts':(True,None,None,'개인정보 기본 마스킹'),
+          'access_log_retention_days':(730,365,3650,'개인정보 접속기록 보관기간(일)'),'reveal_review_threshold':(50,1,10000,'원문 조회 점검 기준(1인 1일 건수)')},
 }
 LABELS = {'password':'비밀번호 생성·수명','login':'로그인 실패·잠금','session':'세션·재인증','account':'계정 수명','access':'관리자 접근·MFA','audit':'감사·개인정보'}
 
 
+from .access_cache import read_cached
+
+
+@read_cached('security_policy')
 def policy(org,category):
     value={key:meta[0] for key,meta in FIELDS[category].items()}
     saved=SecurityPolicy.objects.filter(organization=org,category=category).first()

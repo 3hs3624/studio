@@ -24,6 +24,7 @@ services:
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
     restart: unless-stopped
+    stop_grace_period: 35s  # longer than gunicorn's 25 s graceful timeout (ADR-048)
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     env_file: .env
     environment:
@@ -40,7 +41,7 @@ services:
       database: {condition: service_healthy}
     command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && python manage.py bootstrap_local_access --credential-file /run/access/temporary-accounts.json && exec python deploy/run_services.py"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/login/',headers={'Host': __import__('os').environ['APP_HOST'], 'X-Forwarded-Proto':'https'}); urllib.request.urlopen(r,timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/readyz',headers={'Host': __import__('os').environ['APP_HOST'], 'X-Forwarded-Proto':'https'}); urllib.request.urlopen(r,timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12

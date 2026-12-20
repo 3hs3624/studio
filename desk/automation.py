@@ -185,6 +185,12 @@ def validate_action(actor, data, row):
         return key, kind, {}, invocable, dialog
     if kind == 'CHANGE_STATUS':
         s.check_fields(params, ['action', 'inputs'], ['action'])
+        from .objects import is_custom
+        if is_custom(key):  # custom objects run their configured transitions (K3, ADR-045); they take no inputs
+            from .models import MetaStatusTransition
+            if params.get('inputs') or not MetaStatusTransition.objects.filter(organization=actor.organization, object__key=key, action=params['action'], system=False).exists():
+                s.fail('INVALID_ACTION', '이 사용자 객체에 정의된 상태 전이를 선택하십시오(입력 없음).')
+            return key, kind, dict(action=params['action'], inputs={}), invocable, dialog
         inputs = validate_inputs(key, params['action'], params.get('inputs', {}))
         for value in inputs.values():
             if isinstance(value, dict) and value['dialog'] not in dialog_types: s.fail('INVALID_ACTION', '대화상자에 있는 항목만 연결하십시오.')

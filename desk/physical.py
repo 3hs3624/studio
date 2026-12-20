@@ -124,7 +124,7 @@ def write_objects(organization, key, items, rows=None):
     org_id = _id(organization.id)
     params = [[_prep(a, (values or {}).get(a.key)) for a in rows] + [_id(obj_id), org_id] for obj_id, values in items]
     with connection.cursor() as cursor:
-        cursor.executemany(f'UPDATE {qn(table)} SET {sets} WHERE id = %s AND organization_id = %s', params)
+        cursor.executemany(f'UPDATE {qn(table)} SET {sets} WHERE id = %s AND organization_id = %s', params)  # nosec B608
 
 
 def write_entity(record):
@@ -142,7 +142,7 @@ def write_entities(obj, records, rows=None):
     params = [[_id(r.id), _id(r.organization_id), models.DateTimeField().get_db_prep_value(r.created_at, connection), _id(r.created_by_id)]
               + [_prep(a, r.values.get(a.key)) for a in rows] for r in records]
     with connection.cursor() as cursor:
-        cursor.executemany(f"INSERT INTO {qn(obj.table)} ({', '.join(qn(n) for n in names)}) VALUES ({', '.join(['%s'] * len(names))})", params)
+        cursor.executemany(f"INSERT INTO {qn(obj.table)} ({', '.join(qn(n) for n in names)}) VALUES ({', '.join(['%s'] * len(names))})", params)  # nosec B608
 
 
 def update_entity(record):
@@ -154,7 +154,7 @@ def update_entity(record):
     sets = ', '.join(f'{qn(a.column)} = %s' for a in rows)
     params = [_prep(a, record.values.get(a.key)) for a in rows] + [_id(record.id), _id(record.organization_id)]
     with connection.cursor() as cursor:
-        cursor.execute(f'UPDATE {qn(obj.table)} SET {sets} WHERE id = %s AND organization_id = %s', params)
+        cursor.execute(f'UPDATE {qn(obj.table)} SET {sets} WHERE id = %s AND organization_id = %s', params)  # nosec B608
 
 
 # ---- pending work and apply ----
@@ -199,7 +199,7 @@ def _shape(attr):
 
 
 def _index(table, col, statements):
-    name = 'x_' + hashlib.sha1(f'{table}.{col}'.encode()).hexdigest()[:20]
+    name = 'x_' + hashlib.sha1(f'{table}.{col}'.encode(), usedforsecurity=False).hexdigest()[:20]
     sql = f'CREATE INDEX IF NOT EXISTS {qn(name)} ON {qn(table)} ({qn("organization_id")}, {qn(col)})'
     with connection.cursor() as cursor: cursor.execute(sql)
     statements.append(sql)
@@ -262,7 +262,7 @@ def apply(actor, data, request_id):
         if obj.kind == 'SYSTEM': counts['backfilled'] += _backfill_object(org, obj)
     for obj in MetaObject.objects.filter(organization=org, kind='CUSTOM', key__in=[w['object'] for w in work] + [k for k in touched]).distinct():
         if not obj.table: continue
-        with connection.cursor() as cursor: cursor.execute(f'DELETE FROM {qn(obj.table)} WHERE organization_id = %s', [_id(org.id)])
+        with connection.cursor() as cursor: cursor.execute(f'DELETE FROM {qn(obj.table)} WHERE organization_id = %s', [_id(org.id)])  # nosec B608
         entity = EntityDefinition.objects.filter(organization=org, id=obj.source).first()
         rows, chunk = list(obj.attributes.filter(applied=True, active=True)), []
         for record in EntityRecord.objects.filter(organization=org, entity=entity).iterator(chunk_size=2000):

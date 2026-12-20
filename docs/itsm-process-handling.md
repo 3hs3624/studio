@@ -36,6 +36,10 @@
 
 [ADR-020](adr/020-knowledge-and-incident-broadcast.md) 참고. 화면 `/knowledge`, API `GET/POST /api/v1/knowledge`(q·kind·status), `GET /api/v1/knowledge/<id>`, `POST /api/v1/knowledge/<id>/update·actions`(PUBLISH·REVISE·RETIRE), `GET/POST /api/v1/incidents/<id>/broadcasts`(message·group_ids·person_ids). 장애 `transitions`(RESOLVE)와 문제 `actions`(KNOWN_ERROR·RESOLVE)는 `register_knowledge: true`를 받습니다.
 
+## 결정 테이블 (ADR-036)
+
+우선순위, 자동 할당, 프로세스 이관 허용은 결정 테이블로도 정할 수 있습니다. 같은 객체·용도에 사용 중인 테이블이 있으면 위의 고정 규칙보다 먼저 적용됩니다. 할당은 FIXED, ROUND_ROBIN, LEAST_LOADED 방식을 지원합니다. API: `GET/POST /api/v1/decision-tables`, `GET/PATCH /api/v1/decision-tables/<id>`, `POST /api/v1/decision-tables/import`, `GET /api/v1/decision-tables/<id>/simulate?record=<번호|UUID>`. 상세는 [ADR-036](adr/036-decision-tables.md).
+
 ## API
 
 | 메서드·경로 | 명령 |

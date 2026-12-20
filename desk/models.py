@@ -137,7 +137,9 @@ class Ticket(Base):
                        models.CheckConstraint(condition=(Q(type='INCIDENT',status__in=STATUSES)|Q(type='SERVICE_REQUEST',status__in=REQUEST_STATUSES)),name='ticket_type_status')]
         indexes = [models.Index(fields=['organization', 'requested_by', '-created_at', '-id']),
                    models.Index(fields=['organization', 'group', 'status', '-created_at']),
-                   models.Index(fields=['organization', 'assignee', 'status', '-created_at'])]
+                   models.Index(fields=['organization', 'assignee', 'status', '-created_at']),
+                   # newest-first queues and lists of one ticket type (L1 load test, ADR-047)
+                   models.Index(fields=['organization', 'type', '-created_at', '-id'], name='ticket_org_type_recent')]
 
 class Incident(models.Model):
     ticket = models.OneToOneField(Ticket, primary_key=True, on_delete=models.PROTECT)
@@ -714,11 +716,19 @@ class UserProfile(Base):
 
 
 class PrivacyAccessEvent(Base):
+    """Personal-data access record (접속기록): who, when, from where, whose data, what (ADR-049)."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     actor = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     subject = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     action = models.CharField(max_length=30)
     request_id = models.UUIDField()
+    client_ip = models.GenericIPAddressField(null=True,blank=True)
+
+    def save(self,*args,**kwargs):
+        if self.client_ip is None:
+            from .request_context import CLIENT_IP
+            self.client_ip = CLIENT_IP.get()
+        super().save(*args,**kwargs)
 
 
 class RoleDefinition(Base):
@@ -2710,3 +2720,192 @@ class TransferRoute(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'source_key', 'target_key'], name='transfer_route_once')]
+
+
+class DecisionTable(Base):
+    """Generic decision table (ADR-036): ordered rows of condition -> outputs, first match wins.
+    One active table per organization, object and purpose replaces the fixed rule for that purpose."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=60)
+    purpose = models.CharField(max_length=20)  # PRIORITY | ASSIGNMENT | TRANSFER
+    rows = models.JSONField(default=list)  # [{label, when: condition or null, then: {...}, active}]
+    state = models.JSONField(default=dict)  # round-robin cursors by row index
+    active = models.BooleanField(default=False)
+    description = models.CharField(max_length=500, blank=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='decision_table_code'),
+                       models.UniqueConstraint(fields=['organization', 'object_key', 'purpose'], condition=Q(active=True), name='decision_table_one_active'),
+                       models.CheckConstraint(condition=Q(purpose__in=['PRIORITY', 'ASSIGNMENT', 'TRANSFER']), name='decision_table_purpose')]
+
+
+class ScheduledJob(Base):
+    """Platform-wide schedule of one code-registered background job (ADR-037). Not organization scoped:
+    each job processes the due work of every organization, so only platform operators change it."""
+    code = models.CharField(max_length=40, unique=True)
+    active = models.BooleanField(default=True)
+    interval_seconds = models.PositiveIntegerField()
+    next_run_at = models.DateTimeField(null=True)
+    run_requested = models.BooleanField(default=False)  # "run now": the next worker cycle runs it, even when switched off
+    lease_owner = models.CharField(max_length=120, blank=True)
+    lease_until = models.DateTimeField(null=True)
+    last_started_at = models.DateTimeField(null=True)
+    last_finished_at = models.DateTimeField(null=True)
+    last_success_at = models.DateTimeField(null=True)
+    last_status = models.CharField(max_length=10, blank=True)  # OK | ERROR
+    last_count = models.PositiveIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
+    updated_by = models.CharField(max_length=150, blank=True)  # username of the platform operator
+    row_version = models.PositiveIntegerField(default=1)
+
+
+class ScheduledJobRun(Base):
+    """History of job runs that did work, failed, or were started by hand (idle runs are not kept)."""
+    job = models.ForeignKey(ScheduledJob, on_delete=models.CASCADE, related_name='runs')
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField()
+    status = models.CharField(max_length=10)
+    count = models.PositiveIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True)
+    worker = models.CharField(max_length=120)
+    trigger = models.CharField(max_length=10)  # SCHEDULE | MANUAL
+    class Meta:
+        indexes = [models.Index(fields=['job', '-started_at'])]
+
+
+class WorkerHeartbeat(Base):
+    worker = models.CharField(max_length=120, unique=True)
+    host = models.CharField(max_length=200)
+    pid = models.PositiveIntegerField()
+    started_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+
+
+class ObjectStructure(Base):
+    """Message shape of one business object for integrations (ADR-038): which attributes and relationship
+    fields leave the system. Only listed fields are sent, read with the integration's run-as person's rights."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    object_key = models.CharField(max_length=60)
+    fields = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='object_structure_code')]
+
+
+class PublishChannel(Base):
+    """Publishes an object structure to a published outbound integration when the object changes (ADR-038)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    structure = models.ForeignKey(ObjectStructure, on_delete=models.PROTECT, related_name='channels')
+    integration = models.ForeignKey(IntegrationDefinition, on_delete=models.PROTECT, related_name='+')
+    actions = models.JSONField(default=list)  # audit action codes; empty = every recorded change of the object
+    condition = models.JSONField(null=True)
+    active = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='publish_channel_code')]
+
+
+class PublishMessage(Base):
+    """One decision of a channel about one recorded change: queued as an integration job, or skipped with a reason."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    channel = models.ForeignKey(PublishChannel, on_delete=models.PROTECT, related_name='messages')
+    event_id = models.UUIDField()  # OutboxEvent id
+    action = models.CharField(max_length=80)
+    object_key = models.CharField(max_length=60)
+    object_id = models.UUIDField()
+    status = models.CharField(max_length=10)  # QUEUED | SKIPPED
+    reason = models.CharField(max_length=200, blank=True)
+    job = models.ForeignKey(IntegrationJob, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['channel', 'event_id'], name='publish_message_once')]
+        indexes = [models.Index(fields=['channel', '-created_at'])]
+
+
+INBOUND_KINDS = ('API_CLIENT', 'INTAKE', 'DISCOVERY', 'PIPELINE', 'GROUPWARE')
+
+
+class ExternalSystem(Base):
+    """An external system that calls studio (ADR-039): one switch and one source-network allowlist for every
+    machine entry point bound to it (API clients, intake channels, discovery collectors, pipeline and groupware
+    callbacks). Endpoint credentials stay on each endpoint."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=200)
+    description = models.CharField(max_length=500, blank=True)
+    active = models.BooleanField(default=True)
+    allowed_networks = models.JSONField(default=list)  # CIDR strings; empty = any source
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='external_system_code')]
+
+
+class ExternalSystemEndpoint(Base):
+    """Binds one machine entry point to an external system. An endpoint belongs to at most one system."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    system = models.ForeignKey(ExternalSystem, on_delete=models.PROTECT, related_name='endpoints')
+    kind = models.CharField(max_length=12)
+    endpoint_id = models.UUIDField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['kind', 'endpoint_id'], name='external_endpoint_once'),
+                       models.CheckConstraint(condition=Q(kind__in=INBOUND_KINDS), name='external_endpoint_kind')]
+
+
+class InboundCall(Base):
+    """One call to a bound entry point: HTTP status and error code only (never the body or credentials)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    system = models.ForeignKey(ExternalSystem, on_delete=models.PROTECT, related_name='calls')
+    kind = models.CharField(max_length=12)
+    endpoint_id = models.UUIDField()
+    status = models.PositiveSmallIntegerField()
+    error_code = models.CharField(max_length=40, blank=True)
+    source_ip = models.CharField(max_length=45, blank=True)
+    class Meta:
+        indexes = [models.Index(fields=['system', '-created_at']), models.Index(fields=['created_at'])]
+
+
+class StartCenter(Base):
+    """A role-based home page (ADR-040): ordered portlets shown as a tab on '/' to people holding one of the roles."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=100)
+    roles = models.JSONField(default=list)  # built-in role codes, custom role ids, or EVERYONE
+    priority = models.PositiveSmallIntegerField(default=100)  # lower first
+    portlets = models.JSONField(default=list)
+    active = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='start_center_code')]
+
+
+class InstalledPackage(Base):
+    """A standard configuration package installed in an organization (ADR-042).
+
+    baseline is the package's component list as last installed: comparing it with the shipped version and with
+    the organization's current configuration tells a vendor change from a local customization (three-way compare).
+    """
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    version = models.CharField(max_length=20)
+    baseline = models.JSONField(default=list)
+    installed_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    installed_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='installed_package_code')]

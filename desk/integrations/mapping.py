@@ -60,7 +60,7 @@ def apply(data,rules):
 
 def parse_xml(payload):
     if b'<!DOCTYPE' in payload.upper() or b'<!ENTITY' in payload.upper():raise MappingError('UNSAFE_XML')
-    try:root=ET.fromstring(payload)
+    try:root=ET.fromstring(payload)  # nosec B314
     except ET.ParseError:raise MappingError('INVALID_XML') from None
     def convert(node,depth=0):
         if depth>30:raise MappingError('XML_DEPTH_LIMIT')

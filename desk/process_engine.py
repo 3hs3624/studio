@@ -152,7 +152,7 @@ def values_validate(fields,values,required=True,actor=None,apply_defaults=False)
         key=field['key']
         if apply_defaults and key not in values and ('default' in field or 'default_function' in field):
             from .data_types import default_value
-            values={**values,key:default_value(field)}
+            values={**values,key:default_value(field,actor)}
         if key not in values:
             if required and field['required']:s.fail('REQUIRED_FIELD',field['label']+' 항목을 입력하십시오.')
             continue
@@ -349,7 +349,14 @@ def validate(actor,kind,raw):
                         if ref not in {f['key'] for f in fields}:s.fail('INVALID_ACTION','선언된 업무 항목만 연결하십시오.')
                         converted[name]={'dialog':ref}
                     else:converted[name]=item
-                node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
+                from .objects import is_custom
+                if is_custom(object_key):
+                    # custom objects run a configured transition (K3, ADR-045) and take no inputs
+                    from .models import MetaStatusTransition
+                    if converted or not MetaStatusTransition.objects.filter(organization=actor.organization,object__key=object_key,action=value.get('status_action'),system=False).exists():
+                        s.fail('INVALID_ACTION','이 사용자 객체에 정의된 상태 전이를 선택하십시오(입력 없음).')
+                    node.update(status_action=value.get('status_action'),inputs={})
+                else:node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
     def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])
@@ -833,4 +840,21 @@ def process_timeouts(now=None,limit=50):
             actor=run.started_by
             if not actor.active or not actor.user.is_active or not actor.organization.active:continue
             timeout_task(actor,run,task,now);count+=1
+    return count
+
+
+def process_waits(now=None, limit=50):
+    """Worker entry point for workflow time waits (WAIT nodes whose time has come). Returns runs advanced."""
+    from .models import Organization
+    now = now or timezone.now(); count = 0
+    due = list(ProcessTask.objects.filter(kind='WAIT', status='OPEN', due_at__lte=now, run__status__in=['ACTIVE', 'BLOCKED']).values_list('run_id', flat=True).distinct()[:limit])
+    for ident in due:
+        with transaction.atomic():
+            candidate = ProcessRun.objects.get(id=ident); Organization.objects.select_for_update().get(pk=candidate.organization_id); run = ProcessRun.objects.select_for_update().get(pk=ident)
+            if run.status not in ('ACTIVE', 'BLOCKED'): continue
+            tokens = []; actor = run.started_by
+            if not actor.active or not actor.user.is_active or not actor.organization.active: continue
+            for task in run.tasks.filter(kind='WAIT', status='OPEN', due_at__lte=now):
+                task.status = 'COMPLETED'; task.save(update_fields=['status']); node = next(n for n in run.graph['nodes'] if n['key'] == task.node_key); tokens.append((node['next'], task.frames)); event(actor, run, 'WAIT_ELAPSED', task.node_key, {'worker': True})
+            if tokens: run.row_version += 1; advance(actor, run, tokens); count += 1
     return count

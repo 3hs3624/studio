@@ -593,6 +593,11 @@ def object_start(request,key,id):
 def object_action(request,key,id):
     return command(request,'obj_action',key+':'+str(id))
 
+@endpoint(['POST'])
+def object_transition(request,key,id):
+    """Run one configured status transition of a custom object record (K3, ADR-045)."""
+    return command(request,'obj_transition',key+':'+str(id))
+
 @endpoint(['GET'])
 def object_list(request,key,code):
     """Rows of a designed list (List designer) for the signed-in reader."""
@@ -642,7 +647,7 @@ def condition_evaluate(request):
     else:
         values=data.get('values',{})
         if not isinstance(values,dict):s.fail('INVALID_VALUES','평가할 값을 확인하십시오.')
-    return {'result':conditions.evaluate(expression,values,fields),'normalized':expression}
+    return {'result':conditions.evaluate(conditions.bind(expression,request.actor),values,fields),'normalized':expression}
 
 
 @endpoint(['POST'])
@@ -711,6 +716,11 @@ def metadata_apply(request):
 def metadata_transition(request,key,action):
     return command(request,'meta_transition',key+':'+action)
 
+@endpoint(['POST'])
+def metadata_status_attribute(request,key):
+    """Status attribute of a custom object (K3, ADR-045)."""
+    return command(request,'meta_status',key)
+
 
 # ---- Application Designer and application runtime (engine P3, ADR-013) ----
 
@@ -776,3 +786,24 @@ def metadata_package_import(request):
 @endpoint(['POST'])
 def metadata_package_review(request):
     return command(request,'pkg_review')
+
+
+@endpoint(['GET'])
+def standard_packages(request,code=None):
+    """Shipped standard packages with installed/shipped versions, or one package's three-way compare (ADR-042)."""
+    from .permissions import require
+    from . import standard_packages as std
+    require(request.actor,'config.manage')
+    query(request,[])
+    if code: return std.compare(request.actor.organization,code)
+    return {'items':std.overview(request.actor.organization)}
+
+
+@endpoint(['POST'])
+def standard_package_install(request):
+    return command(request,'pkg_std_install')
+
+@endpoint(['POST'])
+def standard_package_review(request):
+    """Independent review of a shipped package version with workflow definitions (K4, ADR-046)."""
+    return command(request,'pkg_std_review')

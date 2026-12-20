@@ -275,7 +275,9 @@ def run_list(actor, definition, search='', page=1):
     # Attributes that may be hidden from this reader must not drive a database filter (it would reveal them).
     hidden = hidden_candidates(actor, key)
     readable = [f for f in base_and_ext if f['key'] not in hidden]
-    condition_q, exact = translate(actor.organization, key, definition.condition, readable)
+    from .conditions import bind
+    condition = bind(definition.condition, actor) if definition.condition else None
+    condition_q, exact = translate(actor.organization, key, condition, readable)
     query = query.filter(condition_q)
     order = sort_column(key, definition.sort_key, readable, definition.sort_desc, actor.organization)
     # ROW restrictions are already applied by the object's query (row_filter); only legacy inexact ones need Python.
@@ -302,7 +304,7 @@ def run_list(actor, definition, search='', page=1):
             data = readable_values(actor, key, obj)
             if needs: data.update(relation_values(actor.organization, key, obj, actor))
             if legacy_rows and row_hidden(actor, key, obj): continue
-            if definition.condition and not exact and not evaluate(definition.condition, data, list(available.values())): continue
+            if condition and not exact and not evaluate(condition, data, list(available.values())): continue
             rows.append((obj, data))
         rows.sort(key=lambda item: _sortable(item[1].get(definition.sort_key)), reverse=definition.sort_desc)
         total = len(rows)

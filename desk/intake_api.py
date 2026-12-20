@@ -4,6 +4,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .api import endpoint, command, query, error, body
 from . import services as s, intake
+from .inbound import bearer, guarded
 
 
 def _with_token(request, op, target=None):
@@ -41,12 +42,12 @@ def messages(request, id):
 
 # Machine endpoints: channel bearer token only, never cookie authentication.
 @csrf_exempt
+@guarded('INTAKE', 'channel_id')
 def receive(request, channel_id, kind):
     try:
         if request.method != 'POST': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
         if kind not in ('email', 'event'): s.fail('NOT_FOUND', '접수 경로를 찾을 수 없습니다.', 404)
-        value = request.headers.get('Authorization', '')
-        token = value[7:] if value.startswith('Bearer ') else ''
+        token = bearer(request)
         # Normalized channels take application/json; adapter channels take the vendor's raw body (JSON or mail text).
         result, status = intake.receive(channel_id, kind.upper(), token, request.body, getattr(request, 'request_id', ''))
         return JsonResponse(result, status=status)
@@ -70,6 +71,7 @@ def groupware(request):
 
 
 @csrf_exempt
+@guarded('GROUPWARE', 'connector_id')
 def groupware_decision(request, connector_id):
     """Machine endpoint: the groupware posts a signed approval decision. Never cookie-authenticated."""
     from . import groupware as gw
@@ -98,6 +100,7 @@ def pipelines(request, id=None):
 
 
 @csrf_exempt
+@guarded('PIPELINE', 'connector_id')
 def pipeline_event(request, connector_id):
     """Machine endpoint: Jenkins / GitHub status callbacks, signature-verified. Never cookie-authenticated."""
     from . import pipelines as pl

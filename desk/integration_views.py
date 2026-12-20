@@ -49,8 +49,10 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 import hashlib,hmac,time,re
+from .inbound import guarded
 
 @csrf_exempt
+@guarded('API_CLIENT','client_id')
 def receive(request,client_id,job_id=None):
     try:
         if request.method!=('GET' if job_id else 'POST'):s.fail('METHOD_NOT_ALLOWED','허용되지 않은 메서드입니다.',405)
@@ -59,8 +61,8 @@ def receive(request,client_id,job_id=None):
         key=request.headers.get('Idempotency-Key','')
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',key):s.fail('IDEMPOTENCY_REQUIRED','1~80자 호출 키가 필요합니다.')
         if client.auth_mode=='API_KEY':
-            value=request.headers.get('Authorization','');token=value[7:] if value.startswith('Bearer ') else ''
-            valid=bool(token) and constant_time_compare(hashlib.sha256(token.encode()).hexdigest(),client.token_hash)
+            from .inbound import bearer,token_matches
+            valid=token_matches(bearer(request),client.token_hash)
         else:
             timestamp=request.headers.get('X-Integration-Timestamp','')
             try:recent=abs(time.time()-int(timestamp))<=300

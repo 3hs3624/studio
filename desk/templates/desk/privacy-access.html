@@ -1,0 +1,18 @@
+{% extends base_template %}{% block content %}<div class="page-heading"><div><h1>개인정보 접속기록</h1><p class="muted">개인정보를 조회·변경·파기·내려받은 기록입니다. 처리자, 일시, 접속지(IP), 정보주체, 수행업무를 남기며 삭제하지 않습니다. 보관 기준 {{ retention }}일 이상.</p></div><a class="secondary" href="/console/security">보안 관리</a></div>
+{% if reviewed %}<p class="success" role="status">점검 기록을 저장했습니다.</p>{% endif %}
+<section class="panel"><form method="get" class="form-row" action="/console/privacy-access">
+<label>시작일<input type="date" name="from" value="{{ filters.from }}" required></label>
+<label>종료일<input type="date" name="to" value="{{ filters.to }}" required></label>
+<label>처리자<input name="user" value="{{ filters.user }}" maxlength="150" placeholder="로그인 ID"></label>
+<label>정보주체<input name="subject" value="{{ filters.subject }}" maxlength="150" placeholder="로그인 ID"></label>
+<label>수행업무<select name="action"><option value="">전체</option>{% for code, label in action_options %}<option value="{{ code }}" {% if filters.action == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<button class="primary" type="submit">조회</button><a class="secondary" href="/console/privacy-access?{{ csv_query }}" data-privacy-csv>CSV 내려받기</a></form></section>
+<section class="panel"><h2>점검 요약</h2>
+<p>기간 중 기록 {{ total }}건{% if summary.outside %}, 요청 밖에서 생긴 기록(접속지 없음) {{ summary.outside }}건{% endif %}.</p>
+<div class="table-wrap"><table><thead><tr><th>수행업무</th><th>건수</th></tr></thead><tbody>{% for t in summary.totals %}<tr><td>{{ t.label }}</td><td>{{ t.n }}</td></tr>{% empty %}<tr><td colspan="2">기록이 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+<h3>원문 조회 점검 대상 (1인 1일 {{ summary.threshold }}건 이상)</h3>
+<div class="table-wrap"><table data-privacy-heavy><thead><tr><th>처리자</th><th>일자</th><th>원문 조회</th><th>정보주체 수</th></tr></thead><tbody>{% for h in summary.heavy %}<tr><td>{{ h.actor__user__username }}</td><td>{{ h.day }}</td><td>{{ h.n }}</td><td>{{ h.subjects }}</td></tr>{% empty %}<tr><td colspan="4">기준을 넘은 처리자가 없습니다.</td></tr>{% endfor %}</tbody></table></div>
+<form method="post" action="/console/privacy-access" class="form-panel">{% csrf_token %}<input type="hidden" name="from" value="{{ filters.from }}"><input type="hidden" name="to" value="{{ filters.to }}"><input type="hidden" name="user" value="{{ filters.user }}"><input type="hidden" name="subject" value="{{ filters.subject }}"><input type="hidden" name="action" value="{{ filters.action }}">
+<label>점검 의견<textarea name="note" required minlength="5" maxlength="1000" placeholder="예: 원문 조회 기준 초과자 없음, 퇴사자 접속 없음"></textarea></label><button class="primary" type="submit">이 기간 점검 완료 기록</button></form>
+<h3>점검 이력</h3>{% for r in reviews %}<p>{{ r.created_at }} · {{ r.actor.display_name }} · {{ r.after_data.from }} ~ {{ r.after_data.to }} · {{ r.after_data.note }}</p>{% empty %}<p>점검 기록이 없습니다.</p>{% endfor %}</section>
+<section class="panel"><h2>기록 (최근 {{ page_size }}건)</h2><div class="table-wrap"><table data-privacy-events><thead><tr><th>일시</th><th>처리자</th><th>접속지(IP)</th><th>정보주체</th><th>수행업무</th><th>추적 ID</th></tr></thead><tbody>{% for e in events %}<tr><td>{{ e.at }}</td><td>{{ e.actor }}</td><td>{{ e.client_ip|default:'—' }}</td><td>{{ e.subject }}</td><td>{{ e.action_label }}</td><td>{{ e.request_id }}</td></tr>{% empty %}<tr><td colspan="6">조건에 맞는 기록이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}

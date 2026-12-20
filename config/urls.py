@@ -1,10 +1,13 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
+from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
 urlpatterns = [
+    path('healthz',ops_health.healthz),
+    path('readyz',ops_health.readyz),
+    path('metrics',ops_health.metrics),
     path('sso/<slug:slug>/start',sso_views.sso_start),
     path('sso/<slug:slug>/callback',sso_views.sso_callback),
     path('console/sso',sso_views.sso_providers),
@@ -21,6 +24,7 @@ urlpatterns = [
     path('api/pipeline/<uuid:connector_id>/event',intake_api.pipeline_event),
     path('api/discovery/<uuid:collector_id>',cmdb_api.discovery_receive),
     path('api/integration-clients/<uuid:client_id>/jobs/<uuid:job_id>',integration_views.receive),
+    path('console/integration-health',integration_health_views.page),path('api/v1/integration-health',integration_health_views.api),path('api/v1/integration-health/<str:kind>',integration_health_views.api),
     path('console/integrations',integration_views.manage),
     path('console/integrations/<uuid:id>',integration_views.manage),
     path('api/v1/integrations/spec',integration_views.import_spec),
@@ -50,11 +54,17 @@ urlpatterns = [
     path('api/v1/metadata/objects/<str:key>',api.metadata_object),
     path('api/v1/metadata/objects/<str:key>/attributes/<str:attr>',api.metadata_attribute),
     path('api/v1/metadata/objects/<str:key>/transitions/<str:action>',api.metadata_transition),
+    path('api/v1/metadata/objects/<str:key>/status-attribute',api.metadata_status_attribute),
     path('api/v1/metadata/apps/<str:code>',api.metadata_app),
     path('api/v1/metadata/packages',api.metadata_packages),
     path('api/v1/metadata/packages/import',api.metadata_package_import),
     path('api/v1/metadata/packages/review',api.metadata_package_review),
+    path('api/v1/metadata/standard-packages',api.standard_packages),
+    path('api/v1/metadata/standard-packages/install',api.standard_package_install),
+    path('api/v1/metadata/standard-packages/review',api.standard_package_review),
+    path('api/v1/metadata/standard-packages/<str:code>',api.standard_packages),
     path('console/packages',metadata_views.packages_console),
+    path('console/packages/standard/<str:code>',metadata_views.standard_package_console),
     path('api/v1/apps',api.apps),
     path('api/v1/apps/<str:code>/records',api.app_records),
     path('api/v1/apps/<str:code>/records/<uuid:id>',api.app_record),
@@ -75,6 +85,7 @@ urlpatterns = [
     path('api/v1/objects/<str:key>/<uuid:id>/values',api.object_values),
     path('api/v1/objects/<str:key>/<uuid:id>/workflow',api.object_start),
     path('api/v1/objects/<str:key>/<uuid:id>/actions',api.object_action),
+    path('api/v1/objects/<str:key>/<uuid:id>/transitions',api.object_transition),
     path('api/v1/objects/<str:key>/lists/<str:code>',api.object_list),
     path('api/v1/objects/<str:key>/search',api.object_search),
     path('objects/<str:key>/lists/<str:code>',views.object_list_page),
@@ -105,6 +116,7 @@ urlpatterns = [
     path('console/roles/<str:id>', identity_views.roles),
     path('console/groups', identity_views.groups),
     path('console/groups/<str:id>', identity_views.groups),
+    path('console/privacy-access', identity_views.privacy_access),
     path('console/security', identity_views.security_policies),
     path('console/security/<str:category>', identity_views.security_policies),
     path('api/v1/management/<str:kind>', api.identity_command),
@@ -149,7 +161,7 @@ urlpatterns = [
     path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
     path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/collectors',cmdb_api.collectors),path('api/v1/cmdb/collectors/<uuid:id>',cmdb_api.collectors),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
     path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),
-    path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('console/hr',sam_views.hr),
+    path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('reports/<uuid:id>/runs/<uuid:run>.xlsx',sam_views.report_xlsx),path('console/hr',sam_views.hr),
     path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),
     path('api/v1/sam/entitlements',sam_api.entitlements),path('api/v1/sam/entitlements/<uuid:id>',sam_api.entitlement),path('api/v1/sam/assignments',sam_api.assignments),
     path('api/v1/sam/assignments/<uuid:id>/revoke',sam_api.revoke),path('api/v1/sam/position',sam_api.position),
@@ -189,7 +201,7 @@ urlpatterns = [
     path('api/v1/feedback',service_desk_api.feedback),path('api/v1/feedback/<uuid:id>',service_desk_api.feedback_item),
     path('api/v1/feedback/<uuid:id>/actions',service_desk_api.feedback_action),
     path('api/v1/cti/lookup',service_desk_api.cti_lookup),path('api/v1/groupware',intake_api.groupware),path('api/v1/pipelines',intake_api.pipelines),path('api/v1/pipelines/<uuid:id>',intake_api.pipelines),path('work/cti',sam_views.cti),
-    path('console/itsm-rules',itsm_rules_views.page),path('api/v1/itsm-rules',itsm_rules_views.api),path('api/v1/itsm-rules/<str:kind>',itsm_rules_views.api),
+    path('console/itsm-rules',itsm_rules_views.page),path('console/decision-tables',decision_table_views.page),path('console/scheduler',scheduler_views.page),path('console/start-centers',start_center_views.page),path('console/start-centers/<uuid:id>',start_center_views.page),path('api/v1/start-centers',start_center_views.api),path('api/v1/start-centers/<uuid:id>',start_center_views.api),path('console/external-systems',external_system_views.page),path('console/external-systems/<uuid:id>',external_system_views.detail_page),path('api/v1/external-systems',external_system_views.api),path('api/v1/external-systems/<uuid:id>',external_system_views.api),path('api/v1/external-systems/<uuid:id>/endpoints',external_system_views.endpoints),path('api/v1/external-systems/<uuid:id>/endpoints/remove',external_system_views.unbind),path('console/publish-channels',publishing_views.page),path('console/publish-channels/<uuid:id>',publishing_views.channel_page),path('api/v1/object-structures',publishing_views.structures),path('api/v1/object-structures/<uuid:id>',publishing_views.structures),path('api/v1/publish-channels',publishing_views.channels),path('api/v1/publish-channels/<uuid:id>',publishing_views.channels),path('api/v1/publish-channels/<uuid:id>/preview',publishing_views.preview),path('api/v1/scheduled-jobs',scheduler_views.api),path('api/v1/scheduled-jobs/<str:code>',scheduler_views.api),path('api/v1/scheduled-jobs/<str:code>/run',scheduler_views.run),path('console/decision-tables/<uuid:id>',decision_table_views.page),path('api/v1/decision-tables',decision_table_views.api),path('api/v1/decision-tables/import',decision_table_views.import_api),path('api/v1/decision-tables/<uuid:id>',decision_table_views.api),path('api/v1/decision-tables/<uuid:id>/simulate',decision_table_views.simulate),path('api/v1/itsm-rules',itsm_rules_views.api),path('api/v1/itsm-rules/<str:kind>',itsm_rules_views.api),
     path('documents',document_views.home),path('documents/<uuid:id>',document_views.detail),
     path('api/v1/document-folders',document_api.folders),path('api/v1/document-folders/<uuid:id>',document_api.folders),
     path('api/v1/documents',document_api.documents),path('api/v1/documents/<uuid:id>',document_api.document),

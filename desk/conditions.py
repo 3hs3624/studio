@@ -6,6 +6,11 @@ An expression is a JSON tree, never code:
   and/or    {"all": [expr, ...]} / {"any": [expr, ...]}
   not       {"not": expr}
   reference {"ref": "HIGH_RISK"}   (reusable ConditionDefinition, expanded into a snapshot when validated)
+  context   {"field": "requested_by", "op": "eq", "value_context": "ME"}   (person fields; K1, ADR-043)
+            ME (eq/ne): the person reading or acting; MY_GROUP_MEMBERS / MY_DEPARTMENT (in/not_in): people
+            sharing a work group / the department with that person (the person included).
+            bind(expr, person) turns context leaves into plain value leaves before evaluation or translation.
+            With no person (escalations, publishing, decision tables, conditional UI) a context leaf never matches.
 
 Limits: depth 6, 100 nodes, reference cycles rejected. The original single-field workflow condition
 ({field, op, value} with eq/ne/gt/gte/lt/lte/in/empty) is a valid leaf and keeps its exact semantics.
@@ -24,6 +29,8 @@ MAX_DEPTH = 6
 MAX_NODES = 100
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}(\.[a-z][a-z0-9_]{0,39})?')  # attribute or relationship.attribute
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
+CONTEXTS = {'ME': ('eq', 'ne'), 'MY_GROUP_MEMBERS': ('in', 'not_in'), 'MY_DEPARTMENT': ('in', 'not_in')}
+NEVER = {'any': []}  # a bound context leaf without a person: matches nothing (evaluate and translate alike)
 
 
 def _field(fields, key):
@@ -69,11 +76,19 @@ def validate(expr, fields, actor, organization=None, _depth=0, _count=None, _ref
         definition = ConditionDefinition.objects.filter(organization=org, code=code, active=True).first()
         if not definition: s.fail('INVALID_CONDITION', f'사용 중인 조건식이 없습니다: {code}')
         return {'ref': code, 'snapshot': validate(definition.expression, fields, actor, organization, _depth + 1, count, (*_refs, code))}
-    s.check_fields(expr, ['field', 'op', 'value', 'value_field'], ['field', 'op'])
+    s.check_fields(expr, ['field', 'op', 'value', 'value_field', 'value_context'], ['field', 'op'])
     field = _field(fields, expr['field'])
     op = expr['op']
     if op not in OPS: s.fail('INVALID_CONDITION', '허용된 연산자만 사용하십시오.')
     result = {'field': expr['field'], 'op': op}
+    if 'value_context' in expr:
+        context = expr['value_context']
+        if 'value' in expr or 'value_field' in expr: s.fail('INVALID_CONDITION', '현재 사용자 비교에는 value·value_field를 함께 쓰지 않습니다.')
+        if context not in CONTEXTS: s.fail('INVALID_CONDITION', '현재 사용자 비교는 ME, MY_GROUP_MEMBERS, MY_DEPARTMENT 중 하나입니다.')
+        if op not in CONTEXTS[context]: s.fail('INVALID_CONDITION', f'{context}에는 {"/".join(CONTEXTS[context])} 연산자만 씁니다.')
+        if field is not None and field['type'] != 'person': s.fail('INVALID_CONDITION', '현재 사용자 비교는 사용자 자료형 항목에만 씁니다.')
+        result['value_context'] = context
+        return result
     if op in ('empty', 'not_empty'):
         if 'value' in expr or 'value_field' in expr: s.fail('INVALID_CONDITION', '빈 값 조건에는 비교 값을 넣지 않습니다.')
         return result
@@ -100,6 +115,39 @@ def validate(expr, fields, actor, organization=None, _depth=0, _count=None, _ref
         _check_value(field, value, actor)
     result['value'] = value
     return result
+
+
+def _context_people(person, context):
+    from .models import Membership, Person
+    if context == 'MY_GROUP_MEMBERS':
+        groups = Membership.objects.filter(organization=person.organization, person=person).values('group_id')
+        ids = set(Membership.objects.filter(organization=person.organization, group_id__in=groups).values_list('person_id', flat=True))
+    else:
+        ids = set(Person.objects.filter(organization=person.organization, department_id=person.department_id).values_list('id', flat=True)) if person.department_id else set()
+    return sorted(str(i) for i in ids | {person.id})
+
+
+def bind(expr, person):
+    """Copy of a validated expression with current-user leaves resolved for `person` (None: they match nothing)."""
+    if not isinstance(expr, dict): return expr
+    if 'all' in expr or 'any' in expr:
+        name = 'all' if 'all' in expr else 'any'
+        return {name: [bind(item, person) for item in expr[name]]}
+    if 'not' in expr: return {'not': bind(expr['not'], person)}
+    if 'ref' in expr: return dict(expr, snapshot=bind(expr.get('snapshot'), person))
+    if 'value_context' not in expr: return expr
+    if person is None: return dict(NEVER)
+    context = expr['value_context']
+    value = str(person.id) if context == 'ME' else _context_people(person, context)
+    return {'field': expr['field'], 'op': expr['op'], 'value': value}
+
+
+def has_context(expr):
+    if not isinstance(expr, dict): return False
+    if 'value_context' in expr: return True
+    if 'ref' in expr: return has_context(expr.get('snapshot'))
+    if 'not' in expr: return has_context(expr['not'])
+    return any(has_context(item) for item in expr.get('all', expr.get('any', [])))
 
 
 def refs(expr):
@@ -166,6 +214,7 @@ def evaluate(expr, data, fields=None):
     if 'any' in expr: return any(evaluate(item, data, fields) for item in expr['any'])
     if 'not' in expr: return not evaluate(expr['not'], data, fields)
     if 'ref' in expr: return evaluate(expr['snapshot'], data, fields)
+    if 'value_context' in expr: return False  # not bound to a person: never matches
     op = expr['op']
     if 'value_field' in expr:
         decimal = _decimal_field(fields, expr['field']) or _decimal_field(fields, expr['value_field'])

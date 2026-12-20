@@ -1,0 +1,16 @@
+# The acceptance test writes the intake URL and bearer token into the shared volume before sending an alert.
+route:
+  receiver: studio
+  group_by: [alertname]
+  group_wait: 1s
+  group_interval: 5s
+  repeat_interval: 1h
+receivers:
+  - name: studio
+    webhook_configs:
+      - url_file: /shared/intake-url
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /shared/intake-token

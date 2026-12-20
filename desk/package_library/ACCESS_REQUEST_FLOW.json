@@ -1,0 +1,224 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "ACCESS_REQUEST_FLOW",
+ "package_version": "1.0.0",
+ "name": "접근권한 신청 승인 흐름",
+ "description": "접근권한 신청 앱에 상태 전이(신청→승인/반려→부여→회수)와 승인자 검토 워크플로를 더합니다. 워크플로 게시를 포함하므로 설치 전 독립 검토가 필요합니다.",
+ "requires": [
+  "ACCESS_REQUEST_APP"
+ ],
+ "packages": [
+  "CUSTOM"
+ ],
+ "components": [
+  {
+   "kind": "state",
+   "key": "ENT_ACCESS_REQUEST",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "status_attribute": "state"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_ACCESS_REQUEST.APPROVE",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": {
+     "field": "approver",
+     "op": "eq",
+     "value_context": "ME"
+    },
+    "from_values": [
+     "REQUESTED"
+    ],
+    "to_value": "APPROVED",
+    "label": "승인"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_ACCESS_REQUEST.GRANT",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [
+     "AGENT",
+     "SERVICE_MANAGER"
+    ],
+    "condition": null,
+    "from_values": [
+     "APPROVED"
+    ],
+    "to_value": "GRANTED",
+    "label": "부여 완료"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_ACCESS_REQUEST.REJECT",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": {
+     "field": "approver",
+     "op": "eq",
+     "value_context": "ME"
+    },
+    "from_values": [
+     "REQUESTED"
+    ],
+    "to_value": "REJECTED",
+    "label": "반려"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_ACCESS_REQUEST.REVOKE",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": null,
+    "from_values": [
+     "GRANTED"
+    ],
+    "to_value": "REVOKED",
+    "label": "회수"
+   }
+  },
+  {
+   "kind": "transition",
+   "key": "ENT_ACCESS_REQUEST.SUBMIT",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "active": true,
+    "label_override": "",
+    "roles": [],
+    "condition": null,
+    "from_values": [],
+    "to_value": "REQUESTED",
+    "label": "신청"
+   }
+  },
+  {
+   "kind": "process",
+   "key": "AR_APPROVAL_FLOW",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "접근권한 신청 승인",
+    "active": true,
+    "graph": {
+     "start": "start",
+     "nodes": [
+      {
+       "key": "start",
+       "label": "시작",
+       "type": "START",
+       "next": "review"
+      },
+      {
+       "key": "review",
+       "label": "승인자 검토",
+       "type": "TASK",
+       "next": "route",
+       "selector": {
+        "kind": "FIELD_USER",
+        "ids": [
+         "approver"
+        ]
+       },
+       "mode": "ANY",
+       "field_keys": [
+        "approved"
+       ],
+       "group_modes": {},
+       "group_roles": {},
+       "field_modes": {
+        "approver": "READ",
+        "approved": "EDIT"
+       },
+       "field_roles": {},
+       "required_fields": [
+        "approved"
+       ]
+      },
+      {
+       "key": "route",
+       "label": "결정 분기",
+       "type": "CONDITION",
+       "true": "approve",
+       "false": "reject",
+       "condition": {
+        "field": "approved",
+        "op": "eq",
+        "value": true
+       }
+      },
+      {
+       "key": "approve",
+       "label": "승인 처리",
+       "type": "ACTION",
+       "next": "end",
+       "action": "CHANGE_OBJECT_STATUS",
+       "status_action": "APPROVE",
+       "inputs": {}
+      },
+      {
+       "key": "reject",
+       "label": "반려 처리",
+       "type": "ACTION",
+       "next": "end",
+       "action": "CHANGE_OBJECT_STATUS",
+       "status_action": "REJECT",
+       "inputs": {}
+      },
+      {
+       "key": "end",
+       "label": "종료",
+       "type": "END"
+      }
+     ],
+     "fields": [
+      {
+       "key": "approver",
+       "label": "승인자",
+       "type": "person",
+       "required": true
+      },
+      {
+       "key": "approved",
+       "label": "승인 여부",
+       "type": "boolean",
+       "required": false
+      }
+     ],
+     "positions": {},
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "object_key": "ENT_ACCESS_REQUEST"
+    }
+   }
+  },
+  {
+   "kind": "object_workflow",
+   "key": "ENT_ACCESS_REQUEST",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "process": "@process:AR_APPROVAL_FLOW",
+    "auto_start": true,
+    "active": true
+   }
+  }
+ ]
+}

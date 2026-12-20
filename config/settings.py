@@ -53,6 +53,8 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SAMESITE = 'Lax'
 SECURE_SSL_REDIRECT = not DEBUG
+# Probes come from the load balancer or container runtime over plain HTTP inside the network (ADR-035).
+SECURE_REDIRECT_EXEMPT = [r'^healthz$', r'^readyz$', r'^metrics$']
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = not DEBUG
@@ -67,6 +69,8 @@ SESSION_SAVE_EVERY_REQUEST = False
 AUTH_MODE = os.environ.get('AUTH_MODE','local')
 if AUTH_MODE not in ('local','hybrid','sso'):
     raise ImproperlyConfigured('AUTH_MODE must be local, hybrid, or sso.')
+# Usernames allowed to change platform-wide background job schedules (ADR-037); they also need console access.
+STUDIO_PLATFORM_OPERATORS = [v.strip() for v in os.environ.get('STUDIO_PLATFORM_OPERATORS','').split(',') if v.strip()]
 SSO_BREAK_GLASS_USERS = [v.strip() for v in os.environ.get('SSO_BREAK_GLASS_USERS','').split(',') if v.strip()]
 if AUTH_MODE == 'sso' and not SSO_BREAK_GLASS_USERS:
     raise ImproperlyConfigured('AUTH_MODE=sso requires SSO_BREAK_GLASS_USERS (local emergency administrator accounts).')

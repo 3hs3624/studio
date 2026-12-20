@@ -17,6 +17,7 @@ import re
 import uuid
 from django.db import transaction
 from . import services as s
+from .access_cache import read_cached
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
                      Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback)
@@ -325,9 +326,13 @@ def _custom_spec(key):
         return obj
 
     def write(p, obj):
+        # entity.write, or a role of an active app built on this object (K2, ADR-044): the people who may enter
+        # records through the app may also run its screen actions, workflows and value changes. The data scope
+        # of 'entities' applies either way.
         from .data_access import can_write as scope_allows
         from .permissions import allowed
-        return allowed(p, 'entity.write') and scope_allows(p, 'entities', obj, 'created_by')
+        from .applications import app_grants_write
+        return (allowed(p, 'entity.write') or app_grants_write(p, key)) and scope_allows(p, 'entities', obj, 'created_by')
 
     def url(obj):
         from .models import MetaApp
@@ -380,6 +385,7 @@ def _schema_attributes(organization, key):
             for i, f in enumerate(schema.fields) if f.get('type') != 'reference']
 
 
+@read_cached('object_attributes')
 def attributes(organization, key, active=True):
     if is_custom(key): return _schema_attributes(organization, key)
     query = ObjectAttribute.objects.filter(organization=organization, object_key=key)
@@ -554,7 +560,7 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
         else: merged[name] = cleaned
     from .data_types import default_value
     for name, field in definitions.items():
-        if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field)
+        if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field, actor)
     if source == 'USER':
         context = dict(values(actor.organization, key, obj), **merged)
         flags = screen_flags(actor.organization, key, context)
@@ -586,6 +592,8 @@ def _store_record(actor, key, record, updates, definitions, expected, source, re
             s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 사용 가능한 선택지가 아닙니다.")  # same rule as entity_service.validate_values
         if cleaned is None: merged.pop(name, None)
         else: merged[name] = cleaned
+    from .statemachine import check_change
+    check_change(actor, key, before, merged, record)
     record.values, record.updated_by, record.updated_at, record.row_version = merged, actor, timezone.now(), record.row_version + 1
     record.save(update_fields=['values', 'updated_by', 'updated_at', 'row_version'])
     from .physical import update_entity
@@ -656,7 +664,7 @@ def authorize(actor, operation, target):
         require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
     elif operation == 'obj_workflow':
         require(actor, 'workflow.manage'); require_recent(actor); spec(target, actor.organization)
-    elif operation in ('obj_values', 'obj_start', 'obj_action'):
+    elif operation in ('obj_values', 'obj_start', 'obj_action', 'obj_transition'):
         from .object_security import require_signature
         key, ident = parse_target(target)
         obj = visible(actor, key, ident)
@@ -752,6 +760,11 @@ def mutate(actor, operation, data, request_id, target):
         return {'id': str(obj.id), 'version': row.row_version, 'values': row.values}, 200
     if operation == 'obj_action':
         return invoke_action(actor, key, obj, data, request_id)
+    if operation == 'obj_transition':
+        s.check_fields(data, ['action'], ['action'])
+        if not isinstance(data['action'], str): s.fail('INVALID_ACTION', '전이를 선택하십시오.')
+        from .statemachine import run
+        return run(actor, key, obj, data['action'], request_id), 200
     if operation == 'obj_start':
         s.check_fields(data, ['reason'], [])
         binding = ObjectProcessBinding.objects.filter(organization=actor.organization, object_key=key, active=True).first()
@@ -800,8 +813,10 @@ def panel(actor, key, obj):
     current = values(actor.organization, key, obj)
     if row_hidden(actor, key, obj, current): s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
     actions = invocable_actions(actor, key, obj, current)
-    if not chosen and not binding and not actions: return None
     editable = can_write(actor, key, obj)
+    from .statemachine import available
+    transitions = available(actor, key, obj, current) if is_custom(key) and editable else []
+    if not chosen and not binding and not actions and not transitions: return None
     writable = writable_keys(actor, key, obj, current) if editable else set()
     flags = screen_flags(actor.organization, key, current)
     people = None
@@ -825,7 +840,7 @@ def panel(actor, key, obj):
     return dict(object_key=key, object_id=str(obj.id), fields=items, groups=visible_groups(screen, items) if screen else [],
                 version=row.row_version if row else 0, can_write=bool(writable) and signature_allows(actor, key, 'EDIT_ATTRIBUTES', obj, current), binding=binding,
                 can_start=bool(binding) and editable and not active_run(actor.organization, key, obj.id) and signature_allows(actor, key, 'START_WORKFLOW', obj, current),
-                runs=runs, actions=actions)
+                runs=runs, actions=actions, transitions=transitions)
 
 
 def invoke_action(actor, key, obj, data, request_id):

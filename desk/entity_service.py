@@ -58,6 +58,13 @@ def validate_fields(actor, fields):
                 s.fail('INVALID_ENTITY_SCHEMA', '선택지가 중복되었습니다.')
         elif 'options' in field:
             s.fail('INVALID_ENTITY_SCHEMA', '선택 필드에만 선택지를 지정하십시오.')
+        if kind == 'choice' and 'default' in value:
+            if 'code_group_id' in value:
+                from .models import CommonCodeItem
+                known = CommonCodeItem.objects.filter(organization=actor.organization, group_id=value['code_group_id'], active=True, code=value['default']).exists()
+            else:
+                known = value['default'] in value['options']
+            if not known: s.fail('INVALID_ENTITY_SCHEMA', f"{value['label']}: 기본값은 선택지 중 하나여야 합니다.")
         if kind == 'reference':
             target = get_entity(actor, field.get('target_entity_id'))
             if not latest(target):
@@ -153,14 +160,15 @@ def publish(actor, payload, request_id, target):
     return entity_data(entity), 201
 
 
-def validate_values(actor, schema, values):
+def validate_values(actor, schema, values, create=True):
     if not isinstance(values, dict) or set(values) - {f['key'] for f in schema.fields}:
         s.fail('INVALID_ENTITY_VALUE', '정의에 없는 입력 항목입니다.')
     cleaned = {}
     for field in schema.fields:
         key = field['key']
         from .data_types import default_value
-        value = values[key] if key in values else default_value(field)
+        # CURRENT_USER defaults to the creator only when the record is created, never on a later edit
+        value = values[key] if key in values else default_value(field, actor if create else None)
         if value is None or value == '' or (value == [] and field['type'] == 'reference' and multiple(field)):
             if field['required']:
                 s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 필수 입력입니다.")
@@ -201,6 +209,8 @@ def create_record(actor, payload, request_id, target):
     if str(schema.id) != str(s.identifier(payload['schema_version_id'])):
         s.fail('VERSION_CONFLICT', '게시된 정의가 변경되었습니다. 입력 화면을 다시 확인하십시오.', 409)
     values = validate_values(actor, schema, payload['values'])
+    from .statemachine import check_change
+    check_change(actor, 'ENT_' + entity.code, {}, values, create=True)  # K3: creation transitions decide the starting status
     junction_values = {}
     if schema.junction:
         junction_values = dict(junction_left_id=values[schema.junction['left_field']],
@@ -254,7 +264,9 @@ def update_record(actor, entity, record_id, payload, request_id):
     from types import SimpleNamespace
     scalar_schema = SimpleNamespace(entity=entity, fields=[f for f in schema.fields if f['type'] != 'reference'])
     merged = {k: v for k, v in {**record.values, **changes}.items() if k not in references and k in {f['key'] for f in scalar_schema.fields}}
-    cleaned = validate_values(actor, scalar_schema, merged)
+    cleaned = validate_values(actor, scalar_schema, merged, create=False)
+    from .statemachine import check_change
+    check_change(actor, 'ENT_' + entity.code, record.values, cleaned, record)  # K3: status changes follow the configured transitions
     before = dict(record.values)
     record.values = {**{k: v for k, v in record.values.items() if k in references}, **cleaned}
     from django.utils import timezone

@@ -1,0 +1,43 @@
+"""Start center designer: console page and API (ADR-040)."""
+import json
+
+from django.contrib.auth.decorators import login_required
+
+from .api import endpoint, command, query
+from . import start_centers as sc, services as s
+from .models import ObjectList, StartCenter
+from .sam_views import _render
+
+
+@endpoint(['GET', 'POST', 'PATCH'])
+def api(request, id=None):
+    if request.method == 'POST' and id is None: return command(request, 'sc_create')
+    if request.method == 'PATCH' and id is not None: return command(request, 'sc_update', str(id))
+    if request.method != 'GET': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
+    sc.require(request.actor)
+    query(request, [])
+    org = request.actor.organization
+    if id is None: return {'items': [sc.center_data(c) for c in StartCenter.objects.filter(organization=org).order_by('priority', 'code')]}
+    c = StartCenter.objects.filter(organization=org, id=id).first()
+    if not c: s.fail('NOT_FOUND', '시작 센터를 찾을 수 없습니다.', 404)
+    return sc.center_data(c)
+
+
+@login_required
+def page(request, id=None):
+    def build(c, p):
+        from .models import RoleDefinition
+        from .permissions import BUILTIN
+        from .templatetags.desk_tags import role_label
+        sc.require(p)
+        org = p.organization
+        selected = StartCenter.objects.filter(organization=org, id=id).first() if id else None
+        if id and not selected: s.fail('NOT_FOUND', '시작 센터를 찾을 수 없습니다.', 404)
+        roles = [dict(key=k, name=role_label(k)) for k in BUILTIN] + [dict(key=str(r.id), name=r.name) for r in RoleDefinition.objects.filter(organization=org, active=True).order_by('name')]
+        c.update(centers=[sc.center_data(x) for x in StartCenter.objects.filter(organization=org).order_by('priority', 'code')],
+                 selected=sc.center_data(selected) if selected else None,
+                 portlets_json=json.dumps(selected.portlets if selected else [{'type': 'INBOX'}], ensure_ascii=False, indent=2),
+                 roles_json=json.dumps(selected.roles if selected else ['EVERYONE']),
+                 role_choices=roles, lists=ObjectList.objects.filter(organization=org, active=True).order_by('object_key', 'code'),
+                 preview=sc.render(p, selected) if selected else None)
+    return _render(request, 'start-centers.html', build)

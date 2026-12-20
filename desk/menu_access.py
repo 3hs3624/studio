@@ -2,11 +2,12 @@ from .access_cache import cached
 """One route catalogue drives menu visibility and direct page/API checks."""
 # key: label, UI prefixes, API prefixes, read capability. Empty capability is self-service.
 MENUS={
- 'integrations':('콘솔 · API·데이터 연계',('/console/integrations',),('/api/v1/integrations','/api/v1/groupware','/api/v1/pipelines'),'integration.manage'),
+ 'integrations':('콘솔 · API·데이터 연계',('/console/integrations','/console/integration-health','/console/publish-channels','/console/external-systems'),('/api/v1/integrations','/api/v1/groupware','/api/v1/pipelines','/api/v1/integration-health','/api/v1/object-structures','/api/v1/publish-channels','/api/v1/external-systems'),'integration.manage'),
  'notification-channels':('콘솔 · 알림 채널',('/console/notification-channels',),('/api/v1/notification-channels',),'integration.manage'),
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
  'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
+ 'start-centers':('콘솔 · 시작 센터',('/console/start-centers',),('/api/v1/start-centers',),'config.manage'),
  'conditions':('콘솔 · 조건식',('/console/conditions',),('/api/v1/conditions',),'config.manage'),
  'automation':('콘솔 · 에스컬레이션·액션·템플릿',('/console/automation',),('/api/v1/automation',),'config.manage'),
  'screens':('콘솔 · 화면 관리',('/console/screens',),(),'workflow.manage'),
@@ -48,9 +49,9 @@ MENUS={
  'codes':('콘솔 · 공통코드',('/console/codes',),('/api/v1/admin/code-groups',),'code.read'),
  'users':('콘솔 · 사용자 관리',('/console/users',),(),'users.manage'),
  'access':('콘솔 · 조직·권한',('/console/access','/console/roles','/console/groups','/admin/access'),('/api/v1/organization-access','/api/v1/admin/persons','/api/v1/admin/groups'),'iam.manage'),
- 'security':('콘솔 · 보안 관리',('/console/security',),(),'security.manage'),
+ 'security':('콘솔 · 보안 관리',('/console/security','/console/privacy-access'),(),'security.manage'),
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
- 'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm','/console/itsm-rules'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels','/api/v1/itsm-rules'),'service.manage'),
+ 'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm','/console/itsm-rules','/console/decision-tables'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels','/api/v1/itsm-rules','/api/v1/decision-tables'),'service.manage'),
 }
 PUBLIC={'workflow-inbox','service','catalog','knowledge','documents','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
 PROTECTED={'access','users','security','sso'}
@@ -101,7 +102,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','objects','properties','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','properties','start-centers','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy
