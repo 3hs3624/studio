@@ -121,3 +121,29 @@ def security_policies(request,category=None):
                 security_events=SecurityEvent.objects.filter(organization=actor.organization).select_related('person').order_by('-created_at')[:50])
         return render(request,'desk/security-policies.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
+
+
+@login_required
+def privacy_access(request):
+    """개인정보 접속기록: list, CSV export and monthly review record (ADR-049)."""
+    from django.http import HttpResponseRedirect
+    from urllib.parse import urlencode
+    from . import privacy_log
+    try:
+        c=context(request);actor=c['actor'];require(actor,privacy_log.PERMISSION)
+        f=privacy_log.filters(actor,request.POST if request.method=='POST' else request.GET)
+        params={'from':f['from'].isoformat(),'to':f['to'].isoformat(),'user':f['user'],'subject':f['subject'],'action':f['action']}
+        if request.method=='POST':
+            privacy_log.record_review(actor,f,request.POST.get('note',''),request.request_id)
+            return HttpResponseRedirect('/console/privacy-access?'+urlencode({**params,'reviewed':'1'}))
+        if request.GET.get('format')=='csv':
+            response=HttpResponse(privacy_log.export_csv(actor,f,request.request_id),content_type='text/csv; charset=utf-8')
+            response['Content-Disposition']=f'attachment; filename="privacy-access-{f["from"]:%Y%m%d}-{f["to"]:%Y%m%d}.csv"'
+            return response
+        rows=privacy_log.query(actor,f)
+        c.update(filters=params,events=[privacy_log.row(e) for e in rows[:privacy_log.PAGE]],total=rows.count(),page_size=privacy_log.PAGE,
+                 summary=privacy_log.review_summary(actor,f),reviews=privacy_log.reviews(actor),action_options=sorted(privacy_log.LABELS.items()),
+                 retention=policy(actor.organization,'audit')['access_log_retention_days'],csv_query=urlencode({**params,'format':'csv'}),
+                 reviewed=request.GET.get('reviewed')=='1')
+        return render(request,'desk/privacy-access.html',c)
+    except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)

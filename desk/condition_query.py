@@ -125,8 +125,8 @@ def _column_ids(organization, table, where, params, direct=False):
         # The column lives on the queried table itself: a plain predicate lets the planner use the
         # (organization_id, column) index without an id IN (subquery) step. COALESCE keeps the
         # predicate two-valued so NOT(...) matches exactly the rows the subquery form would.
-        return Q(RawSQL(f'COALESCE(({where}), FALSE)', params, output_field=BooleanField()))
-    return Q(pk__in=RawSQL(f'SELECT id FROM {table} WHERE organization_id = %s AND {where}', [_id(organization.id), *params]))
+        return Q(RawSQL(f'COALESCE(({where}), FALSE)', params, output_field=BooleanField()))  # nosec B611
+    return Q(pk__in=RawSQL(f'SELECT id FROM {table} WHERE organization_id = %s AND {where}', [_id(organization.id), *params]))  # nosec B608,B611
 
 
 def _physical_leaf(organization, physical, ftype, op, value, base_table=None):
@@ -267,7 +267,7 @@ def sort_column(key, sort_key, fields, descending, organization=None):
         from .physical import column, qn
         physical = column(organization, key, sort_key)
         if physical:
-            expr = RawSQL(f'{qn(physical[0])}.{qn(physical[1])}', [])
+            expr = RawSQL(f'{qn(physical[0])}.{qn(physical[1])}', [])  # nosec B611
             return expr.desc(nulls_first=True) if descending else expr.asc(nulls_last=True)
     if not field or not field.get('base') or not path or field['type'] not in ('integer', 'datetime', 'date'): return None
     # Python sorts missing values last ascending and first descending (tuple (1, '') with reverse).

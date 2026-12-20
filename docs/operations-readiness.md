@@ -69,6 +69,9 @@ SECRET_KEY=$(python -c 'import secrets;print(secrets.token_urlsafe(50))') ALLOWE
   python manage.py check --deploy --fail-level WARNING
 ```
 
+- 같은 job에서 `bandit`(시큐어코딩 정적 분석, 중간 이상)을 돌립니다. 검토 기록은 [보안·개인정보 처리 요건](security-privacy-requirements.md) 4절입니다.
+- 릴리스 전 시험 환경에서 `python manage.py security_probe`로 동적 점검을 합니다(같은 문서 3절). 테스트 스위트도 같은 점검을 테스트 서버에 돌립니다.
+- 개인정보 접속기록은 월 1회 `/console/privacy-access`에서 점검하고 점검 완료를 기록합니다(같은 문서 2절).
 - 취약점이 나오면 같은 LTS 안의 패치 버전으로 올리고 ADR 또는 작업 기록에 이유를 남깁니다(AGENTS.md 공통 원칙 8).
 
 ## 5. 성능 재측정

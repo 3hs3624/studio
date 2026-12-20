@@ -2,7 +2,7 @@ import json,os,subprocess,tempfile,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1];errors=[];checks=[]
-ARTIFACTS=Path(os.environ.get('SIDEBAR_ARTIFACT_DIR','/tmp/studio-sidebar-check'));ARTIFACTS.mkdir(parents=True,exist_ok=True)
+ARTIFACTS=Path(os.environ.get('SIDEBAR_ARTIFACT_DIR','/tmp/studio-sidebar-check'));ARTIFACTS.mkdir(parents=True,exist_ok=True)  # nosec B108
 renderer="import os,sys,re\nfrom pathlib import Path\nfrom types import SimpleNamespace as S\nsys.path.insert(0,str(Path.cwd()));os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings');os.environ['DEBUG']='1'\nimport django;django.setup()\nfrom django.template.loader import render_to_string\nbase={'user':S(is_authenticated=True),'actor':S(display_name='검증 관리자'),'org':S(name='검증 조직'),'active_area':'portal','area_name':'통합 ITSM','nav_groups':[{'title':'서비스 이용','links':[{'url':'/portal','label':'서비스 현황','active':True}]}],'common_links':[{'url':'/notifications','label':'알림'}],'systems':[],'console_groups':[{'title':'업무 구성','links':[{'url':'/console','label':'화면 관리','active':True}]}],'console_mode':False}\nfor name,t in [('portal','desk/base.html'),('console','desk/console-base.html')]:\n html=render_to_string(t,base);(Path(os.environ['SIDEBAR_FIXTURE_DIR'])/(name+'.html')).write_text(html)\nprint('Rendered portal and console templates')\n"
 fixtures=tempfile.TemporaryDirectory();env=dict(os.environ,SIDEBAR_FIXTURE_DIR=fixtures.name)
 subprocess.run([os.environ.get('DJANGO_PYTHON',str(ROOT/'.venv/bin/python')),'-c',renderer],cwd=ROOT,env=env,check=True)

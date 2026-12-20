@@ -20,7 +20,7 @@
 
 ## 접속 기록
 
-SecurityEvent에 LOGIN_SUCCESS/LOGIN_FAILED/LOGOUT/SESSION_REVOKED, 시각·조직/식별 가능한 사용자·추적 ID를 기록합니다. 제출한 사용자명/비밀번호·본문·IP를 저장하지 않습니다. 로그인 실패와 매핑 불가 사용자는 조직을 추정하지 않으므로 organization/person은 null이며 조직 관리자 화면에 표시하지 않습니다. 전체 실패 기록을 조회하는 전역 보안 운영 화면·SIEM 전달·로그 보존/파기 정책은 후속입니다.
+SecurityEvent에 LOGIN_SUCCESS/LOGIN_FAILED/LOGOUT/SESSION_REVOKED, 시각·조직/식별 가능한 사용자·추적 ID를 기록합니다. 제출한 사용자명/비밀번호·본문·IP를 저장하지 않습니다. 로그인 실패와 매핑 불가 사용자는 조직을 추정하지 않으므로 organization/person은 null이며 조직 관리자 화면에 표시하지 않습니다. 전체 실패 기록을 조회하는 전역 보안 운영 화면·SIEM 전달은 후속입니다. 개인정보 처리 접속기록(접속지 IP 포함)의 조회·내려받기·월 점검과 보관 기준은 [ADR-049](adr/049-security-testing-and-privacy-access-log.md)를 따릅니다.
 
 이 기록은 SQLite/PostgreSQL에서 append-only 및 조직 경계 트리거로 보호합니다. 관리자 화면은 현재 조직 최근 50건, API는 기존 페이지 규약을 사용합니다. 접속 이력은 모든 데이터 조회/다운로드에 대한 감사 로그와 다릅니다. DB 관리자까지 포함한 절대 불변을 보장하지 않습니다.
 

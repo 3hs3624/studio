@@ -716,11 +716,19 @@ class UserProfile(Base):
 
 
 class PrivacyAccessEvent(Base):
+    """Personal-data access record (접속기록): who, when, from where, whose data, what (ADR-049)."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     actor = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     subject = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     action = models.CharField(max_length=30)
     request_id = models.UUIDField()
+    client_ip = models.GenericIPAddressField(null=True,blank=True)
+
+    def save(self,*args,**kwargs):
+        if self.client_ip is None:
+            from .request_context import CLIENT_IP
+            self.client_ip = CLIENT_IP.get()
+        super().save(*args,**kwargs)
 
 
 class RoleDefinition(Base):

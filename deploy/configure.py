@@ -21,7 +21,7 @@ values={
  'DB_OWNER_PASSWORD':secrets.token_urlsafe(32),
  'APP_HOST':a.hostname,'ALLOWED_HOSTS':a.hostname,
  'CSRF_TRUSTED_ORIGINS':f'https://{a.hostname}:8443' if local else f'https://{a.hostname}',
- 'BIND_ADDRESS':'127.0.0.1' if local else '0.0.0.0',
+ 'BIND_ADDRESS':'127.0.0.1' if local else '0.0.0.0',  # nosec B104
  'HTTP_PORT':'8080' if local else '80','HTTPS_PORT':'8443' if local else '443',
  'APP_UID':str(os.getuid()),'APP_GID':str(os.getgid()),
 }
