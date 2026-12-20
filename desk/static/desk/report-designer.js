@@ -28,7 +28,7 @@ form.addEventListener('submit',async event=>{
   const v=(name)=>form.elements[name].value,n=(name)=>parseInt(v(name)||'0',10);
   const group=(name)=>{const k=v(name);if(!k)return null;const f=fields.find(x=>x.key===k);return f&&['date','datetime'].includes(f.type)?k+'@'+v('bucket'):k;};
   const params={object:v('object'),group_by:[group('group1'),group('group2')].filter(Boolean),measure:v('measure'),measure_field:v('measure_field'),
-    condition:v('condition'),days:n('days'),sort:v('sort'),limit:n('limit'),chart:v('chart')};
+    condition:v('condition'),days:n('days'),sort:v('sort'),limit:n('limit'),chart:v('chart'),layout:v('layout')||'TABLE'};
   const payload={code:v('code'),name:v('name'),dataset:'DESIGNER',params,schedule:v('schedule'),hour:n('hour'),weekday:n('weekday'),
     recipients:Array.from(form.elements.recipients.selectedOptions).map(o=>o.value),expected_version:0,reason:v('reason')};
   const body=JSON.stringify(payload);

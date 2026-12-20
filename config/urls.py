@@ -153,7 +153,7 @@ urlpatterns = [
     path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
     path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/collectors',cmdb_api.collectors),path('api/v1/cmdb/collectors/<uuid:id>',cmdb_api.collectors),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
     path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),
-    path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('console/hr',sam_views.hr),
+    path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('reports/<uuid:id>/runs/<uuid:run>.xlsx',sam_views.report_xlsx),path('console/hr',sam_views.hr),
     path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),
     path('api/v1/sam/entitlements',sam_api.entitlements),path('api/v1/sam/entitlements/<uuid:id>',sam_api.entitlement),path('api/v1/sam/assignments',sam_api.assignments),
     path('api/v1/sam/assignments/<uuid:id>/revoke',sam_api.revoke),path('api/v1/sam/position',sam_api.position),
