@@ -317,6 +317,17 @@ def run_due(now=None):
     return done
 
 
+def xlsx_bytes(d, r):
+    """The run as an Excel workbook (ADR-041): sheet 1 the result rows, sheet 2 the cross tab of a CROSSTAB design."""
+    from .xlsx import workbook
+    sheets = [('결과', [list(r.columns)] + [list(row) for row in r.rows])]
+    if d.dataset == 'DESIGNER':
+        from .report_designer import crosstab
+        pivot = crosstab(d.params, dict(status=r.status, columns=r.columns, rows=r.rows))
+        if pivot: sheets.append(('교차표', [pivot['heads']] + pivot['rows'] + ([pivot['footer']] if pivot['footer'] else [])))
+    return workbook(sheets)
+
+
 def csv_bytes(r):
     out = io.StringIO()
     writer = csv.writer(out)
