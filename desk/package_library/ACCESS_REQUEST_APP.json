@@ -1,0 +1,340 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "ACCESS_REQUEST_APP",
+ "package_version": "1.0.0",
+ "name": "접근권한 신청 앱",
+ "description": "노코드 실증: 접근권한 신청·승인 알림·만료 회수",
+ "components": [
+  {
+   "kind": "entity",
+   "key": "ACCESS_REQUEST",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "ACCESS_REQUEST",
+    "name": "접근권한 신청",
+    "fields": [
+     {
+      "key": "target_system",
+      "label": "대상 시스템",
+      "type": "text",
+      "required": true,
+      "max_length": 100
+     },
+     {
+      "key": "account",
+      "label": "계정",
+      "type": "text",
+      "required": true,
+      "max_length": 100
+     },
+     {
+      "key": "access_level",
+      "label": "권한 수준",
+      "type": "choice",
+      "required": true,
+      "options": [
+       "READ",
+       "WRITE",
+       "ADMIN"
+      ]
+     },
+     {
+      "key": "justification",
+      "label": "신청 사유",
+      "type": "textarea",
+      "required": true
+     },
+     {
+      "key": "valid_until",
+      "label": "사용 종료일",
+      "type": "date",
+      "required": true
+     },
+     {
+      "key": "approver",
+      "label": "승인자",
+      "type": "person",
+      "required": true
+     },
+     {
+      "key": "state",
+      "label": "진행 상태",
+      "type": "choice",
+      "required": true,
+      "options": [
+       "REQUESTED",
+       "APPROVED",
+       "REJECTED",
+       "GRANTED",
+       "REVOKED"
+      ]
+     },
+     {
+      "key": "decision_note",
+      "label": "처리 의견",
+      "type": "textarea",
+      "required": false
+     }
+    ],
+    "junction": {}
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "AR_PENDING",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_PENDING",
+    "name": "승인 대기 접근권한",
+    "description": "",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "expression": {
+     "field": "state",
+     "op": "eq",
+     "value": "REQUESTED"
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "AR_ADMIN_PENDING",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_ADMIN_PENDING",
+    "name": "관리자 권한 승인 대기",
+    "description": "",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "expression": {
+     "all": [
+      {
+       "ref": "AR_PENDING"
+      },
+      {
+       "field": "access_level",
+       "op": "eq",
+       "value": "ADMIN"
+      }
+     ]
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "AR_GRANTED",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_GRANTED",
+    "name": "부여된 접근권한",
+    "description": "",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "expression": {
+     "field": "state",
+     "op": "eq",
+     "value": "GRANTED"
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "AR_APPROVAL_REQUEST",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_APPROVAL_REQUEST",
+    "name": "접근권한 승인 요청",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "subject": "[접근권한] {{target_system}} {{account}} 승인 요청",
+    "body": "{{target_system}} 시스템의 {{account}} 계정에 {{access_level}} 권한 신청이 있습니다.\n사용 종료일: {{valid_until}}\n사유: {{justification}}",
+    "recipients": [
+     {
+      "kind": "ATTRIBUTE",
+      "key": "approver"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "AR_EXPIRED_NOTICE",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_EXPIRED_NOTICE",
+    "name": "접근권한 회수 안내",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "subject": "[접근권한] {{target_system}} {{account}} 사용 기간 만료",
+    "body": "사용 종료일({{valid_until}})이 지나 접근권한을 회수 상태로 바꾸었습니다. 대상 시스템에서 실제 권한을 회수하십시오.",
+    "recipients": [
+     {
+      "kind": "ATTRIBUTE",
+      "key": "approver"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "action",
+   "key": "AR_REVOKE",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_REVOKE",
+    "name": "회수 상태로 변경",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "kind": "SET_ATTRIBUTE",
+    "params": {
+     "attribute": "state",
+     "value": "REVOKED"
+    },
+    "invocable": false,
+    "dialog": [],
+    "active": true
+   }
+  },
+  {
+   "kind": "escalation",
+   "key": "AR_APPROVAL",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_APPROVAL",
+    "name": "승인 요청·독촉",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "interval_minutes": 5,
+    "points": [
+     {
+      "key": "requested",
+      "elapsed_attribute": "created_at",
+      "elapsed_minutes": 0,
+      "repeat_minutes": 1440,
+      "actions": [],
+      "template": "AR_APPROVAL_REQUEST"
+     }
+    ],
+    "active": true,
+    "condition": {
+     "ref": "AR_PENDING"
+    }
+   }
+  },
+  {
+   "kind": "escalation",
+   "key": "AR_EXPIRY",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_EXPIRY",
+    "name": "사용 기간 만료 회수",
+    "object_key": "ENT_ACCESS_REQUEST",
+    "interval_minutes": 60,
+    "points": [
+     {
+      "key": "expired",
+      "elapsed_attribute": "valid_until",
+      "elapsed_minutes": 1440,
+      "repeat_minutes": 0,
+      "actions": [
+       "AR_REVOKE"
+      ],
+      "template": "AR_EXPIRED_NOTICE"
+     }
+    ],
+    "active": true,
+    "condition": {
+     "ref": "AR_GRANTED"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "AR_PENDING",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_PENDING",
+    "name": "승인 대기",
+    "columns": [
+     "target_system",
+     "account",
+     "access_level",
+     "valid_until",
+     "approver"
+    ],
+    "sort_key": "valid_until",
+    "sort_desc": false,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "AR_PENDING"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "AR_GRANTED",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "code": "AR_GRANTED",
+    "name": "부여 중인 권한",
+    "columns": [
+     "target_system",
+     "account",
+     "access_level",
+     "valid_until"
+    ],
+    "sort_key": "valid_until",
+    "sort_desc": false,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "AR_GRANTED"
+    }
+   }
+  },
+  {
+   "kind": "app",
+   "key": "ACCESS_REQ",
+   "object_key": "ENT_ACCESS_REQUEST",
+   "data": {
+    "object": "ENT_ACCESS_REQUEST",
+    "title": "접근권한 신청",
+    "description": "시스템 접근권한 신청·승인·만료 회수",
+    "roles": [
+     "AGENT",
+     "SERVICE_MANAGER",
+     "ORG_ADMIN"
+    ],
+    "menu": true,
+    "active": true,
+    "list_columns": [
+     "target_system",
+     "account",
+     "access_level",
+     "valid_until",
+     "approver",
+     "state"
+    ],
+    "sections": [
+     {
+      "title": "신청",
+      "attributes": [
+       "target_system",
+       "account",
+       "access_level",
+       "justification",
+       "valid_until",
+       "approver"
+      ]
+     },
+     {
+      "title": "처리",
+      "attributes": [
+       "state",
+       "decision_note"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
