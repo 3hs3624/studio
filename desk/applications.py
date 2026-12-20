@@ -9,6 +9,7 @@ An application is metadata over a catalog object (MetaApp):
 
 Access: an app with roles is open to holders of one of them; an app without roles needs entity.read
 (view) or entity.write (create/edit). Row restrictions of the 'entities' data scope still apply.
+Holding a role of an app also allows the object's screen actions, workflow start and value changes (K2, ADR-044).
 """
 import json
 import math
@@ -145,6 +146,19 @@ def can_open(person, app, write=False):
     if app.kind == 'SYSTEM': return not write
     from .permissions import allowed
     return allowed(person, 'entity.write' if write else 'entity.read')
+
+
+def app_grants_write(person, object_key):
+    """True when an active custom app on the object lists one of the person's roles (K2, ADR-044)."""
+    from .models import MetaApp
+    from .object_security import role_keys
+    apps = MetaApp.objects.filter(organization=person.organization, object__key=object_key, kind='CUSTOM', active=True, object__active=True)
+    keys = None
+    for app in apps:
+        if not app.roles: continue  # apps without roles follow entity.read / entity.write
+        keys = keys if keys is not None else role_keys(person)
+        if set(app.roles) & keys: return True
+    return False
 
 
 def visible(person):

@@ -325,9 +325,13 @@ def _custom_spec(key):
         return obj
 
     def write(p, obj):
+        # entity.write, or a role of an active app built on this object (K2, ADR-044): the people who may enter
+        # records through the app may also run its screen actions, workflows and value changes. The data scope
+        # of 'entities' applies either way.
         from .data_access import can_write as scope_allows
         from .permissions import allowed
-        return allowed(p, 'entity.write') and scope_allows(p, 'entities', obj, 'created_by')
+        from .applications import app_grants_write
+        return (allowed(p, 'entity.write') or app_grants_write(p, key)) and scope_allows(p, 'entities', obj, 'created_by')
 
     def url(obj):
         from .models import MetaApp

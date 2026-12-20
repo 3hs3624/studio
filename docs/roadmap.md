@@ -67,7 +67,7 @@ PR #5 병합 후 사용자가 아래 순서와 권고 기본값(시험 대상 En
 |---|---|---|---|
 | A | 검증·안정화: 브라우저 E2E, 실연동 점검 명령·인수 절차 | 2~3주 | 완료(고객 실연동 시험은 계정 발급 대기) ([절차](e2e-and-integration-acceptance.md)) |
 | B | 문제·알려진 오류(ITSM-11), 변경 요청·위험·승인·일정·동결·복구·검토(CHG-01~03), 릴리스(REL-01) | 8~11주 | 부분 구현 ([명세](change-management.md)) |
-| C | 노코드 잔여 한계: 기존 화면 데이터 제한, 목록 조건 DB 질의, 인바운드 생성 | 3~5주 | 구현([ADR-007](adr/007-condition-query-and-inbound-create.md)); 상세 화면 HIDDEN 기본 속성은 남은 한계 |
+| C | 노코드 잔여 한계: 기존 화면 데이터 제한, 목록 조건 DB 질의, 인바운드 생성 | 3~5주 | 구현([ADR-007](adr/007-condition-query-and-inbound-create.md)); 상세 화면 HIDDEN 기본 속성은 생성 화면 전환으로 해소([ADR-044](adr/044-app-roles-grant-object-actions.md)) |
 | D | CMDB 대사(CFG-03)·영향 분석·기준선(CFG-04) | 5~7주 | 부분 구현 ([명세](cmdb.md), [ADR-008](adr/008-cmdb-reconciliation-impact-baseline.md)) |
 | E | 재고 실사(INV-02)·반품(PRC-02)·계약 만료(CTR-01)·비용 집계(FIN-01) | 3~4주 | 부분 구현 ([ADR-009](adr/009-asset-lifecycle-completion.md)) |
 | F | SAM(SAM-01~03)·보고서(RPT-01)·인사·ERP 연동(INT-03) | 6~8주 | 부분 구현([ADR-010](adr/010-sam-reports-hr-sync.md)); ERP·SAML·직무 기반 역할 부여는 후속 |
@@ -127,7 +127,7 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | 단계 | 범위 | 상태 |
 |---|---|---|
 | K1 | 조건식 현재 사용자 비교(ME·MY_GROUP_MEMBERS·MY_DEPARTMENT), 본인 건만 보기(ROW), 선택 항목 기본값·CURRENT_USER 자동 기본값 ([ADR-043](adr/043-current-user-conditions-and-defaults.md)) | 구현 |
-| K2 | 권한 일원화(앱 역할로 화면 액션·상태 변경 판단), 상세 화면 기본 속성 숨김 | 예정 |
+| K2 | 권한 일원화: 사용자 객체 앱 역할로 화면 액션·워크플로·값 변경 허용, 상세 화면 기본 속성 숨김은 생성 화면(ADR-017)으로 해소 확인 ([ADR-044](adr/044-app-roles-grant-object-actions.md)) | 구현 |
 | K3 | 사용자 객체 상태 머신(상태·전이 규칙·역할·조건) | 예정 |
 | K4 | 검토 완료 워크플로를 표준 패키지에 포함, 실증 앱 2.0 | 예정 |
 | L1~L4 | 운영 규모 부하 시험, 이중화·무중단 업그레이드, 보안·개인정보 강화, 설치 점검·기초 데이터 일괄 적재 | 예정 |
