@@ -138,6 +138,6 @@ ITSM 요건 구현 후 사용자 승인(2026-12-16)으로 엔진 공통화와 �
 | L4 | 설치 점검(`check_install`), 초기 구축 적재(`initial_load`, 엑셀 양식 10개 시트, 업무 명령 경유·검증 실행·재실행 안전) ([ADR-050](adr/050-install-check-and-initial-load.md), [절차](installation-and-initial-load.md)) | 구현 |
 | M1 | 유사 건·지식·담당자 추천(점수·근거, 채택·부적합 기록, 담당자 채택 시 할당, 외부 AI는 옵트인 확장점) ([ADR-051](adr/051-recommendations.md), [명세](recommendations.md)) | 구현 |
 | M2 | Teams·Slack 양방향 ChatOps(서명 검증, 1회용 코드 계정 연결, 연결 사용자 권한 실행, 중복 이벤트, 해제) ([ADR-052](adr/052-two-way-chatops.md), [절차](chatops.md)) | 구현 |
-| M3 | 취약점 경보 연계 | 예정 |
+| M3 | 취약점 점검 결과 수신(표준 JSON·Trivy), 자산 매핑, 중복·재발 처리, 조치 앱 자동 등록 ([ADR-053](adr/053-vulnerability-feeds.md), [절차](vulnerability-feeds.md)) | 구현 |
 | N1~N4 | 고객 실연동 인수, SAML·인사, ERP·감가상각, 고객 선택 기능(다국어·모바일 등) | 고객 확정 후 |
 | O1 | 파일럿·인수·v1.0 출시 | 고객 확정 후 |

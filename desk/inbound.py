@@ -22,7 +22,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 from . import services as s
-from .models import (INBOUND_KINDS, ChatOpsConnector, DiscoveryCollector, ExternalSystem, ExternalSystemEndpoint, GroupwareConnector,
+from .models import (INBOUND_KINDS, ChatOpsConnector, VulnFeed, DiscoveryCollector, ExternalSystem, ExternalSystemEndpoint, GroupwareConnector,
                      InboundCall, IntakeChannel, IntegrationClient, PipelineConnector)
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
@@ -59,6 +59,8 @@ def _rows(org):
         out.append(('PIPELINE', c.id, f'{c.code} · {c.name}', 'GitHub 서명' if c.kind == 'GITHUB' else 'HMAC 서명', c.active))
     for c in GroupwareConnector.objects.filter(organization=org):
         out.append(('GROUPWARE', c.id, '그룹웨어 결재', 'HMAC 서명', c.active))
+    for c in VulnFeed.objects.filter(organization=org):
+        out.append(('VULN_FEED', c.id, f'{c.code} · {c.name}', 'Bearer 토큰', c.active and c.issued))
     for c in ChatOpsConnector.objects.filter(organization=org):
         out.append(('CHATOPS', c.id, f'{c.kind} · {c.name}', 'Slack 서명' if c.kind == 'SLACK' else 'Teams HMAC', c.active))
     return out

@@ -254,6 +254,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('cx_'):
         from .chatops import authorize as cx_authorize
         cx_authorize(p,operation,target);return
+    if operation.startswith('vf_'):
+        from .vuln_feeds import authorize as vf_authorize
+        vf_authorize(p,operation,target);return
     if operation.startswith('in_'):
         from .intake import authorize as in_authorize
         in_authorize(p,operation,target);return
@@ -473,6 +476,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('cx_'):
                 from .chatops import replay as cx_replay
                 result=cx_replay(p,operation,data,result,target)
+            if operation.startswith('vf_'):
+                from .vuln_feeds import replay as vf_replay
+                result=vf_replay(p,operation,data,result,target)
             if operation.startswith('in_'):
                 from .intake import replay as in_replay
                 result=in_replay(p,operation,data,result,target)
@@ -554,6 +560,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('cx_'):
         from .chatops import mutate as cx_mutate
         return cx_mutate(p,op,data,request_id,target)
+    if op.startswith('vf_'):
+        from .vuln_feeds import mutate as vf_mutate
+        return vf_mutate(p,op,data,request_id,target)
     if op.startswith('in_'):
         from .intake import mutate as in_mutate
         return in_mutate(p,op,data,request_id,target)
