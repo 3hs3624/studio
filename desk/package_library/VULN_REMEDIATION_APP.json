@@ -1,0 +1,302 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "VULN_REMEDIATION_APP",
+ "package_version": "1.0.0",
+ "name": "보안 취약점 조치 앱",
+ "description": "노코드 실증: 취약점 등록·기한 임박/초과 알림·고위험 목록",
+ "components": [
+  {
+   "kind": "entity",
+   "key": "SEC_VULN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "SEC_VULN",
+    "name": "보안 취약점",
+    "fields": [
+     {
+      "key": "title",
+      "label": "취약점",
+      "type": "text",
+      "required": true,
+      "max_length": 200
+     },
+     {
+      "key": "cve",
+      "label": "CVE 번호",
+      "type": "text",
+      "required": false,
+      "max_length": 30
+     },
+     {
+      "key": "target",
+      "label": "대상 자산·시스템",
+      "type": "text",
+      "required": true,
+      "max_length": 200
+     },
+     {
+      "key": "severity",
+      "label": "위험도",
+      "type": "choice",
+      "required": true,
+      "options": [
+       "CRITICAL",
+       "HIGH",
+       "MEDIUM",
+       "LOW"
+      ]
+     },
+     {
+      "key": "due_date",
+      "label": "조치 기한",
+      "type": "date",
+      "required": true
+     },
+     {
+      "key": "owner",
+      "label": "조치 담당자",
+      "type": "person",
+      "required": true
+     },
+     {
+      "key": "state",
+      "label": "조치 상태",
+      "type": "choice",
+      "required": true,
+      "options": [
+       "OPEN",
+       "IN_PROGRESS",
+       "FIXED",
+       "ACCEPTED"
+      ]
+     },
+     {
+      "key": "action_plan",
+      "label": "조치 계획",
+      "type": "textarea",
+      "required": false
+     },
+     {
+      "key": "fixed_on",
+      "label": "조치 완료일",
+      "type": "date",
+      "required": false
+     }
+    ],
+    "junction": {}
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "VULN_OPEN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_OPEN",
+    "name": "미조치 취약점",
+    "description": "",
+    "object_key": "ENT_SEC_VULN",
+    "expression": {
+     "field": "state",
+     "op": "in",
+     "value": [
+      "OPEN",
+      "IN_PROGRESS"
+     ]
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "condition",
+   "key": "VULN_SEVERE_OPEN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_SEVERE_OPEN",
+    "name": "고위험 미조치 취약점",
+    "description": "",
+    "object_key": "ENT_SEC_VULN",
+    "expression": {
+     "all": [
+      {
+       "ref": "VULN_OPEN"
+      },
+      {
+       "field": "severity",
+       "op": "in",
+       "value": [
+        "CRITICAL",
+        "HIGH"
+       ]
+      }
+     ]
+    },
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "VULN_DUE_SOON",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_DUE_SOON",
+    "name": "취약점 조치 기한 임박",
+    "object_key": "ENT_SEC_VULN",
+    "subject": "[취약점] {{title}} 조치 기한 {{due_date}}",
+    "body": "{{target}}의 {{severity}} 취약점 조치 기한이 3일 남았습니다.",
+    "recipients": [
+     {
+      "kind": "ATTRIBUTE",
+      "key": "owner"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "template",
+   "key": "VULN_OVERDUE",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_OVERDUE",
+    "name": "취약점 조치 기한 초과",
+    "object_key": "ENT_SEC_VULN",
+    "subject": "[취약점·기한 초과] {{title}}",
+    "body": "{{target}}의 {{severity}} 취약점이 조치 기한({{due_date}})을 넘겼습니다. 조치 계획을 갱신하십시오.",
+    "recipients": [
+     {
+      "kind": "ATTRIBUTE",
+      "key": "owner"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "escalation",
+   "key": "VULN_DEADLINE",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_DEADLINE",
+    "name": "조치 기한 관리",
+    "object_key": "ENT_SEC_VULN",
+    "interval_minutes": 60,
+    "points": [
+     {
+      "key": "due_soon",
+      "elapsed_attribute": "due_date",
+      "elapsed_minutes": -4320,
+      "repeat_minutes": 0,
+      "actions": [],
+      "template": "VULN_DUE_SOON"
+     },
+     {
+      "key": "overdue",
+      "elapsed_attribute": "due_date",
+      "elapsed_minutes": 1440,
+      "repeat_minutes": 1440,
+      "actions": [],
+      "template": "VULN_OVERDUE"
+     }
+    ],
+    "active": true,
+    "condition": {
+     "ref": "VULN_OPEN"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "VULN_OPEN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_OPEN",
+    "name": "미조치 취약점",
+    "columns": [
+     "title",
+     "target",
+     "severity",
+     "due_date",
+     "owner",
+     "state"
+    ],
+    "sort_key": "due_date",
+    "sort_desc": false,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "VULN_OPEN"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "VULN_SEVERE",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "code": "VULN_SEVERE",
+    "name": "고위험 미조치",
+    "columns": [
+     "title",
+     "target",
+     "severity",
+     "due_date",
+     "owner"
+    ],
+    "sort_key": "due_date",
+    "sort_desc": false,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "ref": "VULN_SEVERE_OPEN"
+    }
+   }
+  },
+  {
+   "kind": "app",
+   "key": "SEC_VULN",
+   "object_key": "ENT_SEC_VULN",
+   "data": {
+    "object": "ENT_SEC_VULN",
+    "title": "보안 취약점 조치",
+    "description": "취약점 등록·담당 지정·기한 관리·조치 완료",
+    "roles": [
+     "AGENT",
+     "SERVICE_MANAGER",
+     "ORG_ADMIN"
+    ],
+    "menu": true,
+    "active": true,
+    "list_columns": [
+     "title",
+     "target",
+     "severity",
+     "due_date",
+     "owner",
+     "state"
+    ],
+    "sections": [
+     {
+      "title": "취약점",
+      "attributes": [
+       "title",
+       "cve",
+       "target",
+       "severity"
+      ]
+     },
+     {
+      "title": "조치",
+      "attributes": [
+       "owner",
+       "due_date",
+       "state",
+       "action_plan",
+       "fixed_on"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
