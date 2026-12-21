@@ -2120,6 +2120,24 @@ class MetaApp(Base):
         ordering = ['code']
 
 
+class RecordStatusDetail(Base):
+    """Current detail status (user synonym) of a SYSTEM record (engine R3, status_detail).
+
+    Applies only while the record's internal status equals internal_value; status changes by business
+    commands therefore never leave a wrong detail status visible."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    value = models.CharField(max_length=40)
+    internal_value = models.CharField(max_length=40)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'object_key', 'object_id'], name='record_status_detail_once')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'value'], name='record_status_detail_value')]
+
+
 class PackageReview(Base):
     """Independent review of a configuration package (ADR-016): required before an import publishes workflow definitions."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)

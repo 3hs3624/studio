@@ -115,12 +115,13 @@ def sync(organization, objects_by_key):
 
 
 def transition(organization, key, action):
-    return MetaStatusTransition.objects.filter(organization=organization, object__key=key, action=action).first()
+    """The registered transition of a business status action (detail transitions, R3, never guard business commands)."""
+    return MetaStatusTransition.objects.filter(organization=organization, object__key=key, action=action, system=True).first()
 
 
 def disabled(organization, key):
     """Actions an operator switched off; screens drop them from their allowed-action lists."""
-    return set(MetaStatusTransition.objects.filter(organization=organization, object__key=key, active=False).values_list('action', flat=True))
+    return set(MetaStatusTransition.objects.filter(organization=organization, object__key=key, active=False, system=True).values_list('action', flat=True))
 
 
 def _action(operation, data):
@@ -161,11 +162,15 @@ def save(actor, target, payload, request_id):
     from .object_security import _roles, _condition
     key, _, action = target.partition(':')
     custom = _custom_object(actor.organization, key)
-    shape = ['from_values', 'to_value', 'label'] if custom else []
+    existing = MetaStatusTransition.objects.filter(organization=actor.organization, object__key=key, action=action).first()
+    from .status_detail import keys as detail_keys, check_transition
+    # R3: detail transition of a system object (a new one is defined by sending its from/to values)
+    detail = not custom and key in detail_keys() and ((existing is None and isinstance(payload, dict) and 'to_value' in payload) or (existing is not None and not existing.system))
+    shape = ['from_values', 'to_value', 'label'] if custom or detail else []
     s.check_fields(payload, ['active', 'label_override', 'roles', 'condition', 'expected_version', 'reason'] + shape,
                    ['active', 'label_override', 'roles', 'expected_version', 'reason'] + shape)
     row = MetaStatusTransition.objects.select_for_update().filter(organization=actor.organization, object__key=key, action=action).first()
-    if not row and not custom: s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+    if not row and not custom and not detail: s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
     expected = payload.get('expected_version')
     if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
     before = data(row) if row else {}
@@ -183,6 +188,16 @@ def save(actor, target, payload, request_id):
         if not isinstance(default_label, str) or not 0 < len(default_label.strip()) <= 100: s.fail('INVALID_TRANSITION', '전이 이름은 1~100자입니다.')
         if row is None:
             row = MetaStatusTransition(organization=actor.organization, object=custom, action=action, system=False, row_version=0)
+        row.from_values, row.to_value, row.label = sources, to_value, default_label.strip()
+    elif detail:
+        if not ACTION_CODE.match(action or ''): s.fail('INVALID_TRANSITION', '전이 코드는 영문 대문자로 시작하는 2~40자(대문자·숫자·_)입니다.')
+        sources, to_value, default_label = payload['from_values'], payload['to_value'], payload['label']
+        check_transition(actor.organization, key, sources, to_value)
+        if not isinstance(default_label, str) or not 0 < len(default_label.strip()) <= 100: s.fail('INVALID_TRANSITION', '전이 이름은 1~100자입니다.')
+        if row is None:
+            from .models import MetaObject
+            row = MetaStatusTransition(organization=actor.organization, object=MetaObject.objects.get(organization=actor.organization, key=key),
+                                       action=action, system=False, row_version=0)
         row.from_values, row.to_value, row.label = sources, to_value, default_label.strip()
     if type(payload['active']) is not bool: s.fail('INVALID_TRANSITION', '사용 여부를 확인하십시오.')
     label = payload['label_override']
@@ -283,6 +298,9 @@ def run(person, key, obj, action, request_id=None):
     from .object_security import require_signature
     field = status_field(person.organization, key)
     row = MetaStatusTransition.objects.filter(organization=person.organization, object__key=key, action=action, system=False).first()
+    from .status_detail import keys as detail_keys, run as run_detail
+    if row and not field and key in detail_keys():  # R3: detail transition of a system object
+        return run_detail(person, key, obj, row, request_id)
     if not field or not row: s.fail('INVALID_ACTION', '이 객체에 정의된 상태 전이가 아닙니다.')
     name = row.label_override or row.label
     if not row.active: s.fail('TRANSITION_DISABLED', f'"{name}" 상태 변경은 사용 중지되었습니다.', 409)

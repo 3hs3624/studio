@@ -35,7 +35,7 @@ from . import services as s
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 # status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
-ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'state', 'transition', 'template', 'action', 'escalation',
+ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
          'list', 'signature', 'restriction', 'app', 'property',
          'process', 'object_screen', 'object_workflow', 'process_binding']
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
@@ -227,6 +227,13 @@ def components(organization):
     from .models import MetaObject
     for o in MetaObject.objects.filter(organization=organization, kind='CUSTOM').exclude(status_attribute='').order_by('key'):
         result.append(('state', o.key, o.key, dict(status_attribute=o.status_attribute)))
+    from .models import MetaDomainValue
+    from .objects import STATUS_DETAIL_OBJECTS
+    from .metadata import STATUS_DOMAINS
+    codes = {STATUS_DOMAINS[k][0]: k for k in STATUS_DETAIL_OBJECTS}
+    for v in MetaDomainValue.objects.filter(organization=organization, system=False, domain__code__in=list(codes)).select_related('domain').order_by('domain__code', 'value'):
+        key = codes[v.domain.code]  # detail statuses of system objects (R3, ADR-057)
+        result.append(('synonym', f'{key}.{v.value}', key, dict(internal_value=v.internal_value, label=v.label, active=v.active)))
     for t in MetaStatusTransition.objects.filter(organization=organization).select_related('object').order_by('object__key', 'action'):
         if t.system and t.active and not t.roles and not t.condition and not t.label_override: continue  # registered default: nothing to carry
         data = dict(active=t.active, label_override=t.label_override, roles=t.roles, condition=_strip(t.condition) if t.condition else None)
@@ -357,7 +364,9 @@ def _step(actor, kind, key, data, object_key=''):
             fields.append(f)
         return [('entity_save', None, dict(code=data['code'], name=data['name'], fields=fields, junction=data.get('junction') or {}, expected_version=version(entity))),
                 ('entity_publish', data['code'], {})]
-    if kind in ('attribute', 'relationship', 'signature', 'transition'): object_key = key.split('.', 1)[0]
+    if kind in ('attribute', 'relationship', 'signature', 'transition', 'synonym'): object_key = key.split('.', 1)[0]
+    if kind == 'synonym':
+        return [('meta_synonym', key.replace('.', ':', 1), payload)]
     if kind == 'state':
         from .models import MetaObject
         from .metadata import ensure

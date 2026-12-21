@@ -302,6 +302,25 @@ OBJECTS = {
 }
 
 
+# Detail status (user synonym of the internal status, engine R3, ADR-057): a read-only base attribute of every
+# system object with a status domain. Kept equal to metadata.STATUS_DOMAINS by test.
+STATUS_DETAIL_OBJECTS = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER', 'KNOWLEDGE', 'FEEDBACK',
+                         'SLA_CONTRACT', 'ASSET', 'CI', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER')
+
+
+def _status_detail(key):
+    def getter(obj):
+        from .status_detail import value_of
+        return value_of(key, obj)
+    return getter
+
+
+for _key in STATUS_DETAIL_OBJECTS:
+    _base = list(OBJECTS[_key]['base'])
+    _at = next(i for i, b in enumerate(_base) if b[0] == 'status') + 1
+    OBJECTS[_key]['base'] = _base[:_at] + [('status_detail', '세부 상태', 'text', _status_detail(_key))] + _base[_at:]
+
+
 CUSTOM_PREFIX = 'ENT_'
 _CUSTOM = {}
 

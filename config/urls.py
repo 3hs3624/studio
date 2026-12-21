@@ -57,6 +57,7 @@ urlpatterns = [
     path('api/v1/metadata/objects/<str:key>/attributes/<str:attr>',api.metadata_attribute),
     path('api/v1/metadata/objects/<str:key>/transitions/<str:action>',api.metadata_transition),
     path('api/v1/metadata/objects/<str:key>/status-attribute',api.metadata_status_attribute),
+    path('api/v1/metadata/objects/<str:key>/synonyms/<str:value>',api.metadata_synonym),
     path('api/v1/metadata/apps/<str:code>',api.metadata_app),
     path('api/v1/metadata/packages',api.metadata_packages),
     path('api/v1/metadata/packages/import',api.metadata_package_import),
