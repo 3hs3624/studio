@@ -82,3 +82,18 @@ def console_navigation(path, context):
         if visible:
             groups.append({'title':title,'links':visible})
     return groups
+
+
+def person_flags(p):
+    """Role and permission flags that decide which menus a person sees (shared by every page and the MENU portlet)."""
+    from . import services as s
+    roles = s.roles(p)
+    return {'actor': p, 'roles': roles, 'org': p.organization, 'can_work': bool(s.group_ids(p)) or s.manager(p),
+            'can_change': s.has_permission(p, 'change.manage') or s.has_permission(p, 'service.work'),
+            'can_cmdb': s.has_permission(p, 'resource.read') or s.has_permission(p, 'cmdb.manage'), 'can_license': s.has_permission(p, 'license.manage'),
+            'is_admin': 'ORG_ADMIN' in roles, 'is_service_manager': s.manager(p), 'is_asset_manager': 'ASSET_MANAGER' in roles,
+            'is_buyer': 'PROCUREMENT_MANAGER' in roles, 'is_stock_manager': 'STOCK_MANAGER' in roles,
+            'can_purchase_request': bool(roles & {'PROCUREMENT_MANAGER', 'SERVICE_MANAGER'}),
+            'can_stock_read': bool(roles & {'PROCUREMENT_MANAGER', 'STOCK_MANAGER'}),
+            'can_contract_read': bool(roles & {'PROCUREMENT_MANAGER', 'ASSET_MANAGER'}),
+            'delivery_can_read': s.has_permission(p, 'delivery.read')}
