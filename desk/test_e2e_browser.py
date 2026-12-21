@@ -619,7 +619,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         editor.locator('[aria-label="이름"]').first.fill('E2E 승인 대기')
         editor.locator('[aria-label="지표 원천"]').select_option('metric:PENDING_APPROVALS')
         editor.locator('button[aria-label="업무 메뉴 추가"]').click()
-        editor.locator('.start-center-editor-portlet').nth(2).locator('select').nth(1).select_option('SERVICE')
+        editor.locator('.start-center-editor-portlet').nth(2).get_by_label('메뉴 영역').select_option('SERVICE')
         editor.locator('.start-center-editor-portlet').nth(0).locator('button[aria-label="포틀릿 삭제"]').click()  # drop the default inbox
         editor.locator('.start-center-editor-portlet').nth(1).locator('button[aria-label="위로"]').first.click()  # menu before metrics
         editor.locator('button[aria-label="머리 버튼 추가"]').click()
