@@ -689,8 +689,10 @@ def metadata_domains(request):
     from . import metadata
     return {'domains': [dict(metadata.domain_data(d, False), used=d.used) for d in metadata.domains(_config_reader(request))]}
 
-@endpoint(['GET'])
+@endpoint(['GET','POST'])
 def metadata_domain(request,code):
+    """GET any domain; POST saves an operator NUMERIC/TABLE domain (R4, ADR-059)."""
+    if request.method=='POST':return command(request,'meta_domain',code)
     from . import metadata
     return metadata.domain_data(metadata.get_domain(_config_reader(request),code))
 

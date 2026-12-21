@@ -257,9 +257,10 @@ def restrictions(person, app, row):
     return restricted_attributes(person, app.object.key, row) if row is not None else (set(), set())
 
 
-def layout(app, values=None, hidden=(), locked=()):
+def layout(app, values=None, hidden=(), locked=(), person=None):
     """Detail sections with field definitions and current values for rendering the generated form."""
     schema_fields, schema = fields(app)
+    from .domains import options as domain_choices
     labels = {a.key: a.label_override or a.label for a in attributes(app)}
     values = values or {}
     sections = []
@@ -267,7 +268,8 @@ def layout(app, values=None, hidden=(), locked=()):
         items = [dict(key=k, label=labels.get(k, k), type=schema_fields[k].get('type', 'text'), required=bool(schema_fields[k].get('required')),
                       options=schema_fields[k].get('options') or [], value=values.get(k), display=_display(schema_fields[k], values.get(k)),
                       editable=schema_fields[k].get('type') != 'reference' and k not in locked,
-                      raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '')
+                      raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '',
+                      choices=domain_choices(person, schema_fields[k]) if schema_fields[k].get('domain') else None)
                  for k in section['attributes'] if k in schema_fields and k not in hidden]
         if items: sections.append(dict(title=section['title'], items=items))
     return sections, schema

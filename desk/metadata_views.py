@@ -26,6 +26,10 @@ def domains(request, code=None):
         c.update(domains=rows, domain=metadata.domain_data(metadata.get_domain(p.organization, code)) if code else None,
                  domain_users=[] if not code else [dict(object=a.object.key, attribute=a.key) for a in
                                                    metadata.get_domain(p.organization, code).attributes.select_related('object').filter(active=True)])
+        editing = c['domain'] if c['domain'] and c['domain']['type'] in ('NUMERIC', 'TABLE') else None
+        import json
+        c.update(editing=editing, definition_json=json.dumps(editing['definition'], ensure_ascii=False, indent=2) if editing else
+                 '{"values": [{"value": "8", "label": "8 GB"}], "ranges": [{"min": "0", "max": "100", "step": "1"}]}')
     return _render(request, 'domains.html', build)
 
 
@@ -131,7 +135,7 @@ def app_record(request, code, id=None):
             from .statemachine import status_field, custom_rows
             field = status_field(p.organization, app.object.key)
             if field and custom_rows(p.organization, app.object.key): locked = set(locked) | {field['key']}  # changed only through transitions (K3)
-        sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked)
+        sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked, p)
         if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
         panel = None
         if row is not None:
