@@ -247,18 +247,15 @@
       "links": [
        {
         "label": "IT서비스",
-        "path": "/systems/service",
-        "description": "요청부터 승인, 장애 해결과 서비스 품질까지"
+        "path": "/systems/service"
        },
        {
         "label": "IT자산",
-        "path": "/systems/asset",
-        "description": "구매부터 입고, 지급과 반납, 폐기까지"
+        "path": "/systems/asset"
        },
        {
         "label": "IT자원",
-        "path": "/systems/resource",
-        "description": "소스 형상과 빌드·배포 현황 관리"
+        "path": "/systems/resource"
        }
       ],
       "style": "CARDS",
