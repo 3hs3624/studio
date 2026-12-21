@@ -78,6 +78,7 @@ urlpatterns = [
     path('apps/<str:code>/new',metadata_views.app_record),
     path('apps/<str:code>/<uuid:id>',metadata_views.app_record),
     path('api/v1/metadata/domains',api.metadata_domains),
+    path('api/v1/metadata/formulas/check',api.metadata_formula_check),
     path('api/v1/metadata/domains/<str:code>',api.metadata_domain),
     path('api/v1/system-properties',api.system_properties),
     path('api/v1/system-properties/<str:key>',api.system_property),

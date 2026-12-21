@@ -267,9 +267,9 @@ def layout(app, values=None, hidden=(), locked=(), person=None):
     for section in app.sections:
         items = [dict(key=k, label=labels.get(k, k), type=schema_fields[k].get('type', 'text'), required=bool(schema_fields[k].get('required')),
                       options=schema_fields[k].get('options') or [], value=values.get(k), display=_display(schema_fields[k], values.get(k)),
-                      editable=schema_fields[k].get('type') != 'reference' and k not in locked,
+                      editable=schema_fields[k].get('type') != 'reference' and k not in locked and not schema_fields[k].get('formula'),
                       raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '',
-                      choices=domain_choices(person, schema_fields[k]) if schema_fields[k].get('domain') else None)
+                      choices=domain_choices(person, schema_fields[k]) if schema_fields[k].get('domain') else None, formula=bool(schema_fields[k].get('formula')))
                  for k in section['attributes'] if k in schema_fields and k not in hidden]
         if items: sections.append(dict(title=section['title'], items=items))
     return sections, schema

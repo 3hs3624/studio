@@ -89,3 +89,28 @@ class NoCodePilotAppTests(NoCodeHelpers, Fixtures, TestCase):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
         self.assertIn('조치 기한', self.client.get('/apps/SEC_VULN/new').content.decode())
+
+    def test_vulnerability_formulas_fill_deadline_and_require_fix_date(self):
+        """R6 (ADR-061): the pilot app's deadline rule and completion check become formulas instead of manual entry."""
+        from .models import EntityDefinition
+        entity = EntityDefinition.objects.get(organization=self.org, code='SEC_VULN')
+        fields = []
+        for f in entity.draft_fields:
+            f = dict(f)
+            if f['key'] == 'due_date': f['default_formula'] = "ADD_DAYS(TODAY(), 7 if severity == 'CRITICAL' else 30)"
+            if f['key'] == 'fixed_on':
+                f['required_when'] = "state == 'FIXED'"
+                f['validation'] = {'expression': 'value <= TODAY()', 'message': '조치 완료일은 오늘 이후일 수 없습니다.'}
+            fields.append(f)
+        self.ok(self.post(self.admin, '/api/v1/admin/entities', dict(code='SEC_VULN', name=entity.name, fields=fields, expected_version=entity.row_version, reason='수식 적용')))
+        entity.refresh_from_db()
+        self.ok(self.post(self.admin, f'/api/v1/admin/entities/{entity.id}/publish', dict(expected_version=entity.row_version, reason='게시')), 201)
+        def report(severity, **extra):
+            return self.post(self.admin, '/api/v1/apps/SEC_VULN/records', dict(values=dict(
+                **dict(dict(title='취약점', target='WEB-01', severity=severity, owner=str(self.agent.id), state='OPEN'), **extra))))
+        self.assertEqual(self.ok(report('CRITICAL'), 201)['values']['due_date'], self.day(7))
+        self.assertEqual(self.ok(report('LOW'), 201)['values']['due_date'], self.day(30))
+        self.assertEqual(self.ok(report('LOW', due_date=self.day(3)), 201)['values']['due_date'], self.day(3))  # entered value wins
+        self.assertEqual(report('HIGH', **{'state': 'FIXED'}).json()['error']['code'], 'REQUIRED_FIELD')
+        self.assertEqual(report('HIGH', state='FIXED', fixed_on=self.day(1)).json()['error']['code'], 'VALIDATION_RULE')
+        self.ok(report('HIGH', state='FIXED', fixed_on=self.day(0)), 201)

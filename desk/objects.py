@@ -521,8 +521,12 @@ def validate_attribute(actor, key, data, existing):
     domain = data['code_group_id'] if 'code_group_id' in data else options.get('code_group_id')
     bound = options.get('domain')
     plain = {k: v for k, v in options.items() if k not in ('code_group_id', 'domain')}
-    s.check_fields(plain, ['max_length', 'precision', 'scale', 'minimum', 'maximum', 'description', 'default', 'default_function'])
-    result = metadata(dict(plain, type=data['type'], label=s.text(data, 'label', 100)))
+    from .formulas import KEYS as FORMULA_KEYS, validate_options as formula_options
+    s.check_fields(plain, ['max_length', 'precision', 'scale', 'minimum', 'maximum', 'description', 'default', 'default_function', *FORMULA_KEYS])
+    result = metadata(dict({k: v for k, v in plain.items() if k not in FORMULA_KEYS}, type=data['type'], label=s.text(data, 'label', 100)))
+    if any(k in plain for k in FORMULA_KEYS):
+        if 'formula' in plain and data['required'] is True: s.fail('INVALID_FORMULA', '계산 속성은 필수로 지정할 수 없습니다.')
+        result.update(formula_options(plain, {f['key'] for f in fields(actor.organization, key)} | {code}, code))
     if existing and data['type'] == 'decimal':
         from .models import MetaAttribute
         shape = (result.get('precision', 18), result.get('scale', 2))
@@ -607,6 +611,8 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     from .data_types import default_value
     for name, field in definitions.items():
         if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field, actor)
+    from .formulas import apply as apply_formulas
+    apply_formulas(definitions, merged, set(updates), values(actor.organization, key, obj), creating=not row, check_required=source == 'USER')
     if source == 'USER':
         context = dict(values(actor.organization, key, obj), **merged)
         flags = screen_flags(actor.organization, key, context)
@@ -639,6 +645,8 @@ def _store_record(actor, key, record, updates, definitions, expected, source, re
         if cleaned is None: merged.pop(name, None)
         else: merged[name] = cleaned
     _crossover(actor, definitions, updates, merged)
+    from .formulas import apply as apply_formulas
+    apply_formulas(definitions, merged, set(updates), values(actor.organization, key, record), creating=False)
     from .statemachine import check_change
     check_change(actor, key, before, merged, record)
     record.values, record.updated_by, record.updated_at, record.row_version = merged, actor, timezone.now(), record.row_version + 1
@@ -872,7 +880,7 @@ def panel(actor, key, obj):
     for field in chosen:
         visible, _, required = flags.get(field['key'], (True, False, field.get('required', False)))
         if not visible or field['key'] in hidden: continue
-        item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable, required=required)
+        item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable or bool(field.get('formula')), required=required)
         if item['value'] is None: item['value'] = ''
         if field['type'] == 'person':
             if people is None:

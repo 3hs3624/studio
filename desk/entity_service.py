@@ -28,7 +28,7 @@ def validate_fields(actor, fields):
     for field in fields:
         if not isinstance(field, dict):
             s.fail('INVALID_ENTITY_SCHEMA', '필드 정의는 객체여야 합니다.')
-        s.check_fields(field, ['key','label','type','required','options','target_entity_id','relationship','code_group_id','domain','max_length','precision','scale','minimum','maximum','description','default','default_function'],
+        s.check_fields(field, ['key','label','type','required','options','target_entity_id','relationship','code_group_id','domain','max_length','precision','scale','minimum','maximum','description','default','default_function','formula','default_formula','validation','required_when'],
                        ['key','label','type','required'])
         key, kind = field['key'], field['type']
         if not isinstance(key, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', key) or key in seen or key in RESERVED_KEYS:
@@ -37,7 +37,12 @@ def validate_fields(actor, fields):
             s.fail('INVALID_ENTITY_SCHEMA', '지원 필드 종류와 필수 여부를 확인하십시오.')
         value = dict(key=key, label=s.text(field, 'label', 100), type=kind, required=field['required'])
         from .data_types import metadata
-        value.update(metadata(field))
+        from .formulas import KEYS as FORMULA_KEYS, validate_options as formula_options
+        value.update(metadata({k: v for k, v in field.items() if k not in FORMULA_KEYS}))
+        if any(k in field for k in FORMULA_KEYS):  # R6 (ADR-061)
+            if 'formula' in field and field['required']: s.fail('INVALID_ENTITY_SCHEMA', '계산 필드는 필수로 지정할 수 없습니다.')
+            try: value.update(formula_options(field, {f.get('key') for f in fields if isinstance(f, dict) and isinstance(f.get('key'), str)}, key))
+            except s.BusinessError as exc: s.fail('INVALID_ENTITY_SCHEMA', f"{value['label']}: {exc.message}")
         if kind not in ('choice','code') and 'code_group_id' in field:
             s.fail('INVALID_ENTITY_SCHEMA', '공통코드는 선택형 필드에서 연결하십시오.')
         if kind in ('choice','code') and 'code_group_id' in field:
@@ -168,7 +173,7 @@ def publish(actor, payload, request_id, target):
     return entity_data(entity), 201
 
 
-def validate_values(actor, schema, values, create=True):
+def validate_values(actor, schema, values, create=True, provided=None):
     if not isinstance(values, dict) or set(values) - {f['key'] for f in schema.fields}:
         s.fail('INVALID_ENTITY_VALUE', '정의에 없는 입력 항목입니다.')
     cleaned = {}
@@ -178,8 +183,8 @@ def validate_values(actor, schema, values, create=True):
         # CURRENT_USER defaults to the creator only when the record is created, never on a later edit
         value = values[key] if key in values else default_value(field, actor if create else None)
         if value is None or value == '' or (value == [] and field['type'] == 'reference' and multiple(field)):
-            if field['required']:
-                s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 필수 입력입니다.")
+            if field['required'] and not (create and field.get('default_formula')) and not field.get('formula'):
+                s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 필수 입력입니다.")  # formula-filled fields are checked after formulas
             continue
         kind = field['type']
         if kind == 'reference':
@@ -212,11 +217,16 @@ def validate_values(actor, schema, values, create=True):
     definitions = {f['key']: f for f in schema.fields}
     for field in schema.fields:  # CROSSOVER (R4): copy from the chosen record into fields this request left empty
         if field.get('domain') and cleaned.get(field['key']) not in (None, ''):
-            free = {k for k in definitions if k not in values and definitions[k]['type'] != 'reference'}
+            free = {k for k in definitions if k not in (values if provided is None else provided) and definitions[k]['type'] != 'reference'}
             for target, raw in crossover(actor, field, cleaned[field['key']], free).items():
                 if raw in (None, ''): cleaned.pop(target, None); continue
                 from .data_types import scalar
                 cleaned[target] = scalar(definitions[target], raw) if definitions[target]['type'] != 'person' else str(raw)
+    from .formulas import apply as apply_formulas
+    apply_formulas({k: f for k, f in definitions.items() if f['type'] != 'reference'}, cleaned, set(values if provided is None else provided), {}, creating=create)
+    for field in schema.fields:
+        if field['required'] and (field.get('default_formula') or field.get('formula')) and cleaned.get(field['key']) in (None, ''):
+            s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 필수 입력입니다.")
     return cleaned
 
 
@@ -284,7 +294,7 @@ def update_record(actor, entity, record_id, payload, request_id):
     from types import SimpleNamespace
     scalar_schema = SimpleNamespace(entity=entity, fields=[f for f in schema.fields if f['type'] != 'reference'])
     merged = {k: v for k, v in {**record.values, **changes}.items() if k not in references and k in {f['key'] for f in scalar_schema.fields}}
-    cleaned = validate_values(actor, scalar_schema, merged, create=False)
+    cleaned = validate_values(actor, scalar_schema, merged, create=False, provided=set(changes))
     from .statemachine import check_change
     check_change(actor, 'ENT_' + entity.code, record.values, cleaned, record)  # K3: status changes follow the configured transitions
     before = dict(record.values)
