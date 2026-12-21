@@ -10,6 +10,11 @@ if [ -n "${NEON_MIGRATION_TARGET_URL:-}" ]; then
 fi
 python manage.py migrate --noinput
 python manage.py bootstrap_local_access --password-prefix STUDIO_LOCAL_
+if [ "${STUDIO_SAMPLE_DATA:-1}" = '1' ]; then
+    # Synthetic sample records for the preview (ADR-054). Atomic, runs once (skips when already loaded or when the
+    # preview accounts are absent) and must not stop the web service. Set STUDIO_SAMPLE_DATA=0 to turn it off.
+    python manage.py setup_sample_data --operator temp-manager --requester temp-employee --if-present || echo 'Sample data setup failed; existing service continues.' >&2
+fi
 if [ "${VERIFY_HOSTED_ACCESS:-0}" = '1' ]; then
     python manage.py check_hosted_access
 fi

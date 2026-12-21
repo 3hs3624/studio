@@ -85,6 +85,10 @@ PostgreSQL 환경은 DEBUG=1, DB_ENGINE=postgresql, DB_NAME, DB_USER, DB_PASSWOR
 
 [Render 원클릭 배포](render-deployment.md)에 Free 웹/DB·생성 HTTPS 호스트·정적파일·환경변수 계정 발급을 구성했습니다. 실제 외부 배포에는 Render 계정 로그인/생성 승인이 필요하며, 구성 준비를 배포 성공으로 표시하지 않습니다.
 
+## 시연용 예시 데이터 (ADR-054)
+
+`python manage.py setup_sample_data --operator <서비스 담당자 ID> --requester <요청자 ID>`는 장애·서비스 요청·문제·변경·릴리스·지식 각 10건과 서버·네트워크·스토리지·보안 장비·SW·MW·DB 각 20건을 업무 명령으로 적재한다. 한 번만 적재되며(`sample-loader` 계정이 표시) 외부 임시 배포는 기동 시 자동으로 실행한다(`STUDIO_SAMPLE_DATA=0`이면 끔).
+
 ## 외부 무료 DB 이전
 
 [Neon 이전 계획](external-postgres-migration.md)에 원본 보존·백업/대사·쓰기 중지·전환/복구 기준을 정리했습니다. Neon 표준 TLS/채널바인딩을 지원하며, 전용 빈 DB로 PostgreSQL 16 백업·복원과 데이터·시퀀스·보호 트리거 대조를 수행하는 전환 도구를 추가했습니다. 원본은 삭제하지 않고 읽기 전용으로 보존합니다. 실제 전환 상태와 계정 연결 결과는 운영 배포 기록으로 별도 확인합니다.
