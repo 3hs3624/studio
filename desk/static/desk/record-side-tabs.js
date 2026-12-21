@@ -1,0 +1,33 @@
+'use strict';
+// Record side panel: comments and processing history as vertical tabs that can be folded (state kept per browser).
+(()=>{
+ const KEY='studio.recordSideTabs.collapsed';
+ for(const panel of document.querySelectorAll('[data-side-tabs]')){
+  if(panel.dataset.bound)continue;panel.dataset.bound='1';
+  const tabs=[...panel.querySelectorAll('[role=tab]')],toggle=panel.querySelector('[data-side-toggle]');
+  const setCollapsed=(collapsed,remember=true)=>{
+   panel.classList.toggle('collapsed',collapsed);
+   toggle.setAttribute('aria-expanded',String(!collapsed));
+   const label=collapsed?'펼치기':'접기';
+   toggle.title=label;toggle.setAttribute('aria-label',`댓글 · 처리 이력 ${label}`);
+   toggle.firstElementChild.textContent=collapsed?'‹':'›';
+   if(remember){try{localStorage.setItem(KEY,collapsed?'1':'0');}catch(e){}}
+  };
+  const activate=(tab,focus=false)=>{
+   for(const t of tabs){const selected=t===tab;t.setAttribute('aria-selected',String(selected));t.tabIndex=selected?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!selected;}
+   if(panel.classList.contains('collapsed'))setCollapsed(false);
+   if(focus)tab.focus();
+  };
+  for(const tab of tabs){
+   tab.addEventListener('click',()=>activate(tab));
+   tab.addEventListener('keydown',e=>{let i=tabs.indexOf(tab);
+    if(e.key==='ArrowDown')i=(i+1)%tabs.length;else if(e.key==='ArrowUp')i=(i+tabs.length-1)%tabs.length;else if(e.key==='Home')i=0;else if(e.key==='End')i=tabs.length-1;else return;
+    e.preventDefault();activate(tabs[i],true);});
+  }
+  toggle.addEventListener('click',()=>setCollapsed(!panel.classList.contains('collapsed')));
+  // A required field in a folded panel must become visible when the form is submitted.
+  panel.addEventListener('invalid',()=>setCollapsed(false),true);
+  let stored=null;try{stored=localStorage.getItem(KEY);}catch(e){}
+  setCollapsed(stored==='1',false);
+ }
+})();
