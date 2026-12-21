@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 9  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 10  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -391,7 +391,10 @@ def authorize(actor, operation, target):
     elif operation == 'meta_transition':
         key, _, action = (target or '').partition(':')
         obj = get_object(actor.organization, key)
-        if obj.kind != 'CUSTOM' and not obj.transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+        from .status_detail import keys as detail_keys
+        if obj.kind != 'CUSTOM' and obj.key not in detail_keys() and not obj.transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+    elif operation == 'meta_synonym':
+        get_object(actor.organization, (target or '').partition(':')[0])
     elif operation == 'meta_status':
         get_object(actor.organization, target)
     elif operation == 'meta_property':
@@ -420,6 +423,9 @@ def mutate(actor, operation, data, request_id, target):
     if operation == 'meta_transition':
         from .statemachine import save
         return save(actor, target, data, request_id)
+    if operation == 'meta_synonym':
+        from .status_detail import save_synonym
+        return save_synonym(actor, target, data, request_id)
     if operation == 'meta_status':
         from .statemachine import set_status_attribute
         return set_status_attribute(actor, target, data, request_id)

@@ -717,6 +717,11 @@ def metadata_transition(request,key,action):
     return command(request,'meta_transition',key+':'+action)
 
 @endpoint(['POST'])
+def metadata_synonym(request,key,value):
+    """Detail status (synonym) of a system object's status domain (R3, ADR-057)."""
+    return command(request,'meta_synonym',key+':'+value)
+
+@endpoint(['POST'])
 def metadata_status_attribute(request,key):
     """Status attribute of a custom object (K3, ADR-045)."""
     return command(request,'meta_status',key)
