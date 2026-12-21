@@ -242,3 +242,12 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .record-side-tabs .side-list-title{margin:28px 0 8px;font-size:14px}
 .record-side-tabs .timeline{margin:0;max-height:560px;overflow-y:auto}
 @media(max-width:1050px){.detail-grid.has-side-tabs,.detail-grid.has-side-tabs.side-collapsed{grid-template-columns:1fr}.record-side .side-tab-rail{position:static}}
+/* Left menu accordion (nav-accordion.js) */
+.sidebar .nav-group-toggle{display:flex;width:100%;align-items:center;justify-content:space-between;background:none;border:0;text-align:left;cursor:pointer;min-height:0;border-radius:0}
+.sidebar .nav-group-toggle:hover{background:#e8e8e8;color:#161616}
+.sidebar .nav-chevron{display:inline-block;width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 4px 3px 8px;transition:transform .15s ease}
+.sidebar .folded .nav-chevron{transform:rotate(-45deg);margin-bottom:0}
+.sidebar .nav-group-links[hidden]{display:none}
+.sidebar .nav-accordion-tools{display:flex;justify-content:flex-end;gap:12px;padding:4px 16px 0;font-size:11px}
+.sidebar .nav-accordion-tools .link-button{font-size:11px;color:#525252;cursor:pointer}
+.sidebar .nav-accordion-tools .link-button:hover{color:#0f62fe;text-decoration:underline}

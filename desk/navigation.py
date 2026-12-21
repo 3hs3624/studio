@@ -1,8 +1,8 @@
 """Three application areas sharing identity and organization boundaries."""
 SYSTEMS = [
-    {'key':'service','name':'IT서비스','code':'ITSM','url':'/systems/service','description':'요청부터 승인, 장애 해결과 서비스 품질까지','icon':'01'},
-    {'key':'asset','name':'IT자산','code':'ITAM','url':'/systems/asset','description':'구매부터 입고, 지급과 반납, 폐기까지','icon':'02'},
-    {'key':'resource','name':'IT자원','code':'ITRM','url':'/systems/resource','description':'소스 형상과 빌드·배포 현황 관리','icon':'03'},
+    {'key':'service','name':'IT서비스','code':'ITSM','url':'/systems/service','icon':'01'},
+    {'key':'asset','name':'IT자산','code':'ITAM','url':'/systems/asset','icon':'02'},
+    {'key':'resource','name':'IT자원','code':'ITRM','url':'/systems/resource','icon':'03'},
 ]
 
 

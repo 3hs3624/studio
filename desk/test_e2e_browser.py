@@ -144,8 +144,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             form.locator('button').click()
 
     def command(self, key, selects=None, fills=None):
-        """Submit a generated screen command dialog ([data-command])."""
+        """Submit a generated screen command dialog ([data-command]), opening its side tab first when it sits in one."""
         form = self.page.locator(f'[data-command={key}] form')
+        panel = self.page.locator(f'[role=tabpanel]:has([data-command={key}])')
+        if panel.count() and not form.is_visible():
+            self.page.locator(f'#{panel.get_attribute("aria-labelledby")}').click()
         for name, value in (selects or {}).items():
             form.locator(f'[name={name}]').select_option(**value)
         for name, value in (fills or {}).items():
