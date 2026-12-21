@@ -95,6 +95,11 @@ def _organizations():
             out.append((WARN, f'관리자 · {org.name}', detail + f', MFA 미등록 {len(without)}명(정책상 필수)'))
         else:
             out.append((OK, f'관리자 · {org.name}', detail))
+        from .models import InstalledPackage  # standard dashboards (ADR-060 D3)
+        if InstalledPackage.objects.filter(organization=org, code='DASHBOARD_STD').exists():
+            out.append((OK, f'표준 대시보드 · {org.name}', 'DASHBOARD_STD 설치됨'))
+        else:
+            out.append((WARN, f'표준 대시보드 · {org.name}', '미설치: 고정 현황 화면을 씁니다. python manage.py install_standard_package --actor <관리자>'))
     return out
 
 

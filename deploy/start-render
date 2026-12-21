@@ -10,6 +10,10 @@ if [ -n "${NEON_MIGRATION_TARGET_URL:-}" ]; then
 fi
 python manage.py migrate --noinput
 python manage.py bootstrap_local_access --password-prefix STUDIO_LOCAL_
+if [ "${STUDIO_STD_DASHBOARDS:-1}" = '1' ]; then
+    # Standard dashboards as start centers (ADR-060 D3). Installs once; later upgrades go through the console.
+    python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin --if-present || echo 'Standard dashboards install failed; classic pages stay.' >&2
+fi
 if [ "${STUDIO_SAMPLE_DATA:-1}" = '1' ]; then
     # Synthetic sample records for the preview (ADR-054). Atomic, runs once (skips when already loaded or when the
     # preview accounts are absent) and must not stop the web service. Set STUDIO_SAMPLE_DATA=0 to turn it off.

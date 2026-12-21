@@ -22,7 +22,7 @@
 | 서비스 운영 | ITSM-06·07 | 부분 구현 | SLA·달력, 에스컬레이션, SLM 계약·KPI·실시간 현황 ([ADR-021](adr/021-service-level-management.md), [ADR-032](adr/032-realtime-slm.md)) |
 | 서비스 운영 | ITSM-08 | 부분 구현 | FAQ·KEDB·처리 가이드 ([ADR-020](adr/020-knowledge-and-incident-broadcast.md)); 전문 검색 색인은 후속 |
 | 서비스 운영 | ITSM-09 | 부분 구현 | 메일·이벤트 접수, 접수 어댑터 (실연동 미검증) ([ADR-023](adr/023-intake-channels-ci-attributes-statistics.md), [ADR-024](adr/024-intake-adapter-plugins.md)) |
-| 서비스 운영 | ITSM-10 | 부분 구현 | 역할별 시작 센터([ADR-040](adr/040-start-centers.md)), 시스템 현황 영역·지표 묶음·업무 메뉴·머리 버튼([ADR-060](adr/060-dashboards-as-start-centers.md)), 실시간 SLM 화면, 보고서 디자이너 그래프·교차표 |
+| 서비스 운영 | ITSM-10 | 부분 구현 | 역할별 시작 센터([ADR-040](adr/040-start-centers.md)), 시스템 현황 영역·지표 묶음·업무 메뉴·머리 버튼·보고서/실시간 SLA 포틀릿·시각 편집기, 표준 대시보드 패키지 `DASHBOARD_STD`로 고정 현황 화면 전환([ADR-060](adr/060-dashboards-as-start-centers.md)), 실시간 SLM 화면, 보고서 디자이너 그래프·교차표 |
 | 서비스 운영 | ITSM-11 | 부분 구현 | 문제·알려진 오류 ([변경 관리](change-management.md)) |
 | 자산·구성 | AST-01·02, CFG-01~04 | 부분 구현 | 자산 수명주기, CI 유형별 속성, 관계·대사·영향 분석·기준선 ([CMDB](cmdb.md)) |
 | 구매·계약·재고 | PRC-01·02, INV-01·02, CTR-01, FIN-01 | 부분 구현 | 구매·입고·반품·실사·계약 갱신·비용 집계 ([ADR-009](adr/009-asset-lifecycle-completion.md)); 회계 전표·감가상각은 후속 |

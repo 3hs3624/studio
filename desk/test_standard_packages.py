@@ -47,7 +47,7 @@ class StandardPackageTests(NoCodeHelpers, Fixtures, TestCase):
 
     def test_shipped_packages_install_cleanly(self):
         library = standard_packages.library()
-        self.assertEqual(set(library), {'ITSM_STD', 'ITAM_STD', 'ACCESS_REQUEST_APP', 'VULN_REMEDIATION_APP', 'ACCESS_REQUEST_FLOW', 'VULN_REMEDIATION_FLOW'})
+        self.assertEqual(set(library), {'ITSM_STD', 'ITAM_STD', 'ACCESS_REQUEST_APP', 'VULN_REMEDIATION_APP', 'ACCESS_REQUEST_FLOW', 'VULN_REMEDIATION_FLOW', 'DASHBOARD_STD'})
         for code, doc in library.items():
             if doc.get('requires'): continue  # add-on packages (K4) are installed after their base: test_standard_package_flows
             view = self.compare(code)
@@ -62,7 +62,7 @@ class StandardPackageTests(NoCodeHelpers, Fixtures, TestCase):
             self.assertEqual(view['state'], 'CURRENT'); self.assertEqual(view['counts']['SAME'], len(doc['components']))
         self.assertTrue(ConditionDefinition.objects.filter(organization=self.org, code='STD_INC_P1').exists())
         self.assertTrue(ObjectList.objects.filter(organization=self.org, object_key='ASSET', code='STD_ASSET_ALL').exists())
-        self.assertEqual(AuditEvent.objects.filter(action='STANDARD_PACKAGE_INSTALLED').count(), 4)
+        self.assertEqual(AuditEvent.objects.filter(action='STANDARD_PACKAGE_INSTALLED').count(), 5)
         overview = {row['code']: row for row in self.client.get('/api/v1/metadata/standard-packages').json()['items']}
         self.assertEqual(overview['ITSM_STD']['installed_version'], '1.0.0')
 

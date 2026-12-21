@@ -1,0 +1,613 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "DASHBOARD_STD",
+ "package_version": "1.0.0",
+ "name": "표준 대시보드",
+ "description": "통합 홈과 IT서비스·IT자산·IT자원 현황을 시작 센터로 제공 (ADR-060 D3)",
+ "components": [
+  {
+   "kind": "list",
+   "key": "DSH_INC_RECENT",
+   "object_key": "INCIDENT",
+   "data": {
+    "code": "DSH_INC_RECENT",
+    "name": "최근 장애",
+    "columns": [
+     "number",
+     "title",
+     "status"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_ASSET_ALL",
+   "object_key": "ASSET",
+   "data": {
+    "code": "DSH_ASSET_ALL",
+    "name": "조회 가능한 자산",
+    "columns": [
+     "asset_no",
+     "name",
+     "status"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_ASSET_IN_USE",
+   "object_key": "ASSET",
+   "data": {
+    "code": "DSH_ASSET_IN_USE",
+    "name": "사용 중 자산",
+    "columns": [
+     "asset_no",
+     "name",
+     "status",
+     "custodian"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "status",
+     "op": "eq",
+     "value": "IN_USE"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_ASSET_MINE",
+   "object_key": "ASSET",
+   "data": {
+    "code": "DSH_ASSET_MINE",
+    "name": "내 지급 자산",
+    "columns": [
+     "asset_no",
+     "name",
+     "status"
+    ],
+    "sort_key": "created_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "custodian",
+     "op": "eq",
+     "value_context": "ME"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_SRC_RECENT",
+   "object_key": "SOURCE_CHANGE",
+   "data": {
+    "code": "DSH_SRC_RECENT",
+    "name": "최근 소스 변경",
+    "columns": [
+     "title",
+     "repository",
+     "branch",
+     "status",
+     "build_status",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_SRC_REVIEW",
+   "object_key": "SOURCE_CHANGE",
+   "data": {
+    "code": "DSH_SRC_REVIEW",
+    "name": "검토 대기 PR",
+    "columns": [
+     "title",
+     "repository",
+     "branch",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "status",
+     "op": "eq",
+     "value": "OPEN"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_SRC_BUILD_FAILED",
+   "object_key": "SOURCE_CHANGE",
+   "data": {
+    "code": "DSH_SRC_BUILD_FAILED",
+    "name": "빌드 실패",
+    "columns": [
+     "title",
+     "repository",
+     "branch",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "build_status",
+     "op": "eq",
+     "value": "FAILED"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_DEP_RECENT",
+   "object_key": "DEPLOYMENT",
+   "data": {
+    "code": "DSH_DEP_RECENT",
+    "name": "최근 배포",
+    "columns": [
+     "title",
+     "service",
+     "version",
+     "environment",
+     "status",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_DEP_AWAITING",
+   "object_key": "DEPLOYMENT",
+   "data": {
+    "code": "DSH_DEP_AWAITING",
+    "name": "배포 승인 대기",
+    "columns": [
+     "title",
+     "service",
+     "version",
+     "environment",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "status",
+     "op": "eq",
+     "value": "AWAITING_APPROVAL"
+    }
+   }
+  },
+  {
+   "kind": "list",
+   "key": "DSH_DEP_FAILED",
+   "object_key": "DEPLOYMENT",
+   "data": {
+    "code": "DSH_DEP_FAILED",
+    "name": "배포 실패",
+    "columns": [
+     "title",
+     "service",
+     "version",
+     "environment",
+     "occurred_at"
+    ],
+    "sort_key": "occurred_at",
+    "sort_desc": true,
+    "page_size": 25,
+    "active": true,
+    "condition": {
+     "field": "status",
+     "op": "eq",
+     "value": "FAILED"
+    }
+   }
+  },
+  {
+   "kind": "start_center",
+   "key": "STD_HOME",
+   "object_key": "",
+   "data": {
+    "name": "통합 홈",
+    "area": "HOME",
+    "roles": [
+     "EVERYONE"
+    ],
+    "priority": 900,
+    "portlets": [
+     {
+      "type": "LINKS",
+      "title": "업무 시스템",
+      "links": [
+       {
+        "label": "IT서비스",
+        "path": "/systems/service",
+        "description": "요청부터 승인, 장애 해결과 서비스 품질까지"
+       },
+       {
+        "label": "IT자산",
+        "path": "/systems/asset",
+        "description": "구매부터 입고, 지급과 반납, 폐기까지"
+       },
+       {
+        "label": "IT자원",
+        "path": "/systems/resource",
+        "description": "소스 형상과 빌드·배포 현황 관리"
+       }
+      ],
+      "style": "CARDS",
+      "width": "FULL"
+     },
+     {
+      "type": "INBOX",
+      "title": "내가 할 일"
+     },
+     {
+      "type": "LINKS",
+      "title": "자주 찾는 업무",
+      "links": [
+       {
+        "label": "서비스 요청하기",
+        "path": "/catalog",
+        "description": "필요한 서비스를 찾아 신청하세요"
+       },
+       {
+        "label": "장애 접수하기",
+        "path": "/portal/incidents/new",
+        "description": "IT 이용 중 발생한 문제를 알려주세요"
+       },
+       {
+        "label": "내 지급 자산",
+        "path": "/my-assets",
+        "description": "사용 중인 자산과 지급 이력을 확인하세요"
+       },
+       {
+        "label": "구성항목 찾아보기",
+        "path": "/cis",
+        "description": "조회 가능한 구성항목을 확인하세요"
+       }
+      ],
+      "style": "CARDS",
+      "width": "HALF"
+     },
+     {
+      "type": "METRICS",
+      "title": "내 승인·알림",
+      "items": [
+       {
+        "label": "서비스 승인 대기",
+        "metric": "PENDING_APPROVALS"
+       },
+       {
+        "label": "읽지 않은 알림",
+        "metric": "UNREAD_NOTIFICATIONS"
+       }
+      ],
+      "width": "HALF"
+     },
+     {
+      "type": "METRICS",
+      "title": "소스 변경 및 배포 현황",
+      "items": [
+       {
+        "label": "검토 대기 PR",
+        "object": "SOURCE_CHANGE",
+        "list": "DSH_SRC_REVIEW",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/changes?status=OPEN"
+       },
+       {
+        "label": "빌드 실패",
+        "object": "SOURCE_CHANGE",
+        "list": "DSH_SRC_BUILD_FAILED",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/changes?build_status=FAILED"
+       },
+       {
+        "label": "배포 승인 대기",
+        "object": "DEPLOYMENT",
+        "list": "DSH_DEP_AWAITING",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/deployments?status=AWAITING_APPROVAL"
+       },
+       {
+        "label": "배포 실패",
+        "object": "DEPLOYMENT",
+        "list": "DSH_DEP_FAILED",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/deployments?status=FAILED"
+       }
+      ],
+      "requires": "delivery.read"
+     },
+     {
+      "type": "NOTICE",
+      "title": "소스 변경 및 배포 현황",
+      "text": "소스·배포 현황 조회 권한이 필요합니다. 관리자에게 역할 배정을 요청하십시오.",
+      "width": "FULL",
+      "lacks": "delivery.read"
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 소스 변경",
+      "object": "SOURCE_CHANGE",
+      "list": "DSH_SRC_RECENT",
+      "limit": 6,
+      "width": "HALF",
+      "requires": "delivery.read"
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 배포",
+      "object": "DEPLOYMENT",
+      "list": "DSH_DEP_RECENT",
+      "limit": 6,
+      "width": "HALF",
+      "requires": "delivery.read"
+     }
+    ],
+    "actions": [],
+    "active": true
+   }
+  },
+  {
+   "kind": "start_center",
+   "key": "STD_SERVICE",
+   "object_key": "",
+   "data": {
+    "name": "IT서비스 현황",
+    "area": "SERVICE",
+    "roles": [
+     "EVERYONE"
+    ],
+    "priority": 900,
+    "portlets": [
+     {
+      "type": "METRICS",
+      "title": "서비스 현황",
+      "items": [
+       {
+        "label": "진행 중 장애",
+        "metric": "OPEN_INCIDENTS"
+       },
+       {
+        "label": "진행 중 서비스 요청",
+        "metric": "OPEN_REQUESTS"
+       },
+       {
+        "label": "내 승인 대기",
+        "metric": "PENDING_APPROVALS"
+       }
+      ]
+     },
+     {
+      "type": "INBOX",
+      "title": "내가 할 일"
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 장애 요청",
+      "object": "INCIDENT",
+      "list": "DSH_INC_RECENT",
+      "limit": 6,
+      "width": "HALF"
+     },
+     {
+      "type": "MENU",
+      "title": "업무 바로가기",
+      "area": "SERVICE",
+      "width": "HALF"
+     }
+    ],
+    "actions": [
+     {
+      "label": "서비스 요청하기",
+      "path": "/catalog"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "start_center",
+   "key": "STD_ASSET",
+   "object_key": "",
+   "data": {
+    "name": "IT자산 현황",
+    "area": "ASSET",
+    "roles": [
+     "EVERYONE"
+    ],
+    "priority": 900,
+    "portlets": [
+     {
+      "type": "METRICS",
+      "title": "자산 현황",
+      "items": [
+       {
+        "label": "조회 가능한 자산",
+        "object": "ASSET",
+        "list": "DSH_ASSET_ALL",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/assets"
+       },
+       {
+        "label": "사용 중 자산",
+        "object": "ASSET",
+        "list": "DSH_ASSET_IN_USE",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/assets?status=IN_USE"
+       },
+       {
+        "label": "내 지급 자산",
+        "object": "ASSET",
+        "list": "DSH_ASSET_MINE",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/my-assets"
+       }
+      ]
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 등록 자산",
+      "object": "ASSET",
+      "list": "DSH_ASSET_ALL",
+      "limit": 6,
+      "width": "HALF"
+     },
+     {
+      "type": "MENU",
+      "title": "업무 바로가기",
+      "area": "ASSET",
+      "width": "HALF"
+     }
+    ],
+    "actions": [
+     {
+      "label": "자산 등록",
+      "path": "/assets/new",
+      "roles": [
+       "ASSET_MANAGER"
+      ]
+     },
+     {
+      "label": "내 지급 자산",
+      "path": "/my-assets"
+     }
+    ],
+    "active": true
+   }
+  },
+  {
+   "kind": "start_center",
+   "key": "STD_RESOURCE",
+   "object_key": "",
+   "data": {
+    "name": "소스·배포 현황",
+    "area": "RESOURCE",
+    "roles": [
+     "EVERYONE"
+    ],
+    "priority": 900,
+    "portlets": [
+     {
+      "type": "METRICS",
+      "title": "소스 변경 및 배포 현황",
+      "items": [
+       {
+        "label": "검토 대기 PR",
+        "object": "SOURCE_CHANGE",
+        "list": "DSH_SRC_REVIEW",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/changes?status=OPEN"
+       },
+       {
+        "label": "빌드 실패",
+        "object": "SOURCE_CHANGE",
+        "list": "DSH_SRC_BUILD_FAILED",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/changes?build_status=FAILED"
+       },
+       {
+        "label": "배포 승인 대기",
+        "object": "DEPLOYMENT",
+        "list": "DSH_DEP_AWAITING",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/deployments?status=AWAITING_APPROVAL"
+       },
+       {
+        "label": "배포 실패",
+        "object": "DEPLOYMENT",
+        "list": "DSH_DEP_FAILED",
+        "warn": null,
+        "alarm": null,
+        "higher_is_worse": true,
+        "path": "/resources/deployments?status=FAILED"
+       }
+      ],
+      "requires": "delivery.read"
+     },
+     {
+      "type": "NOTICE",
+      "title": "소스 변경 및 배포 현황",
+      "text": "소스·배포 현황 조회 권한이 필요합니다. 관리자에게 역할 배정을 요청하십시오.",
+      "width": "FULL",
+      "lacks": "delivery.read"
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 소스 변경",
+      "object": "SOURCE_CHANGE",
+      "list": "DSH_SRC_RECENT",
+      "limit": 6,
+      "width": "FULL",
+      "requires": "delivery.read"
+     },
+     {
+      "type": "RESULT_SET",
+      "title": "최근 배포",
+      "object": "DEPLOYMENT",
+      "list": "DSH_DEP_RECENT",
+      "limit": 6,
+      "width": "FULL",
+      "requires": "delivery.read"
+     },
+     {
+      "type": "MENU",
+      "title": "업무 바로가기",
+      "area": "RESOURCE",
+      "width": "FULL"
+     }
+    ],
+    "actions": [],
+    "active": true
+   }
+  }
+ ]
+}

@@ -21,7 +21,7 @@
 {"type": "MENU", "area": "SERVICE"}
 {"type": "REPORT", "title": "상태별 장애", "report": "보고서코드", "limit": 10}
 {"type": "SLA_LIVE"}
-모든 포틀릿에 "width": "THIRD" | "HALF" | "FULL", "audience": "WORKERS" | "REQUESTERS", "requires": "권한 코드"(예: delivery.read)를 지정할 수 있습니다.
+모든 포틀릿에 "width": "THIRD" | "HALF" | "FULL", "audience": "WORKERS" | "REQUESTERS", "requires": "권한 코드"(예: delivery.read), "lacks": "권한 코드"(그 권한이 없는 사람에게만 표시)를 지정할 수 있습니다.
 머리 버튼: [{"label": "자산 등록", "path": "/assets/new", "roles": ["ASSET_MANAGER"]}]
 시스템 지표: {% for key, label in system_metrics %}{{ key }}({{ label }}) {% endfor %}</pre><ul>{% for l in lists %}<li><code>{{ l.object_key }}</code> · <code>{{ l.code }}</code> {{ l.name }}</li>{% empty %}<li>목록 설계에 만든 목록이 없습니다.</li>{% endfor %}</ul></details>
 </details>

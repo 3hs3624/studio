@@ -227,13 +227,16 @@ class StartCenterTests(CatalogFixtures, TestCase):
         self.center('AUD', ['EVERYONE'], [
             {'type': 'NOTICE', 'title': 'w', 'text': '처리자용-W1', 'audience': 'WORKERS'},
             {'type': 'NOTICE', 'title': 'r', 'text': '요청자용-R1', 'audience': 'REQUESTERS'},
-            {'type': 'NOTICE', 'title': 'd', 'text': '배포권한-D1', 'requires': 'delivery.read'}])
+            {'type': 'NOTICE', 'title': 'd', 'text': '배포권한-D1', 'requires': 'delivery.read'},
+            {'type': 'NOTICE', 'title': 'n', 'text': '권한요청-N1', 'lacks': 'delivery.read'}])
         c = StartCenter.objects.get(code='AUD')
         texts = lambda p: [x['text'] for x in start_centers.render(p, c)]
-        self.assertEqual(texts(self.employee), ['요청자용-R1'])
+        self.assertEqual(texts(self.employee), ['요청자용-R1', '권한요청-N1'])
         self.assertIn('처리자용-W1', texts(self.manager))
         self.assertNotIn('요청자용-R1', texts(self.manager))
         self.assertIn('배포권한-D1', texts(self.admin))
+        self.assertNotIn('권한요청-N1', texts(self.admin))
         bad = {'code': 'BAD3', 'name': 'x', 'roles': ['EVERYONE']}
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'god.mode'}]}, 422)
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'audience': 'BOSSES'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'delivery.read', 'lacks': 'delivery.read'}]}, 422)
