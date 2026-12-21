@@ -182,3 +182,58 @@ class StartCenterTests(CatalogFixtures, TestCase):
         self.assertTrue(result['applied'], result)
         restored = StartCenter.objects.get(code='PKG_SVC')
         self.assertEqual((restored.area, restored.actions), ('SERVICE', [{'label': '요청', 'path': '/catalog'}]))
+
+    def test_console_page_carries_visual_editor_data(self):
+        self.center('ED', ['EVERYONE'], [{'type': 'INBOX'}, {'type': 'METRICS', 'items': [{'label': '승인', 'metric': 'PENDING_APPROVALS'}]}])
+        from .models import StartCenter
+        page = self.page(self.admin, f"/console/start-centers/{StartCenter.objects.get(code='ED').id}")
+        self.assertIn('data-start-center-editor', page)
+        self.assertIn('start-center-designer-data', page)
+        self.assertIn('start-center-designer.js', page)
+        self.assertIn('OPEN_INC', page)  # designed lists offered to the editor
+        self.assertIn('todo-count', page)  # the INBOX preview has its task counts
+
+    # ---- D5 (ADR-060): report and realtime SLA portlets ----
+
+    def test_report_portlet_runs_live_as_the_reader(self):
+        from . import reports, start_centers
+        from .models import ReportDefinition, StartCenter
+        params = reports._params('DESIGNER', {'object': 'INCIDENT', 'group_by': ['status'], 'measure': 'COUNT', 'chart': 'BAR'}, self.manager)
+        ReportDefinition.objects.create(organization=self.org, code='INC_BY_STATUS', name='상태별 장애', dataset='DESIGNER', params=params, owner=self.manager)
+        self.incident(self.employee, '보고서 장애-R1')
+        self.incident(self.peer, '보고서 장애-R2')
+        self.center('RPT', ['EVERYONE'], [{'type': 'REPORT', 'title': '상태별 장애-포틀릿', 'report': 'INC_BY_STATUS', 'limit': 5}, {'type': 'SLA_LIVE'}])
+        c = StartCenter.objects.get(code='RPT')
+        manager_view = start_centers.render(self.manager, c)
+        self.assertEqual(sum(r[-1] for r in manager_view[0]['rows']), 2)
+        self.assertIsNotNone(manager_view[0]['chart'])
+        self.assertTrue(manager_view[0]['url'].startswith('/reports/'))  # the owner may open the definition
+        agent_view = start_centers.render(self.agent, c)[0]
+        self.assertEqual((agent_view['rows'], agent_view.get('url')), ([], None))  # the worker's own scope, no link to another's report
+        self.assertEqual(start_centers.render(self.employee, c)[0]['error'], '보고서를 사용할 수 없습니다.')  # no dataset capability
+        self.assertIn('contracts', manager_view[1])
+        self.assertIn('error', start_centers.render(self.employee, c)[1])
+        page = self.home(self.manager)
+        self.assertIn('상태별 장애-포틀릿', page)
+        self.assertIn('chart-bar', page)
+        self.assertIn('적용 중인 SLA 계약이 없습니다.', page)
+        bad = {'code': 'BAD2', 'name': 'x', 'roles': ['EVERYONE']}
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'REPORT', 'title': 't', 'report': 'NOPE'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'REPORT', 'title': 't', 'report': 'INC_BY_STATUS', 'limit': 99}]}, 422)
+
+    def test_portlet_audience_and_required_permission(self):
+        from . import start_centers
+        from .models import StartCenter
+        self.center('AUD', ['EVERYONE'], [
+            {'type': 'NOTICE', 'title': 'w', 'text': '처리자용-W1', 'audience': 'WORKERS'},
+            {'type': 'NOTICE', 'title': 'r', 'text': '요청자용-R1', 'audience': 'REQUESTERS'},
+            {'type': 'NOTICE', 'title': 'd', 'text': '배포권한-D1', 'requires': 'delivery.read'}])
+        c = StartCenter.objects.get(code='AUD')
+        texts = lambda p: [x['text'] for x in start_centers.render(p, c)]
+        self.assertEqual(texts(self.employee), ['요청자용-R1'])
+        self.assertIn('처리자용-W1', texts(self.manager))
+        self.assertNotIn('요청자용-R1', texts(self.manager))
+        self.assertIn('배포권한-D1', texts(self.admin))
+        bad = {'code': 'BAD3', 'name': 'x', 'roles': ['EVERYONE']}
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'god.mode'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'audience': 'BOSSES'}]}, 422)

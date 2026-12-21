@@ -11,7 +11,9 @@ A start center belongs to one area (D1, ADR-060): HOME is '/', SERVICE/ASSET/RES
 header actions ({"label", "path", "roles"?}) shown when the reader holds one of the roles and the menus allow the path.
 
 Every portlet takes an optional "width": THIRD, HALF or FULL (default FULL for INBOX/RESULT_SET/METRICS/MENU,
-THIRD otherwise).
+THIRD otherwise), and may be limited to an audience (D3): "requires" (a permission code the reader must hold) and/or
+"audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
+A portlet whose audience does not match is left out, not shown as an error.
 
 Portlet types
 - INBOX:      {"type": "INBOX"}
@@ -22,6 +24,8 @@ Portlet types
 - METRICS:    {"type": "METRICS", "title"?, "items": [{"label", "object", "list", "warn"?, "alarm"?, "higher_is_worse"?, "path"?}
                                                      | {"label", "metric": <SYSTEM_METRICS key>, "path"?}]}  (1..6 counters in a row)
 - MENU:       {"type": "MENU", "title"?, "area": "HOME"|"SERVICE"|"ASSET"|"RESOURCE"}  the area's side menu, as the reader sees it
+- REPORT:     {"type": "REPORT", "title", "report": "<ReportDefinition code>", "limit": 1..50}  run live as the reader (D5)
+- SLA_LIVE:   {"type": "SLA_LIVE", "title"?}  realtime SLA summary per active contract (D5, service managers)
 """
 import re
 
@@ -30,13 +34,14 @@ from .models import ObjectList, StartCenter
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 PATH = re.compile(r'/[A-Za-z0-9_\-/?=&.%]{0,199}')
-TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE', 'METRICS', 'MENU')
+TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
 MAX_PORTLETS = 12
 AREAS = {'HOME': '/', 'SERVICE': '/systems/service', 'ASSET': '/systems/asset', 'RESOURCE': '/systems/resource'}
 AREA_LABELS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스 현황', 'ASSET': 'IT자산 현황', 'RESOURCE': 'IT자원 현황'}
 WIDTHS = ('THIRD', 'HALF', 'FULL')
-WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU')
+WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
 MAX_ACTIONS = 3
+AUDIENCES = ('WORKERS', 'REQUESTERS')
 
 
 def _pending_approvals(p):
@@ -111,11 +116,17 @@ def _portlets(p, raw):
         allowed = {'INBOX': {'type', 'title'}, 'RESULT_SET': {'type', 'title', 'object', 'list', 'limit'},
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
                    'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
-                   'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'}}[t] | {'width'}
+                   'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'},
+                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'audience'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
         if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
+        requires, audience = item.get('requires'), item.get('audience')
+        if requires is not None:
+            from .permissions import PERMISSIONS
+            if requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
+        if audience is not None and audience not in AUDIENCES: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 대상은 {", ".join(AUDIENCES)} 중 하나입니다.')
         start = len(out)
         if t == 'INBOX':
             out.append({'type': t, 'title': _title(item, False) or '내가 할 일'})
@@ -160,6 +171,16 @@ def _portlets(p, raw):
                 if 'path' in metric: row['path'] = _path(metric['path'], n)
                 clean.append(row)
             out.append({'type': t, 'title': _title(item, False), 'items': clean})
+        elif t == 'REPORT':
+            from .models import ReportDefinition
+            code = item.get('report')
+            if not isinstance(code, str) or not ReportDefinition.objects.filter(organization=p.organization, code=code).exists():
+                s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 보고서 코드를 확인하십시오.')
+            limit = item.get('limit', 10)
+            if type(limit) is not int or not 1 <= limit <= 50: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 표시 행 수는 1~50입니다.')
+            out.append({'type': t, 'title': _title(item), 'report': code, 'limit': limit})
+        elif t == 'SLA_LIVE':
+            out.append({'type': t, 'title': _title(item, False) or '실시간 SLA 현황'})
         elif t == 'MENU':
             area = item.get('area')
             if area not in AREAS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 메뉴 영역은 {", ".join(AREAS)} 중 하나입니다.')
@@ -169,6 +190,8 @@ def _portlets(p, raw):
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2000: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 공지 내용은 2000자 이내입니다.')
             out.append({'type': t, 'title': _title(item), 'text': text.strip()})
         if width: out[start]['width'] = width
+        if requires: out[start]['requires'] = requires
+        if audience: out[start]['audience'] = audience
     return out
 
 
@@ -258,6 +281,32 @@ def _menu(p, area):
     return [g for g in groups if g['links']]
 
 
+def _report(p, portlet):
+    """A report designer / dataset report computed now as the reader: never the owner's stored results (D5)."""
+    from . import reports
+    from .models import ReportDefinition
+    d = ReportDefinition.objects.filter(organization=p.organization, code=portlet['report'], active=True).first()
+    if not d or not _allowed(p, '/reports') or not reports.can_read(p, d.dataset, d.params):
+        return {'error': '보고서를 사용할 수 없습니다.'}
+    params = reports._params(d.dataset, d.params, p)
+    columns, rows = reports.DATASETS[d.dataset][2](p, params)
+    run = {'status': 'OK', 'columns': columns, 'rows': [[v if isinstance(v, (int, float, str)) or v is None else str(v) for v in row] for row in rows[:portlet['limit']]]}
+    view = {'columns': columns, 'rows': run['rows'], 'total': len(rows), 'truncated': len(rows) > portlet['limit']}
+    if reports.visible(p).filter(id=d.id).exists(): view['url'] = f'/reports/{d.id}'
+    if d.dataset == 'DESIGNER':
+        from . import report_designer
+        view.update(chart=report_designer.chart(d.params, run), pivot=report_designer.crosstab(d.params, run))
+    return view
+
+
+def _sla_live(p):
+    from . import slm_live
+    if not _allowed(p, '/slm/live'): return {'error': '실시간 SLA 현황을 볼 권한이 없습니다.'}
+    board = slm_live.board(p)
+    return {'contracts': [dict(id=c['id'], title=c['title'], score=c.get('score'), grade=c.get('grade'), below=c.get('below'), minimum=c.get('minimum'),
+                                at_risk=c.get('at_risk'), breached=c.get('breached')) for c in board['items']], 'url': '/slm/live'}
+
+
 def actions(p, center):
     mine = person_roles(p)
     return [a for a in (center.actions or []) if (not a.get('roles') or mine & set(a['roles'])) and _allowed(p, a['path'])]
@@ -266,7 +315,13 @@ def actions(p, center):
 def render(p, center, request=None):
     """Portlet data for one reader. Never raises for a broken portlet: it shows an error line instead."""
     out = []
+    worker = None
     for portlet in center.portlets:
+        if portlet.get('requires'):
+            if not s.has_permission(p, portlet['requires']): continue
+        if portlet.get('audience'):
+            if worker is None: worker = bool(s.group_ids(p)) or s.manager(p)  # same rule as the service menus
+            if worker != (portlet['audience'] == 'WORKERS'): continue
         t, view = portlet['type'], dict(portlet)
         view['width'] = portlet.get('width') or ('FULL' if t in WIDE else 'THIRD')
         try:
@@ -284,6 +339,10 @@ def render(p, center, request=None):
                 view['metrics'] = [m for m in (_metric(p, item) for item in portlet['items']) if m is not None]
             elif t == 'MENU':
                 view['groups'] = _menu(p, portlet['area'])
+            elif t == 'REPORT':
+                view.update(_report(p, portlet))
+            elif t == 'SLA_LIVE':
+                view.update(_sla_live(p))
         except s.BusinessError as exc:
             view['error'] = exc.message
         out.append(view)

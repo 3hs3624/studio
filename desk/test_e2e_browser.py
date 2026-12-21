@@ -607,3 +607,36 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(saved['dialogs']['actions'], {'VERIFY': {'label': 'E2E 실물 확인'}, 'MOVE': {'hidden': True}})
         expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
         self.assert_clean()
+
+    def test_19_start_center_visual_editor_and_service_area(self):
+        """Start center visual editor and system-area dashboards (D1/D4, ADR-060): build a service dashboard without JSON."""
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/start-centers'))
+        self.page.fill('[data-field=code]', 'E2E_SERVICE')
+        self.page.fill('[data-field=name]', 'E2E 서비스 현황')
+        self.page.select_option('[data-field=area]', 'SERVICE')
+        self.page.check('[data-field=active]')
+        editor = self.page.locator('[data-start-center-editor]')
+        editor.locator('button[aria-label="지표 묶음 추가"]').click()
+        editor.locator('button[aria-label="지표 추가"]').click()
+        editor.locator('[aria-label="이름"]').first.fill('E2E 승인 대기')
+        editor.locator('[aria-label="지표 원천"]').select_option('metric:PENDING_APPROVALS')
+        editor.locator('button[aria-label="업무 메뉴 추가"]').click()
+        editor.locator('.start-center-editor-portlet').nth(2).get_by_label('메뉴 영역').select_option('SERVICE')
+        editor.locator('.start-center-editor-portlet').nth(0).locator('button[aria-label="포틀릿 삭제"]').click()  # drop the default inbox
+        editor.locator('.start-center-editor-portlet').nth(1).locator('button[aria-label="위로"]').first.click()  # menu before metrics
+        editor.locator('button[aria-label="머리 버튼 추가"]').click()
+        editor.locator('[aria-label="이름"]').first.fill('E2E 서비스 요청')
+        editor.locator('[aria-label="내부 경로(/...)"]').first.fill('/catalog')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url="/api/v1/start-centers"] button[type=submit]')
+        saved = self.page.request.get(self.url('/api/v1/start-centers')).json()['items']
+        center = next(x for x in saved if x['code'] == 'E2E_SERVICE')
+        self.assertEqual((center['area'], [p['type'] for p in center['portlets']]), ('SERVICE', ['MENU', 'METRICS']))
+        self.page.goto(self.url('/systems/service'))
+        expect(self.page.locator('.start-center-metrics')).to_contain_text('E2E 승인 대기')
+        expect(self.page.locator('.start-center-actions a.primary')).to_have_text('E2E 서비스 요청')
+        expect(self.page.locator('.start-center-menu')).to_contain_text('서비스 카탈로그')
+        self.page.goto(self.url('/systems/service?classic=1'))
+        expect(self.page.locator('.start-center-metrics')).to_have_count(0)
+        self.assert_clean()

@@ -1,10 +1,12 @@
-{% extends 'desk/base.html' %}{% load static %}{% block content %}<div class="page-heading"><div><p class="eyebrow">START CENTERS</p><h1>시작 센터</h1><p class="muted">역할별 홈과 시스템 현황 화면을 포틀릿(내가 할 일, 목록 결과, KPI, 지표 묶음, 바로가기, 업무 메뉴, 공지)으로 구성합니다. 사용자는 자기 역할에 해당하는 시작 센터를 그 영역(통합 홈, IT서비스·IT자산·IT자원 현황)에서 탭으로 봅니다. 해당 시작 센터가 없는 영역은 기본 화면을 보입니다. 목록 결과와 KPI는 목록 설계(데이터베이스 구성 > 목록)의 목록을 사용자 권한으로 실행하므로 볼 수 없는 기록·항목은 나오지 않습니다.</p></div>{% if selected %}<a class="button secondary" href="/console/start-centers">새로 만들기</a>{% endif %}</div>
+{% extends 'desk/base.html' %}{% load static %}{% block content %}<div class="page-heading"><div><p class="eyebrow">START CENTERS</p><h1>시작 센터</h1><p class="muted">역할별 홈과 시스템 현황 화면을 포틀릿(내가 할 일, 목록 결과, KPI, 지표 묶음, 바로가기, 업무 메뉴, 공지, 보고서, 실시간 SLA)으로 구성합니다. 사용자는 자기 역할에 해당하는 시작 센터를 그 영역(통합 홈, IT서비스·IT자산·IT자원 현황)에서 탭으로 봅니다. 해당 시작 센터가 없는 영역은 기본 화면을 보입니다. 목록 결과와 KPI는 목록 설계(데이터베이스 구성 > 목록)의 목록을 사용자 권한으로 실행하므로 볼 수 없는 기록·항목은 나오지 않습니다.</p></div>{% if selected %}<a class="button secondary" href="/console/start-centers">새로 만들기</a>{% endif %}</div>
 <section class="panel"><h2>시작 센터 목록</h2>{% if centers %}<div class="table-wrap"><table><thead><tr><th>순서</th><th>코드</th><th>이름</th><th>영역</th><th>대상 역할</th><th>포틀릿</th><th>사용</th></tr></thead><tbody>{% for x in centers %}<tr><td>{{ x.priority }}</td><td><a href="/console/start-centers/{{ x.id }}">{{ x.code }}</a></td><td>{{ x.name }}</td><td>{{ x.area_label }}</td><td>{{ x.roles|join:", " }}</td><td>{{ x.portlets|length }}</td><td>{% if x.active %}<span class="badge">사용</span>{% else %}사용 안 함{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">시작 센터가 없습니다. 없으면 모든 사용자가 기본 홈을 봅니다.</p>{% endif %}</section>
 <section class="panel form-panel"><h2>{% if selected %}{{ selected.code }} 수정 (버전 {{ selected.version }}){% else %}새 시작 센터{% endif %}</h2>
 <form data-config-form data-url="/api/v1/start-centers{% if selected %}/{{ selected.id }}{% endif %}"{% if selected %} data-method="PATCH"{% else %} data-redirect="/console/start-centers/" data-redirect-field="id"{% endif %}>{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
 {% if selected %}<input type="hidden" data-field="expected_version" data-number value="{{ selected.version }}">{% else %}<div class="form-row"><label>코드<input data-field="code" required maxlength="40" placeholder="SERVICE_DESK"></label></div>{% endif %}
 <div class="form-row"><label>이름<input data-field="name" required maxlength="100" value="{{ selected.name|default:'' }}"></label><label>순서(작을수록 앞)<input data-field="priority" data-number type="number" min="0" max="999" value="{{ selected.priority|default:100 }}"></label><label class="check"><input type="checkbox" data-field="active"{% if selected.active %} checked{% endif %}>사용</label></div>
 <div class="form-row"><label>영역<select data-field="area">{% for key, label in area_choices %}<option value="{{ key }}"{% if selected.area == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
+<div class="app-editor" data-start-center-editor></div>
+<details class="app-editor-advanced"><summary>JSON 고급 모드</summary>
 <label>대상 역할(JSON 목록)<textarea data-json="roles" rows="2" spellcheck="false">{{ roles_json }}</textarea></label>
 <details><summary>역할 코드</summary><ul>{% for r in role_choices %}<li><code>{{ r.key }}</code> {{ r.name }}</li>{% endfor %}</ul></details>
 <label>머리 버튼(JSON 목록, 0~3개, 첫 번째가 주요 버튼)<textarea data-json="actions" rows="3" spellcheck="false">{{ actions_json }}</textarea></label>
@@ -17,9 +19,12 @@
 {"type": "LINKS", "title": "자주 찾는 업무", "style": "CARDS", "links": [{"label": "서비스 요청하기", "path": "/catalog", "description": "필요한 서비스를 신청"}]}
 {"type": "METRICS", "items": [{"label": "진행 중 장애", "object": "INCIDENT", "list": "목록코드", "path": "/work/incidents"}, {"label": "내 승인 대기", "metric": "PENDING_APPROVALS"}]}
 {"type": "MENU", "area": "SERVICE"}
-모든 포틀릿에 "width": "THIRD" | "HALF" | "FULL"을 지정할 수 있습니다.
+{"type": "REPORT", "title": "상태별 장애", "report": "보고서코드", "limit": 10}
+{"type": "SLA_LIVE"}
+모든 포틀릿에 "width": "THIRD" | "HALF" | "FULL", "audience": "WORKERS" | "REQUESTERS", "requires": "권한 코드"(예: delivery.read)를 지정할 수 있습니다.
 머리 버튼: [{"label": "자산 등록", "path": "/assets/new", "roles": ["ASSET_MANAGER"]}]
 시스템 지표: {% for key, label in system_metrics %}{{ key }}({{ label }}) {% endfor %}</pre><ul>{% for l in lists %}<li><code>{{ l.object_key }}</code> · <code>{{ l.code }}</code> {{ l.name }}</li>{% empty %}<li>목록 설계에 만든 목록이 없습니다.</li>{% endfor %}</ul></details>
+</details>
 <div class="form-footer"><button type="submit">저장</button></div></form></section>
 {% if preview is not None %}<section class="panel"><h2>미리 보기(내 권한 기준)</h2>{% with portlets=preview %}{% include 'desk/start-center-portlets.html' %}{% endwith %}</section>{% endif %}
-<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}
+{{ designer_data|json_script:'start-center-designer-data' }}<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/start-center-designer.js' %}" defer></script>{% endblock %}

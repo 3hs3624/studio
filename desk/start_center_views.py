@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 
 from .api import endpoint, command, query
 from . import start_centers as sc, services as s
-from .models import ObjectList, StartCenter
+from .models import ObjectList, ReportDefinition, StartCenter
 from .sam_views import _render
 
 
@@ -40,6 +40,13 @@ def page(request, id=None):
                  selected=sc.center_data(selected) if selected else None,
                  portlets_json=json.dumps(selected.portlets if selected else [{'type': 'INBOX'}], ensure_ascii=False, indent=2),
                  roles_json=json.dumps(selected.roles if selected else ['EVERYONE']),
+                 designer_data=dict(roles=roles, areas=[dict(key=k, label=v) for k, v in sc.AREA_LABELS.items()],
+                                    metrics=[dict(key=k, label=v[0]) for k, v in sc.SYSTEM_METRICS.items()],
+                                    reports=[dict(code=r.code, name=r.name) for r in ReportDefinition.objects.filter(organization=org, active=True).order_by('code')],
+                                    lists=[dict(object=l.object_key, code=l.code, name=l.name) for l in ObjectList.objects.filter(organization=org, active=True).order_by('object_key', 'code')]),
                  role_choices=roles, lists=ObjectList.objects.filter(organization=org, active=True).order_by('object_key', 'code'),
                  preview=sc.render(p, selected) if selected else None)
+        if c['preview'] and any(x['type'] == 'INBOX' for x in c['preview']):
+            from .dashboard_tasks import dashboard
+            c.update(dashboard(p, request))
     return _render(request, 'start-centers.html', build)
