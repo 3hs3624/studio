@@ -581,3 +581,29 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('svg rect.chart-bar').first).to_be_visible()
         expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
         self.assert_clean()
+
+    def test_18_application_designer_visual_editor(self):
+        """Visual Application Designer (R1, ADR-056): columns, dialogs, preview and history without JSON."""
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps/ASSET'))
+        editor = self.page.locator('[data-app-editor]')
+        columns = editor.locator('[data-columns] li')
+        first, second = columns.nth(0).get_attribute('data-key'), columns.nth(1).get_attribute('data-key')
+        columns.nth(1).locator('button', has_text='◀').click()
+        expect(editor.locator('[data-columns] li').first).to_have_attribute('data-key', second)
+        verify = editor.locator('details[data-dialog="actions.VERIFY"]')
+        verify.locator('summary').click()
+        verify.locator('[data-dialog-field=label]').fill('E2E 실물 확인')
+        verify.locator('[data-dialog-field=label]').press('Tab')
+        move = editor.locator('details[data-dialog="actions.MOVE"]')
+        move.locator('summary').click()
+        move.locator('[data-dialog-field=hidden]').check()
+        expect(editor.locator('[data-preview] th').first).to_be_visible()
+        self.page.fill('[data-field=reason]', 'E2E 시각 편집')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/apps/ASSET"] button.primary[type=submit]')
+        saved = self.page.request.get(self.url('/api/v1/metadata/apps/ASSET')).json()
+        self.assertEqual(saved['list_columns'][:2], [second, first])
+        self.assertEqual(saved['dialogs']['actions'], {'VERIFY': {'label': 'E2E 실물 확인'}, 'MOVE': {'hidden': True}})
+        expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
+        self.assert_clean()

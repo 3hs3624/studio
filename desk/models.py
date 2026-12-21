@@ -1960,12 +1960,14 @@ class MetaObject(Base):
 
 
 class MetaDomain(Base):
-    """Domain: ALN values (backed by a common code group), SYNONYM status values with fixed internal values, ..."""
+    """Domain: ALN values (backed by a common code group), SYNONYM status values with fixed internal values,
+    operator NUMERIC (values/ranges) and TABLE (records of an object, optional CROSSOVER) domains (R4, ADR-059)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     code = models.CharField(max_length=60)
     name = models.CharField(max_length=200)
     type = models.CharField(max_length=10)
     code_group = models.ForeignKey(CommonCodeGroup, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    definition = models.JSONField(null=True, blank=True, default=dict)  # NUMERIC values/ranges, TABLE object/condition/crossover (R4)
     system = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
@@ -2118,6 +2120,24 @@ class MetaApp(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='meta_app_code'),
                        models.CheckConstraint(condition=Q(kind__in=['SYSTEM', 'CUSTOM']), name='meta_app_kind')]
         ordering = ['code']
+
+
+class RecordStatusDetail(Base):
+    """Current detail status (user synonym) of a SYSTEM record (engine R3, status_detail).
+
+    Applies only while the record's internal status equals internal_value; status changes by business
+    commands therefore never leave a wrong detail status visible."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    value = models.CharField(max_length=40)
+    internal_value = models.CharField(max_length=40)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'object_key', 'object_id'], name='record_status_detail_once')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'value'], name='record_status_detail_value')]
 
 
 class PackageReview(Base):
@@ -2887,6 +2907,8 @@ class StartCenter(Base):
     roles = models.JSONField(default=list)  # built-in role codes, custom role ids, or EVERYONE
     priority = models.PositiveSmallIntegerField(default=100)  # lower first
     portlets = models.JSONField(default=list)
+    area = models.CharField(max_length=10, null=True, blank=True)  # HOME (None) or a system page (ADR-060)
+    actions = models.JSONField(default=list, null=True, blank=True)  # header buttons (ADR-060)
     active = models.BooleanField(default=False)
     updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     updated_at = models.DateTimeField(auto_now=True)

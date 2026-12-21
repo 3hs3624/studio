@@ -126,3 +126,34 @@ class AppDialogTests(NoCodeHelpers, Fixtures, TestCase):
         self.save({})
         rows = [r for r in components(self.org) if r[0] == 'app' and r[1] == 'ASSET']
         self.assertNotIn('dialogs', rows[0][3])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class AppDesignerEditorTests(NoCodeHelpers, Fixtures, TestCase):
+    """Visual editor data of the Application Designer (engine R1, ADR-056)."""
+    @classmethod
+    def setUpTestData(cls):
+        cls.build_fixtures()
+
+    def test_editor_data_and_save_history(self):
+        from .metadata import ensure
+        ensure(self.org)
+        self.client.force_login(self.admin.user)
+        page = self.client.get('/console/apps/ASSET')
+        editor = page.context['editor']
+        self.assertContains(page, 'id="app-designer-data"'); self.assertContains(page, 'desk/app-designer.js')
+        self.assertTrue(editor['generated'])
+        self.assertIn('asset_no', [a['key'] for a in editor['attributes']])
+        self.assertIn('history', [r['key'] for r in editor['related']])
+        self.assertEqual(editor['default_columns'], app_runtime.screen('ASSET')['list_columns'])
+        self.assertIn('ISSUE', editor['dialog_defaults']['actions'])
+        self.assertEqual(editor['history'], [])
+        app = MetaApp.objects.get(organization=self.org, code='ASSET')
+        self.ok(self.post(self.admin, '/api/v1/metadata/apps/ASSET', dict(title=app.title, list_columns=['name', 'asset_no'], dialogs={'actions': {'MOVE': {'hidden': True}}},
+                                                                          expected_version=app.row_version, reason='편집기 저장')))
+        history = self.client.get('/console/apps/ASSET').context['editor']['history']
+        self.assertEqual(len(history), 1)
+        self.assertEqual((history[0]['reason'], history[0]['list_columns'], history[0]['dialogs']), ('편집기 저장', ['name', 'asset_no'], {'actions': {'MOVE': {'hidden': True}}}))
+        self.assertEqual(history[0]['actor'], self.admin.display_name)
+        # a system app without generated screens has no visual editor; the console still opens
+        self.assertIsNotNone(self.client.get('/console/apps/INCIDENT').context['editor'])

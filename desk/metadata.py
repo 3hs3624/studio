@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 9  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 10  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -225,6 +225,8 @@ def sync(organization):
                                   dict(name=group.name, type='ALN', code_group=group, system=False, active=group.active))
         aln[str(group.id)] = domain; counts['domains'] += changed
     _deactivate(MetaDomain.objects.filter(organization=organization, type='ALN').exclude(id__in=[d.id for d in aln.values()]))
+    # Operator NUMERIC/TABLE domains (R4, ADR-059) are rows of their own; attributes refer to them by code.
+    operator = {d.code: d for d in MetaDomain.objects.filter(organization=organization, type__in=('NUMERIC', 'TABLE'), system=False)}
     # Status (SYNONYM) domains with fixed internal values.
     status_domains = {}
     for key, item in _status_definitions().items():
@@ -253,7 +255,7 @@ def sync(organization):
                                         position=a['position'], system=True, searchable=bool(a['column']), active=True))
             seen.append(row.id); counts['attributes'] += changed
         for ext in ObjectAttribute.objects.filter(organization=organization, object_key=item['key']):
-            domain = aln.get(str(ext.options.get('code_group_id'))) if ext.options.get('code_group_id') else None
+            domain = aln.get(str(ext.options.get('code_group_id'))) if ext.options.get('code_group_id') else operator.get(ext.options.get('domain'))
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=ext.key),
                                    dict(organization=organization, label=ext.label, type=ext.type, persistence='EXTENSION',
                                         options=_shape(ext.type, ext.options), required=ext.required, domain=domain, position=1000 + ext.position, system=False,
@@ -276,7 +278,7 @@ def sync(organization):
         custom.append(obj.id); counts['objects'] += changed
         seen = []
         for position, f in enumerate(version.fields):
-            domain = aln.get(str(f.get('code_group_id'))) if f.get('code_group_id') else None
+            domain = aln.get(str(f.get('code_group_id'))) if f.get('code_group_id') else operator.get(f.get('domain'))
             row, changed = _upsert(MetaAttribute, dict(object=obj, key=f['key']),
                                    dict(organization=organization, label=f.get('label') or f['key'], type=f.get('type', 'text'), persistence='ENTITY',
                                         options=_shape(f.get('type', 'text'), f), required=bool(f.get('required')), domain=domain, position=position * 10, system=False,
@@ -335,6 +337,11 @@ def get_object(organization, key, sync_first=True):
 
 def domain_data(domain, values=True):
     data = dict(code=domain.code, name=domain.name, type=domain.type, system=domain.system, active=domain.active)
+    if domain.type in ('NUMERIC', 'TABLE'):
+        data.update(definition=domain.definition or {}, version=domain.row_version)
+        if values: data['values'] = [dict(value=v['value'], internal_value=v['value'], label=v['label'], active=True, default=False, system=False)
+                                     for v in (domain.definition or {}).get('values', [])]
+        return data
     if values:
         if domain.type == 'ALN' and domain.code_group_id:
             data['values'] = [dict(value=i.code, internal_value=i.code, label=i.label, active=i.active, default=False, system=False)
@@ -391,9 +398,14 @@ def authorize(actor, operation, target):
     elif operation == 'meta_transition':
         key, _, action = (target or '').partition(':')
         obj = get_object(actor.organization, key)
-        if obj.kind != 'CUSTOM' and not obj.transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+        from .status_detail import keys as detail_keys
+        if obj.kind != 'CUSTOM' and obj.key not in detail_keys() and not obj.transitions.filter(action=action).exists(): s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
+    elif operation == 'meta_synonym':
+        get_object(actor.organization, (target or '').partition(':')[0])
     elif operation == 'meta_status':
         get_object(actor.organization, target)
+    elif operation == 'meta_domain':
+        pass
     elif operation == 'meta_property':
         if target not in PROPERTIES: s.fail('NOT_FOUND', '등록되지 않은 시스템 속성입니다.', 404)
     else:
@@ -420,6 +432,12 @@ def mutate(actor, operation, data, request_id, target):
     if operation == 'meta_transition':
         from .statemachine import save
         return save(actor, target, data, request_id)
+    if operation == 'meta_synonym':
+        from .status_detail import save_synonym
+        return save_synonym(actor, target, data, request_id)
+    if operation == 'meta_domain':
+        from .domains import save as save_domain
+        return save_domain(actor, target, data, request_id)
     if operation == 'meta_status':
         from .statemachine import set_status_attribute
         return set_status_attribute(actor, target, data, request_id)

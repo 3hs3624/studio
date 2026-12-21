@@ -52,3 +52,5 @@
 3. **앱 역할과 화면 액션 권한 불일치** (2026-12-20 K2에서 해소, [ADR-044](adr/044-app-roles-grant-object-actions.md)): 앱 역할로 기록을 만들고 고칠 수 있는 사람도 화면 액션 실행에는 사용자 객체 쓰기 권한(`entity.write`)이 따로 필요하다. 실증 앱은 버튼 대신 에스컬레이션으로 알림을 자동화했다.
 4. **사용자 객체에 상태 전이 규칙 없음** (2026-12-20 K3에서 해소, [ADR-045](adr/045-custom-object-state-machine.md)): 상태는 선택 항목이라 누구나 어떤 값으로든 바꿀 수 있다. 승인 단계를 강제하려면 워크플로를 연결해야 하는데, 워크플로 게시는 독립 검토가 필요해 표준 패키지에 넣지 않았다(ADR-042). 고객 환경에서 워크플로 디자이너로 연결한다. 2026-12-20 K4에서 상태 전이와 승인 워크플로를 흐름 패키지(`ACCESS_REQUEST_FLOW`·`VULN_REMEDIATION_FLOW`)로 제공했다([ADR-046](adr/046-reviewed-workflows-in-standard-packages.md)).
 5. **실제 권한 회수는 외부 작업**: 만료 회수는 기록 상태와 알림까지다. 대상 시스템 계정 회수는 발행 채널(ADR-038)로 외부 시스템에 보내도록 구성할 수 있으나 실증에서는 구성하지 않았다.
+
+**수식 보강 (2026-12-21 R6, [ADR-061](adr/061-safe-formulas.md)).** 보안 취약점 조치 앱은 조치 기한을 기본값 수식(`ADD_DAYS(TODAY(), 7 if severity == 'CRITICAL' else 30)`)으로, 조치 완료일을 조건부 필수(`state == 'FIXED'`)와 검증 규칙(`value <= TODAY()`)으로 설정할 수 있다. 표준 패키지 파일은 바꾸지 않았고 설치 후 엔티티 필드 옵션으로 적용한다(`desk/test_nocode_pilot_apps.py`).

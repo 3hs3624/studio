@@ -175,7 +175,7 @@ def validate_action(actor, data, row):
             s.check_fields(value, ['dialog'], ['dialog'])
             if dialog_types.get(value['dialog']) != target.type: s.fail('INVALID_ACTION', '같은 자료형의 대화상자 항목을 연결하십시오.')
             return key, kind, dict(attribute=target.key, value={'dialog': value['dialog']}), invocable, dialog
-        return key, kind, dict(attribute=target.key, value=validate_value(actor.organization, dict(attribute_field(target), required=False), value)), invocable, dialog
+        return key, kind, dict(attribute=target.key, value=validate_value(actor.organization, dict(attribute_field(target), required=False), value, actor)), invocable, dialog
     if kind == 'NOTIFY':
         s.check_fields(params, ['template'], ['template'])
         if not CommTemplate.objects.filter(organization=actor.organization, code=params['template'], object_key=key, active=True).exists(): s.fail('INVALID_ACTION', '같은 객체의 사용 중인 커뮤니케이션 템플릿을 선택하십시오.')

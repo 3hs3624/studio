@@ -12,19 +12,22 @@
 {% if app.kind == 'CUSTOM' or generated %}<h3>속성</h3><p>{% for a in app_attributes %}<code>{{ a.key }}</code> {{ a.label_override|default:a.label }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 <form data-config-form data-url="/api/v1/metadata/apps/{{ app.code }}" data-reload="1">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
 <div class="form-row"><label>제목<input data-field="title" maxlength="200" required value="{{ app.title }}"></label><label>설명<input data-field="description" maxlength="500" value="{{ app.description }}"></label></div>
-{% if generated %}<p class="muted">관련 표: {% for k in related_keys %}<code>{{ k }}</code>{% if not forloop.last %} · {% endif %}{% endfor %} · 섹션에 {"title": "제목", "related": "키"}로 배치합니다.</p>{% endif %}
+{% if editor %}{{ editor|json_script:"app-designer-data" }}<div class="app-editor" data-app-editor><p class="muted">화면 편집기를 불러오는 중입니다.</p></div>{% endif %}
+{% if stale_dialogs %}<p class="error">코드에서 없어진 대화상자 항목이 저장돼 있어 적용되지 않습니다: {{ stale_dialogs|join:', ' }}. 편집기에서 저장하면 정리됩니다.</p>{% endif %}
+{% if app.kind == 'CUSTOM' or generated %}<details class="app-editor-advanced" data-advanced><summary>고급: JSON 직접 편집</summary>
+{% if generated %}<p class="muted">관련 표: {% for k in related_keys %}<code>{{ k }}</code>{% if not forloop.last %} · {% endif %}{% endfor %} · 섹션에 {"title": "제목", "related": "키"}로 배치합니다. JSON을 고치면 편집기에 다시 반영됩니다.</p>{% endif %}
 {% if app.kind == 'CUSTOM' or generated %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 12개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
 <label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}]{% if generated %} 또는 {"title": "제목", "related": "키"}{% endif %}, 최대 10개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
-{% if generated %}<h3>처리 대화상자</h3><p class="muted">처리 동작·명령·등록·수정 양식의 이름, 입력 순서·이름·도움말, 선택 입력의 필수·숨김을 바꿉니다. 업무 명령이 요구하는 입력은 필수로 남고, 동작을 숨겨도 실행 권한은 서명 옵션과 상태 전이 설정이 정합니다.</p>
-{% if stale_dialogs %}<p class="error">코드에서 없어진 항목이 저장돼 있어 적용되지 않습니다: {{ stale_dialogs|join:', ' }}</p>{% endif %}
+{% if generated %}<h4>처리 대화상자 적용 상태</h4><p class="muted">처리 동작·명령·등록·수정 양식의 이름, 입력 순서·이름·도움말, 선택 입력의 필수·숨김을 바꿉니다. 업무 명령이 요구하는 입력은 필수로 남고, 동작을 숨겨도 실행 권한은 서명 옵션과 상태 전이 설정이 정합니다.</p>
 <div class="table-wrap"><table data-dialogs><thead><tr><th>구분</th><th>키</th><th>이름</th><th>입력 (순서대로, * 필수)</th><th>변경</th></tr></thead><tbody>
 {% for name, d in dialogs.actions.items %}<tr><td>처리 동작</td><td><code>{{ name }}</code></td><td>{{ d.label }}{% if d.hidden %} (숨김){% endif %}</td><td>{% for f in d.inputs %}<code>{{ f.key }}</code> {{ f.label }}{% if f.required %} *{% endif %}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td><td>{% if d.changed %}변경됨{% else %}기본{% endif %}</td></tr>{% endfor %}
 {% for name, d in dialogs.commands.items %}<tr><td>명령</td><td><code>{{ name }}</code></td><td>{{ d.title|default:d.label }} · {{ d.label }}{% if d.hidden %} (숨김){% endif %}</td><td>{% for f in d.inputs %}<code>{{ f.key }}</code> {{ f.label }}{% if f.required %} *{% endif %}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td><td>{% if d.changed %}변경됨{% else %}기본{% endif %}</td></tr>{% endfor %}
 {% for group, label, d in dialog_forms %}<tr><td>{{ label }}</td><td><code>{{ group }}</code></td><td>{{ d.title }}</td><td>{% for f in d.inputs %}<code>{{ f.key }}</code> {{ f.label }}{% if f.required %} *{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</td><td>{% if d.changed %}변경됨{% else %}기본{% endif %}</td></tr>{% endfor %}
 </tbody></table></div>
 <label>대화상자 변경 JSON <small>{"actions": {"키": {"label", "note", "hidden", "inputs": [{"key", "label", "help", "required", "hidden"}]}}, "commands": {...}, "create": {"title", "note", "inputs"}, "edit": {"title", "inputs"}} · 비우면({}) 기본값</small><textarea data-json="dialogs" rows="6">{{ app_json.dialogs }}</textarea></label>{% endif %}
+</details>{% endif %}
 <label>허용 역할 JSON 목록 <small>비우면 엔티티 읽기·쓰기 권한</small><textarea data-json="roles" rows="1">{{ app_json.roles }}</textarea></label>
 <div class="form-row"><label class="check"><input type="checkbox" data-field="menu" {% if app.menu %}checked{% endif %}>업무 앱 메뉴에 표시</label><label class="check"><input type="checkbox" data-field="active" {% if app.active %}checked{% endif %}>사용</label></div>
 <input type="hidden" data-field="expected_version" data-number value="{{ app.row_version }}"><label>변경 사유<input data-field="reason" required maxlength="500"></label>
 <div class="form-footer"><button class="primary" type="submit">앱 저장</button></div></form></section>{% endif %}
-<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% if editor %}<script src="{% static 'desk/app-designer.js' %}" defer></script>{% endif %}{% endblock %}

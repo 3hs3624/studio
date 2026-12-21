@@ -407,8 +407,12 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         authorize_command(p,operation,target)
         from .object_security import command_signature
         command_signature(p,operation,data,target)
-        from .statemachine import guard
+        from .statemachine import guard, COMMANDS as STATUS_COMMANDS
         guard(p,operation,data,target)
+        status_detail=None
+        if operation in STATUS_COMMANDS and isinstance(data,dict) and 'status_detail' in data:
+            # detail status chosen in a status action dialog (R3, ADR-057): not part of the business command
+            data=dict(data); status_detail=data.pop('status_detail')
         previous = IdempotencyRecord.objects.filter(organization=p.organization,actor=p,operation=op_key,key=key).first()
         if previous:
             if previous.request_hash != digest:
@@ -512,6 +516,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                     fail('FORBIDDEN','현재 댓글 접근 권한이 없습니다.',403)
             return result, previous.response_code
         result, status = mutate(p,operation,data,request_id,target,subtarget)
+        if status_detail is not None:
+            from .status_detail import after_command
+            after_command(p,operation,status_detail,target,request_id)
         from .privacy import cache_value
         IdempotencyRecord.objects.create(organization=p.organization,actor=p,operation=op_key,key=key,
                                          request_hash=digest,response_code=status,response_body=cache_value(result,p))

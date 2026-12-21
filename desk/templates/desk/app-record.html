@@ -5,8 +5,9 @@
 <fieldset {% if not can_write %}disabled{% endif %} class="permission-scope">
 {% for section in sections %}<section class="panel form-panel"><h2>{{ section.title }}</h2><div class="form-row">
 {% for f in section.items %}<label>{{ f.label }}{% if f.required %} *{% endif %}
-{% if not f.editable %}<input value="{{ f.display|default_if_none:'' }}" readonly title="참조 항목은 엔티티 화면에서 연결합니다.">
+{% if not f.editable %}<input value="{{ f.display|default_if_none:'' }}" readonly title="{% if f.formula %}수식으로 계산되는 항목입니다.{% else %}참조 항목은 엔티티 화면에서 연결합니다.{% endif %}">
 {% elif f.type == 'boolean' %}<select data-value="{{ f.key }}" data-type="boolean"><option value="">—</option><option value="true" {% if f.value is True %}selected{% endif %}>예</option><option value="false" {% if f.value is False %}selected{% endif %}>아니오</option></select>
+{% elif f.choices %}<select data-value="{{ f.key }}" data-type="{{ f.type }}" {% if f.required %}required{% endif %}><option value="">—</option>{% for o in f.choices %}<option value="{{ o.code }}" {% if o.code == f.value|stringformat:'s' %}selected{% endif %}>{{ o.label }}</option>{% endfor %}</select>
 {% elif f.options %}<select data-value="{{ f.key }}" data-type="{{ f.type }}" {% if f.required %}required{% endif %}><option value="">—</option>{% for o in f.options %}<option value="{{ o }}" {% if o == f.value %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
 {% elif f.type == 'textarea' %}<textarea data-value="{{ f.key }}" data-type="text" rows="3" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
 {% elif f.type == 'integer' or f.type == 'number' %}<input type="number" step="any" data-value="{{ f.key }}" data-type="{{ f.type }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>

@@ -689,10 +689,28 @@ def metadata_domains(request):
     from . import metadata
     return {'domains': [dict(metadata.domain_data(d, False), used=d.used) for d in metadata.domains(_config_reader(request))]}
 
-@endpoint(['GET'])
+@endpoint(['GET','POST'])
 def metadata_domain(request,code):
+    """GET any domain; POST saves an operator NUMERIC/TABLE domain (R4, ADR-059)."""
+    if request.method=='POST':return command(request,'meta_domain',code)
     from . import metadata
     return metadata.domain_data(metadata.get_domain(_config_reader(request),code))
+
+@endpoint(['POST'])
+def metadata_formula_check(request):
+    """Try a formula (R6, ADR-061) against sample values without saving anything."""
+    org=_config_reader(request)
+    from .formulas import parse, evaluate, FormulaError, _text
+    from .objects import fields
+    data=body(request)
+    s.check_fields(data,['object','expression','values'],['object','expression'])
+    values=data.get('values',{})
+    if not isinstance(values,dict) or len(values)>100:s.fail('INVALID_SCHEMA','values는 객체입니다.',400)
+    names={f['key'] for f in fields(org,data['object'])}|{'value'}
+    try:parse(data['expression'],names)
+    except FormulaError as exc:return {'valid':False,'error':str(exc)}
+    result=evaluate(data['expression'],values,names)
+    return {'valid':True,'result':result if isinstance(result,(bool,type(None))) else _text(result)}
 
 @endpoint(['GET'])
 def system_properties(request):
@@ -715,6 +733,11 @@ def metadata_apply(request):
 @endpoint(['POST'])
 def metadata_transition(request,key,action):
     return command(request,'meta_transition',key+':'+action)
+
+@endpoint(['POST'])
+def metadata_synonym(request,key,value):
+    """Detail status (synonym) of a system object's status domain (R3, ADR-057)."""
+    return command(request,'meta_synonym',key+':'+value)
 
 @endpoint(['POST'])
 def metadata_status_attribute(request,key):

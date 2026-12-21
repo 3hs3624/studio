@@ -6,7 +6,7 @@ organization's configuration as a JSON manifest of components and imports it int
 use, so every validation, permission check and audit record applies.
 
 - Components are ordered so dependencies come first: code groups, entities, attributes, relationships,
-  conditions, templates, actions, escalations, lists, signatures, restrictions, transitions, apps, properties.
+  conditions, templates, actions, escalations, lists, signatures, restrictions, transitions, apps, start centers, properties.
 - Organization-specific identifiers are exported symbolically: code groups by code (`@code:<CODE>`) and
   entity references by entity code (`@entity:<CODE>`). People and custom roles are not translated; a
   component that names one that does not exist fails validation and is reported.
@@ -35,8 +35,8 @@ from . import services as s
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 # status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
-ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'state', 'transition', 'template', 'action', 'escalation',
-         'list', 'signature', 'restriction', 'app', 'property',
+ORDER = ['code_group', 'entity', 'domain', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
+         'list', 'signature', 'restriction', 'app', 'start_center', 'property',
          'process', 'object_screen', 'object_workflow', 'process_binding']
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
@@ -66,6 +66,26 @@ def _resolve(actor, value, prefix):
     row = model.objects.filter(organization=actor.organization, code=code).first()
     if not row: s.fail('PACKAGE_REFERENCE', f'참조 대상 {value}이(가) 없습니다. 패키지에 포함하거나 먼저 만드십시오.', 422)
     return str(row.id)
+
+
+def _role_refs(organization, roles):
+    """Built-in role codes stay; custom role ids are exported as '@role:<code>'."""
+    from .models import RoleDefinition
+    from .permissions import BUILTIN
+    codes = {str(r.id): r.code for r in RoleDefinition.objects.filter(organization=organization)}
+    return [r if r in BUILTIN or r not in codes else '@role:' + codes[r] for r in roles or []]
+
+
+def _resolve_roles(actor, roles):
+    from .models import RoleDefinition
+    out = []
+    for r in roles if isinstance(roles, list) else []:
+        if isinstance(r, str) and r.startswith('@role:'):
+            row = RoleDefinition.objects.filter(organization=actor.organization, code=r[6:]).first()
+            if not row: s.fail('PACKAGE_REFERENCE', f'참조 대상 {r}이(가) 없습니다. 역할을 먼저 만드십시오.', 422)
+            r = str(row.id)
+        out.append(r)
+    return out if isinstance(roles, list) else roles
 
 
 def _strip(expr):
@@ -193,6 +213,11 @@ def components(organization):
         fields = [_symbolic_field(organization, f) for f in schema.fields]
         used_groups |= {f['code_group_id'] for f in schema.fields if f.get('code_group_id')}
         result.append(('entity', entity.code, 'ENT_' + entity.code, dict(code=entity.code, name=schema.name, fields=fields, junction=schema.junction or {})))
+    from .models import MetaDomain
+    for d in MetaDomain.objects.filter(organization=organization, type__in=('NUMERIC', 'TABLE'), system=False).order_by('code'):
+        definition = dict(d.definition or {})  # operator domains (R4, ADR-059); attributes refer to them by code
+        if definition.get('condition'): definition['condition'] = _strip(definition['condition'])
+        result.append(('domain', d.code, definition.get('object', ''), dict(name=d.name, type=d.type, definition=definition, active=d.active)))
     for a in ObjectAttribute.objects.filter(organization=organization).order_by('object_key', 'key'):
         options = {k: v for k, v in a.options.items() if k != 'code_group_id'}
         data = dict(key=a.key, label=a.label, type=a.type, required=a.required, active=a.active, options=options, position=a.position)
@@ -227,6 +252,13 @@ def components(organization):
     from .models import MetaObject
     for o in MetaObject.objects.filter(organization=organization, kind='CUSTOM').exclude(status_attribute='').order_by('key'):
         result.append(('state', o.key, o.key, dict(status_attribute=o.status_attribute)))
+    from .models import MetaDomainValue
+    from .objects import STATUS_DETAIL_OBJECTS
+    from .metadata import STATUS_DOMAINS
+    codes = {STATUS_DOMAINS[k][0]: k for k in STATUS_DETAIL_OBJECTS}
+    for v in MetaDomainValue.objects.filter(organization=organization, system=False, domain__code__in=list(codes)).select_related('domain').order_by('domain__code', 'value'):
+        key = codes[v.domain.code]  # detail statuses of system objects (R3, ADR-057)
+        result.append(('synonym', f'{key}.{v.value}', key, dict(internal_value=v.internal_value, label=v.label, active=v.active)))
     for t in MetaStatusTransition.objects.filter(organization=organization).select_related('object').order_by('object__key', 'action'):
         if t.system and t.active and not t.roles and not t.condition and not t.label_override: continue  # registered default: nothing to carry
         data = dict(active=t.active, label_override=t.label_override, roles=t.roles, condition=_strip(t.condition) if t.condition else None)
@@ -239,6 +271,11 @@ def components(organization):
             data.update(list_columns=app.list_columns, sections=app.sections)
         if app.kind == 'SYSTEM' and app.dialogs: data['dialogs'] = app.dialogs  # R2 (ADR-055)
         result.append(('app', app.code, app.object.key, data))
+    from .models import StartCenter
+    for c in StartCenter.objects.filter(organization=organization).order_by('code'):  # dashboards (ADR-060)
+        actions = [dict(a, roles=_role_refs(organization, a['roles'])) if a.get('roles') else a for a in (c.actions or [])]
+        result.append(('start_center', c.code, '', dict(name=c.name, area=c.area or 'HOME', roles=_role_refs(organization, c.roles), priority=c.priority,
+                                                       portlets=c.portlets, actions=actions, active=c.active)))
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
@@ -357,7 +394,13 @@ def _step(actor, kind, key, data, object_key=''):
             fields.append(f)
         return [('entity_save', None, dict(code=data['code'], name=data['name'], fields=fields, junction=data.get('junction') or {}, expected_version=version(entity))),
                 ('entity_publish', data['code'], {})]
-    if kind in ('attribute', 'relationship', 'signature', 'transition'): object_key = key.split('.', 1)[0]
+    if kind in ('attribute', 'relationship', 'signature', 'transition', 'synonym'): object_key = key.split('.', 1)[0]
+    if kind == 'synonym':
+        return [('meta_synonym', key.replace('.', ':', 1), payload)]
+    if kind == 'domain':
+        from .models import MetaDomain
+        row = MetaDomain.objects.filter(organization=org, code=key).first()
+        return [('meta_domain', key, dict(payload, expected_version=version(row)))]
     if kind == 'state':
         from .models import MetaObject
         from .metadata import ensure
@@ -397,6 +440,13 @@ def _step(actor, kind, key, data, object_key=''):
         row = MetaApp.objects.filter(organization=org, code=key).first()
         if row and row.kind == 'SYSTEM': payload.pop('object', None)
         return [('meta_app', key, dict(payload, expected_version=version(row)))]
+    if kind == 'start_center':
+        from .models import StartCenter
+        row = StartCenter.objects.filter(organization=org, code=key).first()
+        payload['roles'] = _resolve_roles(actor, payload.get('roles'))
+        payload['actions'] = [dict(a, roles=_resolve_roles(actor, a['roles'])) if isinstance(a, dict) and a.get('roles') else a for a in payload.get('actions') or []]
+        if row: return [('sc_update', str(row.id), dict(payload, expected_version=row.row_version))]
+        return [('sc_create', None, dict(payload, code=key))]
     if kind == 'property':
         row = SystemProperty.objects.filter(organization=org, key=key).first()
         return [('meta_property', key, dict(value=data['value'], expected_version=version(row)))]

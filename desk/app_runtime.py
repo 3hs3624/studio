@@ -20,6 +20,7 @@ import json
 from django.db.models import Q
 
 from . import app_dialogs, services as s
+from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
 PAGE_LIMIT = 25
 
@@ -31,7 +32,7 @@ def status_labels(organization, key):
     attr = MetaAttribute.objects.filter(organization=organization, object__key=key, key='status', domain__isnull=False).first()
     if not attr: return {}
     rows = list(MetaDomainValue.objects.filter(domain_id=attr.domain_id, active=True))
-    return {v.internal_value: v.label for v in rows} | {v.value: v.label for v in rows}
+    return {v.internal_value: v.label for v in rows if v.system} | {v.value: v.label for v in rows}
 
 
 def display(value, kind='text', labels=None):
@@ -1785,6 +1786,10 @@ def values(person, key, obj, sc, listing=False):
     from .objects import fields
     base = {f['key'] for f in fields(person.organization, key) if f.get('base')}
     shown = {k: v for k, v in ext.items() if k not in base and k not in hidden}
+    from .objects import STATUS_DETAIL_OBJECTS
+    if key in STATUS_DETAIL_OBJECTS and 'status_detail' not in data and 'status' in data:  # R3 (ADR-057)
+        from .status_detail import value_of
+        data['status_detail'] = value_of(key, obj)
     for k in hidden: data.pop(k, None)
     return data, shown
 
@@ -1792,7 +1797,7 @@ def values(person, key, obj, sc, listing=False):
 def cell(data, ext, key, kinds, status, empty=None, value_labels=None):
     if key in data:
         if value_labels and key in value_labels and data[key] not in (None, ''): return value_labels[key](data[key], data)
-        shown = display(data[key], 'status' if key == 'status' else kinds.get(key, 'text'), status)
+        shown = display(data[key], 'status' if key in ('status', 'status_detail') else kinds.get(key, 'text'), status)
         return shown if shown is not None else (empty or {}).get(key)
     return display(ext.get(key), kinds.get(key, 'text'))
 
@@ -1907,6 +1912,11 @@ def detail_page(person, key, ident, params, mode=None):
     tabs = sc['tabs']()
     sections = []
     for section in sections_of(app, sc):
+        if section.get('relationship'):  # R5 (ADR-058): related table from an object relationship
+            from .relation_tables import table as relation_table
+            content = relation_table(person, key, obj, section)
+            if content: sections.append(dict(title=section['title'], related=content, side=None))
+            continue
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]
@@ -1928,6 +1938,11 @@ def detail_page(person, key, ident, params, mode=None):
             if any(f.get('choices') for f in inputs) and choices is None: choices = sc['choices'](person, obj)
             over = app_dialogs.entry(app, 'actions', action)
             if over.get('hidden'): continue  # presentation only: the command still decides who may run it
+            target_status = (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[1]
+            details = detail_options(person.organization, key, target_status) if target_status else []
+            if details:  # R3 (ADR-057): the detail status to enter with the business action
+                inputs = inputs + [dict(key='status_detail', label='세부 상태', type='select', options=details, null_empty=False,
+                                        help='비우면 세부 상태 없이 진행합니다.')]
             rendered = []
             for f in inputs:
                 item = dict(f, value=data.get(f['default']) if f.get('default') else None)
@@ -1936,6 +1951,12 @@ def detail_page(person, key, ident, params, mode=None):
             label = over.get('label') or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             actions.append(dict(action=action, label=label, inputs=app_dialogs.merge_fields(rendered, over), note=over.get('note')))
     commands = []
+    detail_moves = detail_available(person, key, obj) if key in detail_keys() else []
+    if detail_moves:  # R3 (ADR-057): detail transitions within the current status
+        commands.append(dict(key='status_detail', label='세부 상태 변경', title='세부 상태', url=f'/api/v1/objects/{key}/{obj.id}/transitions', url_template='',
+                             inputs=[dict(key='action', label='변경', type='select', required=True, no_blank=True,
+                                          options=[dict(value=m['action'], label=m['label']) for m in detail_moves])],
+                             blocked=None, note=None, constants='', hidden=[]))
     for command in sc.get('commands', []):
         try:
             built = _command(person, obj, data, command, app_dialogs.entry(app, 'commands', command['key']))
@@ -1963,7 +1984,8 @@ def detail_page(person, key, ident, params, mode=None):
                 heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
                              badge=data.get(head.get('badge')),
-                             badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None),
+                             badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None,
+                             detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 record_links=_links(person, sc, data),

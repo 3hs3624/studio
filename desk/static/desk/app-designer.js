@@ -1,0 +1,289 @@
+// Application Designer visual editor (engine R1, ADR-056).
+// Edits list columns, detail sections (attributes or related tables) and, for generated SYSTEM apps, the
+// processing dialogs (ADR-055) without JSON. The editor writes its state into the [data-json] textareas of
+// the form, which config-forms.js posts; editing a textarea (advanced mode) reloads the editor.
+(function () {
+  const holder = document.querySelector('[data-app-editor]');
+  const source = document.getElementById('app-designer-data');
+  if (!holder || !source) return;
+  const data = JSON.parse(source.textContent);
+  const form = holder.closest('form');
+  const area = name => form.querySelector(`[data-json="${name}"]`);
+  const labels = Object.fromEntries(data.attributes.map(a => [a.key, a.label]));
+  const related = Object.fromEntries(data.related.map(r => [r.key, r.title]));
+  const GROUPS = [['actions', '처리 동작'], ['commands', '명령'], ['create', '등록 양식'], ['edit', '수정 양식']];
+  let state = null, drag = null;
+
+  // ---- helpers ----
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+      else if (v === true) node.setAttribute(k, '');
+      else if (v !== false && v != null) node.setAttribute(k, v);
+    }
+    for (const c of children) if (c != null) node.append(c);
+    return node;
+  }
+  const btn = (text, label, handler, cls = 'secondary') => el('button', {type: 'button', class: cls + ' app-editor-mini', 'aria-label': label, title: label, text, onclick: handler});
+  const move = (list, from, to) => { if (to < 0 || to >= list.length) return; const [x] = list.splice(from, 1); list.splice(to, 0, x); };
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const parse = (name, fallback) => { try { const v = area(name)?.value.trim(); return v ? JSON.parse(v) : fallback; } catch (e) { return null; } };
+
+  // ---- dialogs: defaults + override <-> full model ----
+  function dialogModel(group, name, over) {
+    const base = group === 'create' || group === 'edit' ? data.dialog_defaults[group] : data.dialog_defaults[group][name];
+    over = over || {};
+    const byKey = Object.fromEntries(base.inputs.map(f => [f.key, f]));
+    const rules = (over.inputs || []).filter(r => byKey[r.key]);
+    const order = rules.map(r => r.key).concat(base.inputs.map(f => f.key).filter(k => !rules.some(r => r.key === k)));
+    const rule = Object.fromEntries(rules.map(r => [r.key, r]));
+    return {group, name, base,
+      label: over.label || base.label || '', title: over.title || base.title || '', note: over.note ?? (base.note || ''), hidden: !!over.hidden,
+      inputs: order.map(k => ({key: k, type: byKey[k].type, dlabel: byKey[k].label, dhelp: byKey[k].help || '', drequired: byKey[k].required,
+        label: rule[k]?.label || byKey[k].label, help: rule[k]?.help ?? (byKey[k].help || ''), required: byKey[k].required || !!rule[k]?.required,
+        hidden: !byKey[k].required && !!rule[k]?.hidden}))};
+  }
+  function dialogOverride(m) {
+    const out = {}, b = m.base;
+    if (m.group !== 'create' && m.group !== 'edit' && m.label.trim() && m.label.trim() !== b.label) out.label = m.label.trim();
+    if (m.group !== 'actions' && m.title.trim() && m.title.trim() !== (b.title || '')) out.title = m.title.trim();
+    if (m.group !== 'edit' && m.note.trim() !== (b.note || '')) out.note = m.note.trim();
+    if ((m.group === 'actions' || m.group === 'commands') && m.hidden) out.hidden = true;
+    const reordered = m.inputs.some((f, i) => f.key !== b.inputs[i].key);
+    const rows = m.inputs.map(f => {
+      const r = {key: f.key};
+      if (f.label.trim() && f.label.trim() !== f.dlabel) r.label = f.label.trim();
+      if (f.help.trim() !== f.dhelp) r.help = f.help.trim();
+      if (f.required && !f.drequired) r.required = true;
+      if (f.hidden && !f.required) r.hidden = true;
+      return r;
+    });
+    if (reordered || rows.some(r => Object.keys(r).length > 1)) out.inputs = rows;
+    return out;
+  }
+
+  function load() {
+    const cols = parse('list_columns', []), sections = parse('sections', []), dialogs = data.generated ? parse('dialogs', {}) : {};
+    if (!Array.isArray(cols) || !Array.isArray(sections) || dialogs === null || typeof dialogs !== 'object') { holder.dataset.invalid = '1'; return false; }
+    delete holder.dataset.invalid;
+    const models = [];
+    if (data.generated) for (const [group] of GROUPS) {
+      const defaults = data.dialog_defaults[group];
+      if (!defaults) continue;
+      if (group === 'create' || group === 'edit') models.push(dialogModel(group, group, dialogs[group]));
+      else for (const name of Object.keys(defaults)) models.push(dialogModel(group, name, (dialogs[group] || {})[name]));
+    }
+    state = {cols: clone(cols), sections: clone(sections), dialogs: models};
+    return true;
+  }
+
+  function sync() {
+    area('list_columns').value = JSON.stringify(state.cols);
+    area('sections').value = JSON.stringify(state.sections);
+    if (data.generated) {
+      const out = {};
+      for (const m of state.dialogs) {
+        const o = dialogOverride(m);
+        if (!Object.keys(o).length) continue;
+        if (m.group === 'create' || m.group === 'edit') out[m.group] = o;
+        else (out[m.group] = out[m.group] || {})[m.name] = o;
+      }
+      area('dialogs').value = JSON.stringify(out, null, 1);
+    }
+  }
+  const changed = () => { sync(); render(); };
+
+  // ---- drag and drop of chips (columns and section attributes) ----
+  function chip(text, key, list, index, family) {
+    const node = el('li', {class: 'app-editor-chip', draggable: 'true', 'data-key': key},
+      el('span', {text}), btn('◀', text + ' 앞으로', () => { move(list, index, index - 1); changed(); }),
+      btn('▶', text + ' 뒤로', () => { move(list, index, index + 1); changed(); }), btn('×', text + ' 빼기', () => { list.splice(index, 1); changed(); }));
+    node.addEventListener('dragstart', e => { drag = {list, index, family}; e.dataTransfer.setData('text/plain', key); e.dataTransfer.effectAllowed = 'move'; });
+    node.addEventListener('dragend', () => { drag = null; });
+    node.addEventListener('dragover', e => { if (drag && drag.family === family) { e.preventDefault(); node.classList.add('app-editor-drop'); } });
+    node.addEventListener('dragleave', () => node.classList.remove('app-editor-drop'));
+    node.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); node.classList.remove('app-editor-drop'); if (drag && drag.family === family) dropInto(list, index); });
+    return node;
+  }
+  function dropZone(node, list, family) {
+    node.addEventListener('dragover', e => { if (drag && drag.family === family) e.preventDefault(); });
+    node.addEventListener('drop', e => { e.preventDefault(); if (drag && drag.family === family) dropInto(list, list.length); });
+  }
+  function dropInto(list, index) {
+    if (!drag) return;
+    const {list: from, index: at} = drag;
+    const [key] = from.splice(at, 1);
+    if (from === list && at < index) index -= 1;
+    list.splice(index, 0, key);
+    drag = null; changed();
+  }
+
+  function adder(options, label, onAdd) {
+    if (!options.length) return null;
+    const select = el('select', {'aria-label': label}, ...options.map(o => el('option', {value: o.key, text: `${o.label} (${o.key})`})));
+    return el('span', {class: 'app-editor-adder'}, select, btn('+ 추가', label, () => onAdd(select.value), 'primary'));
+  }
+  const usedInSections = () => new Set(state.sections.flatMap(s => s.attributes || []));
+
+  // ---- rendering ----
+  function renderColumns() {
+    const list = el('ul', {class: 'app-editor-chips', 'data-columns': true});
+    state.cols.forEach((k, i) => list.append(chip(labels[k] || k, k, state.cols, i, 'col')));
+    dropZone(list, state.cols, 'col');
+    const free = data.attributes.filter(a => !state.cols.includes(a.key));
+    return el('section', {class: 'app-editor-block'}, el('h3', {text: `목록 컬럼 (${state.cols.length}/${data.max_columns})`}),
+      el('p', {class: 'muted', text: '끌어 놓거나 ◀ ▶로 순서를 바꿉니다.'}), list,
+      state.cols.length < data.max_columns ? adder(free, '목록 컬럼 추가', k => { state.cols.push(k); changed(); }) : null,
+      data.generated ? btn('기본 컬럼으로', '목록 컬럼을 기본값으로', () => { state.cols = clone(data.default_columns); changed(); }) : null);
+  }
+
+  function renderSections() {
+    const box = el('div', {class: 'app-editor-sections'});
+    const used = usedInSections();
+    const usedRelated = new Set(state.sections.filter(s => s.related).map(s => s.related));
+    state.sections.forEach((section, i) => {
+      const title = el('input', {value: section.title, maxlength: 100, 'aria-label': '섹션 제목', required: true});
+      title.addEventListener('input', () => { section.title = title.value; sync(); renderPreview(); });
+      const head = el('div', {class: 'app-editor-section-head'}, title,
+        btn('▲', '섹션 위로', () => { move(state.sections, i, i - 1); changed(); }), btn('▼', '섹션 아래로', () => { move(state.sections, i, i + 1); changed(); }),
+        btn('×', '섹션 삭제', () => { state.sections.splice(i, 1); changed(); }));
+      const card = el('fieldset', {class: 'app-editor-section', 'data-section': i}, el('legend', {text: section.related ? '관련 표' : '속성 섹션'}), head);
+      if (section.relationship) {
+        const rel = (data.relationships || []).find(r => r.key === section.relationship);
+        card.querySelector('legend').textContent = '관계 표';
+        if (!rel) { card.append(el('p', {class: 'error', text: `관계 ${section.relationship}가 없거나 사용 중지되었습니다. 섹션을 삭제하십시오.`})); box.append(card); return; }
+        const tlabels = Object.fromEntries(rel.fields.map(f => [f.key, f.label]));
+        const list = el('ul', {class: 'app-editor-chips', 'data-relationship-columns': section.relationship});
+        section.columns.forEach((k, j) => list.append(chip(tlabels[k] || k, k, section.columns, j, 'rel:' + rel.key)));
+        dropZone(list, section.columns, 'rel:' + rel.key);
+        const condition = el('textarea', {rows: 2, 'aria-label': '관계 표 조건식 JSON', 'data-relationship-condition': section.relationship},
+          section.condition ? JSON.stringify(section.condition) : '');
+        condition.addEventListener('change', () => {
+          try { const v = condition.value.trim(); if (v) section.condition = JSON.parse(v); else delete section.condition; condition.classList.remove('error'); sync(); }
+          catch (e) { condition.classList.add('error'); }
+        });
+        card.append(el('p', {class: 'muted', text: `${rel.name} → ${rel.target}${rel.many ? ' (여러 건)' : ' (한 건)'} · 컬럼 최대 8개`}), list,
+          section.columns.length < 8 ? adder(rel.fields.filter(f => !section.columns.includes(f.key)), '관계 표 컬럼 추가', k => { section.columns.push(k); changed(); }) : null,
+          el('label', {text: '조건식 JSON (선택, 대상 레코드 걸러내기)'}, condition));
+      } else if (section.related) {
+        const select = el('select', {'aria-label': '관련 표'}, ...data.related.filter(r => r.key === section.related || !usedRelated.has(r.key))
+          .map(r => el('option', {value: r.key, text: `${r.title} (${r.key})`, selected: r.key === section.related})));
+        select.addEventListener('change', () => { section.related = select.value; changed(); });
+        card.append(select);
+      } else {
+        const list = el('ul', {class: 'app-editor-chips'});
+        section.attributes.forEach((k, j) => list.append(chip(labels[k] || k, k, section.attributes, j, 'attr')));
+        dropZone(list, section.attributes, 'attr');
+        card.append(list, adder(data.attributes.filter(a => !used.has(a.key)), '섹션에 속성 추가', k => { section.attributes.push(k); changed(); }));
+      }
+      box.append(card);
+    });
+    const room = state.sections.length < data.max_sections;
+    const freeRelated = data.related.filter(r => !usedRelated.has(r.key));
+    const usedRelations = new Set(state.sections.filter(s => s.relationship).map(s => s.relationship));
+    const freeRelations = (data.relationships || []).filter(r => !usedRelations.has(r.key) && r.fields.length);
+    return el('section', {class: 'app-editor-block'}, el('h3', {text: `상세 섹션 (${state.sections.length}/${data.max_sections})`}),
+      el('p', {class: 'muted', text: '속성은 다른 섹션으로 끌어 옮길 수 있습니다. 한 속성은 한 번만 배치합니다.'}), box,
+      el('div', {class: 'app-editor-actions'},
+        room ? btn('+ 섹션', '속성 섹션 추가', () => { state.sections.push({title: '새 섹션', attributes: []}); changed(); }, 'primary') : null,
+        room && freeRelated.length ? btn('+ 관련 표', '관련 표 추가', () => { state.sections.push({title: freeRelated[0].title, related: freeRelated[0].key}); changed(); }, 'primary') : null,
+        room && freeRelations.length ? adder(freeRelations.map(r => ({key: r.key, label: r.name})), '관계 표 추가', k => {
+          const r = freeRelations.find(x => x.key === k);
+          state.sections.push({title: r.name, relationship: r.key, columns: r.fields.slice(0, 3).map(f => f.key)}); changed(); }) : null,
+        data.generated ? btn('기본 섹션으로', '상세 섹션을 기본값으로', () => { state.sections = clone(data.default_sections); changed(); }) : null));
+  }
+
+  function renderDialog(m) {
+    const groupLabel = Object.fromEntries(GROUPS)[m.group];
+    const isChanged = Object.keys(dialogOverride(m)).length > 0;
+    const details = el('details', {class: 'app-editor-dialog', 'data-dialog': `${m.group}.${m.name}`, open: m.open || false});
+    details.addEventListener('toggle', () => { m.open = details.open; });
+    details.append(el('summary', {text: `${groupLabel} · ${m.group === 'create' || m.group === 'edit' ? m.title : m.label} (${m.name})${m.hidden ? ' · 숨김' : ''}${isChanged ? ' · 변경됨' : ''}`}));
+    const text = (field, label, max) => {
+      const input = el('input', {value: m[field], maxlength: max, 'aria-label': label, 'data-dialog-field': field});
+      input.addEventListener('change', () => { m[field] = input.value; changed(); });
+      return el('label', {text: label}, input);
+    };
+    const row = el('div', {class: 'form-row'});
+    if (m.group === 'actions' || m.group === 'commands') row.append(text('label', '이름', 100));
+    if (m.group !== 'actions') row.append(text('title', '제목', 100));
+    if (m.group !== 'edit') row.append(text('note', '안내 문구', 500));
+    details.append(row);
+    if (m.group === 'actions' || m.group === 'commands') {
+      const hide = el('input', {type: 'checkbox', checked: m.hidden, 'data-dialog-field': 'hidden'});
+      hide.addEventListener('change', () => { m.hidden = hide.checked; changed(); });
+      details.append(el('label', {class: 'check'}, hide, '화면에서 숨김 (실행 권한은 서명 옵션·상태 전이 설정이 정합니다)'));
+    }
+    if (m.inputs.length) {
+      const body = el('tbody');
+      m.inputs.forEach((f, i) => {
+        const label = el('input', {value: f.label, maxlength: 100, 'aria-label': f.key + ' 이름'});
+        label.addEventListener('change', () => { f.label = label.value; changed(); });
+        const help = el('input', {value: f.help, maxlength: 300, 'aria-label': f.key + ' 도움말'});
+        help.addEventListener('change', () => { f.help = help.value; changed(); });
+        const req = el('input', {type: 'checkbox', checked: f.required, disabled: f.drequired || f.type === 'checkbox', 'aria-label': f.key + ' 필수'});
+        req.addEventListener('change', () => { f.required = req.checked; if (f.required) f.hidden = false; changed(); });
+        const hid = el('input', {type: 'checkbox', checked: f.hidden, disabled: f.required, 'aria-label': f.key + ' 숨김'});
+        hid.addEventListener('change', () => { f.hidden = hid.checked; changed(); });
+        const tr = el('tr', {draggable: 'true', 'data-input': f.key},
+          el('td', {}, el('code', {text: f.key})), el('td', {}, label), el('td', {}, help), el('td', {}, req), el('td', {}, hid),
+          el('td', {}, btn('▲', f.key + ' 위로', () => { move(m.inputs, i, i - 1); m.open = true; changed(); }), btn('▼', f.key + ' 아래로', () => { move(m.inputs, i, i + 1); m.open = true; changed(); })));
+        tr.addEventListener('dragstart', e => { drag = {list: m.inputs, index: i, family: 'input'}; e.dataTransfer.setData('text/plain', f.key); });
+        tr.addEventListener('dragover', e => { if (drag && drag.list === m.inputs) e.preventDefault(); });
+        tr.addEventListener('drop', e => { e.preventDefault(); if (drag && drag.list === m.inputs) { m.open = true; dropInto(m.inputs, i); } });
+        body.append(tr);
+      });
+      details.append(el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...['키', '이름', '도움말', '필수', '숨김', '순서'].map(h => el('th', {text: h})))), body)));
+    }
+    details.append(btn('기본값으로', '이 대화상자를 기본값으로', () => { Object.assign(m, dialogModel(m.group, m.name, {}), {open: true}); changed(); }));
+    return details;
+  }
+
+  function renderDialogs() {
+    if (!data.generated) return null;
+    return el('section', {class: 'app-editor-block'}, el('h3', {text: '처리 대화상자'}),
+      el('p', {class: 'muted', text: '이름·안내·입력 순서·도움말을 바꾸고 선택 입력을 필수로 올리거나 숨깁니다. 업무 명령이 요구하는 입력(필수 고정)은 바꿀 수 없습니다.'}),
+      ...state.dialogs.map(renderDialog));
+  }
+
+  const previewBox = el('section', {class: 'app-editor-block app-editor-preview', 'data-preview': true, 'aria-live': 'polite'});
+  function renderPreview() {
+    previewBox.replaceChildren(el('h3', {text: '미리보기'}),
+      el('p', {class: 'muted', text: '목록'}), el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...state.cols.map(k => el('th', {text: labels[k] || k})))))),
+      el('p', {class: 'muted', text: '상세'}),
+      ...state.sections.map(s => el('div', {class: 'app-editor-preview-section'}, el('strong', {text: s.title || '(제목 없음)'}),
+        el('p', {text: s.relationship ? `관계 표 · ${((data.relationships || []).find(r => r.key === s.relationship) || {}).name || s.relationship} (${s.columns.length}개 컬럼)`
+          : s.related ? `관련 표 · ${related[s.related] || s.related}` : (s.attributes.map(k => labels[k] || k).join(' · ') || '속성 없음')}))));
+  }
+
+  function renderHistory() {
+    if (!data.history.length) return null;
+    const body = el('tbody');
+    for (const h of data.history) {
+      body.append(el('tr', {}, el('td', {text: 'v' + (h.version ?? '')}), el('td', {text: h.at}), el('td', {text: h.actor}), el('td', {text: h.reason}),
+        el('td', {}, btn('불러오기', `v${h.version} 불러오기`, () => {
+          area('list_columns').value = JSON.stringify(h.list_columns); area('sections').value = JSON.stringify(h.sections);
+          if (data.generated) area('dialogs').value = JSON.stringify(h.dialogs || {});
+          if (load()) { sync(); render(); notice.textContent = `v${h.version} 구성을 불러왔습니다. '앱 저장'을 눌러야 적용됩니다.`; }
+        }))));
+    }
+    return el('section', {class: 'app-editor-block'}, el('h3', {text: '저장 이력'}),
+      el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...['버전', '저장 시각', '저장한 사람', '사유', ''].map(h => el('th', {text: h})))), body)));
+  }
+
+  const notice = el('p', {class: 'muted', role: 'status'});
+  function render() {
+    if (!state) { holder.replaceChildren(el('p', {class: 'error', text: '고급 JSON 형식이 올바르지 않아 편집기를 열 수 없습니다. JSON을 고친 뒤 다시 시도하십시오.'})); return; }
+    renderPreview();
+    holder.replaceChildren(notice, el('div', {class: 'app-editor-grid'}, el('div', {}, renderColumns(), renderSections(), renderDialogs()), el('div', {}, previewBox, renderHistory())));
+  }
+
+  for (const name of ['list_columns', 'sections', 'dialogs']) {
+    area(name)?.addEventListener('change', () => { if (load()) { sync(); } else state = null; render(); });
+  }
+  if (load()) sync();
+  render();
+})();
