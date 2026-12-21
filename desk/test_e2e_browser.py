@@ -620,6 +620,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         editor.locator('[aria-label="지표 원천"]').select_option('metric:PENDING_APPROVALS')
         editor.locator('button[aria-label="업무 메뉴 추가"]').click()
         editor.locator('.start-center-editor-portlet').nth(2).locator('select').nth(1).select_option('SERVICE')
+        editor.locator('.start-center-editor-portlet').nth(0).locator('button[aria-label="포틀릿 삭제"]').click()  # drop the default inbox
+        editor.locator('.start-center-editor-portlet').nth(1).locator('button[aria-label="위로"]').first.click()  # menu before metrics
         editor.locator('button[aria-label="머리 버튼 추가"]').click()
         editor.locator('[aria-label="이름"]').first.fill('E2E 서비스 요청')
         editor.locator('[aria-label="내부 경로(/...)"]').first.fill('/catalog')
@@ -627,7 +629,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.page.click('form[data-url="/api/v1/start-centers"] button[type=submit]')
         saved = self.page.request.get(self.url('/api/v1/start-centers')).json()['items']
         center = next(x for x in saved if x['code'] == 'E2E_SERVICE')
-        self.assertEqual((center['area'], [p['type'] for p in center['portlets']]), ('SERVICE', ['INBOX', 'METRICS', 'MENU']))
+        self.assertEqual((center['area'], [p['type'] for p in center['portlets']]), ('SERVICE', ['MENU', 'METRICS']))
         self.page.goto(self.url('/systems/service'))
         expect(self.page.locator('.start-center-metrics')).to_contain_text('E2E 승인 대기')
         expect(self.page.locator('.start-center-actions a.primary')).to_have_text('E2E 서비스 요청')

@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 
 from .api import endpoint, command, query
 from . import start_centers as sc, services as s
-from .models import ObjectList, StartCenter
+from .models import ObjectList, ReportDefinition, StartCenter
 from .sam_views import _render
 
 
@@ -42,6 +42,7 @@ def page(request, id=None):
                  roles_json=json.dumps(selected.roles if selected else ['EVERYONE']),
                  designer_data=dict(roles=roles, areas=[dict(key=k, label=v) for k, v in sc.AREA_LABELS.items()],
                                     metrics=[dict(key=k, label=v[0]) for k, v in sc.SYSTEM_METRICS.items()],
+                                    reports=[dict(code=r.code, name=r.name) for r in ReportDefinition.objects.filter(organization=org, active=True).order_by('code')],
                                     lists=[dict(object=l.object_key, code=l.code, name=l.name) for l in ObjectList.objects.filter(organization=org, active=True).order_by('object_key', 'code')]),
                  role_choices=roles, lists=ObjectList.objects.filter(organization=org, active=True).order_by('object_key', 'code'),
                  preview=sc.render(p, selected) if selected else None)
