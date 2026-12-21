@@ -61,17 +61,21 @@ def default_layout(obj):
     return keys[:6], [dict(title='기본 정보', attributes=keys)]
 
 
-def _layout(obj, columns, sections, related=()):
+def _layout(obj, columns, sections, related=(), actor=None):
     keys = {a.key for a in MetaAttribute.objects.filter(object=obj, active=True)}
     if not isinstance(columns, list) or len(columns) > MAX_COLUMNS or any(c not in keys for c in columns) or len(set(columns)) != len(columns):
         s.fail('INVALID_APP', f'목록 컬럼은 객체의 사용 중인 속성 {MAX_COLUMNS}개 이하로 선택하십시오.')
     if not isinstance(sections, list) or len(sections) > MAX_SECTIONS:
         s.fail('INVALID_APP', f'상세 섹션은 {MAX_SECTIONS}개 이하입니다.')
-    result, used = [], set()
+    result, used, used_relations = [], set(), set()
     for section in sections:
-        if not isinstance(section, dict) or set(section) - {'title', 'attributes', 'related'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
+        if not isinstance(section, dict) or set(section) - {'title', 'attributes', 'related', 'relationship', 'columns', 'condition'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
         title, items = section.get('title'), section.get('attributes')
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 100: s.fail('INVALID_APP', '섹션 제목은 1~100자입니다.')
+        if 'relationship' in section:  # a related table defined by an object relationship (R5, ADR-058)
+            if actor is None or obj.kind != 'SYSTEM': s.fail('INVALID_APP', '관계 표는 생성 화면을 쓰는 시스템 앱에 배치합니다.')
+            from .relation_tables import validate as relation_section
+            result.append(relation_section(actor, obj.key, section, used_relations)); used_relations.add(section['relationship']); continue
         if 'related' in section:  # a related table of a generated SYSTEM screen (ADR-017)
             if 'attributes' in section or section['related'] not in related or section['related'] in used:
                 s.fail('INVALID_APP', '관련 표는 이 앱에서 제공하는 항목을 한 번씩만 배치합니다.')
@@ -113,7 +117,7 @@ def save(actor, code, data, request_id):
         if not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 아직 생성 화면으로 전환되지 않았습니다.')
         # empty lists restore the default presentation of the generated screen
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections),
-                                                 related_keys(app.object.key))
+                                                 related_keys(app.object.key), actor=actor)
     if 'dialogs' in data:  # R2 (ADR-055): presentation of the processing dialogs of a generated SYSTEM screen
         from .app_runtime import generated
         from .app_dialogs import validate

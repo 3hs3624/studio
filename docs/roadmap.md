@@ -151,3 +151,4 @@ Maximo 대비 남은 엔진 격차(앱 디자이너 시각 편집, 처리 대화
 - R2 처리 대화상자 메타데이터화: [ADR-055](adr/055-app-dialog-metadata.md).
 - R1 애플리케이션 디자이너 시각 편집: [ADR-056](adr/056-visual-application-designer.md).
 - R3 시스템 객체 세부 상태(동의어)·세부 상태 전이: [ADR-057](adr/057-status-detail-synonyms.md).
+- R5 관계 정의 기반 관련 표: [ADR-058](adr/058-relationship-related-tables.md).
