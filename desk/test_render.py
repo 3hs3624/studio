@@ -73,9 +73,10 @@ class RenderEntrypointTests(SimpleTestCase):
             lines=log.read_text().splitlines()
             self.assertEqual(lines[0],'python manage.py migrate --noinput')
             self.assertIn('bootstrap_local_access',lines[1])
-            self.assertEqual(lines[2],'python manage.py setup_sample_data --operator temp-manager --requester temp-employee --if-present')
-            self.assertEqual(lines[3],'python deploy/run_services.py')
-            self.assertEqual(len(lines),4)
+            self.assertEqual(lines[2],'python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin --if-present')
+            self.assertEqual(lines[3],'python manage.py setup_sample_data --operator temp-manager --requester temp-employee --if-present')
+            self.assertEqual(lines[4],'python deploy/run_services.py')
+            self.assertEqual(len(lines),5)
 
     def test_migration_failure_prevents_server_and_bootstrap(self):
         import subprocess

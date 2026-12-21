@@ -2,6 +2,7 @@ import getpass
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from desk.models import Organization, Person, Group, Membership, RoleGrant, Asset, ConfigurationItem, BusinessCalendar, SLAPolicy
@@ -79,4 +80,6 @@ class Command(BaseCommand):
         execute(assetadmin,'sam_rule',{'pattern':'Demo Server OS','product_id':product['id'],'reason':'합성 데모 규칙'},'setup-sam-rule',uuid.uuid4())
         for ci in (host,mail):record_installs(org,ci,[{'name':'Demo Server OS Standard','version':'2025'}],'DEMO')
         execute(assetadmin,'sam_entitlement',{'product_id':product['id'],'quantity':1,'starts_on':f'{year}-01-01','expected_version':0,'reference':'DEMO-LIC-1','reason':'합성 데모 사용권'},'setup-sam-entitlement',uuid.uuid4())
+        # Standard dashboards (ADR-060 D3): '/' and '/systems/*' become start centers; '?classic=1' keeps the old pages.
+        call_command('install_standard_package',code='DASHBOARD_STD',actor='orgadmin',stdout=self.stdout)
         self.stdout.write(self.style.SUCCESS('Created local accounts: employee, agent, manager, assetadmin, buyer, stockadmin, orgadmin. Use your chosen password.'))

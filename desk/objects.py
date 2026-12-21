@@ -195,7 +195,7 @@ OBJECTS = {
     'INCIDENT': dict(label='장애', model=Ticket, filter={'type': 'INCIDENT'}, get=_incident_get, write=_incident_write,
         columns=dict(number='number', title='title', status='status', priority='incident__priority', impact='incident__impact', urgency='incident__urgency', assignee='assignee_id', requested_by='requested_by_id', created_at='created_at', updated_at='updated_at'),
         query=_incident_query, natural='number', search=['number', 'title'],
-        url=lambda o: f'/work/incidents/{o.id}',
+        url=lambda o: f'/work/incidents/{o.id}', portal_path='/portal/incidents/{id}',
         base=_ticket_base([('priority', '우선순위', 'integer', lambda t: t.incident.priority),
                            ('impact', '영향도', 'integer', lambda t: t.incident.impact),
                            ('urgency', '긴급도', 'integer', lambda t: t.incident.urgency)]),

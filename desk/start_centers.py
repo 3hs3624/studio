@@ -11,8 +11,8 @@ A start center belongs to one area (D1, ADR-060): HOME is '/', SERVICE/ASSET/RES
 header actions ({"label", "path", "roles"?}) shown when the reader holds one of the roles and the menus allow the path.
 
 Every portlet takes an optional "width": THIRD, HALF or FULL (default FULL for INBOX/RESULT_SET/METRICS/MENU,
-THIRD otherwise), and may be limited to an audience (D3): "requires" (a permission code the reader must hold) and/or
-"audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
+THIRD otherwise), and may be limited to an audience (D3): "requires" (a permission code the reader must hold), "lacks" (a permission code the reader
+must not hold, for "ask for access" notices) and/or "audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
 A portlet whose audience does not match is left out, not shown as an error.
 
 Portlet types
@@ -54,10 +54,27 @@ def _unread_notifications(p):
     return visible_notifications(p).filter(read_at__isnull=True).count()
 
 
-# Counters that a designed list cannot express. Each runs with the reader's own access rules.
+def _worker(p):
+    return bool(s.group_ids(p)) or s.manager(p)  # same rule as the service menus (navigation.person_flags can_work)
+
+
+def _open_incidents(p):
+    # Workers count their work queue, requesters their own incidents: the classic IT service page rule (D3).
+    return s.ticket_query(p, _worker(p)).exclude(status__in=['RESOLVED', 'CLOSED']).count()
+
+
+def _open_requests(p):
+    from .catalog import request_query
+    return request_query(p, 'queue' if _worker(p) else 'mine').exclude(status__in=['FULFILLED', 'CLOSED', 'REJECTED', 'CANCELLED']).count()
+
+
+# Counters that a designed list cannot express. Each runs with the reader's own access rules. The path may depend on
+# the reader (work queue for workers, portal for requesters).
 SYSTEM_METRICS = {
     'PENDING_APPROVALS': ('내 승인 대기', '/approvals', _pending_approvals),
     'UNREAD_NOTIFICATIONS': ('읽지 않은 알림', '/notifications', _unread_notifications),
+    'OPEN_INCIDENTS': ('진행 중 장애(내 업무 기준)', lambda p: '/work/incidents' if _worker(p) else '/portal/incidents', _open_incidents),
+    'OPEN_REQUESTS': ('진행 중 서비스 요청(내 업무 기준)', lambda p: '/work/requests' if _worker(p) else '/portal/requests', _open_requests),
 }
 
 
@@ -117,15 +134,16 @@ def _portlets(p, raw):
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
                    'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
                    'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'},
-                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'audience'}
+                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'lacks', 'audience'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
         if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
-        requires, audience = item.get('requires'), item.get('audience')
-        if requires is not None:
-            from .permissions import PERMISSIONS
-            if requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
+        requires, lacks, audience = item.get('requires'), item.get('lacks'), item.get('audience')
+        from .permissions import PERMISSIONS
+        if requires is not None and requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
+        if lacks is not None and lacks not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 제외 권한 코드를 확인하십시오.')
+        if requires is not None and requires == lacks: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한과 제외 권한이 같습니다.')
         if audience is not None and audience not in AUDIENCES: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 대상은 {", ".join(AUDIENCES)} 중 하나입니다.')
         start = len(out)
         if t == 'INBOX':
@@ -191,6 +209,7 @@ def _portlets(p, raw):
             out.append({'type': t, 'title': _title(item), 'text': text.strip()})
         if width: out[start]['width'] = width
         if requires: out[start]['requires'] = requires
+        if lacks: out[start]['lacks'] = lacks
         if audience: out[start]['audience'] = audience
     return out
 
@@ -251,6 +270,17 @@ def _count(p, portlet, limit=None):
     return run_list(p, definition), list_path
 
 
+def _reader_links(p, key, rows):
+    """Row links the reader can open: a requester gets the portal page of an incident instead of the work page."""
+    from .objects import OBJECTS
+    portal = OBJECTS.get(key, {}).get('portal_path')
+    for row in rows:
+        if row.get('url') and not _allowed(p, row['url']):
+            alt = portal.format(id=row['id']) if portal else None
+            row['url'] = alt if alt and _allowed(p, alt) else None
+    return rows
+
+
 def _allowed(p, path):
     from .menu_access import path_allowed
     return path_allowed(p, path.split('?')[0].split('#')[0])
@@ -260,7 +290,7 @@ def _metric(p, item):
     view = {'label': item['label']}
     if 'metric' in item:
         _, path, fn = SYSTEM_METRICS[item['metric']]
-        path = item.get('path', path)
+        path = item.get('path') or (path(p) if callable(path) else path)
         if not _allowed(p, path): return None
         view.update(value=fn(p), url=path, state='OK')
         return view
@@ -319,8 +349,10 @@ def render(p, center, request=None):
     for portlet in center.portlets:
         if portlet.get('requires'):
             if not s.has_permission(p, portlet['requires']): continue
+        if portlet.get('lacks'):  # e.g. "ask for access" notices shown only to people without it
+            if s.has_permission(p, portlet['lacks']): continue
         if portlet.get('audience'):
-            if worker is None: worker = bool(s.group_ids(p)) or s.manager(p)  # same rule as the service menus
+            if worker is None: worker = _worker(p)
             if worker != (portlet['audience'] == 'WORKERS'): continue
         t, view = portlet['type'], dict(portlet)
         view['width'] = portlet.get('width') or ('FULL' if t in WIDE else 'THIRD')
@@ -331,7 +363,7 @@ def render(p, center, request=None):
                     view['error'] = '목록을 사용할 수 없습니다.'
                 else:
                     view.update(url=list_path, total=result['total'], truncated=result['truncated'])
-                    if t == 'RESULT_SET': view.update(columns=result['columns'], rows=result['rows'])
+                    if t == 'RESULT_SET': view.update(columns=result['columns'], rows=_reader_links(p, portlet['object'], result['rows']))
                     else: view['state'] = _kpi_state(result['total'], portlet)
             elif t == 'LINKS':
                 view['links'] = [link for link in portlet['links'] if _allowed(p, link['path'])]
