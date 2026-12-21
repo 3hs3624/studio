@@ -85,3 +85,31 @@ class DeliveryTests(Fixtures,TestCase):
             with self.assertRaises(CommandError):
                 call_command('import_delivery_snapshot',organization=self.org.id,actor=self.employee.user.username,provider='github',file=str(file))
             self.assertEqual(DeliveryRecord.objects.count(),1)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class DeliveryCatalogObjectTests(DeliveryTests):
+    """D2 (ADR-060): source changes and deployments are read-only catalog objects for lists, KPIs and dashboards."""
+    def test_designed_lists_count_like_the_resource_dashboard(self):
+        from .conditions import validate
+        from . import objects
+        from .models import ObjectList
+        from .object_lists import run_list
+        from .metadata import ensure
+        from .models import MetaObject
+        merged=dict(self.source(),external_id='alpha/app#13',title='병합된 변경',status='MERGED',build_status='SUCCESS')
+        self.put('github',[self.source(),merged])
+        self.put('jenkins',[self.deployment()])
+        ensure(self.org)
+        self.assertTrue(MetaObject.objects.filter(organization=self.org,key='SOURCE_CHANGE',kind='SYSTEM').exists())
+        lists={}
+        for code,key,cond in [('OPEN_PR','SOURCE_CHANGE',{'field':'status','op':'eq','value':'OPEN'}),('BUILD_FAIL','SOURCE_CHANGE',{'field':'build_status','op':'eq','value':'FAILED'}),
+                              ('DEPLOY_WAIT','DEPLOYMENT',{'field':'status','op':'eq','value':'AWAITING_APPROVAL'})]:
+            lists[code]=ObjectList.objects.create(organization=self.org,code=code,name=code,object_key=key,columns=['external_id','title','status'],
+                condition=validate(cond,objects.fields(self.org,key),self.admin),sort_key='occurred_at',page_size=25,updated_by=self.admin)
+        self.assertEqual([run_list(self.admin,lists[c])['total'] for c in ('OPEN_PR','BUILD_FAIL','DEPLOY_WAIT')],[1,1,1])
+        self.assertEqual(run_list(self.employee,lists['OPEN_PR'])['total'],0)  # no delivery.read: nothing
+        row=run_list(self.admin,lists['OPEN_PR'])['rows'][0]
+        self.assertTrue(row['url'].startswith('/resources/changes/'))
+        record=DeliveryRecord.objects.get(external_id='alpha/app#12')
+        with self.assertRaises(BusinessError):objects.spec('SOURCE_CHANGE')['write'](self.admin,record)

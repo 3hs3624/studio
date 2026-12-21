@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 10  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 11  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -36,6 +36,7 @@ OBJECT_PACKAGES = {
     'INCIDENT': 'ITSM', 'SERVICE_REQUEST': 'ITSM', 'PROBLEM': 'ITSM', 'CHANGE': 'ITSM', 'RELEASE': 'ITSM', 'WORK_ORDER': 'ITSM', 'KNOWLEDGE': 'ITSM', 'SLA_CONTRACT': 'ITSM', 'FEEDBACK': 'CORE',
     'ASSET': 'ITAM', 'CI': 'CMDB',
     'PURCHASE_REQUISITION': 'PROCUREMENT', 'PURCHASE_ORDER': 'PROCUREMENT', 'CONTRACT': 'PROCUREMENT',
+    'SOURCE_CHANGE': 'CORE', 'DEPLOYMENT': 'CORE',  # IT resources (ADR-060 D2)
 }
 
 CI_STATUSES = ['ACTIVE', 'INACTIVE', 'RETIRED', 'MERGED']
