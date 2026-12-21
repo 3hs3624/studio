@@ -20,7 +20,7 @@ from . import services as s
 from .access_cache import read_cached
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback, DeliveryRecord)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -153,6 +153,40 @@ def _ticket_base(extra=()):
         ('created_at', '등록 시각', 'datetime', lambda t: _iso(t.created_at)),
         ('updated_at', '변경 시각', 'datetime', lambda t: _iso(t.updated_at)),
     ]
+
+
+def _delivery_query(kind):
+    """Provider observations (IT resources): delivery.read sees the organization's records, nobody else any (ADR-060 D2)."""
+    def query(p):
+        from .models import DeliveryRecord
+        from .permissions import allowed
+        if not allowed(p, 'delivery.read'): return DeliveryRecord.objects.none()
+        from .object_security import row_filter
+        return row_filter(p, 'SOURCE_CHANGE' if kind == 'SOURCE' else 'DEPLOYMENT', DeliveryRecord.objects.filter(organization=p.organization, kind=kind))
+    return query
+
+
+def _delivery_get(kind):
+    def get(p, ident):
+        obj = _delivery_query(kind)(p).filter(id=ident).first()
+        if not obj: s.fail('NOT_FOUND', '소스 변경·배포 기록을 찾을 수 없습니다.', 404)
+        return obj
+    return get
+
+
+def _read_only(p, obj):
+    s.fail('READ_ONLY', '연계로 수신한 기록은 수정할 수 없습니다.', 409)
+
+
+def _delivery_base(extra):
+    return [('external_id', '외부 식별자', 'text', lambda o: o.external_id), ('title', '제목', 'text', lambda o: o.title), *extra,
+            ('status', '상태', 'text', lambda o: o.status), ('external_actor', '외부 계정', 'text', lambda o: o.external_actor),
+            ('external_url', '외부 링크', 'text', lambda o: o.external_url), ('occurred_at', '발생 시각', 'datetime', lambda o: _iso(o.occurred_at)),
+            ('received_at', '수신 시각', 'datetime', lambda o: _iso(o.received_at))]
+
+
+_DELIVERY_COLUMNS = dict(external_id='external_id', title='title', status='status', external_actor='external_actor', external_url='external_url',
+                         occurred_at='occurred_at', received_at='received_at')
 
 
 # key: label, model, model filter, visibility getter, write check, detail URL, base attributes, people roles;
@@ -299,6 +333,21 @@ OBJECTS = {
               ('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)),
               ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'creator': 'created_by_id'}),
+    # IT resources (ADR-060 D2): read-only provider observations, so dashboards can count and list them
+    'SOURCE_CHANGE': dict(label='소스 변경', model=DeliveryRecord, filter={'kind': 'SOURCE'}, get=_delivery_get('SOURCE'), write=_read_only,
+        columns=dict(_DELIVERY_COLUMNS, repository='repository', branch='branch', revision='revision', build_status='build_status'),
+        query=_delivery_query('SOURCE'), natural='external_id', search=['external_id', 'title', 'repository'],
+        url=lambda o: f'/resources/changes/{o.id}',
+        base=_delivery_base([('repository', '저장소', 'text', lambda o: o.repository), ('branch', '브랜치', 'text', lambda o: o.branch),
+                             ('revision', '리비전', 'text', lambda o: o.revision), ('build_status', '빌드 상태', 'text', lambda o: o.build_status)]),
+        people={}),
+    'DEPLOYMENT': dict(label='배포', model=DeliveryRecord, filter={'kind': 'DEPLOYMENT'}, get=_delivery_get('DEPLOYMENT'), write=_read_only,
+        columns=dict(_DELIVERY_COLUMNS, service='service', version='version', environment='environment'),
+        query=_delivery_query('DEPLOYMENT'), natural='external_id', search=['external_id', 'title', 'service'],
+        url=lambda o: f'/resources/deployments/{o.id}',
+        base=_delivery_base([('service', '서비스', 'text', lambda o: o.service), ('version', '배포 버전', 'text', lambda o: o.version),
+                             ('environment', '대상 환경', 'text', lambda o: o.environment)]),
+        people={}),
 }
 
 
