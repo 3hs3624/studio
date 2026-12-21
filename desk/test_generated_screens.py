@@ -340,14 +340,16 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual(self.keys(requester), ['comment'])
         history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
         self.assertEqual([h['title'] for h in history][-1], '처리 중')
-        # comments and processing history sit in the side panel as vertical, foldable tabs where the comment is written
-        self.assertEqual([t['label'] for t in requester.context['side_tabs']], ['댓글', '처리 이력'])
-        self.assertEqual(requester.context['side_tabs'][0]['command']['key'], 'comment')
+        # stages, comments, processing history (and the workflow, when one runs) are vertical side tabs in this order
+        labels = [t['label'] for t in requester.context['side_tabs']]
+        self.assertIn(labels, (['처리 단계', '댓글', '처리 이력'], ['처리 단계', '댓글', '처리 이력', '적용 워크플로우']))
+        self.assertEqual(next(t for t in requester.context['side_tabs'] if t['key'] == 'comments')['command']['key'], 'comment')
         page = requester.content.decode()
         self.assertIn('data-side-tabs', page); self.assertIn('aria-orientation="vertical"', page); self.assertIn('data-side-toggle', page)
-        self.assertNotIn('<section class="panel form-panel" data-section="처리 이력">', page)
+        for title in ('처리 단계', '처리 이력', '적용 워크플로우'):
+            self.assertNotIn(f'<section class="panel form-panel" data-section="{title}">', page)
         self.assertNotIn('<section class="panel form-panel" data-command="comment">', page)
-        self.assertLess(page.index('data-side-tabs'), page.index('class="side-tab-rail"'))
+        self.assertLess(page.index('class="side-tab-rail"'), page.index('id="side-body"'))  # the tab rail is on the panel's left edge
 
     def test_hidden_status_does_not_break_the_detail(self):
         r = self.submit()

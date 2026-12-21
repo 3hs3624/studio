@@ -1894,7 +1894,7 @@ def _links(person, sc, data):
     except KeyError: return []
 
 
-SIDE_TABS = ('comments', 'history')  # related tabs shown in the side panel instead of the main column
+SIDE_TABS = ('progress', 'comments', 'history', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
 
 
 def detail_page(person, key, ident, params, mode=None):
@@ -1965,12 +1965,12 @@ def detail_page(person, key, ident, params, mode=None):
         if built: commands.append(built)
     # Comments and processing history sit beside the record as tabs, where the comment is written.
     comment = next((c for c in commands if c['key'] == 'comment'), None)
-    if comment: comment['in_side'] = True  # rendered in the side tabs, not as its own panel
+    if comment: comment['in_side'] = True  # rendered in the comments side tab, not as its own panel
     side_tabs = [dict(key=x['side'], label='댓글' if x['side'] == 'comments' else x['title'], related=x['related'],
                       command=comment if x['side'] == 'comments' else None) for x in sections if x.get('side')]
     if comment and not any(x['key'] == 'comments' for x in side_tabs):
-        side_tabs.insert(0, dict(key='comments', label='댓글', related=None, command=comment))
-    side_tabs.sort(key=lambda x: x['key'] != 'comments')
+        side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))
+    side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -1986,7 +1986,7 @@ def detail_page(person, key, ident, params, mode=None):
                              badge=data.get(head.get('badge')),
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None,
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
-                notice=notice, sections=sections, side_tabs=side_tabs, side_placed=bool(comment), actions=actions, commands=commands,
+                notice=notice, sections=sections, side_tabs=side_tabs, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
