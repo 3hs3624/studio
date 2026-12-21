@@ -1,4 +1,5 @@
 """Console pages for the metadata catalog: Database Configuration objects, Domains and System Properties (ADR-011)."""
+from django.utils import timezone
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -57,7 +58,25 @@ def app_designer(request, code=None):
         if generated:
             from . import app_dialogs
             dialogs, stale = app_dialogs.effective(app, app.object.key), app_dialogs.stale(app, app.object.key)
-        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles),
+        editor = None
+        if app and (app.kind == 'CUSTOM' or generated):  # R1 (ADR-056): visual editor data
+            from .models import AuditEvent
+            from .applications import MAX_COLUMNS, MAX_SECTIONS
+            names = app_runtime.labels(p, app.object.key) if generated else {}
+            tabs = app_runtime.screen(app.object.key)['tabs']() if generated else {}
+            history = []
+            for e in AuditEvent.objects.filter(organization=p.organization, entity_type='MetaApp', entity_id=app.id, action='APPLICATION_SAVED').select_related('actor').order_by('-created_at')[:20]:
+                after = e.after_data or {}
+                history.append(dict(version=after.get('version'), at=timezone.localtime(e.created_at).strftime('%Y-%m-%d %H:%M'), actor=e.actor.display_name,
+                                    reason=after.get('reason') or '', list_columns=after.get('list_columns') or [], sections=after.get('sections') or [],
+                                    dialogs=after.get('dialogs') or {}))
+            editor = dict(kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
+                          attributes=[dict(key=a.key, label=names.get(a.key) or a.label_override or a.label) for a in applications.attributes(app)],
+                          related=[dict(key=k, title=v[0]) for k, v in tabs.items()],
+                          default_columns=list(app_runtime.screen(app.object.key)['list_columns']) if generated else [],
+                          default_sections=list(app_runtime.screen(app.object.key)['sections']) if generated else [],
+                          dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None, history=history)
+        c.update(editor=editor, apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles),
                                                    dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,
                  dialogs=dialogs, stale_dialogs=stale,
                  dialog_forms=[(g, label, dialogs[g]) for g, label in (('create', '등록 양식'), ('edit', '수정 양식')) if dialogs and dialogs.get(g)],
