@@ -1,15 +1,16 @@
 'use strict';
-// Record side panel: comments and processing history as vertical tabs that can be folded (state kept per browser).
+// Record side panel: stages, comments, history and workflow as vertical tabs on its left edge. Folding the panel widens the
+// record body (the grid drops the side column); the state is kept per browser.
 (()=>{
  const KEY='studio.recordSideTabs.collapsed';
  for(const panel of document.querySelectorAll('[data-side-tabs]')){
   if(panel.dataset.bound)continue;panel.dataset.bound='1';
-  const tabs=[...panel.querySelectorAll('[role=tab]')],toggle=panel.querySelector('[data-side-toggle]');
+  const tabs=[...panel.querySelectorAll('[role=tab]')],toggle=panel.querySelector('[data-side-toggle]'),grid=panel.closest('[data-detail-grid]');
   const setCollapsed=(collapsed,remember=true)=>{
-   panel.classList.toggle('collapsed',collapsed);
+   panel.classList.toggle('collapsed',collapsed);if(grid)grid.classList.toggle('side-collapsed',collapsed);
    toggle.setAttribute('aria-expanded',String(!collapsed));
    const label=collapsed?'펼치기':'접기';
-   toggle.title=label;toggle.setAttribute('aria-label',`댓글 · 처리 이력 ${label}`);
+   toggle.title=label;toggle.setAttribute('aria-label',`오른쪽 패널 ${label}`);
    toggle.firstElementChild.textContent=collapsed?'‹':'›';
    if(remember){try{localStorage.setItem(KEY,collapsed?'1':'0');}catch(e){}}
   };
