@@ -72,7 +72,8 @@
     const box = el('div', {class: 'start-center-editor-settings'});
     if (!['INBOX', 'MENU', 'METRICS', 'SLA_LIVE'].includes(p.type)) box.append(text(p, 'title', '제목', {maxlength: 100, required: true}));
     else box.append(text(p, 'title', '제목(선택)', {maxlength: 100}));
-    box.append(choice(p, 'width', '폭', WIDTHS));
+    box.append(choice(p, 'width', '폭', WIDTHS), choice(p, 'audience', '표시 대상', [['', '모두'], ['WORKERS', '처리 담당자'], ['REQUESTERS', '요청자']]),
+      text(p, 'requires', '필요 권한 코드(선택)', {maxlength: 40}));
     if (p.type === 'RESULT_SET') box.append(listChoice(p, '목록'), text(p, 'limit', '표시 건수(1~20)', {type: 'number', min: 1, max: 20}));
     if (p.type === 'KPI') box.append(listChoice(p, '목록'), thresholds(p));
     if (p.type === 'NOTICE') box.append(field('공지 내용', el('textarea', {rows: 3, maxlength: 2000, value: p.text || '', oninput: e => { p.text = e.target.value; write(); }})));

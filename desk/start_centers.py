@@ -11,7 +11,9 @@ A start center belongs to one area (D1, ADR-060): HOME is '/', SERVICE/ASSET/RES
 header actions ({"label", "path", "roles"?}) shown when the reader holds one of the roles and the menus allow the path.
 
 Every portlet takes an optional "width": THIRD, HALF or FULL (default FULL for INBOX/RESULT_SET/METRICS/MENU,
-THIRD otherwise).
+THIRD otherwise), and may be limited to an audience (D3): "requires" (a permission code the reader must hold) and/or
+"audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
+A portlet whose audience does not match is left out, not shown as an error.
 
 Portlet types
 - INBOX:      {"type": "INBOX"}
@@ -39,6 +41,7 @@ AREA_LABELS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스 현황', 'ASSET': '
 WIDTHS = ('THIRD', 'HALF', 'FULL')
 WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
 MAX_ACTIONS = 3
+AUDIENCES = ('WORKERS', 'REQUESTERS')
 
 
 def _pending_approvals(p):
@@ -114,11 +117,16 @@ def _portlets(p, raw):
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
                    'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
                    'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'},
-                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width'}
+                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'audience'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
         if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
+        requires, audience = item.get('requires'), item.get('audience')
+        if requires is not None:
+            from .permissions import PERMISSIONS
+            if requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
+        if audience is not None and audience not in AUDIENCES: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 대상은 {", ".join(AUDIENCES)} 중 하나입니다.')
         start = len(out)
         if t == 'INBOX':
             out.append({'type': t, 'title': _title(item, False) or '내가 할 일'})
@@ -182,6 +190,8 @@ def _portlets(p, raw):
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2000: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 공지 내용은 2000자 이내입니다.')
             out.append({'type': t, 'title': _title(item), 'text': text.strip()})
         if width: out[start]['width'] = width
+        if requires: out[start]['requires'] = requires
+        if audience: out[start]['audience'] = audience
     return out
 
 
@@ -305,7 +315,13 @@ def actions(p, center):
 def render(p, center, request=None):
     """Portlet data for one reader. Never raises for a broken portlet: it shows an error line instead."""
     out = []
+    worker = None
     for portlet in center.portlets:
+        if portlet.get('requires'):
+            if not s.has_permission(p, portlet['requires']): continue
+        if portlet.get('audience'):
+            if worker is None: worker = bool(s.group_ids(p)) or s.manager(p)  # same rule as the service menus
+            if worker != (portlet['audience'] == 'WORKERS'): continue
         t, view = portlet['type'], dict(portlet)
         view['width'] = portlet.get('width') or ('FULL' if t in WIDE else 'THIRD')
         try:

@@ -220,3 +220,20 @@ class StartCenterTests(CatalogFixtures, TestCase):
         bad = {'code': 'BAD2', 'name': 'x', 'roles': ['EVERYONE']}
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'REPORT', 'title': 't', 'report': 'NOPE'}]}, 422)
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'REPORT', 'title': 't', 'report': 'INC_BY_STATUS', 'limit': 99}]}, 422)
+
+    def test_portlet_audience_and_required_permission(self):
+        from . import start_centers
+        from .models import StartCenter
+        self.center('AUD', ['EVERYONE'], [
+            {'type': 'NOTICE', 'title': 'w', 'text': '처리자용-W1', 'audience': 'WORKERS'},
+            {'type': 'NOTICE', 'title': 'r', 'text': '요청자용-R1', 'audience': 'REQUESTERS'},
+            {'type': 'NOTICE', 'title': 'd', 'text': '배포권한-D1', 'requires': 'delivery.read'}])
+        c = StartCenter.objects.get(code='AUD')
+        texts = lambda p: [x['text'] for x in start_centers.render(p, c)]
+        self.assertEqual(texts(self.employee), ['요청자용-R1'])
+        self.assertIn('처리자용-W1', texts(self.manager))
+        self.assertNotIn('요청자용-R1', texts(self.manager))
+        self.assertIn('배포권한-D1', texts(self.admin))
+        bad = {'code': 'BAD3', 'name': 'x', 'roles': ['EVERYONE']}
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'god.mode'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'audience': 'BOSSES'}]}, 422)
