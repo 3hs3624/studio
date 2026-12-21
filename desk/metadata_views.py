@@ -53,7 +53,14 @@ def app_designer(request, code=None):
         if generated:
             sc = app_runtime.screen(app.object.key)
             columns, sections = app_runtime.columns_of(app, sc), app_runtime.sections_of(app, sc)
-        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles)) if app else None,
+        dialogs = stale = None
+        if generated:
+            from . import app_dialogs
+            dialogs, stale = app_dialogs.effective(app, app.object.key), app_dialogs.stale(app, app.object.key)
+        c.update(apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles),
+                                                   dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,
+                 dialogs=dialogs, stale_dialogs=stale,
+                 dialog_forms=[(g, label, dialogs[g]) for g, label in (('create', '등록 양식'), ('edit', '수정 양식')) if dialogs and dialogs.get(g)],
                  generated=generated, related_keys=app_runtime.related_keys(app.object.key) if generated else [],
                  app_attributes=applications.attributes(app) if app else [],
                  custom_objects=MetaObject.objects.filter(organization=p.organization, kind='CUSTOM', active=True).order_by('key'))

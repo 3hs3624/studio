@@ -2109,6 +2109,7 @@ class MetaApp(Base):
     list_columns = models.JSONField(default=list, blank=True)
     sections = models.JSONField(default=list, blank=True)  # [{"title": str, "attributes": [key, ...]}]
     roles = models.JSONField(default=list, blank=True)  # empty: entity.read / entity.write permissions
+    dialogs = models.JSONField(null=True, blank=True, default=dict)  # R2: operator changes to the dialogs of a generated SYSTEM screen (app_dialogs)
     menu = models.BooleanField(default=True)
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)

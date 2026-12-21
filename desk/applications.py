@@ -86,7 +86,7 @@ def _layout(obj, columns, sections, related=()):
 def save(actor, code, data, request_id):
     """Create (expected_version 0) or update an application."""
     from .object_security import _roles
-    s.check_fields(data, ['object', 'title', 'description', 'list_columns', 'sections', 'roles', 'menu', 'active', 'expected_version', 'reason'],
+    s.check_fields(data, ['object', 'title', 'description', 'list_columns', 'sections', 'dialogs', 'roles', 'menu', 'active', 'expected_version', 'reason'],
                    ['title', 'expected_version', 'reason'])
     if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_APP', '앱 코드는 영문 대문자로 시작하는 대문자·숫자·밑줄 40자 이내입니다.')
     org = actor.organization
@@ -114,6 +114,11 @@ def save(actor, code, data, request_id):
         # empty lists restore the default presentation of the generated screen
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections),
                                                  related_keys(app.object.key))
+    if 'dialogs' in data:  # R2 (ADR-055): presentation of the processing dialogs of a generated SYSTEM screen
+        from .app_runtime import generated
+        from .app_dialogs import validate
+        if app.kind != 'SYSTEM' or not generated(app.object.key): s.fail('INVALID_APP', '대화상자 정의는 생성 화면을 쓰는 시스템 앱에만 지정합니다.')
+        app.dialogs = validate(app.object.key, data['dialogs'])
     if 'roles' in data: app.roles = _roles(actor, data['roles'])
     for flag in ('menu', 'active'):
         if flag in data:
@@ -127,7 +132,7 @@ def save(actor, code, data, request_id):
 
 def data_of(app):
     return dict(code=app.code, title=app.title, description=app.description, object=app.object.key, kind=app.kind, url=app.url or f'/apps/{app.code}',
-                list_columns=app.list_columns, sections=app.sections, roles=app.roles, menu=app.menu, active=app.active, version=app.row_version)
+                list_columns=app.list_columns, sections=app.sections, dialogs=app.dialogs or {}, roles=app.roles, menu=app.menu, active=app.active, version=app.row_version)
 
 
 def all_apps(organization):

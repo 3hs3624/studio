@@ -237,6 +237,7 @@ def components(organization):
         from .app_runtime import generated
         if app.kind == 'CUSTOM' or (generated(app.object.key) and (app.list_columns or app.sections)):  # generated SYSTEM screens (ADR-017)
             data.update(list_columns=app.list_columns, sections=app.sections)
+        if app.kind == 'SYSTEM' and app.dialogs: data['dialogs'] = app.dialogs  # R2 (ADR-055)
         result.append(('app', app.code, app.object.key, data))
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))

@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import services as s
+from . import app_dialogs, services as s
 
 PAGE_LIMIT = 25
 
@@ -1867,17 +1867,19 @@ def _form_fields(fields, data):
     return out
 
 
-def _command(person, obj, data, command):
-    if not command['when'](person, data): return None
+def _command(person, obj, data, command, over=None):
+    over = over or {}
+    if over.get('hidden') or not command['when'](person, data): return None
     blocked = command['blocked'](person, data) if command.get('blocked') else None
     options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
     fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
     for f in fields:
         if f.get('default') and 'value' not in f: f['value'] = data.get(f['default'])
     constants = command['constants'](person, data) if command.get('constants') else {}
+    fields = app_dialogs.merge_fields(fields, over)
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
-                inputs=[] if blocked else fields, blocked=blocked,
-                note=command['note'](person, data) if callable(command.get('note')) else command.get('note'),
+                inputs=[] if blocked else fields, blocked=blocked, label=over.get('label') or command.get('label'), title=over.get('title') or command.get('title'),
+                note=over['note'] if 'note' in over else (command['note'](person, data) if callable(command.get('note')) else command.get('note')),
                 constants=json.dumps(constants) if constants else '',
                 hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()])
 
@@ -1924,17 +1926,19 @@ def detail_page(person, key, ident, params, mode=None):
         for action in data.get(spec['allowed']) or []:
             inputs = [f for f in spec['inputs'].get(action, []) if not f.get('when') or data.get(f['when'])]
             if any(f.get('choices') for f in inputs) and choices is None: choices = sc['choices'](person, obj)
+            over = app_dialogs.entry(app, 'actions', action)
+            if over.get('hidden'): continue  # presentation only: the command still decides who may run it
             rendered = []
             for f in inputs:
                 item = dict(f, value=data.get(f['default']) if f.get('default') else None)
                 if f.get('choices'): item['options'] = choices[f['choices']]
                 rendered.append(item)
-            label = (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
-            actions.append(dict(action=action, label=label, inputs=rendered))
+            label = over.get('label') or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
+            actions.append(dict(action=action, label=label, inputs=app_dialogs.merge_fields(rendered, over), note=over.get('note')))
     commands = []
     for command in sc.get('commands', []):
         try:
-            built = _command(person, obj, data, command)
+            built = _command(person, obj, data, command, app_dialogs.entry(app, 'commands', command['key']))
         except KeyError:  # an attribute the command needs is hidden from this reader (data restriction): no dialog
             continue
         if built: commands.append(built)
@@ -1950,7 +1954,9 @@ def detail_page(person, key, ident, params, mode=None):
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
         hidden = hidden_keys(person, key, obj)  # a hidden value is neither shown nor sent back (the command keeps it)
-        edit = dict(sc['edit'], fields=_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), url=sc['edit']['url'].format(id=obj.id))
+        over = app_dialogs.entry(app, 'edit')
+        edit = dict(sc['edit'], fields=app_dialogs.merge_fields(_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), over),
+                    url=sc['edit']['url'].format(id=obj.id), title=over.get('title') or sc['edit'].get('title'))
     from .objects import panel
     notice = (sc.get('notices') or {}).get(data.get('status'))
     return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
@@ -1972,5 +1978,7 @@ def create_page(person, key):
     choices = create['choices'](person) if create.get('choices') else {}
     def fill(fields):
         return [dict(f, options=choices[f['choices']]) if f.get('choices') else f for f in _form_fields(fields, None)]
-    return dict(sc=sc, app=app, create=dict(create, fields=fill(create['fields'])),
+    over = app_dialogs.entry(app, 'create')
+    return dict(sc=sc, app=app, create=dict(create, fields=app_dialogs.merge_fields(fill(create['fields']), over), title=over.get('title') or create.get('title'),
+                                             description=over['note'] if 'note' in over else create.get('description')),
                 extra_forms=[dict(f, fields=fill(f['fields'])) for f in create.get('extra', []) if f['allowed'](person)])
