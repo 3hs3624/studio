@@ -1887,6 +1887,9 @@ def _links(person, sc, data):
     except KeyError: return []
 
 
+SIDE_TABS = ('comments', 'history')  # related tabs shown in the side panel instead of the main column
+
+
 def detail_page(person, key, ident, params, mode=None):
     sc = screen(key)
     if mode and sc['modes'][mode].get('base'): sc = dict(sc, base=sc['modes'][mode]['base'], list_title=sc['modes'][mode].get('list_title', sc['list_title']))
@@ -1907,7 +1910,7 @@ def detail_page(person, key, ident, params, mode=None):
             title, provider = tabs[section['related']]
             try: content = provider(person, obj, params)
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
-            if content: sections.append(dict(title=section.get('title') or title, related=content))
+            if content: sections.append(dict(title=section.get('title') or title, related=content, side=section['related'] if section['related'] in SIDE_TABS else None))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
             pairs = [(names.get(k, k), _dash(cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
@@ -1935,6 +1938,14 @@ def detail_page(person, key, ident, params, mode=None):
         except KeyError:  # an attribute the command needs is hidden from this reader (data restriction): no dialog
             continue
         if built: commands.append(built)
+    # Comments and processing history sit beside the record as tabs, where the comment is written.
+    comment = next((c for c in commands if c['key'] == 'comment'), None)
+    if comment: comment['in_side'] = True  # rendered in the side tabs, not as its own panel
+    side_tabs = [dict(key=x['side'], label='댓글' if x['side'] == 'comments' else x['title'], related=x['related'],
+                      command=comment if x['side'] == 'comments' else None) for x in sections if x.get('side')]
+    if comment and not any(x['key'] == 'comments' for x in side_tabs):
+        side_tabs.insert(0, dict(key='comments', label='댓글', related=None, command=comment))
+    side_tabs.sort(key=lambda x: x['key'] != 'comments')
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -1947,7 +1958,7 @@ def detail_page(person, key, ident, params, mode=None):
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
                              badge=data.get(head.get('badge')),
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None),
-                notice=notice, sections=sections, actions=actions, commands=commands,
+                notice=notice, sections=sections, side_tabs=side_tabs, side_placed=bool(comment), actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))

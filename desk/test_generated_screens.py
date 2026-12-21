@@ -340,6 +340,14 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual(self.keys(requester), ['comment'])
         history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
         self.assertEqual([h['title'] for h in history][-1], '처리 중')
+        # comments and processing history sit in the side panel as vertical, foldable tabs where the comment is written
+        self.assertEqual([t['label'] for t in requester.context['side_tabs']], ['댓글', '처리 이력'])
+        self.assertEqual(requester.context['side_tabs'][0]['command']['key'], 'comment')
+        page = requester.content.decode()
+        self.assertIn('data-side-tabs', page); self.assertIn('aria-orientation="vertical"', page); self.assertIn('data-side-toggle', page)
+        self.assertNotIn('<section class="panel form-panel" data-section="처리 이력">', page)
+        self.assertNotIn('<section class="panel form-panel" data-command="comment">', page)
+        self.assertLess(page.index('data-side-tabs'), page.index('class="side-tab-rail"'))
 
     def test_hidden_status_does_not_break_the_detail(self):
         r = self.submit()

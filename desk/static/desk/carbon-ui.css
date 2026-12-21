@@ -222,3 +222,18 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
  .sidebar-collapsed .sidebar-resizer{display:none}
  .sidebar-resizing,.sidebar-resizing *{cursor:col-resize!important;user-select:none!important}
 }
+/* Record side panel: comments and processing history as vertical tabs where the comment is written, foldable */
+.record-side-tabs{display:flex;align-items:stretch;padding:0}
+.record-side-tabs .side-tab-body{flex:1 1 auto;min-width:0;padding:24px}
+.record-side-tabs .side-tab-panel[hidden]{display:none}
+.record-side-tabs .side-tab-rail{flex:none;width:44px;display:flex;flex-direction:column;background:#f4f4f4;border-left:1px solid #e0e0e0}
+.record-side-tabs .side-tab-toggle{height:44px;min-height:44px;width:44px;padding:0;border:0;border-bottom:1px solid #e0e0e0;background:none;color:#393939;font-size:20px;line-height:1;cursor:pointer}
+.record-side-tabs .side-tab-toggle:hover,.record-side-tabs [role=tab]:hover{background:#e8e8e8}
+.record-side-tabs [role=tablist]{display:flex;flex-direction:column}
+.record-side-tabs [role=tab]{writing-mode:vertical-rl;text-orientation:upright;letter-spacing:1px;word-spacing:-.6em;width:44px;min-height:0;padding:18px 0;border:0;border-left:3px solid transparent;background:none;color:#525252;font-size:13px;cursor:pointer;margin-left:-1px}
+.record-side-tabs [role=tab][aria-selected=true]{background:white;color:#161616;font-weight:600;border-left-color:#0f62fe}
+.record-side-tabs.collapsed{width:46px;margin-left:auto}
+.record-side-tabs.collapsed .side-tab-body{display:none}
+.record-side-tabs.collapsed [role=tab][aria-selected=true]{background:none;border-left-color:transparent;font-weight:400}
+.record-side-tabs .side-list-title{margin:28px 0 8px;font-size:14px}
+.record-side-tabs .timeline{margin:0;max-height:560px;overflow-y:auto}
