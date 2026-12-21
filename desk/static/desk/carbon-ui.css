@@ -258,3 +258,7 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .app-editor td input{min-width:140px;width:100%;margin:0}.app-editor td{vertical-align:middle}
 .app-editor-grid>div:last-child{position:sticky;top:64px}
 .app-editor td,.app-editor th{padding:6px 8px;height:auto}.app-editor td:first-child{min-width:0}.app-editor td input{min-width:100px}
+
+/* Start center visual editor (dashboards D4, ADR-060) */
+.start-center-editor-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 16px}.start-center-editor-roles legend{grid-column:1/-1}
+.start-center-editor-list{padding-left:20px}.start-center-editor-settings{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 16px}.start-center-editor-settings>.table-wrap,.start-center-editor-settings>.form-row,.start-center-editor-settings>label:has(textarea){grid-column:1/-1}

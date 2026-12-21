@@ -5,6 +5,8 @@
 {% if selected %}<input type="hidden" data-field="expected_version" data-number value="{{ selected.version }}">{% else %}<div class="form-row"><label>코드<input data-field="code" required maxlength="40" placeholder="SERVICE_DESK"></label></div>{% endif %}
 <div class="form-row"><label>이름<input data-field="name" required maxlength="100" value="{{ selected.name|default:'' }}"></label><label>순서(작을수록 앞)<input data-field="priority" data-number type="number" min="0" max="999" value="{{ selected.priority|default:100 }}"></label><label class="check"><input type="checkbox" data-field="active"{% if selected.active %} checked{% endif %}>사용</label></div>
 <div class="form-row"><label>영역<select data-field="area">{% for key, label in area_choices %}<option value="{{ key }}"{% if selected.area == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label></div>
+<div class="app-editor" data-start-center-editor></div>
+<details class="app-editor-advanced"><summary>JSON 고급 모드</summary>
 <label>대상 역할(JSON 목록)<textarea data-json="roles" rows="2" spellcheck="false">{{ roles_json }}</textarea></label>
 <details><summary>역할 코드</summary><ul>{% for r in role_choices %}<li><code>{{ r.key }}</code> {{ r.name }}</li>{% endfor %}</ul></details>
 <label>머리 버튼(JSON 목록, 0~3개, 첫 번째가 주요 버튼)<textarea data-json="actions" rows="3" spellcheck="false">{{ actions_json }}</textarea></label>
@@ -20,6 +22,7 @@
 모든 포틀릿에 "width": "THIRD" | "HALF" | "FULL"을 지정할 수 있습니다.
 머리 버튼: [{"label": "자산 등록", "path": "/assets/new", "roles": ["ASSET_MANAGER"]}]
 시스템 지표: {% for key, label in system_metrics %}{{ key }}({{ label }}) {% endfor %}</pre><ul>{% for l in lists %}<li><code>{{ l.object_key }}</code> · <code>{{ l.code }}</code> {{ l.name }}</li>{% empty %}<li>목록 설계에 만든 목록이 없습니다.</li>{% endfor %}</ul></details>
+</details>
 <div class="form-footer"><button type="submit">저장</button></div></form></section>
 {% if preview is not None %}<section class="panel"><h2>미리 보기(내 권한 기준)</h2>{% with portlets=preview %}{% include 'desk/start-center-portlets.html' %}{% endwith %}</section>{% endif %}
-<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}
+{{ designer_data|json_script:'start-center-designer-data' }}<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/start-center-designer.js' %}" defer></script>{% endblock %}

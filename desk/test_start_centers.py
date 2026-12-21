@@ -182,3 +182,13 @@ class StartCenterTests(CatalogFixtures, TestCase):
         self.assertTrue(result['applied'], result)
         restored = StartCenter.objects.get(code='PKG_SVC')
         self.assertEqual((restored.area, restored.actions), ('SERVICE', [{'label': '요청', 'path': '/catalog'}]))
+
+    def test_console_page_carries_visual_editor_data(self):
+        self.center('ED', ['EVERYONE'], [{'type': 'INBOX'}, {'type': 'METRICS', 'items': [{'label': '승인', 'metric': 'PENDING_APPROVALS'}]}])
+        from .models import StartCenter
+        page = self.page(self.admin, f"/console/start-centers/{StartCenter.objects.get(code='ED').id}")
+        self.assertIn('data-start-center-editor', page)
+        self.assertIn('start-center-designer-data', page)
+        self.assertIn('start-center-designer.js', page)
+        self.assertIn('OPEN_INC', page)  # designed lists offered to the editor
+        self.assertIn('todo-count', page)  # the INBOX preview has its task counts
