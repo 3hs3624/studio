@@ -54,8 +54,36 @@ def steps(key, status):
 
 def steps_section(key):
     def provider(p, obj, params):
-        return dict(kind='steps', steps=steps(key, obj.status))
+        out = steps(key, obj.status)
+        if isinstance(obj, Ticket): stage_people(key, obj, out)
+        return dict(kind='steps', steps=out)
     return provider
+
+
+def stage_people(key, t, out):
+    """Adds to each stage who handled it and when, from the status history (task performer and handling time):
+    a finished stage names the person who moved the record on and how long the stage took; the current stage names
+    who is handling it now and how long it has been running."""
+    path = PATHS[key]
+    entered, last = {}, None  # stage -> (entered_at, entered_by), latest visit; a pause (PENDING) stays on its stage
+    for h in StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at', 'id'):
+        st = ON_PATH.get(h.to_status, h.to_status)
+        if st in path and st != last: entered[st] = (h.created_at, h.actor)
+        last = st
+    now = timezone.now()
+    for i, step in enumerate(out[:len(path)]):
+        st = path[i]
+        if st not in entered: continue
+        start, by = entered[st]
+        if step['state'] == 'current':
+            handler = t.assignee.display_name if t.assignee_id else f'{t.group.name} (담당자 미배정)'
+            step.update(who=f'처리 중 · {handler}', at=start.isoformat(), took=f'경과 {duration((now - start).total_seconds())}')
+        elif step['state'] == 'done':
+            nxt = next((entered[n] for n in path[i + 1:] if n in entered and entered[n][0] >= start), None)
+            if st == path[-1] or nxt is None:
+                step.update(who=f'완료 · {by.display_name}', at=start.isoformat())
+            else:
+                step.update(who=f'처리 · {nxt[1].display_name}', at=nxt[0].isoformat(), took=f'소요 {duration((nxt[0] - start).total_seconds())}')
 
 
 # ---------------------------------------------------------------- per-stage comments and handling time
