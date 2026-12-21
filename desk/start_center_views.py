@@ -34,7 +34,9 @@ def page(request, id=None):
         selected = StartCenter.objects.filter(organization=org, id=id).first() if id else None
         if id and not selected: s.fail('NOT_FOUND', '시작 센터를 찾을 수 없습니다.', 404)
         roles = [dict(key=k, name=role_label(k)) for k in BUILTIN] + [dict(key=str(r.id), name=r.name) for r in RoleDefinition.objects.filter(organization=org, active=True).order_by('name')]
-        c.update(centers=[sc.center_data(x) for x in StartCenter.objects.filter(organization=org).order_by('priority', 'code')],
+        centers = [dict(sc.center_data(x), area_label=sc.AREA_LABELS[sc.area_of(x)]) for x in StartCenter.objects.filter(organization=org).order_by('priority', 'code')]
+        c.update(centers=centers, area_choices=list(sc.AREA_LABELS.items()), system_metrics=[(k, v[0]) for k, v in sc.SYSTEM_METRICS.items()],
+                 actions_json=json.dumps(selected.actions or [] if selected else [], ensure_ascii=False, indent=2),
                  selected=sc.center_data(selected) if selected else None,
                  portlets_json=json.dumps(selected.portlets if selected else [{'type': 'INBOX'}], ensure_ascii=False, indent=2),
                  roles_json=json.dumps(selected.roles if selected else ['EVERYONE']),

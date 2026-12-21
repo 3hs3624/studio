@@ -6,12 +6,22 @@ the standard portal. Portlets never widen access: result sets and KPIs run a des
 ObjectList) as the signed-in reader (row restrictions and hidden attributes applied), links are shown only when
 the reader's menus allow the path, and the inbox is the existing "my tasks" panel.
 
+A start center belongs to one area (D1, ADR-060): HOME is '/', SERVICE/ASSET/RESOURCE are the system pages
+'/systems/<area>'. An area with no applicable center keeps its standard page. A center may carry up to three
+header actions ({"label", "path", "roles"?}) shown when the reader holds one of the roles and the menus allow the path.
+
+Every portlet takes an optional "width": THIRD, HALF or FULL (default FULL for INBOX/RESULT_SET/METRICS/MENU,
+THIRD otherwise).
+
 Portlet types
 - INBOX:      {"type": "INBOX"}
 - RESULT_SET: {"type": "RESULT_SET", "title", "object": "INCIDENT", "list": "<ObjectList code>", "limit": 1..20}
 - KPI:        {"type": "KPI", "title", "object", "list", "warn": n, "alarm": n, "higher_is_worse": true}
-- LINKS:      {"type": "LINKS", "title", "links": [{"label", "path": "/..."}]}
+- LINKS:      {"type": "LINKS", "title", "style": "LIST"|"CARDS", "links": [{"label", "path": "/...", "description"?}]}
 - NOTICE:     {"type": "NOTICE", "title", "text"}
+- METRICS:    {"type": "METRICS", "title"?, "items": [{"label", "object", "list", "warn"?, "alarm"?, "higher_is_worse"?, "path"?}
+                                                     | {"label", "metric": <SYSTEM_METRICS key>, "path"?}]}  (1..6 counters in a row)
+- MENU:       {"type": "MENU", "title"?, "area": "HOME"|"SERVICE"|"ASSET"|"RESOURCE"}  the area's side menu, as the reader sees it
 """
 import re
 
@@ -20,8 +30,30 @@ from .models import ObjectList, StartCenter
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 PATH = re.compile(r'/[A-Za-z0-9_\-/?=&.%]{0,199}')
-TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE')
+TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE', 'METRICS', 'MENU')
 MAX_PORTLETS = 12
+AREAS = {'HOME': '/', 'SERVICE': '/systems/service', 'ASSET': '/systems/asset', 'RESOURCE': '/systems/resource'}
+AREA_LABELS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스 현황', 'ASSET': 'IT자산 현황', 'RESOURCE': 'IT자원 현황'}
+WIDTHS = ('THIRD', 'HALF', 'FULL')
+WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU')
+MAX_ACTIONS = 3
+
+
+def _pending_approvals(p):
+    from .catalog import pending_approval_requests
+    return pending_approval_requests(p).count()
+
+
+def _unread_notifications(p):
+    from .sla import visible_notifications
+    return visible_notifications(p).filter(read_at__isnull=True).count()
+
+
+# Counters that a designed list cannot express. Each runs with the reader's own access rules.
+SYSTEM_METRICS = {
+    'PENDING_APPROVALS': ('내 승인 대기', '/approvals', _pending_approvals),
+    'UNREAD_NOTIFICATIONS': ('읽지 않은 알림', '/notifications', _unread_notifications),
+}
 
 
 def require(p):
@@ -34,9 +66,14 @@ def person_roles(p):
     return {row['key'] for row in role_rows(p)} | {'EVERYONE'}
 
 
-def applicable(p):
+def area_of(c):
+    return c.area or 'HOME'
+
+
+def applicable(p, area='HOME'):
     mine = person_roles(p)
-    return [c for c in StartCenter.objects.filter(organization=p.organization, active=True).order_by('priority', 'code') if mine & set(c.roles)]
+    rows = StartCenter.objects.filter(organization=p.organization, active=True).order_by('priority', 'code')
+    return [c for c in rows if area_of(c) == area and mine & set(c.roles)]
 
 
 # ---- validation --------------------------------------------------------------------------------------------
@@ -73,9 +110,13 @@ def _portlets(p, raw):
         t = item['type']
         allowed = {'INBOX': {'type', 'title'}, 'RESULT_SET': {'type', 'title', 'object', 'list', 'limit'},
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
-                   'LINKS': {'type', 'title', 'links'}, 'NOTICE': {'type', 'title', 'text'}}[t]
+                   'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
+                   'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'}}[t] | {'width'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
+        width = item.get('width')
+        if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
+        start = len(out)
         if t == 'INBOX':
             out.append({'type': t, 'title': _title(item, False) or '내가 할 일'})
         elif t == 'RESULT_SET':
@@ -85,26 +126,82 @@ def _portlets(p, raw):
             out.append({'type': t, 'title': _title(item), 'object': obj, 'list': code, 'limit': limit})
         elif t == 'KPI':
             obj, code = _list(p, item, n)
-            warn, alarm, worse = item.get('warn'), item.get('alarm'), item.get('higher_is_worse', True)
-            if any(v is not None and (type(v) is not int or not 0 <= v <= 10**9) for v in (warn, alarm)) or type(worse) is not bool:
-                s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 경고·위험 기준은 0 이상 정수, higher_is_worse는 참/거짓입니다.')
-            if warn is not None and alarm is not None and (alarm < warn if worse else alarm > warn):
-                s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 위험 기준이 경고 기준보다 {"작을" if worse else "클"} 수 없습니다.')
-            out.append({'type': t, 'title': _title(item), 'object': obj, 'list': code, 'warn': warn, 'alarm': alarm, 'higher_is_worse': worse})
+            out.append({'type': t, 'title': _title(item), 'object': obj, 'list': code, **_thresholds(item, n)})
         elif t == 'LINKS':
             links = item.get('links')
             if not isinstance(links, list) or not 1 <= len(links) <= 12: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 바로가기는 1~12개입니다.')
+            style = item.get('style', 'LIST')
+            if style not in ('LIST', 'CARDS'): s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 표시 방식은 LIST 또는 CARDS입니다.')
             clean = []
             for link in links:
-                if (not isinstance(link, dict) or set(link) != {'label', 'path'} or not isinstance(link['label'], str) or not 1 <= len(link['label'].strip()) <= 60
-                        or not isinstance(link['path'], str) or not PATH.fullmatch(link['path']) or link['path'].startswith('//')):
-                    s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 바로가기는 이름(60자 이내)과 "/"로 시작하는 내부 경로입니다.')
-                clean.append({'label': link['label'].strip(), 'path': link['path']})
-            out.append({'type': t, 'title': _title(item), 'links': clean})
+                if not isinstance(link, dict) or not {'label', 'path'} <= set(link) <= {'label', 'path', 'description'}:
+                    s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 바로가기는 이름·경로(·설명)입니다.')
+                row = {'label': _label(link, n), 'path': _path(link['path'], n)}
+                if 'description' in link:
+                    if not isinstance(link['description'], str) or len(link['description']) > 120: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 바로가기 설명은 120자 이내입니다.')
+                    if link['description'].strip(): row['description'] = link['description'].strip()
+                clean.append(row)
+            out.append({'type': t, 'title': _title(item), 'links': clean, **({'style': style} if style != 'LIST' else {})})
+        elif t == 'METRICS':
+            items = item.get('items')
+            if not isinstance(items, list) or not 1 <= len(items) <= 6: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 지표는 1~6개입니다.')
+            clean = []
+            for metric in items:
+                if not isinstance(metric, dict): s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 지표 형식을 확인하십시오.')
+                if 'metric' in metric:
+                    if not set(metric) <= {'label', 'metric', 'path'} or metric['metric'] not in SYSTEM_METRICS:
+                        s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 시스템 지표는 {", ".join(SYSTEM_METRICS)} 중 하나입니다.')
+                    row = {'label': _label(metric, n), 'metric': metric['metric']}
+                else:
+                    if not {'label', 'object', 'list'} <= set(metric) <= {'label', 'object', 'list', 'warn', 'alarm', 'higher_is_worse', 'path'}:
+                        s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 목록 지표는 이름·업무 객체·목록 코드(·경고·위험 기준·경로)입니다.')
+                    obj, code = _list(p, metric, n)
+                    row = {'label': _label(metric, n), 'object': obj, 'list': code, **_thresholds(metric, n)}
+                if 'path' in metric: row['path'] = _path(metric['path'], n)
+                clean.append(row)
+            out.append({'type': t, 'title': _title(item, False), 'items': clean})
+        elif t == 'MENU':
+            area = item.get('area')
+            if area not in AREAS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 메뉴 영역은 {", ".join(AREAS)} 중 하나입니다.')
+            out.append({'type': t, 'title': _title(item, False) or '업무 바로가기', 'area': area})
         else:
             text = item.get('text')
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2000: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 공지 내용은 2000자 이내입니다.')
             out.append({'type': t, 'title': _title(item), 'text': text.strip()})
+        if width: out[start]['width'] = width
+    return out
+
+
+def _label(item, n, size=60):
+    v = item.get('label')
+    if not isinstance(v, str) or not 1 <= len(v.strip()) <= size: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 이름은 {size}자 이내입니다.')
+    return v.strip()
+
+
+def _path(v, n):
+    if not isinstance(v, str) or not PATH.fullmatch(v) or v.startswith('//'):
+        s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 경로는 "/"로 시작하는 내부 경로입니다.')
+    return v
+
+
+def _thresholds(item, n):
+    warn, alarm, worse = item.get('warn'), item.get('alarm'), item.get('higher_is_worse', True)
+    if any(v is not None and (type(v) is not int or not 0 <= v <= 10**9) for v in (warn, alarm)) or type(worse) is not bool:
+        s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 경고·위험 기준은 0 이상 정수, higher_is_worse는 참/거짓입니다.')
+    if warn is not None and alarm is not None and (alarm < warn if worse else alarm > warn):
+        s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 위험 기준이 경고 기준보다 {"작을" if worse else "클"} 수 없습니다.')
+    return {'warn': warn, 'alarm': alarm, 'higher_is_worse': worse}
+
+
+def _actions(p, raw):
+    if not isinstance(raw, list) or len(raw) > MAX_ACTIONS: s.fail('INVALID_ACTIONS', f'머리 버튼은 0~{MAX_ACTIONS}개입니다.')
+    out = []
+    for n, item in enumerate(raw, 1):
+        if not isinstance(item, dict) or not {'label', 'path'} <= set(item) <= {'label', 'path', 'roles'}:
+            s.fail('INVALID_ACTIONS', f'{n}번째 머리 버튼은 이름·경로(·대상 역할)입니다.')
+        row = {'label': _label(item, n, 40), 'path': _path(item['path'], n)}
+        if 'roles' in item: row['roles'] = _roles(p, item['roles'])
+        out.append(row)
     return out
 
 
@@ -120,27 +217,73 @@ def _kpi_state(value, portlet):
     return 'ALARM' if past(portlet['alarm']) else 'WARN' if past(portlet['warn']) else 'OK'
 
 
-def render(p, center, request=None):
-    """Portlet data for one reader. Never raises for a broken portlet: it shows an error line instead."""
+def _count(p, portlet, limit=None):
+    """Run a designed list as the reader: (result, list path) or (None, path) when the list is unusable."""
     from .menu_access import path_allowed
     from .object_lists import run_list
+    definition = _definition(p, portlet)
+    list_path = f"/objects/{portlet['object']}/lists/{portlet['list']}"
+    if not definition or not path_allowed(p, list_path): return None, list_path
+    if limit: definition.page_size = limit  # in memory only
+    return run_list(p, definition), list_path
+
+
+def _allowed(p, path):
+    from .menu_access import path_allowed
+    return path_allowed(p, path.split('?')[0].split('#')[0])
+
+
+def _metric(p, item):
+    view = {'label': item['label']}
+    if 'metric' in item:
+        _, path, fn = SYSTEM_METRICS[item['metric']]
+        path = item.get('path', path)
+        if not _allowed(p, path): return None
+        view.update(value=fn(p), url=path, state='OK')
+        return view
+    result, list_path = _count(p, item)
+    if result is None:
+        view['error'] = '목록을 사용할 수 없습니다.'
+        return view
+    url = item.get('path', list_path)
+    view.update(value=result['total'], truncated=result['truncated'], url=url if _allowed(p, url) else list_path, state=_kpi_state(result['total'], item))
+    return view
+
+
+def _menu(p, area):
+    from .navigation import navigation, person_flags
+    home = AREAS[area]
+    groups = navigation(home, person_flags(p))['nav_groups']
+    for g in groups: g['links'] = [link for link in g['links'] if link['url'] != home]
+    return [g for g in groups if g['links']]
+
+
+def actions(p, center):
+    mine = person_roles(p)
+    return [a for a in (center.actions or []) if (not a.get('roles') or mine & set(a['roles'])) and _allowed(p, a['path'])]
+
+
+def render(p, center, request=None):
+    """Portlet data for one reader. Never raises for a broken portlet: it shows an error line instead."""
     out = []
     for portlet in center.portlets:
         t, view = portlet['type'], dict(portlet)
+        view['width'] = portlet.get('width') or ('FULL' if t in WIDE else 'THIRD')
         try:
             if t in ('RESULT_SET', 'KPI'):
-                definition = _definition(p, portlet)
-                list_path = f"/objects/{portlet['object']}/lists/{portlet['list']}"
-                if not definition or not path_allowed(p, list_path):
+                result, list_path = _count(p, portlet, portlet['limit'] if t == 'RESULT_SET' else None)
+                if result is None:
                     view['error'] = '목록을 사용할 수 없습니다.'
                 else:
-                    if t == 'RESULT_SET': definition.page_size = portlet['limit']  # in memory only
-                    result = run_list(p, definition)
                     view.update(url=list_path, total=result['total'], truncated=result['truncated'])
                     if t == 'RESULT_SET': view.update(columns=result['columns'], rows=result['rows'])
                     else: view['state'] = _kpi_state(result['total'], portlet)
             elif t == 'LINKS':
-                view['links'] = [link for link in portlet['links'] if path_allowed(p, link['path'].split('?')[0])]
+                view['links'] = [link for link in portlet['links'] if _allowed(p, link['path'])]
+            elif t == 'METRICS':
+                view['metrics'] = [m for m in (_metric(p, item) for item in portlet['items']) if m is not None]
+            elif t == 'MENU':
+                view['groups'] = _menu(p, portlet['area'])
         except s.BusinessError as exc:
             view['error'] = exc.message
         out.append(view)
@@ -148,7 +291,8 @@ def render(p, center, request=None):
 
 
 def center_data(c):
-    return dict(id=str(c.id), code=c.code, name=c.name, roles=c.roles, priority=c.priority, portlets=c.portlets, active=c.active, version=c.row_version)
+    return dict(id=str(c.id), code=c.code, name=c.name, area=area_of(c), roles=c.roles, priority=c.priority, portlets=c.portlets,
+                actions=c.actions or [], active=c.active, version=c.row_version)
 
 
 # ---- commands ----------------------------------------------------------------------------------------------
@@ -157,6 +301,10 @@ def _apply(p, c, data):
     if 'name' in data: c.name = s.text(data, 'name', 100)
     if 'roles' in data: c.roles = _roles(p, data['roles'])
     if 'portlets' in data: c.portlets = _portlets(p, data['portlets'])
+    if 'actions' in data: c.actions = _actions(p, data['actions'])
+    if 'area' in data:
+        if data['area'] not in AREAS: s.fail('INVALID_AREA', f'영역은 {", ".join(AREAS)} 중 하나입니다.')
+        c.area = data['area']
     if 'priority' in data:
         if type(data['priority']) is not int or not 0 <= data['priority'] <= 999: s.fail('INVALID_PRIORITY', '순서는 0~999입니다.')
         c.priority = data['priority']
@@ -166,10 +314,10 @@ def _apply(p, c, data):
 
 
 def create(p, data, request_id, target):
-    s.check_fields(data, ['code', 'name', 'roles', 'priority', 'portlets', 'active'], ['code', 'name', 'roles', 'portlets'])
+    s.check_fields(data, ['code', 'name', 'area', 'roles', 'priority', 'portlets', 'actions', 'active', 'reason'], ['code', 'name', 'roles', 'portlets'])
     if not isinstance(data['code'], str) or not CODE.fullmatch(data['code']): s.fail('INVALID_CODE', '코드는 영문 대문자로 시작하는 대문자·숫자·밑줄 40자 이내입니다.')
     if StartCenter.objects.filter(organization=p.organization, code=data['code']).exists(): s.fail('DUPLICATE_CODE', '이미 있는 코드입니다.', 409)
-    c = StartCenter(organization=p.organization, code=data['code'], updated_by=p)
+    c = StartCenter(organization=p.organization, code=data['code'], area='HOME', actions=[], updated_by=p)
     _apply(p, c, data)
     c.save()
     s.record(p, c, 'START_CENTER_CREATED', request_id, after=center_data(c))
@@ -177,7 +325,7 @@ def create(p, data, request_id, target):
 
 
 def update(p, data, request_id, target):
-    s.check_fields(data, ['name', 'roles', 'priority', 'portlets', 'active', 'expected_version'], ['expected_version'])
+    s.check_fields(data, ['name', 'area', 'roles', 'priority', 'portlets', 'actions', 'active', 'expected_version', 'reason'], ['expected_version'])
     c = StartCenter.objects.select_for_update().filter(organization=p.organization, id=s.identifier(target)).first()
     if not c: s.fail('NOT_FOUND', '시작 센터를 찾을 수 없습니다.', 404)
     s.version(c, data)

@@ -2907,6 +2907,8 @@ class StartCenter(Base):
     roles = models.JSONField(default=list)  # built-in role codes, custom role ids, or EVERYONE
     priority = models.PositiveSmallIntegerField(default=100)  # lower first
     portlets = models.JSONField(default=list)
+    area = models.CharField(max_length=10, null=True, blank=True)  # HOME (None) or a system page (ADR-060)
+    actions = models.JSONField(default=list, null=True, blank=True)  # header buttons (ADR-060)
     active = models.BooleanField(default=False)
     updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     updated_at = models.DateTimeField(auto_now=True)

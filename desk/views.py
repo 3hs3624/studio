@@ -42,18 +42,11 @@ def context(request):
     from .models import RequestApproval
     p=s.actor_for(request.user)
     p._recent_auth=request.session.get('recent_auth_at',0)
-    c = {'actor':p,'roles':s.roles(p),'org':p.organization,'can_work':bool(s.group_ids(p)) or s.manager(p),'can_change':s.has_permission(p,'change.manage') or s.has_permission(p,'service.work'),'can_cmdb':s.has_permission(p,'resource.read') or s.has_permission(p,'cmdb.manage'),'can_license':s.has_permission(p,'license.manage'),
-            'is_admin':'ORG_ADMIN' in s.roles(p),'is_service_manager':s.manager(p),
-            'is_asset_manager':'ASSET_MANAGER' in s.roles(p),
-            'is_buyer':'PROCUREMENT_MANAGER' in s.roles(p),'is_stock_manager':'STOCK_MANAGER' in s.roles(p),
-            'can_purchase_request':bool(s.roles(p)&{'PROCUREMENT_MANAGER','SERVICE_MANAGER'}),
-            'can_stock_read':bool(s.roles(p)&{'PROCUREMENT_MANAGER','STOCK_MANAGER'}),
-            'can_contract_read':bool(s.roles(p)&{'PROCUREMENT_MANAGER','ASSET_MANAGER'}),
-            'pending_approvals':__import__('desk.catalog',fromlist=['pending_approval_requests']).pending_approval_requests(p).count(),
-            'unread_notifications':visible_notifications(p).filter(read_at__isnull=True).count()}
-    from .navigation import navigation, console_navigation, LEGACY_CONSOLE_PATHS
+    from .navigation import navigation, console_navigation, LEGACY_CONSOLE_PATHS, person_flags
+    c = person_flags(p)
+    c.update(pending_approvals=__import__('desk.catalog',fromlist=['pending_approval_requests']).pending_approval_requests(p).count(),
+             unread_notifications=visible_notifications(p).filter(read_at__isnull=True).count())
     from django.conf import settings
-    c['delivery_can_read']=s.has_permission(p,'delivery.read')
     c.update(navigation(request.path,c))
     from .security_policy import policy,state
     from django.utils import timezone
@@ -88,21 +81,26 @@ def context(request):
         c.update(active_area='console', area_name='운영 콘솔')
     return c
 
+def start_center_page(request,c,area):
+    """Role-based start centers of an area (ADR-040, ADR-060): one tab per center, or None for the standard page
+    (no applicable center, or ?classic=1)."""
+    from .start_centers import applicable,render as render_center,actions,AREAS
+    centers=applicable(c['actor'],area)
+    if not centers or request.GET.get('classic')=='1':return None
+    code=request.GET.get('sc')
+    current=next((x for x in centers if x.code==code),centers[0])
+    portlets=render_center(c['actor'],current,request)
+    if any(x['type']=='INBOX' for x in portlets):
+        from .dashboard_tasks import dashboard
+        c.update(dashboard(c['actor'],request))
+    c.update(start_centers=centers,start_center=current,portlets=portlets,start_center_actions=actions(c['actor'],current),start_center_base=AREAS[area],start_center_area=area)
+    return render(request,'desk/start-center.html',c)
+
 @login_required
 def home(request):
     c=context(request)
-    from .start_centers import applicable,render as render_center
-    centers=applicable(c['actor'])
-    if centers and request.GET.get('classic')!='1':
-        # Role-based start centers (ADR-040): one tab per center; the standard portal stays at /?classic=1.
-        code=request.GET.get('sc')
-        current=next((x for x in centers if x.code==code),centers[0])
-        portlets=render_center(c['actor'],current,request)
-        if any(x['type']=='INBOX' for x in portlets):
-            from .dashboard_tasks import dashboard
-            c.update(dashboard(c['actor'],request))
-        c.update(start_centers=centers,start_center=current,portlets=portlets)
-        return render(request,'desk/start-center.html',c)
+    page=start_center_page(request,c,'HOME')
+    if page:return page
     from .delivery import overview
     c.update(overview(c['actor']))
     from .dashboard_tasks import dashboard
@@ -227,6 +225,8 @@ def system_home(request,system):
     from . import assets
     c=context(request);p=c['actor']
     c['system']=next(x for x in SYSTEMS if x['key']==system)
+    page=start_center_page(request,c,system.upper())
+    if page:return page
     if system=='service':
         from .dashboard_tasks import dashboard
         c.update(dashboard(p,request))

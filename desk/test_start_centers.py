@@ -96,3 +96,89 @@ class StartCenterTests(CatalogFixtures, TestCase):
         ObjectList.objects.filter(id=self.open_list.id).update(active=False)
         self.assertEqual(kpi(self.manager)['error'], '목록을 사용할 수 없습니다.')
         self.assertIn('목록을 사용할 수 없습니다.', self.home(self.manager))
+
+    # ---- D1 (ADR-060): areas, widths, metrics, menus, cards, header actions, packages ----
+
+    def page(self, person, path):
+        self.client.force_login(person.user)
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200)
+        return r.content.decode()
+
+    def test_system_area_center_replaces_system_page_for_its_roles(self):
+        c = self.center('SVC_DESK', ['SERVICE_MANAGER'], [{'type': 'NOTICE', 'title': '서비스 공지', 'text': '서비스영역-공지-4R'}])
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'area': 'SERVICE', 'expected_version': c['version']})
+        self.assertIn('서비스영역-공지-4R', self.page(self.manager, '/systems/service'))
+        self.assertNotIn('서비스영역-공지-4R', self.page(self.manager, '/systems/service?classic=1'))
+        self.assertIn('/systems/service?classic=1', self.page(self.manager, '/systems/service'))
+        self.assertNotIn('서비스영역-공지-4R', self.home(self.manager))  # another area: home keeps its own page
+        self.assertNotIn('서비스영역-공지-4R', self.page(self.employee, '/systems/service'))  # role does not match
+        self.assertNotIn('서비스영역-공지-4R', self.page(self.manager, '/systems/asset'))
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'area': 'NOWHERE', 'expected_version': c['version'] + 1}, 422)
+
+    def test_metrics_menu_cards_and_widths(self):
+        self.incident(self.employee, '직원 장애-M1')
+        self.incident(self.peer, '동료 장애-M2')
+        portlets = [
+            {'type': 'METRICS', 'items': [{'label': '열린 장애-지표', 'object': 'INCIDENT', 'list': 'OPEN_INC', 'path': '/portal/incidents'},
+                                          {'label': '승인 대기-지표', 'metric': 'PENDING_APPROVALS'},
+                                          {'label': '알림-지표', 'metric': 'UNREAD_NOTIFICATIONS'}]},
+            {'type': 'MENU', 'area': 'SERVICE', 'width': 'HALF'},
+            {'type': 'LINKS', 'title': '자주 찾는 업무', 'style': 'CARDS', 'width': 'HALF',
+             'links': [{'label': '서비스 요청하기-카드', 'path': '/catalog', 'description': '필요한 서비스를 찾아 신청-설명'},
+                       {'label': '보안 관리-카드', 'path': '/console/security'}]}]
+        self.center('ALL', ['EVERYONE'], portlets)
+        from . import start_centers
+        from .models import StartCenter
+        c = StartCenter.objects.get(code='ALL')
+        view = start_centers.render(self.employee, c)
+        metrics = {m['label']: m for m in view[0]['metrics']}
+        self.assertEqual(metrics['열린 장애-지표']['value'], 1)  # own incidents only
+        self.assertEqual(metrics['열린 장애-지표']['url'], '/portal/incidents')
+        self.assertEqual(metrics['승인 대기-지표']['url'], '/approvals')
+        self.assertEqual(start_centers.render(self.manager, c)[0]['metrics'][0]['value'], 2)
+        self.assertEqual([x['width'] for x in view], ['FULL', 'HALF', 'HALF'])
+        menu_labels = [link['label'] for g in view[1]['groups'] for link in g['links']]
+        self.assertIn('서비스 카탈로그', menu_labels)
+        self.assertNotIn('서비스 현황', menu_labels)  # the area page itself is not repeated
+        self.assertNotIn('장애 처리', menu_labels)  # employee cannot work incidents
+        self.assertIn('장애 처리', [link['label'] for g in start_centers.render(self.manager, c)[1]['groups'] for link in g['links']])
+        page = self.home(self.employee)
+        self.assertIn('필요한 서비스를 찾아 신청-설명', page)
+        self.assertNotIn('보안 관리-카드', page)
+        self.assertIn('width-half', page)
+        bad = {'code': 'BAD', 'name': 'x', 'roles': ['EVERYONE']}
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'NOTICE', 'title': 't', 'text': 'x', 'width': 'HUGE'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'METRICS', 'items': [{'label': 'x', 'metric': 'SALARY'}]}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'METRICS', 'items': [{'label': 'x', 'object': 'INCIDENT', 'list': 'NONE'}]}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'METRICS', 'items': []}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'MENU', 'area': 'ADMIN'}]}, 422)
+        self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'LINKS', 'title': 't', 'style': 'BIG', 'links': [{'label': 'x', 'path': '/catalog'}]}]}, 422)
+
+    def test_header_actions_follow_roles_and_menus(self):
+        c = self.center('ACT', ['EVERYONE'], [{'type': 'NOTICE', 'title': '공지', 'text': '머리버튼-5T'}])
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'expected_version': c['version'], 'actions': [
+            {'label': '관리자 버튼-AA', 'path': '/work/incidents', 'roles': ['SERVICE_MANAGER']},
+            {'label': '모두 버튼-BB', 'path': '/catalog'},
+            {'label': '콘솔 버튼-CC', 'path': '/console/security'}]})
+        mine = self.home(self.employee)
+        self.assertIn('모두 버튼-BB', mine)
+        self.assertNotIn('관리자 버튼-AA', mine)
+        self.assertNotIn('콘솔 버튼-CC', mine)
+        self.assertIn('관리자 버튼-AA', self.home(self.manager))
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'expected_version': c['version'] + 1, 'actions': [{'label': 'x', 'path': 'https://evil.example.com'}]}, 422)
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'expected_version': c['version'] + 1, 'actions': [{'label': str(i), 'path': '/catalog'} for i in range(4)]}, 422)
+
+    def test_start_centers_travel_in_packages(self):
+        from . import packages
+        from .models import StartCenter
+        c = self.center('PKG_SVC', ['SERVICE_MANAGER'], [{'type': 'MENU', 'area': 'SERVICE'}])
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'area': 'SERVICE', 'expected_version': c['version'], 'actions': [{'label': '요청', 'path': '/catalog'}]})
+        rows = [r for r in packages.components(self.org) if r[0] == 'start_center']
+        self.assertEqual([(r[1], r[3]['area'], r[3]['actions'][0]['label']) for r in rows], [('PKG_SVC', 'SERVICE', '요청')])
+        manifest = packages.export(self.org)
+        StartCenter.objects.filter(code='PKG_SVC').update(area='HOME', actions=[], row_version=9)
+        result, _ = packages.apply(self.admin, {'manifest': manifest, 'reason': '복원'}, uuid.uuid4())
+        self.assertTrue(result['applied'], result)
+        restored = StartCenter.objects.get(code='PKG_SVC')
+        self.assertEqual((restored.area, restored.actions), ('SERVICE', [{'label': '요청', 'path': '/catalog'}]))
