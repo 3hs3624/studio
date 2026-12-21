@@ -9,8 +9,9 @@ Fills one organization with synthetic, clearly-labelled sample records so people
 
 Every record goes through the product's own business commands (`services.execute`), so numbering, permissions,
 history, audit records and SLA clocks are the same as on screen. A non-login account `sample-loader` performs the
-asset, CMDB and licence work (it holds only the roles that need) and marks the organization as loaded: when it
-exists, `load()` does nothing, so the command can run on every start. All names are synthetic.
+asset, CMDB and licence work (it holds only the roles that need). Loading runs in independent sections; a section
+whose first record already exists is skipped and a failing section is rolled back and reported while the others are
+kept, so the command can run on every start and fills in what is missing. All names are synthetic.
 """
 import uuid
 from datetime import timedelta
@@ -198,16 +199,25 @@ class Loader:
                                                            'type': 'SOFTWARE', 'reason': REASON})
             if metric == 'DEVICE': self.relate(ci['id'], servers[(i - 1) % len(servers)]['id'], 'RUNS_ON')
             self.count('소프트웨어(SW)')
+
+    def middleware(self, servers):
         for i, (name, server) in enumerate(MIDDLEWARE, 1):
             ci = self.call(self.loader, 'cmdb_ci_create', {'ci_no': f'CI-MW-{i:04d}', 'name': name, 'type': 'MIDDLEWARE', 'reason': REASON})
             self.relate(ci['id'], servers[server]['id'], 'RUNS_ON')
             self.count('미들웨어(MW)')
+
+    def databases(self, servers):
         for i, (name, dbms, server) in enumerate(DATABASES, 1):
             ci = self.call(self.loader, 'cmdb_ci_create', {'ci_no': f'CI-DB-{i:04d}', 'name': f'{name} ({dbms})', 'type': 'DATABASE', 'reason': REASON})
             self.relate(ci['id'], servers[server]['id'], 'RUNS_ON')
             self.count('데이터베이스(DB)')
 
     # --- IT service management ---
+    def itsm(self, group, servers):
+        incidents = self.incidents(group)
+        problems = self.problems(group, incidents)
+        self.releases(self.changes(group, problems, servers))
+
     def incidents(self, group):
         out = []
         for (title, body, impact, urgency), step in zip(INCIDENTS, INCIDENT_STEPS):
@@ -281,8 +291,21 @@ class Loader:
             self.count('지식')
 
     def requests(self, group):
-        from .models import CatalogItem
+        from .models import CatalogItem, CatalogVersion, ProcessBinding
         org = self.operator.organization
+        if ProcessBinding.objects.filter(organization=org, menu_key='service-request').exists():
+            # Service requests run through the organization's bound workflow (e.g. the SR standard process):
+            # submit on its published catalog with that screen's fields, as a requester in its audience.
+            version = CatalogVersion.objects.filter(organization=org, item__code='SR_STANDARD_REQUEST').order_by('-version').first()
+            requester = Person.objects.filter(organization=org, user__username='user1', active=True).first()
+            if not version or not requester:
+                s.fail('SR_WORKFLOW_BOUND', '서비스 요청이 워크플로우로 연결되어 있으나 표준 요청 카탈로그(SR_STANDARD_REQUEST)·요청자(user1)가 없습니다.')
+            categories = ['장비', '장비', '장비', '계정', '권한', '소프트웨어', '계정', '장비', '소프트웨어', '기타']
+            for (title, body), category in zip(REQUESTS, categories):
+                self.call(requester, 'req_create', {'catalog_version_id': str(version.id), 'values': {
+                    'title': f'[예시] {title}', 'category': category, 'service_system': '사내 IT', 'request_priority': 2, 'description': body}})
+                self.count('서비스 요청')
+            return
         if not CatalogItem.objects.filter(organization=org, code='SAMPLE-IT').exists():
             self.call(self.operator, 'catalog_publish', {
                 'code': 'SAMPLE-IT', 'name': 'IT 일반 요청(예시)', 'description': '장비·계정·권한·소프트웨어 등 일반 IT 요청을 접수합니다.',
@@ -304,22 +327,57 @@ def _loader_person(org):
     return person
 
 
+def _done(org):
+    """Which sections already exist, by a record each section creates first (so a later run fills only the rest)."""
+    from .models import Asset, ConfigurationItem, KnowledgeArticle, Problem, Ticket
+    ci = set(ConfigurationItem.objects.filter(organization=org, ci_no__in=['CI-SW-0001', 'CI-MW-0001', 'CI-DB-0001']).values_list('ci_no', flat=True))
+    return {
+        'hardware': Asset.objects.filter(organization=org, asset_no='SRV-0001').exists(),
+        'software': 'CI-SW-0001' in ci, 'middleware': 'CI-MW-0001' in ci, 'database': 'CI-DB-0001' in ci,
+        'itsm': Problem.objects.filter(organization=org, title=PROBLEMS[0][0]).exists(),
+        'knowledge': KnowledgeArticle.objects.filter(organization=org, title=KNOWLEDGE[0][0]).exists(),
+        'requests': Ticket.objects.filter(organization=org, title=f'[예시] {REQUESTS[0][0]}').exists()
+                    or Ticket.objects.filter(organization=org, service_request__catalog_version__item__code='SAMPLE-IT').exists(),
+    }
+
+
 def load(operator, requester):
-    """Load the sample set into operator's organization. Returns {'retained': True} when already loaded."""
+    """Load the sample set into operator's organization, section by section.
+
+    Each section is atomic on its own: a section whose first record exists is skipped, and a failing section is
+    rolled back and reported while the others are kept. Returns counts, skipped sections and errors.
+    """
+    from .models import ConfigurationItem
     org = operator.organization
-    if Person.objects.filter(user__username=LOADER).exists(): return {'retained': True}
     if requester.organization_id != org.id: s.fail('INVALID_REQUESTER', '요청자는 운영자와 같은 조직이어야 합니다.')
-    group = Group.objects.filter(organization=org, active=True, triage=True).first()
-    if not group or not Membership.objects.filter(group=group, person=operator).exists():
-        s.fail('INVALID_OPERATOR', '운영자는 기본 접수 그룹의 구성원이어야 합니다.')
+    group = Group.objects.filter(organization=org, active=True, triage=True, membership__person=operator).first()
+    if not group: s.fail('INVALID_OPERATOR', '운영자는 접수 그룹(triage)의 구성원이어야 합니다.')
     with transaction.atomic():
-        loader = Loader(operator, requester, _loader_person(org))
-        servers = loader.hardware()
-        loader.software(servers)
-        incidents = loader.incidents(group)
-        problems = loader.problems(group, incidents)
-        changes = loader.changes(group, problems, servers)
-        loader.releases(changes)
-        loader.knowledge()
-        loader.requests(group)
-    return {'retained': False, 'counts': loader.counts}
+        person = Person.objects.filter(organization=org, user__username=LOADER).first() or _loader_person(org)
+    loader = Loader(operator, requester, person)
+    done, errors = _done(org), []
+
+    def servers():
+        return [{'id': str(i)} for i in ConfigurationItem.objects.filter(organization=org, ci_no__in=[f'CI-SRV-{n:04d}' for n in range(1, 21)])
+                .order_by('ci_no').values_list('id', flat=True)]
+
+    sections = [
+        ('hardware', lambda: loader.hardware()),
+        ('software', lambda: loader.software(servers())),
+        ('middleware', lambda: loader.middleware(servers())),
+        ('database', lambda: loader.databases(servers())),
+        ('itsm', lambda: loader.itsm(group, servers())),
+        ('knowledge', loader.knowledge),
+        ('requests', lambda: loader.requests(group)),
+    ]
+    for name, run_section in sections:
+        if done[name]: continue
+        if name in ('software', 'middleware', 'database', 'itsm') and len(servers()) < 20:
+            errors.append({'section': name, 'code': 'NEEDS_SERVERS', 'message': '서버 예시 데이터가 없어 건너뜁니다.'}); continue
+        before = dict(loader.counts)
+        try:
+            with transaction.atomic(): run_section()
+        except s.BusinessError as exc:
+            loader.counts = before
+            errors.append({'section': name, 'code': exc.code, 'message': exc.message})
+    return {'counts': loader.counts, 'skipped': [k for k, v in done.items() if v], 'errors': errors}
