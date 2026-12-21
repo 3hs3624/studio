@@ -26,6 +26,10 @@ def domains(request, code=None):
         c.update(domains=rows, domain=metadata.domain_data(metadata.get_domain(p.organization, code)) if code else None,
                  domain_users=[] if not code else [dict(object=a.object.key, attribute=a.key) for a in
                                                    metadata.get_domain(p.organization, code).attributes.select_related('object').filter(active=True)])
+        editing = c['domain'] if c['domain'] and c['domain']['type'] in ('NUMERIC', 'TABLE') else None
+        import json
+        c.update(editing=editing, definition_json=json.dumps(editing['definition'], ensure_ascii=False, indent=2) if editing else
+                 '{"values": [{"value": "8", "label": "8 GB"}], "ranges": [{"min": "0", "max": "100", "step": "1"}]}')
     return _render(request, 'domains.html', build)
 
 
@@ -62,6 +66,7 @@ def app_designer(request, code=None):
         if app and (app.kind == 'CUSTOM' or generated):  # R1 (ADR-056): visual editor data
             from .models import AuditEvent
             from .applications import MAX_COLUMNS, MAX_SECTIONS
+            from .relation_tables import relationship_options
             names = app_runtime.labels(p, app.object.key) if generated else {}
             tabs = app_runtime.screen(app.object.key)['tabs']() if generated else {}
             history = []
@@ -75,7 +80,8 @@ def app_designer(request, code=None):
                           related=[dict(key=k, title=v[0]) for k, v in tabs.items()],
                           default_columns=list(app_runtime.screen(app.object.key)['list_columns']) if generated else [],
                           default_sections=list(app_runtime.screen(app.object.key)['sections']) if generated else [],
-                          dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None, history=history)
+                          dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None, history=history,
+                          relationships=relationship_options(p.organization, app.object.key) if generated else [])
         c.update(editor=editor, apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles),
                                                    dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,
                  dialogs=dialogs, stale_dialogs=stale,
@@ -129,7 +135,7 @@ def app_record(request, code, id=None):
             from .statemachine import status_field, custom_rows
             field = status_field(p.organization, app.object.key)
             if field and custom_rows(p.organization, app.object.key): locked = set(locked) | {field['key']}  # changed only through transitions (K3)
-        sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked)
+        sections, schema = applications.layout(app, data['values'] if data else {}, hidden, locked, p)
         if schema is None: s.fail('ENTITY_UNPUBLISHED', '엔티티를 먼저 게시하십시오.', 409)
         panel = None
         if row is not None:

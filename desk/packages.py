@@ -35,7 +35,7 @@ from . import services as s
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 # status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
-ORDER = ['code_group', 'entity', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
+ORDER = ['code_group', 'entity', 'domain', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
          'list', 'signature', 'restriction', 'app', 'property',
          'process', 'object_screen', 'object_workflow', 'process_binding']
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
@@ -193,6 +193,11 @@ def components(organization):
         fields = [_symbolic_field(organization, f) for f in schema.fields]
         used_groups |= {f['code_group_id'] for f in schema.fields if f.get('code_group_id')}
         result.append(('entity', entity.code, 'ENT_' + entity.code, dict(code=entity.code, name=schema.name, fields=fields, junction=schema.junction or {})))
+    from .models import MetaDomain
+    for d in MetaDomain.objects.filter(organization=organization, type__in=('NUMERIC', 'TABLE'), system=False).order_by('code'):
+        definition = dict(d.definition or {})  # operator domains (R4, ADR-059); attributes refer to them by code
+        if definition.get('condition'): definition['condition'] = _strip(definition['condition'])
+        result.append(('domain', d.code, definition.get('object', ''), dict(name=d.name, type=d.type, definition=definition, active=d.active)))
     for a in ObjectAttribute.objects.filter(organization=organization).order_by('object_key', 'key'):
         options = {k: v for k, v in a.options.items() if k != 'code_group_id'}
         data = dict(key=a.key, label=a.label, type=a.type, required=a.required, active=a.active, options=options, position=a.position)
@@ -367,6 +372,10 @@ def _step(actor, kind, key, data, object_key=''):
     if kind in ('attribute', 'relationship', 'signature', 'transition', 'synonym'): object_key = key.split('.', 1)[0]
     if kind == 'synonym':
         return [('meta_synonym', key.replace('.', ':', 1), payload)]
+    if kind == 'domain':
+        from .models import MetaDomain
+        row = MetaDomain.objects.filter(organization=org, code=key).first()
+        return [('meta_domain', key, dict(payload, expected_version=version(row)))]
     if kind == 'state':
         from .models import MetaObject
         from .metadata import ensure

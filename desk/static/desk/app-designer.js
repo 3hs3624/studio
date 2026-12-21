@@ -151,7 +151,24 @@
         btn('▲', '섹션 위로', () => { move(state.sections, i, i - 1); changed(); }), btn('▼', '섹션 아래로', () => { move(state.sections, i, i + 1); changed(); }),
         btn('×', '섹션 삭제', () => { state.sections.splice(i, 1); changed(); }));
       const card = el('fieldset', {class: 'app-editor-section', 'data-section': i}, el('legend', {text: section.related ? '관련 표' : '속성 섹션'}), head);
-      if (section.related) {
+      if (section.relationship) {
+        const rel = (data.relationships || []).find(r => r.key === section.relationship);
+        card.querySelector('legend').textContent = '관계 표';
+        if (!rel) { card.append(el('p', {class: 'error', text: `관계 ${section.relationship}가 없거나 사용 중지되었습니다. 섹션을 삭제하십시오.`})); box.append(card); return; }
+        const tlabels = Object.fromEntries(rel.fields.map(f => [f.key, f.label]));
+        const list = el('ul', {class: 'app-editor-chips', 'data-relationship-columns': section.relationship});
+        section.columns.forEach((k, j) => list.append(chip(tlabels[k] || k, k, section.columns, j, 'rel:' + rel.key)));
+        dropZone(list, section.columns, 'rel:' + rel.key);
+        const condition = el('textarea', {rows: 2, 'aria-label': '관계 표 조건식 JSON', 'data-relationship-condition': section.relationship},
+          section.condition ? JSON.stringify(section.condition) : '');
+        condition.addEventListener('change', () => {
+          try { const v = condition.value.trim(); if (v) section.condition = JSON.parse(v); else delete section.condition; condition.classList.remove('error'); sync(); }
+          catch (e) { condition.classList.add('error'); }
+        });
+        card.append(el('p', {class: 'muted', text: `${rel.name} → ${rel.target}${rel.many ? ' (여러 건)' : ' (한 건)'} · 컬럼 최대 8개`}), list,
+          section.columns.length < 8 ? adder(rel.fields.filter(f => !section.columns.includes(f.key)), '관계 표 컬럼 추가', k => { section.columns.push(k); changed(); }) : null,
+          el('label', {text: '조건식 JSON (선택, 대상 레코드 걸러내기)'}, condition));
+      } else if (section.related) {
         const select = el('select', {'aria-label': '관련 표'}, ...data.related.filter(r => r.key === section.related || !usedRelated.has(r.key))
           .map(r => el('option', {value: r.key, text: `${r.title} (${r.key})`, selected: r.key === section.related})));
         select.addEventListener('change', () => { section.related = select.value; changed(); });
@@ -166,11 +183,16 @@
     });
     const room = state.sections.length < data.max_sections;
     const freeRelated = data.related.filter(r => !usedRelated.has(r.key));
+    const usedRelations = new Set(state.sections.filter(s => s.relationship).map(s => s.relationship));
+    const freeRelations = (data.relationships || []).filter(r => !usedRelations.has(r.key) && r.fields.length);
     return el('section', {class: 'app-editor-block'}, el('h3', {text: `상세 섹션 (${state.sections.length}/${data.max_sections})`}),
       el('p', {class: 'muted', text: '속성은 다른 섹션으로 끌어 옮길 수 있습니다. 한 속성은 한 번만 배치합니다.'}), box,
       el('div', {class: 'app-editor-actions'},
         room ? btn('+ 섹션', '속성 섹션 추가', () => { state.sections.push({title: '새 섹션', attributes: []}); changed(); }, 'primary') : null,
         room && freeRelated.length ? btn('+ 관련 표', '관련 표 추가', () => { state.sections.push({title: freeRelated[0].title, related: freeRelated[0].key}); changed(); }, 'primary') : null,
+        room && freeRelations.length ? adder(freeRelations.map(r => ({key: r.key, label: r.name})), '관계 표 추가', k => {
+          const r = freeRelations.find(x => x.key === k);
+          state.sections.push({title: r.name, relationship: r.key, columns: r.fields.slice(0, 3).map(f => f.key)}); changed(); }) : null,
         data.generated ? btn('기본 섹션으로', '상세 섹션을 기본값으로', () => { state.sections = clone(data.default_sections); changed(); }) : null));
   }
 
@@ -233,7 +255,8 @@
       el('p', {class: 'muted', text: '목록'}), el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...state.cols.map(k => el('th', {text: labels[k] || k})))))),
       el('p', {class: 'muted', text: '상세'}),
       ...state.sections.map(s => el('div', {class: 'app-editor-preview-section'}, el('strong', {text: s.title || '(제목 없음)'}),
-        el('p', {text: s.related ? `관련 표 · ${related[s.related] || s.related}` : (s.attributes.map(k => labels[k] || k).join(' · ') || '속성 없음')}))));
+        el('p', {text: s.relationship ? `관계 표 · ${((data.relationships || []).find(r => r.key === s.relationship) || {}).name || s.relationship} (${s.columns.length}개 컬럼)`
+          : s.related ? `관련 표 · ${related[s.related] || s.related}` : (s.attributes.map(k => labels[k] || k).join(' · ') || '속성 없음')}))));
   }
 
   function renderHistory() {

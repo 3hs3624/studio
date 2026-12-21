@@ -1912,6 +1912,11 @@ def detail_page(person, key, ident, params, mode=None):
     tabs = sc['tabs']()
     sections = []
     for section in sections_of(app, sc):
+        if section.get('relationship'):  # R5 (ADR-058): related table from an object relationship
+            from .relation_tables import table as relation_table
+            content = relation_table(person, key, obj, section)
+            if content: sections.append(dict(title=section['title'], related=content, side=None))
+            continue
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]

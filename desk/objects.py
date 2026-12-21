@@ -519,7 +519,8 @@ def validate_attribute(actor, key, data, existing):
     options = data.get('options', {})
     if not isinstance(options, dict): s.fail('INVALID_ATTRIBUTE', '속성 옵션을 확인하십시오.')
     domain = data['code_group_id'] if 'code_group_id' in data else options.get('code_group_id')
-    plain = {k: v for k, v in options.items() if k != 'code_group_id'}
+    bound = options.get('domain')
+    plain = {k: v for k, v in options.items() if k not in ('code_group_id', 'domain')}
     s.check_fields(plain, ['max_length', 'precision', 'scale', 'minimum', 'maximum', 'description', 'default', 'default_function'])
     result = metadata(dict(plain, type=data['type'], label=s.text(data, 'label', 100)))
     if existing and data['type'] == 'decimal':
@@ -535,18 +536,27 @@ def validate_attribute(actor, key, data, existing):
         result['code_group_id'] = str(group.id)
         if 'default' in result and not group.items.filter(code=result['default'], active=True).exists():
             s.fail('INVALID_DOMAIN', '기본값은 도메인의 사용 중인 코드여야 합니다.')
+    if bound is not None:
+        if domain is not None: s.fail('INVALID_DOMAIN', '공통코드와 숫자·테이블 도메인을 함께 연결할 수 없습니다.')
+        from .domains import check_binding
+        siblings = {a.key for a in attributes(actor.organization, key)}
+        result['domain'] = check_binding(actor, key, code, data['type'], bound, siblings, result.get('default'))
     position = data.get('position', 0)
     if type(position) is not int or not 0 <= position <= 9999: s.fail('INVALID_ATTRIBUTE', '표시 순서는 0~9999입니다.')
     return code, result, position
 
 
-def domain_options(attribute_options, organization):
+
+def domain_options(attribute_options, organization, person=None):
+    if attribute_options.get('domain'):
+        from .domains import options
+        return options(person, attribute_options)
     group_id = attribute_options.get('code_group_id')
     if not group_id: return None
     return list(CommonCodeItem.objects.filter(organization=organization, group_id=group_id, active=True).values('code', 'label'))
 
 
-def validate_value(organization, field, value):
+def validate_value(organization, field, value, actor=None):
     """One extension value against its attribute definition. None clears a non-required value."""
     from .data_types import scalar
     if value is None:
@@ -560,7 +570,23 @@ def validate_value(organization, field, value):
     result = scalar(dict(field, **({'max_length': 2000} if field['type'] == 'text' and 'max_length' not in field else {})), value)
     if field.get('code_group_id') and not CommonCodeItem.objects.filter(organization=organization, group_id=field['code_group_id'], code=result, active=True).exists():
         s.fail('INVALID_DOMAIN', field['label'] + ': 도메인에 등록된 코드만 입력할 수 있습니다.')
+    if field.get('domain'):
+        from .domains import check
+        if actor is None: s.fail('INVALID_DOMAIN', field['label'] + ': 도메인 값은 입력한 사람 기준으로 검증합니다.')
+        check(actor, field, result)
     return result
+
+
+def _crossover(actor, definitions, updates, merged):
+    """Copy CROSSOVER values of TABLE domains into other attributes not set by the same request (R4)."""
+    from .domains import crossover
+    for name in updates:
+        field = definitions[name]
+        if not field.get('domain') or merged.get(name) in (None, ''): continue
+        for target, value in crossover(actor, field, merged[name], set(definitions) - set(updates)).items():
+            cleaned = validate_value(actor.organization, dict(definitions[target], required=False), value, actor) if value not in (None, '') else None
+            if cleaned is None: merged.pop(target, None)
+            else: merged[target] = cleaned
 
 
 def store(actor, key, obj, updates, expected=None, source='USER', request_id=None):
@@ -574,9 +600,10 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     before = dict(row.values) if row else {}
     merged = dict(before)
     for name, value in updates.items():
-        cleaned = validate_value(actor.organization, definitions[name], value)
+        cleaned = validate_value(actor.organization, definitions[name], value, actor)
         if cleaned is None: merged.pop(name, None)
         else: merged[name] = cleaned
+    _crossover(actor, definitions, updates, merged)
     from .data_types import default_value
     for name, field in definitions.items():
         if name not in merged and not row and ('default' in field or 'default_function' in field): merged[name] = default_value(field, actor)
@@ -606,11 +633,12 @@ def _store_record(actor, key, record, updates, definitions, expected, source, re
     merged = dict(before)
     for name, value in updates.items():
         field = definitions[name]
-        cleaned = validate_value(actor.organization, field, value)
+        cleaned = validate_value(actor.organization, field, value, actor)
         if cleaned is not None and field['type'] in ('choice', 'code') and not field.get('code_group_id') and cleaned not in (field.get('options') or []):
             s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 사용 가능한 선택지가 아닙니다.")  # same rule as entity_service.validate_values
         if cleaned is None: merged.pop(name, None)
         else: merged[name] = cleaned
+    _crossover(actor, definitions, updates, merged)
     from .statemachine import check_change
     check_change(actor, key, before, merged, record)
     record.values, record.updated_by, record.updated_at, record.row_version = merged, actor, timezone.now(), record.row_version + 1
@@ -851,7 +879,7 @@ def panel(actor, key, obj):
                 people = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(organization=actor.organization, active=True, user__is_active=True)]
             item['options'] = people
             item['display_value'] = next((p['name'] for p in people if p['id'] == item['value']), '—')
-        domain = domain_options(field, actor.organization)
+        domain = domain_options(field, actor.organization, actor)
         if domain is not None: item['choices'] = domain
         items.append(item)
     row = extension(actor.organization, key, obj.id)

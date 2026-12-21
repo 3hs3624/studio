@@ -28,7 +28,7 @@ def validate_fields(actor, fields):
     for field in fields:
         if not isinstance(field, dict):
             s.fail('INVALID_ENTITY_SCHEMA', '필드 정의는 객체여야 합니다.')
-        s.check_fields(field, ['key','label','type','required','options','target_entity_id','relationship','code_group_id','max_length','precision','scale','minimum','maximum','description','default','default_function'],
+        s.check_fields(field, ['key','label','type','required','options','target_entity_id','relationship','code_group_id','domain','max_length','precision','scale','minimum','maximum','description','default','default_function'],
                        ['key','label','type','required'])
         key, kind = field['key'], field['type']
         if not isinstance(key, str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', key) or key in seen or key in RESERVED_KEYS:
@@ -77,8 +77,16 @@ def validate_fields(actor, fields):
                 value['relationship'] = relation
         elif 'target_entity_id' in field or 'relationship' in field:
             s.fail('INVALID_ENTITY_SCHEMA', '참조 필드에만 대상을 지정하십시오.')
+        if 'domain' in field:
+            if 'code_group_id' in field: s.fail('INVALID_ENTITY_SCHEMA', '공통코드와 숫자·테이블 도메인을 함께 연결할 수 없습니다.')
+            value['domain'] = field['domain']
         seen.add(key)
         result.append(value)
+    from .domains import check_binding
+    for value in result:  # R4 (ADR-059): crossover targets are other fields of the same schema
+        if 'domain' in value:
+            try: check_binding(actor, 'ENT', value['key'], value['type'], value['domain'], seen, value.get('default'))
+            except s.BusinessError as exc: s.fail('INVALID_ENTITY_SCHEMA', f"{value['label']}: {exc.message}")
     return result
 
 
@@ -196,7 +204,19 @@ def validate_values(actor, schema, values, create=True):
                 allowed = value in field['options']
             if not allowed:
                 s.fail('INVALID_ENTITY_VALUE', f"{field['label']}: 사용 가능한 선택지가 아닙니다.")
+        if field.get('domain'):
+            from .domains import check
+            check(actor, field, value)
         cleaned[key] = value
+    from .domains import crossover
+    definitions = {f['key']: f for f in schema.fields}
+    for field in schema.fields:  # CROSSOVER (R4): copy from the chosen record into fields this request left empty
+        if field.get('domain') and cleaned.get(field['key']) not in (None, ''):
+            free = {k for k in definitions if k not in values and definitions[k]['type'] != 'reference'}
+            for target, raw in crossover(actor, field, cleaned[field['key']], free).items():
+                if raw in (None, ''): cleaned.pop(target, None); continue
+                from .data_types import scalar
+                cleaned[target] = scalar(definitions[target], raw) if definitions[target]['type'] != 'person' else str(raw)
     return cleaned
 
 

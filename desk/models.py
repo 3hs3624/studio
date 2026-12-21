@@ -1960,12 +1960,14 @@ class MetaObject(Base):
 
 
 class MetaDomain(Base):
-    """Domain: ALN values (backed by a common code group), SYNONYM status values with fixed internal values, ..."""
+    """Domain: ALN values (backed by a common code group), SYNONYM status values with fixed internal values,
+    operator NUMERIC (values/ranges) and TABLE (records of an object, optional CROSSOVER) domains (R4, ADR-059)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     code = models.CharField(max_length=60)
     name = models.CharField(max_length=200)
     type = models.CharField(max_length=10)
     code_group = models.ForeignKey(CommonCodeGroup, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    definition = models.JSONField(null=True, blank=True, default=dict)  # NUMERIC values/ranges, TABLE object/condition/crossover (R4)
     system = models.BooleanField(default=False)
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
