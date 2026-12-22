@@ -60,12 +60,14 @@ def _worker(p):
 
 def _open_incidents(p):
     # Workers count their work queue, requesters their own incidents: the classic IT service page rule (D3).
-    return s.ticket_query(p, _worker(p)).exclude(status__in=['RESOLVED', 'CLOSED']).count()
+    from .my_work import in_progress
+    return in_progress('INCIDENT', s.ticket_query(p, _worker(p))).count()
 
 
 def _open_requests(p):
     from .catalog import request_query
-    return request_query(p, 'queue' if _worker(p) else 'mine').exclude(status__in=['FULFILLED', 'CLOSED', 'REJECTED', 'CANCELLED']).count()
+    from .my_work import in_progress
+    return in_progress('SERVICE_REQUEST', request_query(p, 'queue' if _worker(p) else 'mine')).count()
 
 
 # Counters that a designed list cannot express. Each runs with the reader's own access rules. The path may depend on
@@ -73,8 +75,8 @@ def _open_requests(p):
 SYSTEM_METRICS = {
     'PENDING_APPROVALS': ('내 승인 대기', '/approvals', _pending_approvals),
     'UNREAD_NOTIFICATIONS': ('읽지 않은 알림', '/notifications', _unread_notifications),
-    'OPEN_INCIDENTS': ('진행 중 장애(내 업무 기준)', lambda p: '/work/incidents' if _worker(p) else '/portal/incidents', _open_incidents),
-    'OPEN_REQUESTS': ('진행 중 서비스 요청(내 업무 기준)', lambda p: '/work/requests' if _worker(p) else '/portal/requests', _open_requests),
+    'OPEN_INCIDENTS': ('진행 중 장애(내 업무 기준)', lambda p: '/work/incidents/open' if _worker(p) else '/portal/incidents/open', _open_incidents),
+    'OPEN_REQUESTS': ('진행 중 서비스 요청(내 업무 기준)', lambda p: '/work/requests/open' if _worker(p) else '/portal/requests/open', _open_requests),
 }
 
 

@@ -1,5 +1,6 @@
 from .access_cache import cached
 """One route catalogue drives menu visibility and direct page/API checks."""
+# '/tasks/...' (할 일) is not listed on purpose: those pages show only sources whose own menu the reader has.
 # key: label, UI prefixes, API prefixes, read capability. Empty capability is self-service.
 MENUS={
  'integrations':('콘솔 · API·데이터 연계',('/console/integrations','/console/integration-health','/console/publish-channels','/console/external-systems'),('/api/v1/integrations','/api/v1/groupware','/api/v1/pipelines','/api/v1/integration-health','/api/v1/object-structures','/api/v1/publish-channels','/api/v1/external-systems','/api/v1/chatops/connectors','/api/v1/vuln-feeds','/api/v1/vuln-findings'),'integration.manage'),
@@ -8,20 +9,21 @@ MENUS={
  'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
  'start-centers':('콘솔 · 시작 센터',('/console/start-centers',),('/api/v1/start-centers',),'config.manage'),
+ 'menus':('콘솔 · 메뉴 구성',('/console/menus',),('/api/v1/menu-layouts',),'config.manage'),
  'conditions':('콘솔 · 조건식',('/console/conditions',),('/api/v1/conditions',),'config.manage'),
  'automation':('콘솔 · 에스컬레이션·액션·템플릿',('/console/automation',),('/api/v1/automation',),'config.manage'),
  'screens':('콘솔 · 화면 관리',('/console/screens',),(),'workflow.manage'),
  'workflow-admin':('콘솔 · 워크플로우 관리',('/console/workflows',),('/api/v1/processes',),'workflow.manage'),
  'approval-lines':('콘솔 · 결재선 관리',('/console/approval-lines',),(),'workflow.manage'),
  'apps':('업무 앱',('/apps',),('/api/v1/apps',),''),
- 'workflow-inbox':('워크플로우 업무·결재',('/processes',),('/api/v1/process-runs',),'workflow.use'),
+ 'workflow-inbox':('결재함 · 워크플로우 업무',('/processes',),('/api/v1/process-runs',),'workflow.use'),
  'service':('IT서비스 현황',('/systems/service',),(),''),
  'catalog':('서비스 카탈로그',('/catalog',),('/api/v1/catalog/items',),''),
- 'requests':('내 서비스 요청',('/portal/requests',),('/api/v1/requests',),''),
- 'incidents':('내 장애 요청',('/portal/incidents',),('/api/v1/incidents',),''),
- 'approvals':('서비스 승인함',('/approvals',),(),''),
- 'work-incidents':('장애 처리',('/work/incidents','/work/cti'),('/api/v1/cti',),'service.work'),
- 'work-requests':('서비스 요청 처리',('/work/requests',),(),'service.work'),
+ 'requests':('내 요청 현황 · 서비스요청',('/portal/requests',),('/api/v1/requests',),''),
+ 'incidents':('내 요청 현황 · 장애',('/portal/incidents',),('/api/v1/incidents',),''),
+ 'approvals':('결재함 · 서비스요청 승인',('/approvals',),(),''),
+ 'work-incidents':('장애 관리',('/work/incidents','/work/cti'),('/api/v1/cti',),'service.work'),
+ 'work-requests':('서비스요청 관리',('/work/requests',),(),'service.work'),
  'problems':('문제 관리',('/work/problems',),('/api/v1/problems',),'service.work'),
  'changes':('변경 관리',('/work/changes',),('/api/v1/changes','/api/v1/change-freezes','/api/v1/process-variants'),'service.work'),
  'change-tasks':('변경 작업지시',('/work/change-tasks',),('/api/v1/work-orders',),'service.work'),
@@ -102,7 +104,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','objects','properties','start-centers','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','properties','start-centers','menus','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy

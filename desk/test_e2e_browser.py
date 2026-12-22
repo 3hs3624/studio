@@ -157,6 +157,26 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             form.locator('button').click()
 
     # -- flows -----------------------------------------------------------
+    def test_process_menu_status_board_and_layout_editor(self):
+        self.create_incident('현황 E2E 장애')
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        with self.page.expect_navigation():
+            self.page.click('.sidebar nav a:has-text("장애 현황")')
+        with self.page.expect_navigation(url='**/work/incidents/open?status=NEW'):
+            self.page.click('.status-board a[href="?status=NEW"]')
+        expect(self.page.locator('tbody')).to_contain_text('현황 E2E 장애')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/menus'))
+        self.page.click('button[aria-label="장애 관리 그룹 위로"]')
+        self.page.fill('[data-field=reason]', '장애 관리를 앞으로')
+        with self.page.expect_navigation():
+            self.page.click('form[data-config-form] button[type=submit]')
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        self.assertEqual(self.page.locator('.sidebar nav .nav-label').all_inner_texts()[:3], ['할 일', '장애 관리', '서비스요청 관리'])
+        self.assert_clean()
+
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
         self.page.goto(self.url('/login/'))
         self.page.fill('input[name=username]', 'employee')

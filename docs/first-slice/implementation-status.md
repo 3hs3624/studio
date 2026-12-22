@@ -57,3 +57,5 @@ SSO는 2026-12-13에 OIDC로 구현했습니다([SSO 명세](../sso.md)). 실제
 운영 점검 절차(상태 점검 주소, Prometheus 지표, 백업 복원 리허설, 보안 점검, 성능 재측정)는 [운영 준비 절차](../operations-readiness.md)를 참조하십시오.
 
 외부 접속용 [Render Blueprint](../render-deployment.md)는 2026-11-16 기준 main 커밋으로 live 상태가 기록되어 있습니다([진행 기록](../configuration-upgrade-status.md)). 운영 수준의 외부 로그인 검수는 미완료입니다.
+
+IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문제·변경 관리의 현황과 관리 목록)으로 바꾸고 메뉴 배치를 콘솔에서 구성하도록 했습니다(2026-12-22, [ADR-062](../adr/062-process-menu-and-layout.md)).

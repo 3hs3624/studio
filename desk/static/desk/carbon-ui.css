@@ -320,3 +320,16 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 /* Start center system shortcut cards: all systems on one row (wraps only when too narrow) */
 .quick-links.start-center-cards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));column-gap:24px}
 .quick-links.start-center-cards>a,.quick-links.start-center-cards>a:nth-last-child(-n+2){border-bottom:0}
+/* Process status board (ADR-062): one compact row per breakdown, above the list */
+.status-board .start-center-grid{grid-template-columns:1fr;gap:1px;margin-bottom:16px}
+.status-board .start-center-portlet{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;grid-column:1/-1;margin:0}
+.status-board .panel-header{border:0;padding:8px 16px}.status-board .panel-header h2{font-size:13px;margin:0;white-space:nowrap}
+.status-board .metric-grid{display:flex;flex-wrap:wrap;gap:0;margin:0;padding:0}
+.status-board .metric-card{flex:1 1 104px;display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:10px 14px;border-left:1px solid #e0e0e0;color:#161616}
+.status-board .metric-card:hover{background:#e8e8e8;text-decoration:none}
+.status-board .metric-card strong{font-size:20px;margin:0}.status-board .metric-card span:first-child{font-size:12px}
+.status-board .metric-card small,.status-board .metric-arrow{display:none}
+.status-board .metric-card.kpi-warn strong{color:#b45309}.status-board .metric-card.kpi-alarm strong{color:#da1e28}
+.panel:not(.form-panel):not(.plugin-panel)>p.list-period.muted{margin:0;padding:8px 16px;font-size:12px}
+.sidebar nav a[aria-current=page] .nav-count{color:#4355cc}
+@media(max-width:680px){.status-board .start-center-portlet{grid-template-columns:1fr}}

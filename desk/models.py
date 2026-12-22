@@ -2917,6 +2917,18 @@ class StartCenter(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='start_center_code')]
 
 
+class MenuLayout(Base):
+    """An organization's own arrangement of one area's left menu (ADR-062); groups None means the shipped default."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    area = models.CharField(max_length=10)
+    groups = models.JSONField(null=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'area'], name='menu_layout_area')]
+
+
 class InstalledPackage(Base):
     """A standard configuration package installed in an organization (ADR-042).
 

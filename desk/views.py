@@ -47,7 +47,8 @@ def context(request):
     c.update(pending_approvals=__import__('desk.catalog',fromlist=['pending_approval_requests']).pending_approval_requests(p).count(),
              unread_notifications=visible_notifications(p).filter(read_at__isnull=True).count())
     from django.conf import settings
-    c.update(navigation(request.path,c))
+    console_path=request.path=='/console' or request.path.startswith('/console/') or request.path.startswith(LEGACY_CONSOLE_PATHS)
+    c.update(navigation(request.path,c,counts=not console_path))
     from .security_policy import policy,state
     from django.utils import timezone
     from datetime import timedelta
@@ -64,8 +65,7 @@ def context(request):
     c['can_users'] = s.has_permission(p,'users.manage')
     c['can_iam'] = s.has_permission(p,'iam.manage')
     c['can_security'] = s.has_permission(p,'security.manage')
-    c['console_mode'] = (request.path == '/console' or request.path.startswith('/console/')
-                         or request.path.startswith(LEGACY_CONSOLE_PATHS))
+    c['console_mode'] = console_path
     c['base_template'] = 'desk/console-base.html' if c['console_mode'] else 'desk/base.html'
     c['console_groups'] = console_navigation(request.path,c) if c['can_console'] else []
     c['console_environment_key'] = settings.STUDIO_ENVIRONMENT
@@ -230,10 +230,11 @@ def system_home(request,system):
     if system=='service':
         from .dashboard_tasks import dashboard
         c.update(dashboard(p,request))
+        from .my_work import in_progress
         incidents=s.ticket_query(p,c['can_work'])
         requests=request_query(p,'queue' if c['can_work'] else 'mine')
-        c.update(metrics=[{'label':'진행 중 장애','value':incidents.exclude(status__in=['RESOLVED','CLOSED']).count(),'url':'/work/incidents' if c['can_work'] else '/portal/incidents'},
-            {'label':'진행 중 서비스 요청','value':requests.exclude(status__in=['FULFILLED','CLOSED','REJECTED','CANCELLED']).count(),'url':'/work/requests' if c['can_work'] else '/portal/requests'},
+        c.update(metrics=[{'label':'진행 중 장애','value':in_progress('INCIDENT',incidents).count(),'url':('/work/incidents' if c['can_work'] else '/portal/incidents')+'/open'},
+            {'label':'진행 중 서비스 요청','value':in_progress('SERVICE_REQUEST',requests).count(),'url':('/work/requests' if c['can_work'] else '/portal/requests')+'/open'},
             {'label':'내 승인 대기','value':c['pending_approvals'],'url':'/approvals'}],
             recent_items=[{'title':t.title,'number':t.number,'status':t.status,'url':('/work/incidents/' if c['can_work'] else '/portal/incidents/')+str(t.id)} for t in incidents.order_by('-created_at')[:6]],recent_title='최근 장애 요청',
             primary_url='/catalog',primary_label='서비스 요청하기')

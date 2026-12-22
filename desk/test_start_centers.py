@@ -141,8 +141,8 @@ class StartCenterTests(CatalogFixtures, TestCase):
         menu_labels = [link['label'] for g in view[1]['groups'] for link in g['links']]
         self.assertIn('서비스 카탈로그', menu_labels)
         self.assertNotIn('서비스 현황', menu_labels)  # the area page itself is not repeated
-        self.assertNotIn('장애 처리', menu_labels)  # employee cannot work incidents
-        self.assertIn('장애 처리', [link['label'] for g in start_centers.render(self.manager, c)[1]['groups'] for link in g['links']])
+        self.assertNotIn('장애 관리 목록', menu_labels)  # employee cannot work incidents
+        self.assertIn('장애 관리 목록', [link['label'] for g in start_centers.render(self.manager, c)[1]['groups'] for link in g['links']])
         page = self.home(self.employee)
         self.assertIn('필요한 서비스를 찾아 신청-설명', page)
         self.assertNotIn('보안 관리-카드', page)
