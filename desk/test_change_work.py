@@ -222,3 +222,49 @@ class ChangeWorkTests(Fixtures, TestCase):
                   condition={'field': 'title', 'op': 'eq', 'value': 'OS 업그레이드 작업'}, active=True, expected_version=0, reason='제한'))
         self.assertEqual(self.call(self.agent, '/api/v1/work-orders', method='get')['items'], [])
         self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', expected=404, method='get')
+
+    # ---------------------------------------------------------- Y/N question and workflow settings (ADR-063)
+
+    def answer(self, person, c, value, expected=200):
+        return self.call(person, f'/api/v1/itsm/changes/{c["id"]}/decisions', {'action': 'WORK_ORDER', 'value': value}, expected)
+
+    def rules(self, **types):
+        """Publishes the standard change workflow with work order modes per change type."""
+        from . import process_engine as engine, stage_actions as sa
+        d, _ = sa.install(self.manager, 'CHANGE', '표준', uuid.uuid4())
+        for n in d.draft['nodes']:
+            if n.get('status') in ('SCHEDULED', 'IMPLEMENTING'): n['stage_actions']['WORK_ORDER']['types'] = types
+            elif 'WORK_ORDER' in n.get('stage_actions', {}): n['stage_actions']['WORK_ORDER']['types'] = {k: 'OPTIONAL' if v == 'REQUIRED' else v for k, v in types.items()}
+        graph = engine.validate(self.manager, 'WORKFLOW', d.draft)
+        engine.publish_version(self.manager, d, graph, engine.digest(graph), self.cab, 'x', uuid.uuid4())
+
+    def test_answer_reveals_orders_and_holds_completion(self):
+        c = self.act(self.agent, self.scheduled(), 'START')
+        self.answer(self.agent, c, False)
+        self.order(c, 409)
+        self.answer(self.agent, c, True)
+        out = self.act(self.agent, c, 'COMPLETE', 409, outcome='SUCCESSFUL')
+        self.assertEqual(out['error']['code'], 'WORK_ORDER_MISSING')
+        orders = self.order(c, assignee_ids=[str(self.agent.id), str(self.manager.id)])['work_orders']
+        self.answer(self.agent, c, False, 409)  # open work orders
+        for w, person in zip(orders, (self.agent, self.manager)):
+            self.assertEqual(self.act(self.agent, self.fresh(c), 'COMPLETE', 409, outcome='SUCCESSFUL')['error']['code'], 'WORK_ORDERS_OPEN')
+            self.work(person, self.work(person, w, 'START'), 'DONE', result='완료')
+        self.act(self.agent, self.fresh(c), 'COMPLETE', outcome='SUCCESSFUL')
+        page = self.call(self.agent, f'/work/changes/{self.act(self.agent, self.new_change(), "SUBMIT")["id"]}', method='get').content.decode()
+        self.assertIn('작업 지시 여부', page); self.assertIn('data-choice="WORK_ORDER"', page); self.assertIn('작업 지시 추가', page)
+
+    def test_required_optional_or_off_per_change_type(self):
+        self.rules(NORMAL='REQUIRED', EMERGENCY='OFF', STANDARD='OPTIONAL')
+        c = self.scheduled()
+        self.assertEqual(c['process']['work_order_mode'], 'REQUIRED')
+        self.answer(self.agent, c, False, 409)
+        self.assertEqual(self.act(self.agent, c, 'START', 409)['error']['code'], 'ACTION_REQUIRED')
+        w = self.order(c, assignee_ids=[str(self.agent.id)])['work_orders'][0]
+        c = self.act(self.agent, self.fresh(c), 'START')
+        self.work(self.agent, w, 'CANCEL', reason='x')
+        self.act(self.agent, self.fresh(c), 'COMPLETE', 409, outcome='SUCCESSFUL')
+        # the workflow wins over the control of the change type in both directions
+        self.order(self.act(self.agent, self.new_change('EMERGENCY'), 'SUBMIT'), 409)
+        c = self.act(self.agent, self.new_change('STANDARD'), 'SUBMIT')
+        self.order(c)

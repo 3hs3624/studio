@@ -10,7 +10,7 @@ from .access_graph import departments_tree
 from .models import IntegrationVersion
 
 
-def versions(actor,kind):return ProcessVersion.objects.filter(organization=actor.organization,definition__kind=kind,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
+def versions(actor,kind):return ProcessVersion.objects.filter(organization=actor.organization,definition__kind=kind,definition__active=True,processretirement__isnull=True).filter(graph__stage_only__isnull=True).select_related('definition').order_by('definition__name','-version')
 
 @login_required
 def manage(request,kind='WORKFLOW',id=None,new=False):
@@ -36,6 +36,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
                 definition.draft_status='검증 오류' if definition.validation_errors else '미게시 초안' if not definition.published else '게시본과 동일' if engine.digest(definition.draft)==definition.published.digest else '변경된 초안'
             c.update(definition_page=page,search=search,state=state,list_query=request.GET.copy())
             c['list_query'].pop('page',None);c['list_query']=c['list_query'].urlencode()
+            if kind=='WORKFLOW':
+                from .stage_actions import overview
+                c['stage_workflows']=overview(actor.organization)
             return render(request,'desk/process-list.html',c)
         tab=request.GET.get('tab','design')
         if tab not in ('design','versions','bindings','runs'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
@@ -55,6 +58,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
         if value:
             from .configuration_impact import process_impact
             c['configuration_impact']=process_impact(value)
+        if value and value.draft.get('stage_only'):
+            from .stage_actions import designer
+            c['stage_designer']=designer(value.draft['object_key'])
         c['process_field_types']=[item for item in catalogue() if item['key'] in SCREEN_TYPES]
         return render(request,'desk/process-manage.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
@@ -67,7 +73,7 @@ def inbox(request,id=None):
         from django.utils import timezone as tz
         c['my_delegations']=Delegation.objects.filter(organization=actor.organization,person=actor,active=True,ends_at__gt=tz.now()).select_related('delegate').order_by('starts_at')
         c['delegate_candidates']=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).exclude(id=actor.id).select_related('profile').order_by('profile__full_name')
-        c['available_processes']=[d for d in ProcessDefinition.objects.filter(organization=actor.organization,kind='WORKFLOW',active=True,published__isnull=False,published__processretirement__isnull=True).select_related('published') if not d.published.graph.get('catalog_only')]
+        c['available_processes']=[d for d in ProcessDefinition.objects.filter(organization=actor.organization,kind='WORKFLOW',active=True,published__isnull=False,published__processretirement__isnull=True).select_related('published') if not d.published.graph.get('catalog_only') and not d.published.graph.get('stage_only')]
         if id:
             run=engine.run_for(actor,id)
             tasks=list(run.tasks.order_by('created_at','id'))

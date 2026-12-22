@@ -3,8 +3,9 @@
 - Priority matrix: per process (incident, service request), each impact x urgency cell maps to a priority P1~P5.
   Cells without a row use the built-in rule impact + urgency - 1, so existing organizations behave as before.
 - Transfer routes: the code supports a fixed set of transfers (itsm_flow.ROUTES), because each target needs code
-  to create its record. Operators can switch a supported route off and narrow the source statuses in which it
-  is offered, but cannot add routes the code does not support.
+  to create its record. Operators can switch a supported route off and choose the source statuses in which it
+  is offered, but cannot add routes the code does not support. Once the standard workflow of the source process
+  is published, its stages decide (stage_actions, ADR-063) and this API only reads.
 Both tables are edited by service managers on the "ITSM 규칙" console page; every change is audited.
 """
 from . import services as s
@@ -55,26 +56,36 @@ def save_matrix(p, data, request_id, target):
 # ---- transfer routes ------------------------------------------------------------------------------------
 
 def _defaults():
-    from .itsm_flow import ROUTES, TRANSFER_FROM
-    return {(src, to): list(TRANSFER_FROM[src]) for src, targets in ROUTES.items() for to in targets}
+    """(source, target) -> (possible, default) statuses."""
+    from .itsm_flow import ROUTES
+    from .stage_actions import SPEC
+    return {(src, to): SPEC[src][to] for src, targets in ROUTES.items() for to in targets}
 
 
 def route(org, source, target):
     """(active, statuses) of a supported route, or None when the code does not support it."""
     default = _defaults().get((source, target))
     if default is None: return None
-    row = TransferRoute.objects.filter(organization=org, source_key=source, target_key=target).first()
-    return (row.active, list(row.from_statuses)) if row else (True, default)
+    from .stage_actions import configured
+    statuses = configured(org, source)[target]
+    return bool(statuses), statuses
 
 
 def routes(org):
     from .itsm_flow import LABELS
     out = []
     saved = {(r.source_key, r.target_key): r for r in TransferRoute.objects.filter(organization=org)}
-    for (src, to), allowed in _defaults().items():
+    from .stage_actions import workflow
+    managed = {src: workflow(org, src) is not None for src, _ in _defaults()}
+    for (src, to), (allowed, default) in _defaults().items():
         row = saved.get((src, to))
+        if managed[src]:
+            active, statuses = route(org, src, to)
+            out.append(dict(source=src, target=to, source_label=LABELS[src], target_label=LABELS[to], allowed_statuses=allowed, active=active,
+                            from_statuses=statuses, version=row.row_version if row else 0, managed_by='WORKFLOW'))
+            continue
         out.append(dict(source=src, target=to, source_label=LABELS[src], target_label=LABELS[to], allowed_statuses=allowed,
-                        active=row.active if row else True, from_statuses=list(row.from_statuses) if row else allowed,
+                        active=row.active if row else True, from_statuses=list(row.from_statuses) if row else default,
                         version=row.row_version if row else 0))
     return out
 
@@ -83,15 +94,19 @@ def save_route(p, data, request_id, target):
     require(p)
     s.check_fields(data, ['source', 'target', 'active', 'from_statuses', 'expected_version', 'reason'],
                    ['source', 'target', 'active', 'from_statuses', 'expected_version', 'reason'])
-    allowed = _defaults().get((data['source'], data['target']))
-    if allowed is None: s.fail('UNSUPPORTED_ROUTE', '코드가 지원하는 이관 경로만 설정할 수 있습니다.')
+    known = _defaults().get((data['source'], data['target']))
+    if known is None: s.fail('UNSUPPORTED_ROUTE', '코드가 지원하는 이관 경로만 설정할 수 있습니다.')
+    allowed, default = known
+    from .stage_actions import workflow
+    if workflow(p.organization, data['source']):
+        s.fail('MANAGED_BY_WORKFLOW', '이관 단계는 게시된 표준 워크플로우에서 설정합니다(워크플로우 관리).', 409)
     if type(data['active']) is not bool: s.fail('INVALID_FLAG', 'active는 참/거짓입니다.')
     statuses = data['from_statuses']
     if not isinstance(statuses, list) or not statuses or any(x not in allowed for x in statuses) or len(set(statuses)) != len(statuses):
         s.fail('INVALID_STATUSES', '이관 가능 상태는 ' + ', '.join(allowed) + ' 중에서 하나 이상 고릅니다.')
     row = TransferRoute.objects.select_for_update().filter(organization=p.organization, source_key=data['source'], target_key=data['target']).first()
     if data['expected_version'] != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 변경이 있습니다. 새로고침하십시오.', 409)
-    before = dict(active=row.active, from_statuses=row.from_statuses) if row else dict(active=True, from_statuses=allowed)
+    before = dict(active=row.active, from_statuses=row.from_statuses) if row else dict(active=True, from_statuses=default)
     if not row: row = TransferRoute(organization=p.organization, source_key=data['source'], target_key=data['target'], row_version=0)
     row.active, row.from_statuses, row.updated_by = data['active'], [x for x in allowed if x in statuses], p
     row.row_version += 1

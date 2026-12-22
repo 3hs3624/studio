@@ -1,6 +1,7 @@
 # ADR-030 ITSM 규칙 테이블(우선순위 매트릭스·이관 경로)
 
 - 상태: 채택 (2026-12-15)
+- 변경: 이관 가능 단계는 [ADR-063](063-stage-actions.md)의 표준 워크플로우 설정이 대신한다(게시한 조직). 우선순위 매트릭스는 그대로다.
 - 관련: [ADR-018 ITSM 업무 처리](018-itsm-work-handling.md), [ADR-022 서비스 데스크](022-service-desk-common-functions.md)
 
 ## 배경

@@ -550,9 +550,9 @@ def identity_command(request,kind,id=None):
 
 @endpoint(['POST'])
 def process_command(request,action,id=None):
-    if request.path.startswith('/api/v1/processes/') and action not in ('save','review','publish','retire','clone','bind'):s.fail('NOT_FOUND','정의 관리 작업이 아닙니다.',404)
+    if request.path.startswith('/api/v1/processes/') and action not in ('save','review','publish','retire','clone','bind','standard'):s.fail('NOT_FOUND','정의 관리 작업이 아닙니다.',404)
     if request.path.startswith('/api/v1/process-runs/') and action not in ('start','act','tick','cancel','reassign','retry_children','resolve_outputs'):s.fail('NOT_FOUND','실행 작업이 아닙니다.',404)
-    if action not in ('save','review','publish','retire','clone','bind','start','act','tick','cancel','reassign','retry_children','resolve_outputs'):s.fail('NOT_FOUND','프로세스 작업을 찾을 수 없습니다.',404)
+    if action not in ('save','review','publish','retire','clone','bind','standard','start','act','tick','cancel','reassign','retry_children','resolve_outputs'):s.fail('NOT_FOUND','프로세스 작업을 찾을 수 없습니다.',404)
     return command(request,'flow_'+action,id)
 
 @endpoint(['POST'])

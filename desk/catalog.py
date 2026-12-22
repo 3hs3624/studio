@@ -231,9 +231,10 @@ def request_data(p,t,detail=True):
     if not detail:
         return result
     decision=ApprovalDecision.objects.filter(approval=approval).first() if approval else None
+    from .itsm_flow import can_assign,can_take
     result.update(requested_by=s.person_data(t.requested_by),catalog_item_id=sr.snapshot['id'],
         fields=sr.snapshot['fields'],values=sr.values,resubmission_of=str(sr.resubmission_of_id) if sr.resubmission_of_id else None,
-        allowed_actions=allowed_actions(p,t),can_assign=request_staff(p,t) and t.status in ('APPROVED','IN_PROGRESS'),
+        allowed_actions=allowed_actions(p,t),can_assign=can_assign(p,'SERVICE_REQUEST',t) or can_take(p,'SERVICE_REQUEST',t),
         can_comment_internal=request_staff(p,t),can_decide=bool(approval and approval.approver_id==p.id and approval.status=='PENDING' and t.status=='PENDING_APPROVAL' and not t.requested_by_id==p.id),
         approval={'approver':s.person_data(approval.approver),'status':approval.status,
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
@@ -325,6 +326,8 @@ def mutate(p,op,data,request_id,target):
         person=Person.objects.filter(id=s.identifier(data['assignee_id']),organization=p.organization,active=True,user__is_active=True).first()
         if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person,group__active=True).exists():
             s.fail('INVALID_ASSIGNEE','처리 그룹의 활성 담당자를 선택하십시오.')
+        from .itsm_flow import check_reassign
+        check_reassign(p,'SERVICE_REQUEST',t,t.group,person)
         old=str(t.assignee_id) if t.assignee_id else None
         t.assignee=person
         s.bump(t)

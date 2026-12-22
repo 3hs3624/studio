@@ -179,10 +179,11 @@ def knowledge(p, key, t, scored):
 
 
 def assignees(p, key, t, scored):
-    from .itsm_flow import can_assign
-    if not can_assign(p, key, t): return []
+    from .itsm_flow import can_assign, can_take
+    anyone = can_assign(p, key, t)
+    if not (anyone or can_take(p, key, t)): return []
     members = [m.person for m in Membership.objects.filter(group_id=t.group_id, person__active=True, person__user__is_active=True)
-               .select_related('person__profile', 'person__user') if 'AGENT' in s.roles(m.person)]
+               .select_related('person__profile', 'person__user') if 'AGENT' in s.roles(m.person) and (anyone or m.person_id == p.id)]  # a queue member may only take it
     if not members: return []
     handled = {}
     for _, c, _, _ in scored:

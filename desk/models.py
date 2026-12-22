@@ -67,6 +67,9 @@ class Membership(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     group = models.ForeignKey(Group, on_delete=models.PROTECT)
     person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    # Group manager (그룹 매니저, ADR-063): may reassign and transfer the group's records. Nullable so that the previous
+    # release can keep inserting rows during a rolling upgrade; null means no.
+    manager = models.BooleanField(null=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['group', 'person'], name='member_unique')]
 
@@ -2731,7 +2734,8 @@ class PriorityRule(Base):
 
 
 class TransferRoute(Base):
-    """No-code process transfer routes (ADR-030): turn a supported route off or narrow the source statuses."""
+    """Allowed stages of one action of a process (ADR-030, ADR-063). target_key is a transfer target (INCIDENT, CHANGE,
+    PROBLEM) or another stage action (ASSIGN, KB_SEARCH, KB_REGISTER, BROADCAST; see stage_actions.SPEC)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     source_key = models.CharField(max_length=20)
     target_key = models.CharField(max_length=20)
@@ -2741,6 +2745,30 @@ class TransferRoute(Base):
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'source_key', 'target_key'], name='transfer_route_once')]
+
+
+class RecordDecision(Base):
+    """Y/N decision on a record whether an occasional action applies (장애 전파 여부, 장애·변경·문제 이관 여부; ADR-063)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    action = models.CharField(max_length=20)
+    value = models.BooleanField()
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object_key', 'object_id', 'action'], name='record_decision_once')]
+
+
+class KnowledgeLink(Base):
+    """A knowledge article a worker linked to a record ("이 건에 연결", ADR-063)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    article = models.ForeignKey(KnowledgeArticle, on_delete=models.PROTECT, related_name='links')
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object_key', 'object_id', 'article'], name='knowledge_link_once')]
 
 
 class DecisionTable(Base):

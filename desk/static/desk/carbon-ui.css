@@ -333,3 +333,17 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .panel:not(.form-panel):not(.plugin-panel)>p.list-period.muted{margin:0;padding:8px 16px;font-size:12px}
 .sidebar nav a[aria-current=page] .nav-count{color:#4355cc}
 @media(max-width:680px){.status-board .start-center-portlet{grid-template-columns:1fr}}
+/* Record buttons, Y/N choices and confirm dialogs (ADR-063) */
+.record-actions{display:flex;flex-wrap:wrap;gap:8px;margin:-8px 0 16px}.record-actions button{margin:0}
+.record-choice{padding:8px 0;border-top:1px solid #e0e0e0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:56px}.record-choice:first-of-type{border-top:0}
+.record-choice fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:16px}.record-choice legend{float:left;padding:0;margin-right:16px;font-size:13px}
+.record-choice>fieldset label{display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer}.record-choice input[type=radio]{width:auto;margin:0}
+.record-choice-run{margin-left:auto}.record-choice-run[hidden]{display:none}.record-choice-run>button{margin:0}.record-choice>.form-error{flex-basis:100%;margin:0}
+.record-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 64px);overflow:auto;border:0;padding:24px;background:#fff;color:#161616;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.record-dialog::backdrop{background:rgba(22,22,22,.5)}.record-dialog h2{font-size:18px;margin:0 0 12px}.record-dialog h3{font-size:14px;margin:16px 0 8px}
+.record-dialog select[multiple]{height:auto}
+.dialog-buttons{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.dialog-buttons button{margin:0;min-width:96px}
+.record-lines{list-style:none;margin:0;padding:0}.record-lines li{padding:4px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.knowledge-query{display:flex;gap:8px;align-items:flex-end}.knowledge-query label{flex:1;margin:0}.knowledge-query button{margin:0}
+.knowledge-results{list-style:none;margin:0;padding:0}.knowledge-results li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid #e0e0e0}.knowledge-results small{display:block}.knowledge-results button{margin:0;flex:none}
+.stage-action-rule{border:1px solid #e0e0e0;margin:0 0 12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}.stage-action-rule legend{font-weight:600;padding:0 6px}.stage-action-rule label{display:inline-flex;align-items:center;gap:6px;margin:0}.stage-action-rule input[type=checkbox]{width:auto;margin:0}.stage-action-rule select{width:auto;min-width:120px;margin:0}.stage-action-roles{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}[data-stage-actions]{margin-top:16px}

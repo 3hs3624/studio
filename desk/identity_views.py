@@ -88,7 +88,8 @@ def groups(request,id=None):
         selected=group(actor,id) if id and id!='new' else None
         c.update(group_list=Group.objects.filter(organization=actor.organization).order_by('name'),selected_group=selected,new_group=id=='new')
         if selected:
-            c['members']=[dict(person=p,checked=Membership.objects.filter(group=selected,person=p).exists()) for p in Person.objects.filter(organization=actor.organization).select_related('profile').order_by('profile__full_name')]
+            rows=dict(Membership.objects.filter(group=selected).values_list('person_id','manager'))
+            c['members']=[dict(person=p,checked=p.id in rows,manager=bool(rows.get(p.id))) for p in Person.objects.filter(organization=actor.organization).select_related('profile').order_by('profile__full_name')]
             c['group_changes']=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:30]
             open_=selected.ticket_set.exclude(status__in=['CLOSED','REJECTED','CANCELLED'])
             c['open_count']=open_.count()

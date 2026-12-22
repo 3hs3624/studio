@@ -477,7 +477,7 @@ def object_configuration(request,key=None):
                 attribute_types=sorted(objects.extension_types()),code_groups=CommonCodeGroup.objects.filter(organization=org,active=True).order_by('code'),
                 screen_binding=screens.get(key),workflow_binding=bindings.get(key),
                 screen_options=[v for v in published if v.definition.kind=='SCREEN'],
-                workflow_options=[v for v in published if v.definition.kind=='WORKFLOW' and v.graph.get('object_key')==key],
+                workflow_options=[v for v in published if v.definition.kind=='WORKFLOW' and v.graph.get('object_key')==key and not v.graph.get('stage_only')],
                 can_bind_workflow=allowed(actor,'workflow.manage'))
             from .models import ObjectSignature,DataRestriction,ObjectList,ObjectRelationship,ObjectImport
             from .object_security import options as signature_options,KINDS
