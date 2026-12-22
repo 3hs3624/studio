@@ -286,6 +286,11 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .record-work:empty{display:none}
 /* Stage stepper: task performer and handling time under each stage */
 .stage-steps .stage-meta{display:block;margin-top:4px;font-size:11px;font-weight:400;line-height:1.5;opacity:.85}
+/* Side panel stepper: stage name on the left, performer and time on the right, so each card is two lines instead of three */
+.record-side-tabs .stage-steps li{display:flex;align-items:center;gap:0;min-height:44px}
+.record-side-tabs .stage-steps li::before{margin-right:4px}
+.record-side-tabs .stage-steps li .stage-label{flex:none;white-space:nowrap}
+.record-side-tabs .stage-steps .stage-meta{margin:0 0 0 auto;padding-left:12px;text-align:right}
 /* Record body grouped by stage (접수·승인·배정·처리·이관): compact two-column cards per stage, each stage foldable */
 .stage-group{margin:0 0 24px}
 .stage-group>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:6px 2px 8px;margin-bottom:12px;border-bottom:2px solid #161616}
@@ -312,3 +317,6 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .stage-tools .link-button{font-size:12px;color:#525252;cursor:pointer}
 .stage-tools .link-button:hover{color:#0f62fe;text-decoration:underline}
 .stage-card .timeline{max-height:260px;overflow-y:auto;margin:0}
+/* Start center system shortcut cards: all systems on one row (wraps only when too narrow) */
+.quick-links.start-center-cards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));column-gap:24px}
+.quick-links.start-center-cards>a,.quick-links.start-center-cards>a:nth-last-child(-n+2){border-bottom:0}
