@@ -408,6 +408,15 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/resources", {'resource_type': 'ASSET', 'resource_id': str(self.asset.id), 'expected_version': t['version']})
         agent = self.get(self.agent, f"/work/incidents/{t['id']}")
         self.assertEqual([a['action'] for a in agent.context['actions']], ['WAIT', 'RESOLVE'])
+        # the stage tab shows only the stages, with who handled each one and when; input panels are in the main column
+        stages = next(s for s in agent.context['side_tabs'] if s['key'] == 'progress')['related']['steps']
+        current = next(st for st in stages if st['state'] == 'current')
+        self.assertIn(self.agent.display_name, current['who']); self.assertTrue(current['took'].startswith('경과'))
+        self.assertTrue(next(st for st in stages if st['state'] == 'done')['who'].startswith('처리 · '))
+        page = agent.content.decode()
+        side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
+        self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)
+        self.assertIn('data-actions', page[page.index('data-record-work'):])
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
         self.assertContains(agent, 'Public laptop')
