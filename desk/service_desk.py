@@ -77,6 +77,10 @@ def stage_people(key, t, out):
         start, by = entered[st]
         if step['state'] == 'current':
             handler = t.assignee.display_name if t.assignee_id else f'{t.group.name} (담당자 미배정)'
+            if t.status == 'PENDING_APPROVAL':  # the approval stage is handled by the designated approver
+                from .catalog import approval_for
+                approval = approval_for(t)
+                if approval: handler = f'{approval.approver.display_name} (승인자)'
             step.update(who=f'처리 중 · {handler}', at=start.isoformat(), took=f'경과 {duration((now - start).total_seconds())}')
         elif step['state'] == 'done':
             nxt = next((entered[n] for n in path[i + 1:] if n in entered and entered[n][0] >= start), None)

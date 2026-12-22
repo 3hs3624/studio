@@ -416,7 +416,9 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         page = agent.content.decode()
         side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
         self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)
-        self.assertIn('data-actions', page[page.index('data-record-work'):])
+        self.assertIn('data-actions', page[page.index('data-stage-group="work"'):])
+        groups = {g['key']: [i.get('cmd', {}).get('key') or i.get('section', {}).get('key') or i['type'] for i in g['items']] for g in agent.context['stage_groups']}
+        self.assertIn('actions', groups['work']); self.assertIn('attr:담당 정보', groups['assign']); self.assertIn('content', groups['request'])
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
         self.assertContains(agent, 'Public laptop')

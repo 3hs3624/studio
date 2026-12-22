@@ -1894,6 +1894,40 @@ def _links(person, sc, data):
     except KeyError: return []
 
 
+# Main-column layout: what the record shows and the inputs that act on it are grouped by the stage they belong to,
+# so a stage's information and its work sit together in one compact block instead of one long column of panels.
+STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계')]
+STAGE_OF = {
+    'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'documents', 'links:record'},
+    'approval': {'approval', 'approvals', 'cmd:decide'},
+    'assign': {'assignments', 'recommendations', 'recommendation_feedback', 'priority', 'cmd:itsm_take', 'cmd:itsm_assign',
+               'cmd:recommendation', 'cmd:sr_priority', 'cmd:assign'},
+    'transfer': {'transfers', 'links', 'cmd:itsm_transfer_incident', 'cmd:itsm_transfer_change', 'cmd:itsm_transfer_problem'},
+}
+
+
+def _stage_of(item_key, section=None):
+    if section is not None and section.get('assignment'): return 'assign'
+    if item_key.startswith('attr:'): return 'request'
+    for stage, keys in STAGE_OF.items():
+        if item_key in keys: return stage
+    return 'work'  # processing records and every other input (actions, links, work orders, broadcasts ...)
+
+
+def _stage_groups(sections, actions, commands, links):
+    items = {k: [] for k, _ in STAGE_GROUPS}
+    for s in sections:
+        if s.get('side'): continue
+        wide = bool(s.get('related')) and s['related'].get('kind') == 'table' and len(s['related'].get('columns') or []) > 3
+        items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s, wide=wide))
+    if links: items['request'].append(dict(type='links', links=links))
+    if actions: items['work'].insert(0, dict(type='actions'))
+    for c in commands:
+        if c.get('in_side'): continue
+        items[_stage_of('cmd:' + c['key'])].append(dict(type='command', cmd=c))
+    return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
+
+
 SIDE_TABS = ('progress', 'comments', 'history', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
 
 
@@ -1915,18 +1949,18 @@ def detail_page(person, key, ident, params, mode=None):
         if section.get('relationship'):  # R5 (ADR-058): related table from an object relationship
             from .relation_tables import table as relation_table
             content = relation_table(person, key, obj, section)
-            if content: sections.append(dict(title=section['title'], related=content, side=None))
+            if content: sections.append(dict(title=section['title'], related=content, key='relation:' + section['title'], side=None))
             continue
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]
             try: content = provider(person, obj, params)
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
-            if content: sections.append(dict(title=section.get('title') or title, related=content, side=section['related'] if section['related'] in SIDE_TABS else None))
+            if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
             pairs = [(names.get(k, k), _dash(cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
-            if pairs: sections.append(dict(title=section['title'], pairs=pairs))
+            if pairs: sections.append(dict(title=section['title'], pairs=pairs, key='attr:' + section['title'], assignment=bool({'group', 'assignee'} & set(section['attributes']))))
     actions = []
     spec = sc.get('actions')
     choices = None
@@ -1971,6 +2005,7 @@ def detail_page(person, key, ident, params, mode=None):
     if comment and not any(x['key'] == 'comments' for x in side_tabs):
         side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))
     side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
+    stage_groups = _stage_groups(sections, actions, commands, _links(person, sc, data))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -1986,7 +2021,7 @@ def detail_page(person, key, ident, params, mode=None):
                              badge=data.get(head.get('badge')),
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None,
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
-                notice=notice, sections=sections, side_tabs=side_tabs, actions=actions, commands=commands,
+                notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
