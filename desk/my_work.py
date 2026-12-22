@@ -1,0 +1,170 @@
+"""할 일: one person's work across the process objects (ADR-062).
+
+Four pages share the readers below: todo (assigned to me, to my work groups' queues, or to someone I stand in for),
+approvals, my requests and the work I handle. They only narrow what each object's own query already lets the reader
+see; every source also needs its menu, so a role without the menu gets no rows and no count from it.
+
+FINAL is also the one definition of "in progress" for the process status lists (OO 현황): everything that is not closed
+or cancelled. A resolved incident or fulfilled request waits for the requester's confirmation, so it is still in
+progress for the process, but it is no longer something its assignee has to do (AWAITING, left out of 내 할 일).
+"""
+from urllib.parse import urlencode
+
+from django.db.models import Exists, OuterRef, Q
+
+from . import services as s
+from .menu_access import path_allowed
+
+FINAL = {
+    'INCIDENT': ('CLOSED',),
+    'SERVICE_REQUEST': ('CLOSED', 'REJECTED', 'CANCELLED', 'TRANSFERRED'),
+    'PROBLEM': ('CLOSED', 'CANCELLED'),
+    'CHANGE': ('CLOSED', 'REJECTED', 'CANCELLED'),
+    'RELEASE': ('CLOSED', 'CANCELLED'),
+    'WORK_ORDER': ('DONE', 'CANCELLED'),
+}
+AWAITING = {'INCIDENT': 'RESOLVED', 'SERVICE_REQUEST': 'FULFILLED'}
+OPEN_TITLES = {'INCIDENT': '장애 현황', 'SERVICE_REQUEST': '서비스요청 현황', 'PROBLEM': '문제 현황', 'CHANGE': '변경 현황'}
+LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '변경 작업지시',
+          'WORKFLOW': '워크플로우'}
+PAGE = 25
+
+
+def in_progress(key, qs):
+    return qs.exclude(status__in=FINAL[key])
+
+
+def _sources(p):
+    """(object key, visible query, detail base, owner field) of every process object whose menu the person has."""
+    from . import change_control as cc, change_work as cw
+    from .catalog import request_query
+    out = []
+    if path_allowed(p, '/portal/incidents'):
+        base = '/work/incidents' if path_allowed(p, '/work/incidents') else '/portal/incidents'
+        out.append(('INCIDENT', (s.ticket_query(p, True) | s.ticket_query(p, False)).distinct(), base, 'assignee'))
+    if path_allowed(p, '/portal/requests'): out.append(('SERVICE_REQUEST', request_query(p), '/portal/requests', 'assignee'))
+    if path_allowed(p, '/work/problems'): out.append(('PROBLEM', cc.problem_query(p), '/work/problems', 'assignee'))
+    if path_allowed(p, '/work/changes'): out.append(('CHANGE', cc.change_query(p), '/work/changes', 'assignee'))
+    if path_allowed(p, '/work/change-tasks'): out.append(('WORK_ORDER', cw.work_query(p), '/work/change-tasks', 'assignee'))
+    if path_allowed(p, '/work/releases'): out.append(('RELEASE', cc.release_query(p), '/work/releases', 'owner'))
+    return out
+
+
+def _record(p, key, base, step=None):
+    def row(obj):
+        from .app_runtime import status_labels
+        from .objects import hidden_keys
+        hidden = hidden_keys(p, key, obj)
+        owner = getattr(obj, 'owner' if key == 'RELEASE' else 'assignee')
+        group = getattr(obj, 'group', None)
+        name = 'name' if key == 'RELEASE' else 'title'
+        shown = [] if hidden & {'assignee', 'group', 'owner'} else [x for x in (group.name if group else None, owner.display_name if owner else None) if x]
+        return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else getattr(obj, name), url=f'{base}/{obj.id}', status=obj.status,
+                    status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at)
+    return row
+
+
+def _task(task):
+    return dict(type=LABELS['WORKFLOW'], number='', title=task.run.title, url=f'/processes/{task.run_id}', status='IN_PROGRESS',
+                status_label=task.label, owner='—', created_at=task.created_at)
+
+
+# ---- what each page contains: [(query, row builder)] -------------------------------------------------------
+
+def todo(p, scope=''):
+    from .dashboard_tasks import workflow_tasks
+    from .itsm_flow import acting_ids
+    groups = s.group_ids(p)
+    parts = []
+    if scope != 'GROUP': parts.append((workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run'), _task))
+    for key, qs, base, owner in _sources(p):
+        qs = in_progress(key, qs)
+        if key == 'SERVICE_REQUEST':  # approval waits are in the approval box; workflow-backed requests are their workflow task
+            qs = qs.exclude(status='PENDING_APPROVAL').filter(process_run__isnull=True)
+        if key in AWAITING: qs = qs.exclude(status=AWAITING[key])
+        mine = Q(**{owner + '_id__in': acting_ids(p)})
+        queue = Q(group_id__in=groups, assignee__isnull=True) if owner == 'assignee' else Q(pk__in=[])
+        parts.append((qs.filter(mine if scope == 'MINE' else queue if scope == 'GROUP' else mine | queue), _record(p, key, base)))
+    return parts
+
+
+def approvals(p):
+    from django.db.models import F
+    from . import change_control as cc
+    from .catalog import request_query
+    from .dashboard_tasks import workflow_tasks
+    from .models import ChangeApproval
+    parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task)]
+    if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
+        rows = request_query(p).filter(process_run__isnull=True, status='PENDING_APPROVAL', request_approval__status='PENDING',
+                                       request_approval__approver=p).exclude(requested_by_id=F('request_approval__approver_id'))
+        parts.append((rows, _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
+    if path_allowed(p, '/work/changes'):
+        pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
+        parts.append((cc.change_query(p).filter(status='APPROVAL').filter(Exists(pending)), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+    return parts
+
+
+def requests(p, scope='OPEN'):
+    parts = []
+    for key, qs, _, _ in _sources(p):
+        if key not in ('INCIDENT', 'SERVICE_REQUEST'): continue
+        qs = qs.filter(requested_by=p)
+        parts.append((in_progress(key, qs) if scope == 'OPEN' else qs, _record(p, key, '/portal/incidents' if key == 'INCIDENT' else '/portal/requests')))
+    return parts
+
+
+def handled(p, scope='OPEN'):
+    """Records I am the assignee of, plus tickets of other requesters whose status I moved before they went to someone else."""
+    from .models import StatusHistory
+    parts = []
+    for key, qs, base, owner in _sources(p):
+        mine = Q(**{owner: p})
+        if key in ('INCIDENT', 'SERVICE_REQUEST') and scope != 'OPEN':
+            mine |= Exists(StatusHistory.objects.filter(ticket_id=OuterRef('pk'), actor=p)) & ~Q(requested_by=p)
+        qs = qs.filter(mine)
+        if scope == 'OPEN': qs = in_progress(key, qs)
+        elif scope == 'DONE': qs = qs.filter(status__in=FINAL[key])
+        parts.append((qs, _record(p, key, base)))
+    return parts
+
+
+VIEWS = {
+    'todo': dict(title='내 할 일', description='나에게 할당된 업무와, 내 작업그룹에 할당되어 담당자를 기다리는 업무입니다. 결재 대기는 결재함에 있습니다.',
+                 build=todo, scopes=[('', '전체'), ('MINE', '내 담당'), ('GROUP', '그룹 대기')], empty='처리할 업무가 없습니다.',
+                 links=[('/processes#delegation', '부재 · 대결 설정')]),
+    'approvals': dict(title='결재함', description='서비스요청 승인, 워크플로우 결재, 변경 승인 가운데 내 결정을 기다리는 건입니다.',
+                      build=lambda p, scope: approvals(p), scopes=[], empty='결재할 건이 없습니다.', links=[('/processes', '워크플로우 시작 · 실행 목록')]),
+    'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 접수한 장애의 진행 상황입니다.',
+                     build=requests, scopes=[('OPEN', '진행 중'), ('ALL', '전체')], empty='표시할 요청이 없습니다.',
+                     links=[('/catalog', '+ 서비스 신청'), ('/portal/incidents/new', '+ 장애 접수')]),
+    'work': dict(title='내 처리 현황', description='내가 담당자로 처리 중이거나 처리한 건입니다.',
+                 build=handled, scopes=[('OPEN', '처리 중'), ('DONE', '완료'), ('ALL', '전체')], empty='표시할 처리 건이 없습니다.', links=[]),
+}
+
+
+def count(p, name):
+    view = VIEWS[name]
+    return sum(qs.count() for qs, _ in view['build'](p, view['scopes'][0][0] if view['scopes'] else ''))
+
+
+def page(p, name, params):
+    view = VIEWS[name]
+    scopes = dict(view['scopes'])
+    first = view['scopes'][0][0] if scopes else ''
+    scope = params.get('scope', first)
+    if scopes and scope not in scopes: s.fail('INVALID_SCOPE', '조회 범위를 확인하십시오.', 400)
+    parts = view['build'](p, scope)
+    total = sum(qs.count() for qs, _ in parts)
+    pages = max(1, -(-total // PAGE))
+    raw = params.get('page', '1')
+    number = min(max(int(raw), 1), pages) if raw.isascii() and raw.isdigit() and len(raw) < 7 else 1
+    # Each source is sorted by the database; the newest number*PAGE of each are enough to build this page.
+    merged = [(obj.created_at, str(obj.id), obj, build) for qs, build in parts for obj in qs.order_by('-created_at', '-id')[:number * PAGE]]
+    merged.sort(key=lambda x: x[:2], reverse=True)
+    rows = [build(obj) for _, _, obj, build in merged[(number - 1) * PAGE:number * PAGE]]
+    link = lambda n: '?' + urlencode({'scope': scope, 'page': n} if scopes else {'page': n})
+    return dict(view_name=name, title=view['title'], description=view['description'], empty=view['empty'], rows=rows, total=total, page_number=number, pages=pages,
+                previous=link(number - 1) if number > 1 else None, following=link(number + 1) if number < pages else None,
+                tabs=[dict(label=label, url='?' + urlencode({'scope': key}), active=key == scope) for key, label in view['scopes']],
+                links=[(url, label) for url, label in view['links'] if path_allowed(p, url.split('#')[0])])

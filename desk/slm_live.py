@@ -39,6 +39,7 @@ def _risk(contract, groups, now):
     qs = SLAInstance.objects.filter(organization=contract.organization, resolved_at__isnull=True, paused_at__isnull=True, ticket__type='INCIDENT')
     qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED'])
     if None not in groups: qs = qs.filter(ticket__group_id__in=groups)
+    # the process status board counts the same way (process_status.py)
     breached = qs.filter(resolution_due_at__lte=now).count()
     at_risk = qs.filter(resolution_due_at__gt=now, resolution_due_at__lte=now + timedelta(hours=WARN_HOURS)).count()
     return at_risk, breached

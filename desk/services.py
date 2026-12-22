@@ -245,6 +245,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('xs_'):
         from .inbound import authorize as xs_authorize
         xs_authorize(p,operation,target);return
+    if operation.startswith('nav_'):
+        from .menu_layout import authorize as nav_authorize
+        nav_authorize(p,operation,target);return
     if operation.startswith('sc_'):
         from .start_centers import authorize as sc_authorize
         sc_authorize(p,operation,target);return
@@ -471,6 +474,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith('xs_'):
                 from .inbound import replay as xs_replay
                 result=xs_replay(p,operation,data,result,target)
+            if operation.startswith('nav_'):
+                from .menu_layout import replay as nav_replay
+                result=nav_replay(p,operation,data,result,target)
             if operation.startswith('sc_'):
                 from .start_centers import replay as sc_replay
                 result=sc_replay(p,operation,data,result,target)
@@ -558,6 +564,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('xs_'):
         from .inbound import mutate as xs_mutate
         return xs_mutate(p,op,data,request_id,target)
+    if op.startswith('nav_'):
+        from .menu_layout import mutate as nav_mutate
+        return nav_mutate(p,op,data,request_id,target)
     if op.startswith('sc_'):
         from .start_centers import mutate as sc_mutate
         return sc_mutate(p,op,data,request_id,target)

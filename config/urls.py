@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api
+from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -102,6 +102,16 @@ urlpatterns = [
     path('console/approval-lines',process_views.manage,{'kind':'APPROVAL'}),
     path('console/approval-lines/new',process_views.manage,{'kind':'APPROVAL','new':True}),
     path('console/approval-lines/<uuid:id>',process_views.manage,{'kind':'APPROVAL'}),
+    # 할 일 pages, in-progress lists (OO 현황) and the menu layout console (ADR-062)
+    path('tasks/todo',menu_views.tasks,{'name':'todo'}),path('tasks/approvals',menu_views.tasks,{'name':'approvals'}),path('tasks/requests',menu_views.tasks,{'name':'requests'}),path('tasks/work',menu_views.tasks,{'name':'work'}),
+    path('portal/requests/open',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'portal','open_only':True}),
+    path('portal/incidents/open',metadata_views.system_list,{'key':'INCIDENT','mode':'portal','open_only':True}),
+    path('work/requests/open',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'work','open_only':True}),
+    path('work/incidents/open',metadata_views.system_list,{'key':'INCIDENT','mode':'work','open_only':True}),
+    path('work/problems/open',metadata_views.system_list,{'key':'PROBLEM','open_only':True}),
+    path('work/changes/open',metadata_views.system_list,{'key':'CHANGE','open_only':True}),
+    path('knowledge/kedb',metadata_views.system_list,{'key':'KNOWLEDGE','mode':'kedb'}),
+    path('console/menus',menu_views.layout),path('console/menus/<str:area>',menu_views.layout),path('api/v1/menu-layouts/<str:area>',menu_views.api),
     path('processes',process_views.inbox),
     path('processes/<uuid:id>',process_views.inbox),
     path('api/v1/processes/<str:action>',api.process_command),

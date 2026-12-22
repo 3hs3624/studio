@@ -438,9 +438,9 @@ def _service_request():
     admin = lambda p: 'ORG_ADMIN' in s.roles(p)
     portal_desc = '서비스 신청부터 처리 완료까지 진행 상황을 확인하십시오.'
     modes = {
-        'portal': dict(title=lambda p: '전체 서비스 요청' if admin(p) else '내 서비스 요청', description=portal_desc,
+        'portal': dict(title=lambda p: '전체 서비스 요청' if admin(p) else '내 서비스 요청', managed=admin, open_title=lambda p: '서비스요청 현황' if admin(p) else '내 서비스 요청 · 진행 중', description=portal_desc,
                        query=lambda p: catalog.request_query(p, 'visible' if admin(p) else 'mine'), page_scope='requests'),
-        'work': dict(title=lambda p: '서비스 요청 처리', description=portal_desc, query=work_query, page_scope='request_queue'),
+        'work': dict(title=lambda p: '서비스요청 관리 목록', description='권한 범위 안의 모든 상태의 서비스요청입니다.', query=work_query, page_scope='request_queue'),
         'approvals': dict(title=lambda p: '승인함', description='지정된 승인 요청을 확인하고 승인·반려하십시오.',
                           query=catalog.pending_approval_requests, page_scope='approvals'),
     }
@@ -555,10 +555,10 @@ def _incident():
         if not (s.group_ids(p) or s.manager(p)): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
         return s.ticket_query(p, True)
     modes = {
-        'portal': dict(title=lambda p: '내 장애 요청', description='장애를 접수하고 처리 상황을 확인하십시오.', query=lambda p: s.ticket_query(p, False),
+        'portal': dict(title=lambda p: '내 장애 요청', open_title=lambda p: '내 장애 요청 · 진행 중', description='장애를 접수하고 처리 상황을 확인하십시오.', query=lambda p: s.ticket_query(p, False),
                        page_scope='incidents', base='/portal/incidents', list_title='요청 목록'),
-        'work': dict(title=lambda p: '서비스 데스크', description='담당 업무를 확인하고 서비스 복구를 진행하십시오.', query=work_query,
-                     page_scope='incidents', base='/work/incidents', list_title='업무 큐'),
+        'work': dict(title=lambda p: '장애 관리 목록', description='권한 범위 안의 모든 상태의 장애입니다.', query=work_query,
+                     page_scope='incidents', base='/work/incidents', list_title='장애 목록'),
     }
 
     def sla_due(d):
@@ -830,7 +830,7 @@ def _change():
                 dict(key='override_reason', label='일정 충돌 시 진행 사유 (변경 관리자)', type='text')]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
-        object='CHANGE', base='/work/changes', eyebrow='CHANGE MANAGEMENT', title='변경 관리',
+        object='CHANGE', base='/work/changes', eyebrow='CHANGE MANAGEMENT', title='변경 관리 목록',
         description='변경 요청의 위험 평가, 승인, 작업 일정, 결과와 사후 검토를 관리합니다. 배포는 작업지시에서 등록된 Jenkins·GitHub 파이프라인으로 실행할 수 있습니다.',
         links=[('/work/releases', '릴리스 →')], list_extras=list_extras,
         list_title='변경 목록', empty='등록된 변경 요청이 없습니다.', page_scope='change_page',
@@ -968,7 +968,7 @@ def _problem():
     reason = dict(key='reason', label='사유', type='text')
     required_reason = dict(reason, label='사유 (필수)', required=True)
     return dict(
-        object='PROBLEM', base='/work/problems', eyebrow='PROBLEM MANAGEMENT', title='문제 관리',
+        object='PROBLEM', base='/work/problems', eyebrow='PROBLEM MANAGEMENT', title='문제 관리 목록',
         description='반복되거나 영향이 큰 장애의 근본 원인을 분석하고, 알려진 오류와 임시 해결책을 관리합니다.',
         links=[('/work/changes', '변경 관리 →')], list_title='문제 목록', empty='등록된 문제가 없습니다.', page_scope='problem_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.problem_data(p, o), get=get,
@@ -1313,6 +1313,8 @@ def _knowledge():
         object='KNOWLEDGE', base='/knowledge', eyebrow='KNOWLEDGE', title='지식 · FAQ',
         description='FAQ, 알려진 오류(KEDB), 처리 가이드를 찾습니다. 담당자는 초안을 작성하고, 서비스·변경 관리자가 게시합니다.',
         list_title='지식 목록', empty='찾는 지식이 없습니다.', page_scope='knowledge',
+        modes={'kedb': dict(title=lambda p: '알려진 오류 (KEDB)', description='원인과 우회 방법이 확인된 알려진 오류입니다.', page_scope='knowledge:kedb',
+                            query=lambda p: kb.query(p).filter(kind='KEDB'))},
         query=kb.query, serialize=serialize, list_serialize=lambda o, p: kb.data(p, o), get=kb.get,
         search=lambda q: Q(title__icontains=q) | Q(keywords__icontains=q) | Q(symptom__icontains=q) | Q(number__icontains=q), search_label='제목 · 검색어 · 증상',
         filters=[dict(param='kind', label='유형', values=list(kb.KIND_LABELS), field='kind', error='유형을 확인하십시오.', labels=kb.KIND_LABELS.get),
@@ -1815,7 +1817,9 @@ def _withheld(person, key):
     return restricted[0] if restricted and not restricted[1](person) else set()
 
 
-def list_page(person, key, params, mode=None):
+def list_page(person, key, params, mode=None, open_only=False):
+    """One list screen per object. `mode` picks the reader's population (own records, work queue ...); `open_only` is
+    the status list (OO 현황): the same list limited to records in progress (my_work.FINAL)."""
     sc = screen(key)
     app = app_for(person, key)
     view = sc['modes'][mode] if mode else None
@@ -1823,13 +1827,28 @@ def list_page(person, key, params, mode=None):
         sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'], create_base=sc['base'],
                   **{k: view[k] for k in ('base', 'list_title') if k in view})
     qs = sc['query'](person)
+    board = []
+    from .my_work import OPEN_TITLES as PROCESSES
+    managed = key in PROCESSES and (mode in (None, 'work') or bool(view.get('managed') and view['managed'](person)))  # OO 관리 목록
+    if open_only:
+        from .my_work import FINAL, OPEN_TITLES, in_progress
+        from .process_status import filters as status_filters, summary
+        qs = in_progress(key, qs)
+        filters = [dict(f, values=[v for v in f['values'] if v not in FINAL[key]]) if f['param'] == 'status' else f for f in sc.get('filters') or [sc['filter']]]
+        filters += status_filters(person, key)
+        sc = dict(sc, title=view['open_title'](person) if view and 'open_title' in view else OPEN_TITLES[key], description='종료·취소되지 않은 모든 건입니다. 종료된 건은 관리 목록에서 확인하십시오.',
+                  list_title='진행 중', page_scope=sc['page_scope'] + ':open', filters=filters, list_extras=None)
+        board = summary(person, key, qs, filters)
+    elif managed:
+        from .process_status import filters as status_filters, period_filter
+        sc = dict(sc, filters=(sc.get('filters') or [sc['filter']]) + status_filters(person, key)[:1] + [period_filter()])
     controls = []
     for flt in sc.get('filters') or ([sc['filter']] if sc.get('filter') else []):
-        chosen = params.get(flt['param'], '')
+        chosen = params.get(flt['param'], '') or flt.get('default', '')
         if chosen:
             if chosen not in flt['values']: s.fail('INVALID_STATUS', flt['error'], 400)
             qs = flt['apply'](person, qs, chosen) if flt.get('apply') else qs.filter(**{flt['field']: chosen})
-        controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels')))
+        controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels'), default=flt.get('default')))
     selected = controls[0]['selected'] if controls else ''
     q = params.get('q', '')[:200]
     if q: qs = qs.filter(sc['search'](q))
@@ -1846,12 +1865,13 @@ def list_page(person, key, params, mode=None):
         data, ext = values(person, key, obj, sc, listing=True)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') else None,
                     status=data.get(badge), cells=[dict(key=k, badge=k == badge, value=computed[k][1](data) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
-    result = s.page(person, qs, params, row, sc['page_scope'])
+    # defaults are part of the cursor's scope, so the next-page link (which spells them out) matches this page
+    result = s.page(person, qs, {**params, **{c['param']: c['selected'] for c in controls if c['default']}}, row, sc['page_scope'])
     for c in controls:
         c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v)) for v in c['values']]
     from urllib.parse import urlencode
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
-    return dict(sc=sc, app=app, columns=[dict(key=k, label=computed[k][0] if k in computed else names.get(k, k)) for k in cols], items=result['items'],
+    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=[dict(key=k, label=computed[k][0] if k in computed else names.get(k, k)) for k in cols], items=result['items'],
                 next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=controls[0]['options'] if controls else [],
                 controls=controls, filter_query=urlencode([('q', q)] + [(c['param'], c['selected']) for c in controls]),
                 extra_sections=extras['sections'], extra_commands=extras['commands'],

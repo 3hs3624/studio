@@ -154,3 +154,5 @@ Maximo 대비 남은 엔진 격차(앱 디자이너 시각 편집, 처리 대화
 - R5 관계 정의 기반 관련 표: [ADR-058](adr/058-relationship-related-tables.md).
 - R4 숫자·테이블·교차 도메인: [ADR-059](adr/059-numeric-table-crossover-domains.md).
 - R6 안전한 수식(계산 속성·기본값 수식·조건부 필수·검증 규칙): [ADR-061](adr/061-safe-formulas.md). R1~R6 전체 구현 완료.
+
+프로세스 기준 메뉴(현황·관리 목록), 할 일, 콘솔 메뉴 구성: [ADR-062](adr/062-process-menu-and-layout.md) (2026-12-22).

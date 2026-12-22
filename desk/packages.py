@@ -36,7 +36,7 @@ FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 # status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
 ORDER = ['code_group', 'entity', 'domain', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
-         'list', 'signature', 'restriction', 'app', 'start_center', 'property',
+         'list', 'signature', 'restriction', 'app', 'start_center', 'menu_layout', 'property',
          'process', 'object_screen', 'object_workflow', 'process_binding']
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
@@ -276,6 +276,9 @@ def components(organization):
         actions = [dict(a, roles=_role_refs(organization, a['roles'])) if a.get('roles') else a for a in (c.actions or [])]
         result.append(('start_center', c.code, '', dict(name=c.name, area=c.area or 'HOME', roles=_role_refs(organization, c.roles), priority=c.priority,
                                                        portlets=c.portlets, actions=actions, active=c.active)))
+    from .models import MenuLayout
+    for m in MenuLayout.objects.filter(organization=organization, groups__isnull=False).order_by('area'):  # side menus (ADR-062)
+        result.append(('menu_layout', m.area, '', dict(groups=m.groups)))
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
@@ -447,6 +450,9 @@ def _step(actor, kind, key, data, object_key=''):
         payload['actions'] = [dict(a, roles=_resolve_roles(actor, a['roles'])) if isinstance(a, dict) and a.get('roles') else a for a in payload.get('actions') or []]
         if row: return [('sc_update', str(row.id), dict(payload, expected_version=row.row_version))]
         return [('sc_create', None, dict(payload, code=key))]
+    if kind == 'menu_layout':
+        from .menu_layout import saved
+        return [('nav_save', key, dict(payload, expected_version=version(saved(org, key))))]
     if kind == 'property':
         row = SystemProperty.objects.filter(organization=org, key=key).first()
         return [('meta_property', key, dict(value=data['value'], expected_version=version(row)))]
