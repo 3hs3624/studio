@@ -20,6 +20,7 @@ import json
 from django.db.models import Q
 
 from . import app_dialogs, services as s
+from .itsm_flow import api_url as itsm_api_url
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
 PAGE_LIMIT = 25
@@ -741,17 +742,17 @@ def _change():
             d = obj._screen_data.get('process')
             if not d: return None
             f = d['flags']
-            rules = [x for x, on in (('승인', f['approval']), ('작업·복구·시험 계획 필수', f['full_plan']), ('작업지시 사용', f['work_orders']),
+            rules = [x for x, on in (('승인', f['approval']), ('작업·복구·시험 계획 필수', f['full_plan']), ('작업지시 필수' if d['work_order_mode'] == 'REQUIRED' else '작업지시 사용', d['uses_work_orders']),
                                       ('신속 처리', f['expedite']), ('사후 검토 필수', f['review_required']), ('대상 CI 필수', f['ci_required'])) if on]
             rows = [[dict(text=f"{w['number']} · {w['title']}", url=f"/work/change-tasks/{w['id']}"), w['group']['name'],
                      display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']), local_time(w['planned_start']) or '—']
                     for w in d['work_orders']]
             note = f"{d['type_name']} 변경 프로세스 · " + (', '.join(rules) or '추가 통제 없음')
-            if f['work_orders']:
+            if d['uses_work_orders'] or d['work_orders']:
                 done = sum(1 for w in d['work_orders'] if w['status'] in ('DONE', 'CANCELLED'))
                 note += f" · 작업지시 {done}/{len(d['work_orders'])} 완료 (모두 완료·취소되어야 변경을 완료할 수 있습니다)"
             return dict(kind='table', note=note, columns=['작업지시', '작업그룹', '작업자', '상태', '시작 예정'], rows=rows,
-                        empty='작업지시가 없습니다.' if f['work_orders'] else '이 유형은 작업지시를 사용하지 않습니다.')
+                        empty='작업지시가 없습니다.' if d['uses_work_orders'] else '이 유형은 작업지시를 사용하지 않습니다.')
 
         def ci_updates(p, obj, params):
             d = obj._screen_data.get('process')
@@ -878,7 +879,7 @@ def _change():
             dict(key='remove_ci', label='제외', title='구성항목 제외', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit') and d.get('cis'), version=True,
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='ci_id', label='구성항목', type='select', choices='linked_cis', required=True)]),
-            dict(key='wo_create', label='작업지시 발행', title='작업지시', url='/api/v1/changes/{id}/work-orders', version=True, choices=choices,
+            dict(key='wo_create', label='작업 지시 추가', title='작업 지시', decision='WORK_ORDER', url='/api/v1/changes/{id}/work-orders', version=True, choices=choices,
                  when=lambda p, d: (d.get('process') or {}).get('can_order'),
                  note='작업자를 여러 명 고르면 사람마다 작업지시가 1건씩 만들어집니다. 비우면 작업그룹 큐로 1건을 보냅니다.',
                  fields=[dict(key='title', label='작업 제목', type='text', required=True), dict(key='instructions', label='작업 지시 내용', type='textarea', required=True),
@@ -1166,8 +1167,9 @@ def _with_itsm(key, build):
 
 
 def _with_knowledge(key, build):
-    """Related knowledge (ADR-020) on incident and problem screens, the "지식 등록" choice when resolving, and the
-    incident broadcast (장애 전파) command with its history."""
+    """Knowledge on incident, service request and problem screens: the linked articles as a read-only list, and the
+    "지식 검색" / "지식 등록" buttons (ADR-063); the "지식 등록" choice when resolving; and the incident broadcast
+    (장애 전파) command with its history (ADR-020)."""
     def wrapped():
         from . import knowledge as kb
         from .templatetags.desk_tags import local_time
@@ -1177,39 +1179,58 @@ def _with_knowledge(key, build):
         def ser(o, p):
             d = serialize(o, p)
             if key == 'INCIDENT': d['can_broadcast'] = kb.can_broadcast(p, o)
+            d['kb_can_search'] = kb.can_search(p, key, o)
+            d['kb_can_register'] = kb.can_register(p, key, o) and not kb.registered(key, o)
+            if d['kb_can_register']:
+                from .objects import hidden_keys
+                hidden = hidden_keys(p, key, o)  # values this reader may not see are not copied into the draft
+                source = {'cause': 'root_cause', 'symptom': 'description'}
+                d.update({f'kb_{k}': '' if source.get(k, k) in hidden else v for k, v in kb.draft_values(key, o).items()})
             return d
         sc['serialize'] = ser
 
         def related(p, obj, params):
-            rows = kb.related(p, key, obj)
-            if not rows and not kb.writer(p): return None
-            return dict(kind='table', columns=['지식', '유형', '상태', '분류'], empty='관련 지식이 없습니다. 해결 시 "지식 등록"을 선택하면 초안이 만들어집니다.',
-                        note='제목의 단어로 찾은 게시 지식과 이 건에서 등록한 지식입니다. 전체 검색은 지식 · FAQ 메뉴에서 합니다.',
-                        rows=[[dict(text=f'{a.number} · {a.title}', url=f'/knowledge/{a.id}'), kb.KIND_LABELS[a.kind], kb.STATUS_LABELS[a.status], a.category or '—'] for a in rows])
+            rows = kb.linked(p, key, obj)
+            if not rows: return None
+            return dict(kind='lines', rows=[dict(url=f'/knowledge/{a.id}', text=f'{a.number} · {a.title}',
+                                                 note=kb.KIND_LABELS[a.kind] + ('' if a.status == 'PUBLISHED' else f' · {kb.STATUS_LABELS[a.status]}')) for a in rows])
 
         def sent(p, obj, params):
             if not (s.staff(p, obj) or s.manager(p)): return None
             rows = kb.broadcasts(obj)
             if not rows: return None
             return dict(kind='timeline', empty='', items=[dict(title=f'전파 {b.recipients}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message) for b in rows])
-        extra = {'knowledge': ('관련 지식', related)}
+        extra = {'knowledge': ('연결된 지식', related)}
         if key == 'INCIDENT': extra['broadcasts'] = ('장애 전파 이력', sent)
         sc['tabs'] = lambda: {**tabs(), **extra}
         sections = list(sc['sections'])
-        add = [dict(title='관련 지식', related='knowledge')] + ([dict(title='장애 전파 이력', related='broadcasts')] if key == 'INCIDENT' else [])
+        add = [dict(title='연결된 지식', related='knowledge')] + ([dict(title='장애 전파 이력', related='broadcasts')] if key == 'INCIDENT' else [])
         sc['sections'] = sections[:-1] + add + sections[-1:]
         register = dict(key='register_knowledge', label='지식 등록 · 이 건으로 KEDB 초안을 만듭니다', type='checkbox')
         inputs = dict(sc['actions']['inputs'])
-        for action in (['RESOLVE'] if key == 'INCIDENT' else ['KNOWN_ERROR', 'RESOLVE']):
+        for action in ({'INCIDENT': ['RESOLVE'], 'PROBLEM': ['KNOWN_ERROR', 'RESOLVE']}.get(key, [])):
             if action in inputs: inputs[action] = list(inputs[action]) + [register]
         sc['actions'] = dict(sc['actions'], inputs=inputs)
+        api = {'INCIDENT': 'incidents', 'SERVICE_REQUEST': 'requests', 'PROBLEM': 'problems'}[key]
+        kinds = [dict(value=k, label=v) for k, v in kb.KIND_LABELS.items()]
+        sc['commands'] = list(sc.get('commands', [])) + [
+            dict(key='kb_search', label='지식 검색', title='지식 검색', url=f'/api/v1/itsm/{api}/{{id}}/knowledge-links', decision='KB_SEARCH', fields=[],
+                 template='desk/record-knowledge-search.html', when=lambda p, d: d.get('kb_can_search'), panel=lambda p, obj: kb.suggest(p, key, obj)),
+            dict(key='kb_register', label='지식 등록', title='지식 등록', url=f'/api/v1/itsm/{api}/{{id}}/knowledge', version=True, decision='KB_REGISTER',
+                 when=lambda p, d: d.get('kb_can_register'), note='이 건의 내용으로 채운 초안입니다. 확인을 누르면 초안으로 등록되고, 서비스·변경 관리자가 검토해 게시합니다.',
+                 fields=[dict(key='kind', label='유형', type='select', options=kinds, required=True, no_blank=True, default='kb_kind'),
+                         dict(key='title', label='제목', type='text', required=True, default='kb_title'),
+                         dict(key='symptom', label='증상', type='textarea', default='kb_symptom'),
+                         dict(key='cause', label='원인', type='textarea', default='kb_cause'),
+                         dict(key='resolution', label='해결 방법', type='textarea', required=True, default='kb_resolution'),
+                         dict(key='keywords', label='검색어 (쉼표 구분)', type='text')])]
         if key == 'INCIDENT':
             def choices(p, obj):
                 from .models import Group as G, Person as P
                 return {'brd_groups': [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')],
                         'brd_people': [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]}
             sc['commands'] = list(sc.get('commands', [])) + [
-                dict(key='broadcast', label='전파 발송', title='장애 전파', url='/api/v1/incidents/{id}/broadcasts', version=True, choices=choices,
+                dict(key='broadcast', label='장애 전파', title='장애 전파', decision='BROADCAST', url='/api/v1/incidents/{id}/broadcasts', version=True, choices=choices,
                      when=lambda p, d: d.get('can_broadcast'),
                      note='접수 단계에서 영향 범위가 넓으면 전파합니다. 고른 작업그룹의 구성원과 사용자에게 알림함·메일·메신저(설정된 채널)로 보냅니다.',
                      fields=[dict(key='message', label='전파 내용 (영향 범위·우회 방법·예상 복구 시각)', type='textarea', required=True),
@@ -1236,14 +1257,14 @@ def _with_recommendations(key, build):
             result = current(p, obj)
             if result is None: return None
             rows = []
-            for i in rec.items(result):
+            for i in result['similar'] + result['assignees']:
                 label = dict(text=i['label'], url=i['url']) if i.get('url') else i['label']
                 why = ' · '.join(i['reasons'])
                 if i.get('resolution'): why += f" · 해결: {i['resolution'][:120]}"
                 rows.append([rec.KIND_LABELS[i['kind']], label, str(i['score']), why])
             return dict(kind='table', columns=['구분', '추천', '점수', '근거'], rows=rows,
-                        empty='추천할 유사 건·지식·담당자가 없습니다.',
-                        note='제목·본문 단어, 같은 구성항목·자산, 담당자의 유사 건 처리 이력과 현재 진행 건수로 계산합니다. 자동으로 적용되지 않으며, 채택·부적합 판단은 기록됩니다.')
+                        empty='추천할 유사 건·담당자가 없습니다.',
+                        note='제목·본문 단어, 같은 구성항목·자산, 담당자의 유사 건 처리 이력과 현재 진행 건수로 계산합니다. 자동으로 적용되지 않으며, 채택·부적합 판단은 기록됩니다. 추천 지식은 상단 [지식 검색]에서 봅니다.')
 
         def decided(p, obj, params):
             if current(p, obj) is None: return None
@@ -1258,7 +1279,7 @@ def _with_recommendations(key, build):
         def choices(p, obj):
             result = current(p, obj) or dict(similar=[], knowledge=[], assignees=[])
             return {'rec_items': [dict(value=f"{i['kind']}:{i['id']}", label=f"{rec.KIND_LABELS[i['kind']]} · {i['label']} ({i['score']})",
-                                       extra={'kind': i['kind'], 'target_id': i['id']}) for i in rec.items(result)]}
+                                       extra={'kind': i['kind'], 'target_id': i['id']}) for i in result['similar'] + result['assignees']]}
         outcomes = [dict(value='ADOPTED', label='채택 · 담당자는 바로 할당합니다'), dict(value='DISMISSED', label='부적합 · 다시 추천하지 않습니다')]
         sc['commands'] = list(sc.get('commands', [])) + [
             dict(key='recommendation', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
@@ -1730,7 +1751,7 @@ def _with_documents(key, build):
 
 
 SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request)))),
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request))))),
            'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident))))),
            'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _change))),
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)))),
@@ -1892,6 +1913,15 @@ def _form_fields(fields, data):
     return out
 
 
+def _asked(command, data):
+    """How a stage action is offered (workflow stage, ADR-063): behind an '... 여부' radio with its current answer, or
+    directly as a button beside the title."""
+    if not command.get('decision'): return {}
+    found = (data.get('stage_rules') or {}).get(command['decision'])
+    if not found or not found['ask']: return dict(dialog=True)
+    return dict(dialog=False, chosen=found['chosen'], locked=found['locked'])
+
+
 def _command(person, obj, data, command, over=None):
     over = over or {}
     if over.get('hidden') or not command['when'](person, data): return None
@@ -1903,6 +1933,7 @@ def _command(person, obj, data, command, over=None):
     constants = command['constants'](person, data) if command.get('constants') else {}
     fields = app_dialogs.merge_fields(fields, over)
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
+                panel=command['panel'](person, obj) if command.get('panel') else None, **_asked(command, data),
                 inputs=[] if blocked else fields, blocked=blocked, label=over.get('label') or command.get('label'), title=over.get('title') or command.get('title'),
                 note=over['note'] if 'note' in over else (command['note'](person, data) if callable(command.get('note')) else command.get('note')),
                 constants=json.dumps(constants) if constants else '',
@@ -1942,8 +1973,17 @@ def _stage_groups(sections, actions, commands, links):
         items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s, wide=wide))
     if links: items['request'].append(dict(type='links', links=links))
     if actions: items['work'].insert(0, dict(type='actions'))
+    choices = {}
     for c in commands:
-        if c.get('in_side'): continue
+        if c.get('in_side') or c.get('dialog'): continue  # dialogs open from the buttons beside the title
+        if 'chosen' in c:  # the Y/N questions of one stage share a card
+            stage = _stage_of('cmd:' + c['key'])
+            if stage not in choices:
+                choices[stage] = dict(type='choices', cmds=[], title={'transfer': '프로세스 이관'}.get(stage))
+                items[stage].append(choices[stage])
+            choices[stage]['cmds'].append(c)
+            if stage != 'transfer': choices[stage]['title'] = ' · '.join(x['title'] for x in choices[stage]['cmds'])
+            continue
         items[_stage_of('cmd:' + c['key'])].append(dict(type='command', cmd=c))
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
 
@@ -2043,7 +2083,7 @@ def detail_page(person, key, ident, params, mode=None):
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
-                record_links=_links(person, sc, data),
+                decision_url=itsm_api_url(key, obj, 'decisions'), record_buttons=[c for c in commands if c.get('dialog')], record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
 
 

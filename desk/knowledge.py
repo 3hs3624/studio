@@ -2,10 +2,10 @@
 
 - Workers (service.work or change.manage) write articles; a service manager or change manager publishes and
   retires them. Requesters see published PUBLIC articles only (FAQ search on the portal).
-- Incident and problem screens show related knowledge (keyword match on the record title) and offer
-  "지식 등록" when an incident is resolved or a problem becomes a known error / is resolved: a DRAFT article is
-  created from the record and linked back to it.
-- Incident broadcast (장애 전파): from receipt until processing, staff send an announcement to work groups and
+- Incident, service request and problem screens list the linked articles. "지식 검색" (dialog with suggestions and a
+  FAQ/KEDB search, "이 건에 연결") and "지식 등록" (dialog prefilled from the record, saved as a DRAFT for the publisher)
+  are stage actions (ADR-063). Resolving an incident or problem can still create the draft directly.
+- Incident broadcast (장애 전파): in the stages the operator allows, staff send an announcement to work groups and
   people. Every recipient gets an inbox notification (kind INCIDENT_BROADCAST), which the delivery queue also
   sends to the configured mail and messenger channels.
 """
@@ -16,11 +16,11 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
-from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, Membership, Notification, Person, KNOWLEDGE_KINDS)
+from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
+                     StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
 KIND_LABELS = {'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
 STATUS_LABELS = {'DRAFT': '초안', 'PUBLISHED': '게시', 'RETIRED': '폐기'}
-BROADCAST_STATES = ['NEW', 'ASSIGNED', 'IN_PROGRESS']
 
 
 def _cc():
@@ -138,17 +138,84 @@ def action(p, data, request_id, target):
     return data_(p, a), 200
 
 
+def draft_values(key, obj):
+    """Article values taken from a record: symptom, cause and what resolved it."""
+    if key == 'INCIDENT': symptom, cause, resolution = obj.description, '', obj.incident.resolution
+    elif key == 'PROBLEM': symptom, cause, resolution = obj.description, obj.root_cause, obj.resolution or obj.workaround
+    else:
+        done = StatusHistory.objects.filter(ticket=obj, to_status='FULFILLED').order_by('-created_at').first()
+        symptom, cause, resolution = obj.description or '', '', done.reason if done else ''
+    return dict(kind='GUIDE' if key == 'SERVICE_REQUEST' else 'KEDB', title=obj.title[:200], symptom=symptom, cause=cause, resolution=resolution)
+
+
+def registered(key, obj):
+    return KnowledgeArticle.objects.filter(organization_id=obj.organization_id, source_key=key, source_id=obj.id).exclude(status='RETIRED').first()
+
+
+def can_search(p, key, obj):
+    """지식 검색 · 이 건에 연결: stage and roles of the workflow (by default the assignee or the group manager)."""
+    from .stage_actions import permitted
+    return writer(p) and permitted(p, key, obj, 'KB_SEARCH')
+
+
+def can_register(p, key, obj):
+    """지식 등록: stage and roles of the workflow (by default the assignee or the delegate only)."""
+    from .stage_actions import permitted
+    return writer(p) and permitted(p, key, obj, 'KB_REGISTER')
+
+
+def _record(p, data, target):
+    from . import itsm_flow
+    data = dict(data)
+    key = data.pop('object', None)
+    if key not in ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
+    return key, itsm_flow._load(p, key, target, True), data
+
+
+def register(p, data, request_id, target):
+    """'지식 등록' button: a DRAFT article from the record, for the existing publication review."""
+    from .stage_actions import confirm, require
+    key, obj, data = _record(p, data, target)
+    s.check_fields(data, [*FIELDS, 'expected_version'], ['title', 'resolution', 'expected_version'])
+    s.version(obj, data)
+    require(p, key, obj, 'KB_REGISTER')
+    if not writer(p): s.fail('FORBIDDEN', '지식을 작성할 권한이 없습니다.', 403)
+    if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
+    confirm(p, key, obj, 'KB_REGISTER', request_id)
+    a = KnowledgeArticle(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', created_by=p,
+                         source_key=key, source_id=obj.id, source_number=obj.number)
+    _fields(a, {'kind': draft_values(key, obj)['kind'], **{k: v for k, v in data.items() if k != 'expected_version'}}, True)
+    a.save()
+    s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': obj.number})
+    return data_(p, a), 201
+
+
+def link(p, data, request_id, target):
+    """'이 건에 연결': links a published article to the record. An article recommended now counts as adopted."""
+    from .stage_actions import confirm, require
+    key, obj, data = _record(p, data, target)
+    s.check_fields(data, ['article_id'], ['article_id'])
+    require(p, key, obj, 'KB_SEARCH')
+    if not writer(p): s.fail('FORBIDDEN', '지식을 연결할 권한이 없습니다.', 403)
+    a = query(p).filter(id=s.identifier(data['article_id']), status='PUBLISHED').first()
+    if not a: s.fail('NOT_FOUND', '게시된 지식을 찾을 수 없습니다.', 404)
+    confirm(p, key, obj, 'KB_SEARCH', request_id)
+    row, created = KnowledgeLink.objects.get_or_create(organization=p.organization, object_key=key, object_id=obj.id, article=a, defaults={'actor': p})
+    if created:
+        s.record(p, obj, 'KNOWLEDGE_LINKED', request_id, after={'article': a.number})
+        from . import recommend as rec
+        if key in rec.KEYS and any(i['id'] == str(a.id) for i in rec.recommend(p, key, obj)['knowledge']):
+            rec.feedback(p, {'kind': 'KNOWLEDGE', 'target_id': str(a.id), 'outcome': 'ADOPTED'}, request_id, str(obj.id))
+    return dict(id=str(a.id), number=a.number, object=key, record_id=str(obj.id), created=created), 201 if created else 200
+
+
 def from_record(p, key, obj, request_id):
     """'지식 등록' on incident resolution / problem known error or resolution: a KEDB draft linked to the record."""
-    existing = KnowledgeArticle.objects.filter(organization=p.organization, source_key=key, source_id=obj.id).exclude(status='RETIRED').first()
+    existing = registered(key, obj)
     if existing: return existing
-    if key == 'INCIDENT':
-        inc = obj.incident
-        symptom, cause, resolution = obj.description, '', inc.resolution
-    else:
-        symptom, cause, resolution = obj.description, obj.root_cause, obj.resolution or obj.workaround
-    a = KnowledgeArticle.objects.create(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', kind='KEDB', title=obj.title[:200],
-                                        symptom=symptom, cause=cause, resolution=resolution or '(해결 내용 보완 필요)', keywords='', created_by=p,
+    values = draft_values(key, obj)
+    values['resolution'] = values['resolution'] or '(해결 내용 보완 필요)'
+    a = KnowledgeArticle.objects.create(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', keywords='', created_by=p, **values,
                                         source_key=key, source_id=obj.id, source_number=obj.number)
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': obj.number})
     return a
@@ -163,18 +230,42 @@ def wants(data):
 WORD = re.compile(r'[0-9A-Za-z가-힣]{2,}')
 
 
-def related(p, key, obj, limit=8):
-    """Knowledge for a record: linked articles first, then keyword matches on the record title."""
-    qs = query(p).exclude(status='RETIRED')
-    if not writer(p): qs = qs.filter(status='PUBLISHED')
-    linked = list(qs.filter(source_key=key, source_id=obj.id))
-    words = WORD.findall(obj.title or '')[:6]
-    found = []
-    if words:
-        cond = Q()
-        for w in words: cond |= Q(title__icontains=w) | Q(keywords__icontains=w) | Q(symptom__icontains=w)
-        found = list(qs.filter(cond).exclude(id__in=[a.id for a in linked]).order_by('-status', '-updated_at')[:limit])
-    return linked + found
+def linked(p, key, obj):
+    """Articles that belong to a record: registered from it or linked to it by a worker, as far as `p` may read them."""
+    ids = KnowledgeLink.objects.filter(organization_id=obj.organization_id, object_key=key, object_id=obj.id).values('article_id')
+    return list(query(p).exclude(status='RETIRED').filter(Q(source_key=key, source_id=obj.id) | Q(id__in=ids)).order_by('number'))
+
+
+def suggest(p, key, obj, limit=8):
+    """Published knowledge that fits the record, best first, with the reason: same words (title, description), same
+    configuration item, same category (service catalog item name)."""
+    from .itsm_flow import _cis
+    from .objects import hidden_keys
+    from .recommend import tokens
+    hidden = hidden_keys(p, key, obj)
+    words = set() if 'title' in hidden else tokens(obj.title)
+    if 'description' not in hidden: words |= tokens(obj.description)
+    kinds = tokens(obj.service_request.snapshot.get('name', '')) if key == 'SERVICE_REQUEST' else words
+    records = list(TicketResource.objects.filter(organization_id=obj.organization_id, ci_id__in=_cis(key, obj)).values_list('ticket_id', flat=True)[:500])
+    same_ci = set(KnowledgeArticle.objects.filter(organization_id=obj.organization_id, source_id__in=records).values_list('id', flat=True)) if records else set()
+    if records: same_ci |= set(KnowledgeLink.objects.filter(organization_id=obj.organization_id, object_id__in=records).values_list('article_id', flat=True))
+    cond = Q(id__in=same_ci)
+    for w in sorted(words | kinds, key=len, reverse=True)[:10]:
+        cond |= Q(title__icontains=w) | Q(keywords__icontains=w) | Q(symptom__icontains=w) | Q(category__icontains=w)
+    done = {a.id for a in linked(p, key, obj)}
+    out = []
+    for a in query(p).filter(status='PUBLISHED').filter(cond).order_by('-updated_at')[:200]:
+        if a.id in done: continue
+        off = hidden_keys(p, 'KNOWLEDGE', a)
+        if 'title' in off: continue
+        common = sorted(words & (tokens(a.title) | tokens(a.keywords) | (set() if 'symptom' in off else tokens(a.symptom))))
+        score, reasons = 0, []
+        if common: score += 10 * len(common); reasons.append('단어 일치: ' + ', '.join(common[:5]))
+        if a.id in same_ci: score += 30; reasons.append('같은 구성항목에서 사용')
+        if a.category and tokens(a.category) & kinds: score += 15; reasons.append(f'분류 일치: {a.category}')
+        if reasons: out.append((score, a, reasons))
+    out.sort(key=lambda x: -x[0])
+    return [dict(id=str(a.id), number=a.number, title=a.title, kind=KIND_LABELS[a.kind], url=f'/knowledge/{a.id}', reasons=' · '.join(why)) for _, a, why in out[:limit]]
 
 
 def search(p, q, kind=None):
@@ -188,14 +279,17 @@ def search(p, q, kind=None):
 # ---------------------------------------------------------------- incident broadcast
 
 def can_broadcast(p, t):
-    return t.type == 'INCIDENT' and t.status in BROADCAST_STATES and (s.staff(p, t) or s.manager(p))
+    from .stage_actions import permitted
+    return t.type == 'INCIDENT' and permitted(p, 'INCIDENT', t, 'BROADCAST')
 
 
 def broadcast(p, data, request_id, target):
     s.check_fields(data, ['message', 'group_ids', 'person_ids', 'expected_version'], ['message', 'expected_version'])
     t = s.get_ticket(p, target, True); s.version(t, data)
     if not (s.staff(p, t) or s.manager(p)): s.fail('FORBIDDEN', '장애 전파 권한이 없습니다.', 403)
-    if not can_broadcast(p, t): s.fail('INVALID_STATE', '접수·처리 중인 장애만 전파할 수 있습니다.', 409)
+    from .stage_actions import confirm, require
+    require(p, 'INCIDENT', t, 'BROADCAST')
+    confirm(p, 'INCIDENT', t, 'BROADCAST', request_id)
     message = s.text(data, 'message', 4000)
 
     def ids(key):
@@ -248,7 +342,7 @@ def broadcasts(t):
 # ---------------------------------------------------------------- command plumbing
 
 def authorize(p, op, target):
-    if op in ('kb_create', 'kb_update', 'kb_action', 'brd_send'): return
+    if op in ('kb_create', 'kb_update', 'kb_action', 'kb_register', 'kb_link', 'brd_send'): return
     s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
 
 
@@ -256,6 +350,11 @@ def replay(p, op, data, result, target):
     if op == 'brd_send':
         t = s.get_ticket(p, target)
         if not (s.staff(p, t) or s.manager(p)): s.fail('FORBIDDEN', '장애 전파 권한이 없습니다.', 403)
+    elif op in ('kb_register', 'kb_link'):
+        _, obj, _ = _record(p, data, target)  # the record must still be visible and worked by this person
+        from .itsm_flow import _can_work
+        if not (writer(p) and _can_work(p, data['object'], obj)): s.fail('FORBIDDEN', '지식 관리 권한이 없습니다.', 403)
+        get(p, result.get('id'))
     else:
         get(p, target or result.get('id'))
         if not writer(p): s.fail('FORBIDDEN', '지식 관리 권한이 없습니다.', 403)
@@ -263,5 +362,5 @@ def replay(p, op, data, result, target):
 
 
 def mutate(p, op, data, request_id, target):
-    handlers = {'kb_create': create, 'kb_update': update, 'kb_action': action, 'brd_send': broadcast}
+    handlers = {'kb_create': create, 'kb_update': update, 'kb_action': action, 'kb_register': register, 'kb_link': link, 'brd_send': broadcast}
     return handlers[op](p, data, request_id, target)

@@ -157,7 +157,21 @@ def can_do(p, w):
 
 
 def can_order(p, c):
-    return c.status in WORK_CHANGE_STATES and flags(c)['work_orders'] and _cc().can_work(p, c)
+    from .stage_actions import permitted
+    return permitted(p, 'CHANGE', c, 'WORK_ORDER')
+
+
+def order_mode(c):
+    """Work orders of this change now: 'OFF' (type or stage), 'OPTIONAL' or 'REQUIRED' (workflow stage, ADR-063)."""
+    from .stage_actions import rule
+    found = rule('CHANGE', c, 'WORK_ORDER')
+    return 'OFF' if not found else 'REQUIRED' if found['required'] else 'OPTIONAL'
+
+
+def uses_orders(c):
+    """Does any stage of the workflow offer work orders for this change type?"""
+    from .stage_actions import rule
+    return any(rule('CHANGE', c, 'WORK_ORDER', st) for st in WORK_CHANGE_STATES)
 
 
 def work_actions(p, w):
@@ -197,9 +211,9 @@ def create_work(p, data, request_id, target):
     s.check_fields(data, ['title', 'instructions', 'group_id', 'assignee_ids', 'planned_start', 'planned_end', 'expected_version'],
                    ['title', 'instructions', 'group_id', 'expected_version'])
     c = _cc().get_change(p, target, True); s.version(c, data)
-    if not flags(c)['work_orders']: s.fail('WORK_ORDERS_DISABLED', '이 유형의 변경은 작업지시를 사용하지 않습니다(유형별 프로세스 설정).', 409)
-    if c.status not in WORK_CHANGE_STATES: s.fail('INVALID_STATE', '변경 계획·처리 단계에서만 작업지시를 내릴 수 있습니다.', 409)
-    if not _cc().can_work(p, c): s.fail('FORBIDDEN', '작업지시 권한이 없습니다.', 403)
+    if not uses_orders(c): s.fail('WORK_ORDERS_DISABLED', '이 유형의 변경은 작업지시를 사용하지 않습니다(워크플로우·유형별 프로세스 설정).', 409)
+    from .stage_actions import confirm, require
+    require(p, 'CHANGE', c, 'WORK_ORDER')
     group = Group.objects.filter(organization=p.organization, id=s.identifier(data['group_id']), active=True).first()
     if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
     raw = data.get('assignee_ids') or []
@@ -211,6 +225,7 @@ def create_work(p, data, request_id, target):
         people.append(person)
     start, end = _moment(data, 'planned_start'), _moment(data, 'planned_end')
     if start and end and end <= start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
+    confirm(p, 'CHANGE', c, 'WORK_ORDER', request_id)
     title, instructions = s.text(data, 'title', 200), s.text(data, 'instructions', 20000)
     created = []
     for person in people or [None]:
@@ -264,6 +279,9 @@ def before_complete(c):
     """Gate and actual times for COMPLETE: every work order is done or cancelled; times come from the work orders."""
     pending = list(open_work(c).values_list('number', flat=True)[:5])
     if pending: s.fail('WORK_ORDERS_OPEN', '완료되지 않은 작업지시가 있습니다: ' + ', '.join(pending), 409)
+    from .stage_actions import decisions, done as ordered, rule
+    if decisions('CHANGE', c).get('WORK_ORDER') and rule('CHANGE', c, 'WORK_ORDER') and not ordered('CHANGE', c, 'WORK_ORDER'):
+        s.fail('WORK_ORDER_MISSING', '작업 지시 여부가 Y인데 작업지시가 없습니다. 작업지시를 추가하거나 N으로 바꾸십시오.', 409)
     done = ChangeWorkOrder.objects.filter(change=c, status='DONE')
     starts = [x for x in done.values_list('actual_start', flat=True) if x]
     ends = [x for x in done.values_list('actual_end', flat=True) if x]

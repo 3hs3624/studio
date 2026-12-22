@@ -97,6 +97,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       if (kind === 'account') payload.active=inputs.get('active')==='true';
     } else if (kind === 'membership') {
       payload.active = inputs.get('active') === 'on';payload.reason=inputs.get('reason');
+      if (form.elements.manager) payload.manager = payload.active && inputs.get('manager') === 'on';
     } else if (kind === 'sla-calendar') {
       Object.assign(payload, {name: inputs.get('name'), timezone: inputs.get('timezone'),
         weekdays:inputs.getAll('weekdays').map(Number), starts_at:inputs.get('starts_at'), ends_at:inputs.get('ends_at'),
@@ -185,7 +186,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       else if(kind==='kpi-report')location.assign('/console/slm/reports/'+result.id+'/csv');
       else if(kind==='kpi-policy')location.reload();
       else if(kind==='kpi-adjust')location.reload();
-      else if(kind?.startsWith('flow-'))location.assign(kind==='flow-start'||!form.dataset.detailBase?'/processes/'+result.id:form.dataset.detailBase+'/'+result.id+(kind==='flow-save'?'':'?tab=versions'));
+      else if(kind?.startsWith('flow-'))location.assign(kind==='flow-start'||!form.dataset.detailBase?'/processes/'+result.id:form.dataset.detailBase+'/'+result.id+(['flow-save','flow-standard'].includes(kind)?'':'?tab=versions'));
       else if(kind==='org-department')location.assign('/console/access?tab=departments&selected='+result.id);
       else if(kind==='org-delete')location.assign('/console/access?tab=departments');
       else if (kind === 'manage-delete') location.assign(form.dataset.listUrl);

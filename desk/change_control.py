@@ -90,6 +90,11 @@ def can_work(p, obj):
     return change_manager(p) or acts_for(p, obj.assignee_id) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
 
 
+def _assignable(p, key, obj):
+    from .itsm_flow import can_assign, can_take
+    return can_assign(p, key, obj) or can_take(p, key, obj)
+
+
 def _person(p, raw, label='담당자'):
     person = Person.objects.filter(organization=p.organization, id=s.identifier(raw), active=True, user__is_active=True).first()
     if not person: s.fail('INVALID_PERSON', f'{label}를 찾을 수 없습니다.')
@@ -137,6 +142,8 @@ def move(p, key, obj, status, request_id, reason='', event=None, after=None):
     obj.status = status
     s.bump(obj)
     from .itsm_flow import note, status_changed
+    from .stage_actions import leaving
+    leaving(key, obj, old)  # required actions of the stage it leaves (ADR-063)
     history(p, key, obj, old, note(p, obj, reason) if hasattr(obj, 'assignee_id') else reason)
     s.record(p, obj, event or f'{key}_STATUS_CHANGED', request_id, before={'status': old},
              after={'status': status, 'reason': reason, **(after or {})})
@@ -240,7 +247,7 @@ def problem_data(p, pr, detail=False):
                                for l in pr.incident_links.select_related('ticket').filter(ticket_id__in=s.ticket_query(p, True).values('id')).order_by('created_at')],
                     changes=[{'id': str(c.id), 'number': c.number, 'title': c.title, 'status': c.status, 'outcome': c.outcome}
                              for c in pr.changes.order_by('created_at')],
-                    can_assign=pr.status not in ('CLOSED', 'CANCELLED') and can_work(p, pr),
+                    can_assign=_assignable(p, 'PROBLEM', pr),
                     can_link=pr.status not in ('CLOSED', 'CANCELLED') and staff(p))
     return data
 
@@ -293,7 +300,7 @@ def change_data(p, c, detail=False):
                     approvals=[{'approver': _person_data(a.approver), 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
                     can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals),
                     can_edit=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p)),
-                    can_assign=c.status in OPEN_CHANGE and can_work(p, c),
+                    can_assign=_assignable(p, 'CHANGE', c),
                     process=_process_data(p, c),
                     conflicts=[{'id': str(x.id), 'number': x.number, 'status': x.status} for x in conflicts(c, c.planned_start, c.planned_end)[:10]]
                     if c.planned_start and c.planned_end and c.status in OPEN_CHANGE else [],
@@ -305,7 +312,7 @@ def change_data(p, c, detail=False):
 def _process_data(p, c):
     from . import change_work as cw
     row = cw.variant(c.organization, 'CHANGE', c.type)
-    return dict(type_name=row.name if row else c.type, flags=cw.flags(c), can_order=cw.can_order(p, c),
+    return dict(type_name=row.name if row else c.type, flags=cw.flags(c), can_order=cw.can_order(p, c), work_order_mode=cw.order_mode(c), uses_work_orders=cw.uses_orders(c),
                 can_plan_ci=c.status not in ('CLOSED', 'CANCELLED', 'REJECTED', 'REVIEW') and can_work(p, c),
                 work_orders=[cw.work_data(p, w) for w in c.work_orders.select_related('group', 'assignee', 'change', 'created_by').order_by('created_at')],
                 ci_updates=cw.ci_update_rows(c))
@@ -406,7 +413,10 @@ def assign_problem(p, data, request_id, target):
     pr = get_problem(p, target, True); s.version(pr, data)
     if pr.status in ('CLOSED', 'CANCELLED') or not can_work(p, pr): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     group = _group(p, data['group_id']) if data.get('group_id') else pr.group
-    pr.group, pr.assignee = group, _assignee(p, data, group)
+    person = _assignee(p, data, group)
+    from .itsm_flow import check_reassign
+    check_reassign(p, 'PROBLEM', pr, group, person)
+    pr.group, pr.assignee = group, person
     s.bump(pr)
     s.record(p, pr, 'PROBLEM_ASSIGNED', request_id, after={'assignee': str(pr.assignee_id) if pr.assignee_id else None})
     return problem_data(p, pr, True), 200
@@ -541,7 +551,10 @@ def assign_change(p, data, request_id, target):
     c = get_change(p, target, True); s.version(c, data)
     if c.status not in OPEN_CHANGE or not can_work(p, c): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     group = _group(p, data['group_id']) if data.get('group_id') else c.group
-    c.group, c.assignee = group, _assignee(p, data, group)
+    person = _assignee(p, data, group)
+    from .itsm_flow import check_reassign
+    check_reassign(p, 'CHANGE', c, group, person)
+    c.group, c.assignee = group, person
     s.bump(c)
     s.record(p, c, 'CHANGE_ASSIGNED', request_id, after={'assignee': str(c.assignee_id) if c.assignee_id else None})
     return change_data(p, c, True), 200

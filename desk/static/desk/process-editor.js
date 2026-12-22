@@ -2,7 +2,7 @@
 (()=>{
 const form=document.getElementById('process-editor');if(!form)return;
 const read=id=>JSON.parse(document.getElementById(id).textContent),draft=read('process-draft'),targets=read('process-targets'),screens=read('process-screens'),approvals=read('process-approvals'),workflows=read('process-workflows'),apis=read('process-apis'),kind=form.dataset.processKind;
-const fieldTypes=read('process-field-types');
+const fieldTypes=read('process-field-types'),stageDesigner=document.getElementById('process-stage-designer')?read('process-stage-designer'):null; // standard workflow: stages and their actions (ADR-063)
 form.addEventListener('invalid',event=>{for(let parent=event.target.parentElement;parent&&parent!==form;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;const row=event.target.closest('[data-process-node]');if(row&&kind==='WORKFLOW')chooseNode(row);},true);
 const positions={...(draft.positions||{})};let sequence=0,screenLayout=draft.layout||null;
 const el=(tag,text)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;return item;};
@@ -38,6 +38,27 @@ function fieldRules(row,node){
  const mode=node.field_modes?.[field.key]||((node.field_keys||[]).includes(field.key)?'EDIT':screen&&node.type==='TASK'?'EDIT':'READ');control(line,'fieldMode','표시·입력',select([{id:'HIDDEN',name:'숨김'},{id:'READ',name:'조회 전용'},{id:'EDIT',name:'입력 가능'}],mode));
  control(line,'fieldRequired','이 태스크에서 필수',checkbox((node.required_fields||[]).includes(field.key)));control(line,'fieldReadRoles','조회 역할 · 미선택은 제한 없음',select(targets.ROLE,node.field_roles?.[field.key]?.read||[],true));control(line,'fieldWriteRoles','입력 역할 · 미선택은 제한 없음',select(targets.ROLE,node.field_roles?.[field.key]?.write||[],true));output.append(line);}
 }
+// One line per stage action the product supports in the chosen status: offered, Y/N question, default, required, roles, per type.
+function stageRules(row,actions={}){
+ const output=row.querySelector('[data-stage-actions]'),status=row.querySelector('[data-p=status]').value;output.replaceChildren();
+ for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
+  const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));
+  const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
+  const required=control(line,'stageRequired','다음 단계 전 필수',checkbox(rule.required));
+  const roles=el('div');roles.className='stage-action-roles';roles.append(el('span','실행 역할'));for(const role of stageDesigner.roles){const box=checkbox(rule.roles.includes(role.id));box.dataset.stageRole=role.id;roles.append(label(role.name,box));}line.append(roles);
+  for(const type of action.types){const mode=select([{id:'',name:'변경 유형 설정 따름'},...stageDesigner.modes],rule.types?.[type.id]||'');mode.dataset.stageType=type.id;line.append(label(type.name+' 변경',mode));}
+  const sync=()=>{for(const item of line.querySelectorAll('input,select'))if(item!==on)item.disabled=!on.checked;if(on.checked){preset.disabled=!ask.checked;required.disabled=!action.requirable;}};
+  line.addEventListener('change',()=>{if(!ask.checked)preset.value='';sync();});sync();output.append(line);
+ }
+}
+function serializeStage(row){
+ const actions={};
+ for(const line of row.querySelectorAll('[data-stage-action]')){
+  const part=key=>line.querySelector('[data-p='+key+']');if(!part('stageOn').checked)continue;
+  actions[line.dataset.stageAction]={ask:part('stageAsk').checked,default:part('stageDefault').value,required:part('stageRequired').checked,roles:[...line.querySelectorAll('[data-stage-role]')].filter(r=>r.checked).map(r=>r.dataset.stageRole),types:Object.fromEntries([...line.querySelectorAll('[data-stage-type]')].filter(t=>t.value).map(t=>[t.dataset.stageType,t.value]))};
+ }
+ return {status:row.querySelector('[data-p=status]').value,stage_actions:actions};
+}
 function chooseNode(row,scroll=false){
  activeNode=row;for(const other of nodeBody.children){other.hidden=other!==row;other.classList.toggle('selected-node',other===row);}refreshNodePicker();
  if(scroll)row.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -60,17 +81,19 @@ function refreshConnections(){
 function showNodeOptions(row){
  if(kind!=='WORKFLOW')return;
  const type=row.querySelector('[data-p=type]').value;
- const allowed={START:['next'],END:[],JOIN:['next'],TASK:['selectorKind','selectorIds','selectorChildren','mode','next','reject','approval_version_id','approval_timing','screen_version_id'],APPROVAL:['version_id','next','reject'],CONDITION:['conditionField','conditionOp','conditionValue','true','false'],PARALLEL:['branches','join'],WAIT:['wait_seconds','next'],SUBPROCESS:['version_id','count','count_field','input_mapping','output_mapping','next'],TRANSFER:['version_id','input_mapping'],API:['api_version_id','input_mapping','output_mapping','next'],ACTION:['action','field','value','next']}[type]||[];
+ const allowed={START:['next'],END:[],JOIN:['next'],TASK:['selectorKind','selectorIds','selectorChildren','mode','next','reject','approval_version_id','approval_timing','screen_version_id'],APPROVAL:['version_id','next','reject'],CONDITION:['conditionField','conditionOp','conditionValue','true','false'],PARALLEL:['branches','join'],WAIT:['wait_seconds','next'],SUBPROCESS:['version_id','count','count_field','input_mapping','output_mapping','next'],TRANSFER:['version_id','input_mapping'],API:['api_version_id','input_mapping','output_mapping','next'],ACTION:['action','field','value','next'],STAGE:['status','next']}[type]||[];
  const grid=row.querySelector(':scope>details>.user-create-grid');
  for(const label of grid.children){const input=label.querySelector('[data-p]');if(input)label.hidden=!allowed.includes(input.dataset.p)||(input.dataset.p==='approval_timing'&&!row.querySelector('[data-p=approval_version_id]').value)||(input.dataset.p==='selectorChildren'&&row.querySelector('[data-p=selectorKind]').value!=='DEPARTMENT')||(['field','value'].includes(input.dataset.p)&&row.querySelector('[data-p=action]').value!=='SET_FIELD');}
+ const stage=row.querySelector('[data-stage-actions]');if(stage)stage.hidden=type!=='STAGE';
  const rules=row.querySelector('[data-field-rules]');if(rules){rules.parentElement.hidden=!['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER'].includes(type);}
 }
 function addNode(node){
- node=node||{key:(kind==='APPROVAL'?'stage_':'node_')+(++sequence),label:kind==='APPROVAL'?'새 결재 단계':'새 업무',type:'TASK',selector:{kind:'USER',ids:[]},mode:'ALL',next:'end'};
+ node=node||{key:(kind==='APPROVAL'?'stage_':'node_')+(++sequence),label:kind==='APPROVAL'?'새 결재 단계':stageDesigner?'새 단계':'새 업무',type:stageDesigner?'STAGE':'TASK',selector:{kind:'USER',ids:[]},mode:'ALL',next:'end'};
  if(!node.key||[...nodeBody.children].some(r=>r.querySelector('[data-p=key]').value===node.key)){do{node.key='node_'+(++sequence);}while([...nodeBody.children].some(r=>r.querySelector('[data-p=key]').value===node.key));}
  const row=el('section');row.className='process-node';row.dataset.processNode='';row.dataset.nodeKey=node.key;const heading=el('div');heading.className='user-create-grid';control(heading,'key','식별자',input(node.key));control(heading,'label','이름',input(node.label));
- if(kind==='WORKFLOW')control(heading,'type','노드 유형',select(['START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','TRANSFER','API','ACTION','END'].map((id,index)=>({id,name:['시작','업무 태스크','독립 결재','조건 분기','병렬 분기','병렬 합류','시간 대기','하위 프로세스 호출','타 프로세스 이관','API 호출','데이터 동작','종료'][index]})),node.type));
+ if(kind==='WORKFLOW')control(heading,'type','노드 유형',stageDesigner?select([{id:'START',name:'시작'},{id:'STAGE',name:'업무 단계'},{id:'END',name:'종료'}],node.type):select(['START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','TRANSFER','API','ACTION','END'].map((id,index)=>({id,name:['시작','업무 태스크','독립 결재','조건 분기','병렬 분기','병렬 합류','시간 대기','하위 프로세스 호출','타 프로세스 이관','API 호출','데이터 동작','종료'][index]})),node.type));
  row.append(heading);const details=el('details');details.open=true;details.append(el('summary',kind==='APPROVAL'?'결재 대상 설정':'이 단계 설정'));const grid=el('div');grid.className='user-create-grid';selectorControls(grid,node.selector);control(grid,'mode','복수 담당자 처리',select([{id:'ALL',name:'전원 처리'},{id:'ANY',name:'한 명 처리'}],node.mode||'ALL'));
+ if(stageDesigner)control(grid,'status','업무 상태',select(stageDesigner.statuses,node.status||stageDesigner.statuses[0].id));
  if(kind==='WORKFLOW'){
  for(const [key,text] of [['next','다음 노드'],['reject','반려 시 노드 · 비우면 반려 종료'],['true','조건 참 경로'],['false','조건 거짓 경로'],['branches','병렬 시작 노드 · 쉼표'],['join','병렬 합류 노드']])control(grid,key,text,input(key==='branches'?(node.branches||[]).join(', '):node[key]||''));
  control(grid,'api_version_id','게시 API 버전',select(refOptions(apis),node.api_version_id||''));
@@ -82,9 +105,11 @@ function addNode(node){
  control(grid,'wait_seconds','대기 시간 · 초',input(node.wait_seconds||60,'number'));control(grid,'action','데이터 동작',select([{id:'NOOP',name:'전이만 수행'},{id:'SET_FIELD',name:'항목 값 설정'}],node.action||'NOOP'));control(grid,'field','설정할 데이터 항목',input(node.field||''));control(grid,'value','설정 값',input(node.value??''));
  }
  details.append(grid);
+ if(stageDesigner){const box=el('div');box.dataset.stageActions='';details.append(box);}
  if(kind==='WORKFLOW'){const refresh=el('button','공통 화면·데이터 항목으로 필드 규칙 갱신');refresh.type='button';refresh.className='secondary';const rules=el('div');rules.dataset.fieldRules='';const permissions=el('details');permissions.className='node-permissions';permissions.append(el('summary','화면 항목·그룹 권한'),refresh,rules);details.append(permissions);refresh.addEventListener('click',()=>{const saved=serializeNode(row);fieldRules(row,saved);});}
  row.append(details);const remove=el('button','단계 삭제');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{const next=row.nextElementSibling||row.previousElementSibling;row.remove();if(kind==='WORKFLOW'){refreshConnections();if(next)chooseNode(next);else{activeNode=null;refreshNodePicker();}draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});row.append(remove);nodeBody.append(row);
  if(kind==='WORKFLOW'){
+  if(stageDesigner)stageRules(row,node.stage_actions||{});
   fieldRules(row,node);showNodeOptions(row);row.hidden=true;refreshConnections();refreshNodePicker();
   row.addEventListener('input',event=>{if(['label','key','type'].includes(event.target.dataset.p))refreshNodePicker();});
   row.addEventListener('change',event=>{
@@ -92,6 +117,7 @@ function addNode(node){
     const old=row.dataset.nodeKey,current=event.target.value;row.dataset.nodeKey=current;
     if(old&&current&&old!==current){for(const other of nodeBody.children){for(const key of ['next','reject','true','false','join']){const select=other.querySelector('[data-p='+key+']');if(select?.value===old){const option=select.selectedOptions[0];if(option)option.value=current;}}const branches=other.querySelector('[data-p=branches]');if(branches)branches.value=branches.value.split(',').map(key=>key.trim()===old?current:key.trim()).filter(Boolean).join(', ');}if(form.elements.start_node.value===old)form.elements.start_node.value=current;if(positions[old]){positions[current]=positions[old];delete positions[old];}}
    }
+   if(event.target.dataset.p==='status')stageRules(row,serializeStage(row).stage_actions);
    showNodeOptions(row);if(['key','label','type'].includes(event.target.dataset.p))refreshConnections();if(event.target.dataset.p==='screen_version_id')fieldRules(row,serializeNode(row));refreshNodePicker();draw();});
  }
 
@@ -107,6 +133,7 @@ function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']
  if(type==='TASK'&&value('approval_version_id')){node.approval_version_id=value('approval_version_id');node.approval_timing=value('approval_timing');}
  if(type==='TASK'&&value('screen_version_id'))node.screen_version_id=value('screen_version_id');
  if(type==='CONDITION'){const field=value('conditionField'),op=value('conditionOp');node.true=value('true');node.false=value('false');node.condition={field,op};if(op!=='empty')node.condition.value=op==='in'?value('conditionValue').split(',').map(v=>scalar(v.trim(),field)):scalar(value('conditionValue'),field);}
+ if(type==='STAGE')Object.assign(node,serializeStage(row));
  if(type==='WAIT')node.wait_seconds=Number(value('wait_seconds'));
  if(type==='ACTION'){node.action=value('action');if(node.action==='SET_FIELD'){node.field=value('field');node.value=scalar(value('value'),node.field);}}
  if(['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER'].includes(type)){node.group_modes={};node.group_roles={};for(const line of row.querySelectorAll('[data-rule-group]')){const key=line.dataset.ruleGroup;node.group_modes[key]=line.querySelector('[data-p=groupMode]').value;node.group_roles[key]={read:Array.from(line.querySelector('[data-p=groupReadRoles]').selectedOptions).map(v=>v.value),write:Array.from(line.querySelector('[data-p=groupWriteRoles]').selectedOptions).map(v=>v.value)};}node.field_modes={};node.field_roles={};node.required_fields=[];node.field_keys=[];for(const line of row.querySelectorAll('[data-rule-field]')){const key=line.dataset.ruleField,mode=line.querySelector('[data-p=fieldMode]').value;node.field_modes[key]=mode;if(mode==='EDIT')node.field_keys.push(key);if(line.querySelector('[data-p=fieldRequired]').checked)node.required_fields.push(key);node.field_roles[key]={read:Array.from(line.querySelector('[data-p=fieldReadRoles]').selectedOptions).map(v=>v.value),write:Array.from(line.querySelector('[data-p=fieldWriteRoles]').selectedOptions).map(v=>v.value)};}}
@@ -115,7 +142,7 @@ function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']
 window.buildProcessGraph=()=>{
  if(kind==='SCREEN'){const screen={fields:fields(),read_only:Array.from(fieldBody.children).filter(row=>row.querySelector('[data-p=readonly]').checked).map(row=>row.querySelector('[data-p=key]').value),columns:Number(form.elements.screen_columns.value)};if(screenLayout)screen.layout=window.reconcileScreenLayout?window.reconcileScreenLayout(screenLayout,screen.fields,screen.columns):screenLayout;return screen;}
  const nodes=Array.from(nodeBody.children).map(serializeNode);if(kind==='APPROVAL')return {stages:nodes};
- const graph={catalog_only:form.elements.catalog_only.checked,close_on_complete:form.elements.close_on_complete.checked,ticket_assignee_field:form.elements.ticket_assignee_field.value,start:form.elements.start_node.value,fields:fields(),nodes,positions:Object.fromEntries(Object.entries(positions).filter(([key])=>nodes.some(n=>n.key===key)))};if(form.elements.common_screen.value)graph.screen_version_id=form.elements.common_screen.value;return graph;
+ const graph={catalog_only:form.elements.catalog_only.checked,close_on_complete:form.elements.close_on_complete.checked,ticket_assignee_field:form.elements.ticket_assignee_field.value,start:form.elements.start_node.value,fields:fields(),nodes,positions:Object.fromEntries(Object.entries(positions).filter(([key])=>nodes.some(n=>n.key===key)))};if(draft.object_key)graph.object_key=draft.object_key;if(draft.stage_only)graph.stage_only=true;if(form.elements.common_screen.value)graph.screen_version_id=form.elements.common_screen.value;return graph;
 };
 if(kind==='SCREEN')window.screenEditorBridge={read:()=>window.buildProcessGraph(),apply:screen=>{fieldBody.replaceChildren();for(const f of screen.fields)addField(f);form.elements.screen_columns.value=String(screen.columns);screenLayout=screen.layout;for(const row of fieldBody.children)row.querySelector('[data-p=readonly]').checked=screen.read_only.includes(row.querySelector('[data-p=key]').value);form.dispatchEvent(new Event('input',{bubbles:true}));}};
 function draw(){try{
@@ -129,5 +156,5 @@ function draw(){try{
 if(fieldBody){for(const field of Array.isArray(draft.fields)?draft.fields:[])addField(field);form.querySelector('[data-process-add-field]').addEventListener('click',()=>{addField();const details=fieldBody.closest('details');if(details)details.open=true;fieldBody.lastElementChild.querySelector('input').focus();form.dispatchEvent(new Event('input',{bubbles:true}));});}
 if(nodeBody){for(const node of (kind==='APPROVAL'?(Array.isArray(draft.stages)?draft.stages:[]):(Array.isArray(draft.nodes)?draft.nodes:[])))addNode(node);form.querySelector('[data-process-add-node]').addEventListener('click',()=>{addNode();if(kind==='WORKFLOW'){chooseNode(nodeBody.lastElementChild,true);draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});}
 if(kind==='SCREEN')form.elements.screen_columns.value=String(draft.columns||3);
-if(kind==='WORKFLOW'){const host=form.querySelector('[data-flow-canvas-host]'),map=form.querySelector('[data-flow-map]');if(host&&map)host.append(map);const initial=[...nodeBody.children].find(r=>r.querySelector('[data-p=type]').value==='TASK')||nodeBody.firstElementChild;if(initial)chooseNode(initial);form.elements.common_screen.value=draft.screen_version_id||'';form.elements.common_screen.addEventListener('change',()=>{const screen=screens.find(v=>v.id===form.elements.common_screen.value);if(screen){const previous=fields();fieldBody.replaceChildren();for(const field of screen.graph.fields)addField(field);for(const field of previous)if(!screen.graph.fields.some(v=>v.key===field.key))addField(field);}for(const row of nodeBody.children)fieldRules(row,serializeNode(row));});form.querySelector('[data-process-preview]').addEventListener('click',draw);draw();}
+if(kind==='WORKFLOW'){const host=form.querySelector('[data-flow-canvas-host]'),map=form.querySelector('[data-flow-map]');if(host&&map)host.append(map);const initial=[...nodeBody.children].find(r=>r.querySelector('[data-p=type]').value===(stageDesigner?'STAGE':'TASK'))||nodeBody.firstElementChild;if(initial)chooseNode(initial);form.elements.common_screen.value=draft.screen_version_id||'';form.elements.common_screen.addEventListener('change',()=>{const screen=screens.find(v=>v.id===form.elements.common_screen.value);if(screen){const previous=fields();fieldBody.replaceChildren();for(const field of screen.graph.fields)addField(field);for(const field of previous)if(!screen.graph.fields.some(v=>v.key===field.key))addField(field);}for(const row of nodeBody.children)fieldRules(row,serializeNode(row));});form.querySelector('[data-process-preview]').addEventListener('click',draw);draw();}
 })();

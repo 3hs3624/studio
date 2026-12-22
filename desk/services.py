@@ -172,7 +172,8 @@ def ticket_data(p, t, detail=True):
             links.append({'link_id':str(link.id), 'resource_type':'ASSET' if link.asset_id else 'CI',
                           'resource_id':str(obj.id), 'name':obj.name})
     actions = [a for a in TRANSITIONS if can_transition(p,t,a)]
-    if t.status != 'CLOSED' and (manager(p) or staff(p,t)):
+    from .itsm_flow import can_assign, can_take
+    if can_assign(p,'INCIDENT',t) or can_take(p,'INCIDENT',t):
         actions.append('ASSIGN')
     d.update(description=t.description, impact=inc.impact, urgency=inc.urgency,
              requested_by=person_data(t.requested_by), resolution=inc.resolution or None,
@@ -194,6 +195,8 @@ def record(p, obj, action, request_id, before=None, after=None):
     return event
 
 def history(p, t, old, reason=''):
+    from .stage_actions import leaving
+    leaving(t.type, t, old)  # required actions of the stage it leaves (ADR-063)
     StatusHistory.objects.create(organization=p.organization,ticket=t,actor=p,
                                  from_status=old,to_status=t.status,reason=reason)
 
@@ -512,7 +515,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 if not staff(p,current):
                     result.pop('pending_reason',None)
                 result['allowed_actions'] = [a for a in TRANSITIONS if can_transition(p,current,a)]
-                if current.status!='CLOSED' and staff(p,current):
+                from .itsm_flow import can_assign, can_take
+                if can_assign(p,'INCIDENT',current) or can_take(p,'INCIDENT',current):
                     result['allowed_actions'].append('ASSIGN')
                 visible = {r['resource_id'] for r in ticket_data(p,current)['resources']}
                 result['resources'] = [r for r in result['resources'] if r['resource_id'] in visible]
@@ -716,6 +720,8 @@ def mutate(p, op, data, request_id, target, subtarget):
             fail('INVALID_ASSIGNEE','활성 그룹에 소속된 담당자를 선택하십시오.')
         if not manager(p) and group.id != t.group_id:
             fail('FORBIDDEN','다른 그룹 배정은 관리자만 할 수 있습니다.',403)
+        from .itsm_flow import check_reassign
+        check_reassign(p,'INCIDENT',t,group,assignee)
         old = t.status
         before = {'group_id':str(t.group_id),'assignee_id':str(t.assignee_id) if t.assignee_id else None}
         t.group,t.assignee = group,assignee
@@ -830,7 +836,9 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
             before,{'active':member.active,'reason':reason})
         return {'person_version':member.row_version,'active':member.active},200
     if op=='admin_members':
-        check_fields(data,['active','expected_version','reason'],['active','expected_version'])
+        check_fields(data,['active','manager','expected_version','reason'],['active','expected_version'])
+        if 'manager' in data and type(data['manager']) is not bool:
+            fail('INVALID_MEMBER','manager는 boolean이어야 합니다.')
         reason=text(data,'reason',500,required=False)
         group=Group.objects.get(id=target,organization=p.organization)
         version(group,data)
@@ -841,7 +849,9 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
         if type(data['active']) is not bool:
             fail('INVALID_MEMBER','active는 boolean이어야 합니다.')
         if data['active']:
-            Membership.objects.get_or_create(organization=p.organization,group=group,person=member)
+            row,_=Membership.objects.get_or_create(organization=p.organization,group=group,person=member)
+            if 'manager' in data and bool(row.manager)!=data['manager']:
+                row.manager=data['manager'];row.save(update_fields=['manager'])
         else:
             if Ticket.objects.filter(group=group,assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED']).exists():
                 fail('OPEN_ASSIGNMENTS','열린 배정 건을 먼저 재배정하십시오.',409)
@@ -849,7 +859,7 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
         member.session_epoch=uuid.uuid4()
         bump(member)
         bump(group)
-        record(p,group,'MEMBERSHIP_CHANGED',request_id,after={'person_id':str(member.id),'active':data['active'],'reason':reason})
+        record(p,group,'MEMBERSHIP_CHANGED',request_id,after={'person_id':str(member.id),'active':data['active'],**({'manager':data['active'] and data['manager']} if 'manager' in data else {}),'reason':reason})
         return {'group_version':group.row_version},200
     check_fields(data,['roles','expected_version','reason'],['roles','expected_version'])
     reason=text(data,'reason',500,required=False)

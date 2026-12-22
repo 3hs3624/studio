@@ -86,6 +86,8 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         pr = self.itsm(self.agent, 'itsm_assign', 'PROBLEM', pr, group_id=str(self.group.id), assignee_id=str(self.agent.id))
         self.assertEqual(pr['kind'], 'TAKE')
         c = self.call(self.agent, 'chg_create', {'title': '패치', 'description': 'x', 'group_id': str(self.group.id)})
+        self.itsm(self.agent, 'itsm_assign', 'CHANGE', c, expected='FORBIDDEN', group_id=str(self.other_group.id), reason='인프라 그룹 작업')  # queue member: take it first
+        c = self.itsm(self.agent, 'itsm_assign', 'CHANGE', c, group_id=str(self.group.id), assignee_id=str(self.agent.id))
         c = self.itsm(self.agent, 'itsm_assign', 'CHANGE', c, group_id=str(self.other_group.id), reason='인프라 그룹 작업')
         self.assertEqual((ChangeRequest.objects.get(id=c['id']).group_id, c['kind']), (self.other_group.id, 'GROUP'))
 
@@ -195,6 +197,8 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         t = self.fresh(Ticket, t['id'])
         self.call(self.agent, 'transition', {'action': 'RESOLVE', 'resolution': '임시 조치', 'expected_version': t['version']}, uuid.UUID(t['id']))
         pr = self.call(self.agent, 'prb_action', {'action': 'START', 'expected_version': problem.row_version}, problem.id)
+        self.itsm(self.agent, 'itsm_transfer', 'PROBLEM', pr, expected='FORBIDDEN', to='CHANGE', change_type='NORMAL', group_id=str(self.group.id), reason='영구 해결')
+        pr = self.itsm(self.agent, 'itsm_assign', 'PROBLEM', pr, group_id=str(self.group.id), assignee_id=str(self.agent.id))
         out = self.itsm(self.agent, 'itsm_transfer', 'PROBLEM', pr, to='CHANGE', change_type='NORMAL', group_id=str(self.group.id), reason='영구 해결')
         change = ChangeRequest.objects.get(id=out['transfer']['target']['id'])
         self.assertEqual((change.problem_id, list(change.ci_links.values_list('ci_id', flat=True))), (problem.id, [self.ci.id]))

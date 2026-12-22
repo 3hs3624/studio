@@ -80,7 +80,7 @@ class KnowledgeTests(Fixtures, TestCase):
         # screens: related knowledge on the incident and problem, the source link on the article
         self.client.force_login(self.agent.user)
         page = self.client.get(f'/work/incidents/{t["id"]}').content.decode()
-        self.assertIn('관련 지식', page); self.assertIn(faq['number'], page); self.assertIn(kedb.number, page)
+        self.assertIn('연결된 지식', page); self.assertNotIn(faq['number'], page); self.assertIn(kedb.number, page)
         self.assertIn('register_knowledge', self.client.get(f'/work/problems/{pr["id"]}').content.decode())
         page = self.client.get(f'/knowledge/{kedb.id}').content.decode()
         self.assertIn(t['number'], page)

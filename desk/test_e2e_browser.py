@@ -145,6 +145,10 @@ class BrowserFlowTests(StaticLiveServerTestCase):
 
     def command(self, key, selects=None, fills=None):
         """Submit a generated screen command dialog ([data-command]), opening its side tab first when it sits in one."""
+        choice = self.page.locator(f'[data-command={key}][data-choice]')
+        if choice.count():  # "... 여부 (Y/N)" first, then the button that opens the confirm/cancel dialog (ADR-063)
+            choice.locator('input[value=Y]').check()
+            choice.locator('[data-dialog-open]').click()
         form = self.page.locator(f'[data-command={key}] form')
         panel = self.page.locator(f'[role=tabpanel]:has([data-command={key}])')
         if panel.count() and not form.is_visible():
@@ -154,7 +158,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         for name, value in (fills or {}).items():
             form.locator(f'[name={name}]').fill(value)
         with self.page.expect_navigation():
-            form.locator('button').click()
+            form.locator('button:not([data-dialog-close])').click()
 
     # -- flows -----------------------------------------------------------
     def test_process_menu_status_board_and_layout_editor(self):
@@ -659,4 +663,55 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.start-center-menu')).to_contain_text('서비스 카탈로그')
         self.page.goto(self.url('/systems/service?classic=1'))
         expect(self.page.locator('.start-center-metrics')).to_have_count(0)
+        self.assert_clean()
+
+    def test_20_workflow_stage_actions_and_change_work_orders(self):
+        """Standard change workflow edited in the designer (ADR-063), then the Y/N question and work orders on a change."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from desk import change_control, process_engine
+        from desk.models import Membership, Person, ProcessDefinition, RoleGrant
+        manager, operator = (Person.objects.get(user__username=u) for u in ('manager', 'orgadmin'))
+        RoleGrant.objects.get_or_create(organization=manager.organization, person=operator, role='DEVELOPER')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/workflows'))
+        with self.page.expect_navigation(url='**/console/workflows/*-*'):
+            self.page.click('[data-stage-workflow=CHANGE] button')
+        self.page.locator('[data-node-picker] button', has_text='작업 중').first.click()
+        rule = self.page.locator('.selected-node [data-stage-action=WORK_ORDER]')
+        rule.get_by_label('다음 단계 전 필수').check()
+        self.page.fill('[name=reason]', 'E2E 작업 중 단계는 작업 지시 필수')
+        with self.page.expect_navigation():
+            self.page.click('#process-editor .configuration-savebar button')
+        self.page.locator('[data-node-picker] button', has_text='작업 중').first.click()
+        expect(self.page.locator('.selected-node [data-stage-action=WORK_ORDER]').get_by_label('다음 단계 전 필수')).to_be_checked()
+        draft = ProcessDefinition.objects.get(code='ITSM_CHANGE')
+        self.assertEqual(draft.validation_errors, [])
+        process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).select_related('person').first()
+        out, _ = change_control.create_change(manager, {'title': 'E2E 작업 지시', 'description': '설명', 'group_id': str(member.group_id), 'assignee_id': str(member.person_id)}, uuid4(), None)
+        change = change_control.ChangeRequest.objects.get(id=out['id'])
+        change_control.move(manager, 'CHANGE', change, 'ASSESSMENT', uuid4())
+        self.login('agent')
+        self.page.goto(self.url(f'/work/changes/{change.id}'))
+        choice = self.page.locator('[data-choice=WORK_ORDER]')
+        expect(choice.locator('[data-dialog-open]')).to_be_hidden()
+        choice.locator('input[value=Y]').check()
+        choice.locator('[data-dialog-open]').click()
+        self.page.locator('dialog[open] [data-dialog-close]').click()
+        expect(self.page.locator('dialog[open]')).to_have_count(0)
+        self.command('wo_create', selects={'group_id': {'value': str(member.group_id)}, 'assignee_ids': {'value': [str(member.person_id)]}},
+                     fills={'title': 'DB 패치', 'instructions': '패치 후 재기동'})
+        expect(self.page.locator('main')).to_contain_text('DB 패치')
+        choice.locator('input[value=N]').click()
+        expect(choice.locator('p.form-error')).to_contain_text('진행 중인 작업지시')
+        expect(choice.locator('input[value=Y]')).to_be_checked()
+        self.problems[:] = [x for x in self.problems if 'status of 409' not in x]  # the refusal just checked
+        change = change_control.ChangeRequest.objects.get(id=change.id)
+        change.planned_start = timezone.now()
+        change.planned_end = change.planned_start + timedelta(hours=2)
+        change_control.move(manager, 'CHANGE', change, 'IMPLEMENTING', uuid4())
+        self.page.reload()
+        expect(choice.locator('input[value=N]')).to_be_disabled()
         self.assert_clean()

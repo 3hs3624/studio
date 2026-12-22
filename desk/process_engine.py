@@ -10,7 +10,7 @@ from .permissions import require,allowed,BUILTIN
 from .security_policy import require_recent
 from .access_graph import role_rows,effective_groups,chain
 
-KINDS={'START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','ACTION','END','TRANSFER','API'}
+KINDS={'START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','ACTION','END','TRANSFER','API','STAGE'}
 OPS={'eq','ne','gt','gte','lt','lte','in','empty'}
 
 
@@ -24,6 +24,7 @@ def definition(actor,id):
 def version(actor,id,kind=None,starting=False):
     value=ProcessVersion.objects.filter(organization=actor.organization,id=s.identifier(id)).select_related('definition').first()
     if not value or (kind and value.definition.kind!=kind):s.fail('NOT_FOUND','게시 버전을 찾을 수 없습니다.',404)
+    if starting and value.graph.get('stage_only'):s.fail('STAGE_ONLY','단계별 액션을 정하는 표준 워크플로우는 실행하거나 연결하는 대상이 아닙니다.',409)
     if starting and (not value.definition.active or ProcessRetirement.objects.filter(version=value).exists()):s.fail('VERSION_RETIRED','신규 실행이 중지된 버전입니다.',409)
     return value
 
@@ -187,11 +188,17 @@ def validate(actor,kind,raw):
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in ('ALL','ANY'):s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
             result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
         return {'stages':result}
-    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key'],['nodes','start'])
+    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key','stage_only'],['nodes','start'])
     object_key=raw.get('object_key','')
     if object_key:
         from .objects import spec as object_spec
         object_spec(object_key,actor.organization)
+    stage_only=raw.get('stage_only',False)
+    if type(stage_only) is not bool:s.fail('INVALID_GRAPH','stage_only는 참/거짓입니다.')
+    if stage_only:
+        # Standard workflow of an ITSM process (ADR-063): stages of the business record, never executed.
+        from .stage_actions import SPEC as stage_spec
+        if object_key not in stage_spec or raw.get('fields') or raw.get('screen_version_id'):s.fail('INVALID_GRAPH','표준 워크플로우의 대상 업무를 확인하십시오. 데이터 항목과 화면은 사용하지 않습니다.')
     common_screen=version(actor,raw['screen_version_id'],'SCREEN',True) if raw.get('screen_version_id') else None
     fields=fields_validate(raw.get('fields',common_screen.graph['fields'] if common_screen else []),actor);nodes=raw['nodes'];start=raw['start']
     if common_screen:
@@ -201,7 +208,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -222,6 +229,11 @@ def validate(actor,kind,raw):
                 node['timeout_template']=code
             if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'))
             if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
+        if (type_=='STAGE')!=stage_only and type_ not in ('START','END'):s.fail('INVALID_NODE','업무 단계 노드는 표준 워크플로우에서만, 표준 워크플로우에는 업무 단계만 사용합니다.')
+        if type_=='STAGE':
+            from .stage_actions import validate_node
+            node.update(status=value.get('status'),stage_actions=validate_node(object_key,value.get('status'),value.get('stage_actions',{})))
+            if any(n.get('status')==node['status'] for n in result.values()):s.fail('DUPLICATE_STAGE','같은 업무 상태의 단계가 두 개 있습니다.')
         if type_=='PARALLEL':
             branches=value.get('branches')
             if not isinstance(branches,list) or not 2<=len(branches)<=10 or any(not isinstance(b,str) for b in branches) or len(set(branches))!=len(branches):s.fail('INVALID_FORK','병렬 분기는 중복 없이 2~10개입니다.')
@@ -379,7 +391,7 @@ def validate(actor,kind,raw):
     colors={}
     def automatic(key):
         node=result[key]
-        if node['type'] in ('TASK','APPROVAL','WAIT','END','SUBPROCESS','TRANSFER','API'):return
+        if node['type'] in ('TASK','APPROVAL','WAIT','END','SUBPROCESS','TRANSFER','API','STAGE'):return
         if colors.get(key)==1:s.fail('AUTOMATIC_CYCLE','자동 노드만 반복되는 순환은 허용되지 않습니다.')
         if colors.get(key)==2:return
         colors[key]=1
@@ -408,7 +420,7 @@ def validate(actor,kind,raw):
         if not isinstance(point,dict) or set(point)!= {'x','y'} or any(type(v) is not int or not 0<=v<=4000 for v in point.values()):s.fail('INVALID_POSITION','캔버스 좌표를 확인하십시오.')
     close=raw.get('close_on_complete',False);assignment=raw.get('ticket_assignee_field','');catalog_only=raw.get('catalog_only',False)
     if type(catalog_only) is not bool or type(close) is not bool or assignment and not any(f['key']==assignment and f['type']=='person' for f in fields):s.fail('INVALID_TICKET_BINDING','종료 정책과 담당자 필드를 확인하십시오.')
-    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}))
+    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}),**({'stage_only':True} if stage_only else {}))
 
 
 def compile_graph(actor,version_,depth=0):
@@ -511,7 +523,7 @@ def publish_version(actor,value,graph,hash_,reviewer,reason,request_id,source='P
 
 
 def authorize(actor,operation,target):
-    if operation not in {'flow_save','flow_review','flow_publish','flow_retire','flow_clone','flow_start','flow_act','flow_reassign','flow_tick','flow_cancel','flow_retry_children','flow_resolve_outputs','flow_bind'}:s.fail('INVALID_OPERATION','지원하지 않는 워크플로우 작업입니다.')
+    if operation not in {'flow_save','flow_review','flow_publish','flow_retire','flow_clone','flow_start','flow_act','flow_reassign','flow_tick','flow_cancel','flow_retry_children','flow_resolve_outputs','flow_bind','flow_standard'}:s.fail('INVALID_OPERATION','지원하지 않는 워크플로우 작업입니다.')
     if operation in ('flow_start','flow_act','flow_cancel'):
         require(actor,'workflow.use')
         if operation!='flow_start':run_for(actor,target)
@@ -541,6 +553,11 @@ def mutate(actor,operation,data,request_id,target):
         value.name=s.text(data,'name',200);value.active=data['active'];value.draft=graph;value.draft_author=actor;value.row_version+=1;value.save()
         s.record(actor,value,'PROCESS_DRAFT_SAVED',request_id,after={'revision':value.row_version,'digest':digest(graph),'reason':reason})
         return {'id':str(value.id),'version':value.row_version,'validation_errors':value.validation_errors},200
+    if operation=='flow_standard':
+        s.check_fields(data,['reason'],[])
+        from .stage_actions import install
+        value,created=install(actor,target,reason or '표준 워크플로우 생성 (현재 적용 중인 설정)',request_id)
+        return {'id':str(value.id),'version':value.row_version},201 if created else 200
     if operation in ('flow_review','flow_publish','flow_clone'):
         s.check_fields(data,['expected_version','reason','version_id'],['expected_version','reason'])
         value=definition(actor,target);s.version(value,data)
