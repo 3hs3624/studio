@@ -77,7 +77,7 @@ function refreshNodePicker(){
  for(const [index,row] of rows.entries()){
   const name=row.querySelector('[data-p=label]').value||'이름 없는 단계',type=row.querySelector('[data-p=type]');
   const stage=flow&&STAGED.includes(type.value)?' · '+stageName(row.querySelector('[data-p=stage]').value):'';
-  let b=picker.children[index];if(!b){b=el('button');b.type='button';picker.append(b);}b.className='workflow-node-choice';b.setAttribute('aria-pressed',String(row===activeNode));b.replaceChildren(el('strong',(index+1)+'. '+name),el('small',(type?.selectedOptions[0]?.textContent||'결재')+stage);b.onclick=()=>chooseNode(row,true);
+  let b=picker.children[index];if(!b){b=el('button');b.type='button';picker.append(b);}b.className='workflow-node-choice';b.setAttribute('aria-pressed',String(row===activeNode));b.replaceChildren(el('strong',(index+1)+'. '+name),el('small',(type?.selectedOptions[0]?.textContent||'결재')+stage));b.onclick=()=>chooseNode(row,true);
  }
 }
 function refreshConnections(){

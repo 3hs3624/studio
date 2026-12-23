@@ -896,6 +896,29 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.page.expect_navigation():
             self.page.click('form[data-kind=flow-act] button.primary')
         self.assertEqual(Problem.objects.get(id=out['id']).status, 'ANALYSIS')
+        # the parallel steps of the stage are finished on the record itself, which stays where it is
+        self.page.goto(self.url(f"/work/problems/{out['id']}"))
+        steps = self.page.locator('.open-steps li')
+        expect(steps).to_have_count(1)
+        steps.locator('summary').click()
+        with self.page.expect_navigation():
+            steps.locator('button.primary').click()
+        expect(steps).to_have_count(2)
+        steps.filter(has_text='로그 분석').locator('summary').click()
+        self.shot('workflow-record')
+        with self.page.expect_navigation():
+            steps.filter(has_text='로그 분석').locator('button.primary').click()
+        expect(steps).to_have_count(1)
+        self.assertIn('/work/problems/', self.page.url)
+        # an open problem goes back to the plain buttons and under the workflow again
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/objects/PROBLEM'))
+        self.page.fill('#workflow-switch [name=reason]', 'E2E 해제')
+        self.page.once('dialog', lambda d: d.accept())
+        self.page.click('#workflow-switch [value=STOP]')
+        expect(self.page.get_by_text('워크플로우로 진행 중 0건')).to_be_visible()
+        self.assertEqual(ProcessRun.objects.get(id=run.id).status, 'CANCELLED')
+        self.shot('workflow-switch')
         self.assert_clean()
 
     def shot(self, name):
