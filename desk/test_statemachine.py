@@ -42,7 +42,7 @@ class StateMachineTests(NoCodeHelpers, Fixtures, TestCase):
             self.assertTrue(set(STATUS_ACTIONS.get(key, {})) - {'MOVE'} <= set(actions), key)  # every no-code status action is governed
             self.assertEqual(set(MetaStatusTransition.objects.filter(organization=self.org, object__key=key).values_list('action', flat=True)), set(actions))
         from .services import TRANSITIONS
-        self.assertEqual({a: (v[0][0], v[1]) for a, v in statemachine.TRANSITIONS['INCIDENT'].items()}, TRANSITIONS)
+        self.assertEqual({a: (tuple(v[0]), v[1]) for a, v in statemachine.TRANSITIONS['INCIDENT'].items()}, TRANSITIONS)
 
     def test_disabled_transition_is_refused_and_hidden(self):
         ticket = self.assigned()

@@ -363,3 +363,4 @@ form.search-bar>:is(button,a.primary,a.secondary){height:40px;min-height:40px;pa
 .stage-hold{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:12px;background:#fff;color:#8a3800;font-size:11px;font-weight:600}
 .sidebar nav .nav-sub-label{display:block;padding:8px 13px 4px;font-size:11px;color:#8d9bb5}
 .sidebar nav a.nav-sub{padding-left:26px}
+.workflow-node-choice>*{pointer-events:none}

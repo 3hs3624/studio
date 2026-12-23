@@ -65,6 +65,7 @@ class ChangeControlTests(Fixtures, TestCase):
         pr = self.call(self.agent, '/api/v1/problems', {'title': '메일 반복 장애', 'description': '주 2회 발생', 'group_id': str(self.group.id),
                                                         'priority': 2, 'incident_ids': [t['id']]}, 201)
         self.assertEqual(pr['status'], 'NEW'); self.assertEqual(len(pr['incidents']), 1)
+        self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'RESOLVE', 'resolution': 'x', 'expected_version': pr['version']}, 409)  # stage by stage
         pr = self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'START', 'expected_version': pr['version']})
         self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'KNOWN_ERROR', 'root_cause': '', 'workaround': 'x', 'expected_version': pr['version']}, 422)
         pr = self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'KNOWN_ERROR', 'root_cause': '큐 누수', 'workaround': '재시작', 'expected_version': pr['version']})
@@ -78,11 +79,9 @@ class ChangeControlTests(Fixtures, TestCase):
         c = self.act(self.agent, c, 'START'); c = self.act(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')
         c = self.act(self.manager, c, 'CLOSE')
         pr = self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'RESOLVE', 'resolution': '패치', 'expected_version': pr['version']})
-        self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'CLOSE', 'expected_version': pr['version']}, 409)
-        pr = self.call(self.manager, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'CLOSE', 'expected_version': pr['version']})
         self.assertEqual(pr['status'], 'CLOSED')
         self.assertEqual(list(ChangeHistory.objects.filter(object_key='PROBLEM').order_by('created_at').values_list('to_status', flat=True)),
-                         ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED'])
+                         ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED'])
 
     def approved_from(self, c):
         c = self.act(self.agent, c, 'SUBMIT')

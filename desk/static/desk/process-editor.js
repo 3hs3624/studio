@@ -66,10 +66,12 @@ function chooseNode(row,scroll=false){
  if(scroll)row.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function refreshNodePicker(){
- const picker=form.querySelector('[data-node-picker]');if(!picker)return;picker.replaceChildren();
- for(const [index,row] of [...nodeBody.children].entries()){
+ const picker=form.querySelector('[data-node-picker]');if(!picker)return;const rows=[...nodeBody.children];
+ // Buttons are updated in place: replacing one while it is being clicked (leaving a changed field refreshes the list) would lose the click.
+ while(picker.children.length>rows.length)picker.lastElementChild.remove();
+ for(const [index,row] of rows.entries()){
   const name=row.querySelector('[data-p=label]').value||'이름 없는 단계',type=row.querySelector('[data-p=type]');
-  const b=el('button');b.type='button';b.className='workflow-node-choice';b.setAttribute('aria-pressed',String(row===activeNode));b.append(el('strong',(index+1)+'. '+name),el('small',type?.selectedOptions[0]?.textContent||'결재'));b.addEventListener('click',()=>chooseNode(row,true));picker.append(b);
+  let b=picker.children[index];if(!b){b=el('button');b.type='button';picker.append(b);}b.className='workflow-node-choice';b.setAttribute('aria-pressed',String(row===activeNode));b.replaceChildren(el('strong',(index+1)+'. '+name),el('small',type?.selectedOptions[0]?.textContent||'결재'));b.onclick=()=>chooseNode(row,true);
  }
 }
 function refreshConnections(){

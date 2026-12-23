@@ -339,7 +339,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertNotContains(requester, '내부-메모-비밀')
         self.assertEqual(self.keys(requester), ['comment'])
         history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
-        self.assertEqual([h['title'] for h in history][-1], '처리 중')
+        self.assertEqual([h['title'] for h in history][-1], '처리')
         # stages, comments, processing history (and the workflow, when one runs) are vertical side tabs in this order
         labels = [t['label'] for t in requester.context['side_tabs']]
         self.assertIn(labels, (['처리 단계', '댓글', '처리 이력'], ['처리 단계', '댓글', '처리 이력', '적용 워크플로우']))
@@ -400,14 +400,16 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_dialogs_follow_roles(self):
         t = self.create()
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
-        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign', 'kb_search', 'broadcast'])  # service manager is staff
-        option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_assign')['inputs'][0]['options'][0]
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_dispatch', 'kb_search', 'broadcast'])  # service manager is staff
+        start = next(a for a in manager.context['stage_buttons'] if a['action'] == 'START')
+        self.assertEqual((start['label'], start['inputs'][0]['key'], start['inputs'][0]['value']), ('접수', 'assignee_id', str(self.manager.id)))  # a manager may appoint
+        option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_dispatch')['inputs'][0]['options'][0]
         self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
         t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/transitions", {'action': 'START', 'expected_version': t['version']})
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/resources", {'resource_type': 'ASSET', 'resource_id': str(self.asset.id), 'expected_version': t['version']})
         agent = self.get(self.agent, f"/work/incidents/{t['id']}")
-        self.assertEqual([a['action'] for a in agent.context['actions']], ['WAIT', 'RESOLVE'])
+        self.assertEqual([(a['action'], a['label'], a['main']) for a in agent.context['stage_buttons']], [('RESOLVE', '처리완료', True), ('WAIT', '대기', False)])
         # the stage tab shows only the stages, with who handled each one and when; input panels are in the main column
         stages = next(s for s in agent.context['side_tabs'] if s['key'] == 'progress')['related']['steps']
         current = next(st for st in stages if st['state'] == 'current')
@@ -417,9 +419,9 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         page = agent.content.decode()
         side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
         self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)
-        self.assertIn('data-actions', page[page.index('data-stage-group="work"'):])
+        self.assertIn('data-dialog-open="stage-RESOLVE"', page)
         groups = {g['key']: [i.get('cmd', {}).get('key') or i.get('section', {}).get('key') or i['type'] for i in g['items']] for g in agent.context['stage_groups']}
-        self.assertIn('actions', groups['work']); self.assertIn('attr:담당 정보', groups['assign']); self.assertIn('content', groups['request'])
+        self.assertNotIn('actions', groups.get('work', [])); self.assertIn('attr:담당 정보', groups['assign']); self.assertIn('content', groups['request'])
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
         self.assertContains(agent, 'Public laptop')

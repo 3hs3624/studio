@@ -80,11 +80,10 @@ class WorkflowTests(Fixtures,TestCase):
         t=self.transition(self.agent,t,'WAIT',reason='내부 대기 사유')
         t=self.transition(self.agent,t,'RESUME')
         t=self.transition(self.agent,t,'RESOLVE',resolution='설정 복구')
-        t=self.transition(self.employee,t,'CLOSE',reason='확인했습니다.')
-        self.assertEqual(t['status'],'CLOSED')
-        self.assertEqual(StatusHistory.objects.count(),7)
-        self.assertEqual(AuditEvent.objects.count(),7)
-        self.assertEqual(OutboxEvent.objects.count(),7)
+        self.assertEqual(t['status'],'CLOSED')  # the stage button of 처리 completes 종료 as well (ADR-064)
+        self.assertEqual(StatusHistory.objects.count(),6)
+        self.assertEqual(AuditEvent.objects.count(),6)
+        self.assertEqual(OutboxEvent.objects.count(),6)
 
     def test_peer_and_foreign_cannot_read(self):
         t=self.create()
@@ -156,14 +155,23 @@ class WorkflowTests(Fixtures,TestCase):
         self.write(self.agent,f'/api/v1/incidents/{t["id"]}/transitions',{'action':'RESOLVE','expected_version':t['version']},expected=422)
         self.assertEqual(StatusHistory.objects.count(),3)
 
-    def test_reopen_and_closed_final(self):
+    def test_reopen_within_three_days_of_closing(self):
         t=self.transition(self.agent,self.started(),'RESOLVE',resolution='done')
         t=self.transition(self.employee,t,'REOPEN',reason='아직 장애가 있습니다.')
         self.assertEqual(t['assignee']['id'],str(self.agent.id))
         self.assertEqual(t['status'],'IN_PROGRESS')
         t=self.transition(self.agent,t,'RESOLVE',resolution='fixed again')
-        t=self.transition(self.employee,t,'CLOSE')
-        self.write(self.employee,f'/api/v1/incidents/{t["id"]}/transitions',{'action':'REOPEN','reason':'again','expected_version':t['version']},expected=409)
+        self.write(self.agent,f'/api/v1/incidents/{t["id"]}/transitions',{'action':'REOPEN','reason':'again','expected_version':t['version']},expected=403)
+        from .service_desk import reopenable
+        ticket=Ticket.objects.get(id=t['id'])
+        now=timezone.now()
+        self.assertTrue(reopenable('INCIDENT',ticket,now+timedelta(days=2,hours=23)))
+        self.assertFalse(reopenable('INCIDENT',ticket,now+timedelta(days=3,minutes=1)))
+        with patch('desk.service_desk.reopen_days',return_value=0):
+            self.login(self.employee)
+            self.assertNotIn('REOPEN',self.client.get(f'/api/v1/incidents/{t["id"]}').json()['allowed_actions'])
+            r=self.write(self.employee,f'/api/v1/incidents/{t["id"]}/transitions',{'action':'REOPEN','reason':'again','expected_version':t['version']},expected=409)
+            self.assertEqual(r['error']['code'],'REOPEN_EXPIRED')
 
     def test_resource_visibility_cross_org_and_link_lifecycle(self):
         for asset in (self.private_asset,self.foreign_asset):

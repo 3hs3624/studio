@@ -51,9 +51,9 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(self.invoke(self.employee, ticket, 'RESOLVE_NOW', {'note': 'x'}).status_code, 403)  # requester cannot change the incident
         self.ok(self.invoke(self.agent, ticket, 'RESOLVE_NOW', {'note': '케이블 교체'}))
         ticket.refresh_from_db()
-        self.assertEqual(ticket.status, 'RESOLVED')
+        self.assertEqual(ticket.status, 'CLOSED')
         self.assertEqual(ticket.incident.resolution, '케이블 교체')
-        self.assertTrue(StatusHistory.objects.filter(ticket=ticket, to_status='RESOLVED', actor=self.agent).exists())
+        self.assertTrue(StatusHistory.objects.filter(ticket=ticket, to_status='CLOSED', actor=self.agent).exists())
         self.assertTrue(AuditEvent.objects.filter(action='OBJECT_ACTION_INVOKED', entity_id=ticket.id).exists())
         self.assertEqual(self.invoke(self.agent, ticket, 'RESOLVE_NOW', {'note': '다시'}).status_code, 409)  # business state rule still applies
 
@@ -81,7 +81,7 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         ticket = self.in_progress()
         self.ok(self.post(self.manager, f'/api/v1/objects/INCIDENT/{ticket.id}/values', dict(values={'cost_center': 'CC-1', 'note': 'n'}, expected_version=0)))
         self.config('restriction', code='NO_COST', kind='HIDDEN', attribute='cost_center', roles=['AGENT'], active=True)
-        self.config('restriction', code='LOCK_NOTE', kind='READONLY', attribute='note', roles=[], condition={'field': 'status', 'op': 'eq', 'value': 'RESOLVED'}, active=True)
+        self.config('restriction', code='LOCK_NOTE', kind='READONLY', attribute='note', roles=[], condition={'field': 'status', 'op': 'eq', 'value': 'CLOSED'}, active=True)
         self.config('restriction', code='ALL_ROWS', kind='ROW', roles=[], active=True, expected=422)
         self.config('restriction', code='VIP_ONLY', kind='ROW', roles=['AGENT'], condition={'field': 'vip', 'op': 'eq', 'value': True}, active=True)
         self.client.force_login(self.agent.user)
@@ -105,7 +105,7 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.agent, f'/api/v1/objects/INCIDENT/{other.id}/values', dict(values={'note': 'a'}, expected_version=0)))
         other.refresh_from_db()
         self.ok(self.post(self.agent, f'/api/v1/incidents/{other.id}/transitions', dict(action='RESOLVE', resolution='r', expected_version=other.row_version)))
-        self.assertEqual(self.post(self.agent, f'/api/v1/objects/INCIDENT/{other.id}/values', dict(values={'note': 'b'}, expected_version=1)).status_code, 403)  # READONLY once resolved
+        self.assertEqual(self.post(self.agent, f'/api/v1/objects/INCIDENT/{other.id}/values', dict(values={'note': 'b'}, expected_version=1)).status_code, 403)  # READONLY once closed
 
     def test_list_designer_search_index_and_relationship_count(self):
         self.attribute('owner_team')
@@ -211,7 +211,7 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.agent, f'/api/v1/objects/INCIDENT/{ticket.id}/values', dict(values={'note': '재부팅'}, expected_version=0)))
         run = self.ok(self.post(self.agent, f'/api/v1/objects/INCIDENT/{ticket.id}/workflow', {}), 201)
         ticket.refresh_from_db()
-        self.assertEqual((ticket.status, ticket.incident.resolution), ('RESOLVED', '재부팅'))
+        self.assertEqual((ticket.status, ticket.incident.resolution), ('CLOSED', '재부팅'))
         self.assertEqual(ProcessRun.objects.get(id=run['id']).status, 'COMPLETED')
 
 
