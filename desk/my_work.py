@@ -73,13 +73,13 @@ def _task(task):
 # ---- what each page contains: [(query, row builder)] -------------------------------------------------------
 
 def todo(p, scope=''):
-    from .dashboard_tasks import workflow_tasks
+    from .dashboard_tasks import in_workflow, workflow_tasks
     from .itsm_flow import acting_ids
     groups = s.group_ids(p)
     parts = []
     if scope != 'GROUP': parts.append((workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run'), _task))
     for key, qs, base, owner in _sources(p):
-        qs = in_progress(key, qs)
+        qs = in_progress(key, qs).exclude(pk__in=in_workflow(p))
         if key == 'SERVICE_REQUEST':  # approval waits are in the approval box; workflow-backed requests are their workflow task
             qs = qs.exclude(status='PENDING_APPROVAL').filter(process_run__isnull=True)
         if key in AWAITING: qs = qs.exclude(status=AWAITING[key])
@@ -93,16 +93,17 @@ def approvals(p):
     from django.db.models import F
     from . import change_control as cc
     from .catalog import request_query
-    from .dashboard_tasks import workflow_tasks
+    from .dashboard_tasks import in_workflow, workflow_tasks
     from .models import ChangeApproval
+    flows = in_workflow(p)
     parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task)]
     if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
         rows = request_query(p).filter(process_run__isnull=True, status='PENDING_APPROVAL', request_approval__status='PENDING',
-                                       request_approval__approver=p).exclude(requested_by_id=F('request_approval__approver_id'))
+                                       request_approval__approver=p).exclude(requested_by_id=F('request_approval__approver_id')).exclude(pk__in=flows)
         parts.append((rows, _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
     if path_allowed(p, '/work/changes'):
         pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
-        parts.append((cc.change_query(p).filter(status='APPROVAL').filter(Exists(pending)), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+        parts.append((cc.change_query(p).filter(status='APPROVAL').filter(Exists(pending)).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
     return parts
 
 

@@ -62,6 +62,10 @@ INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
                 'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견'}
 
+INPUT_CHOICES = {'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
+                 'satisfaction': [('5', '5 · 매우 만족'), ('4', '4 · 만족'), ('3', '3 · 보통'), ('2', '2 · 불만족'), ('1', '1 · 매우 불만족')]}
+INPUT_TYPES = {'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'actual_start': 'datetime-local'}
+
 # operation -> (object key, payload key that names the action); used to apply signature options to the
 # existing buttons and APIs, not only to no-code actions.
 COMMAND_OPTIONS = {}
@@ -124,7 +128,10 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
         return result
     if action not in status_actions(key): s.fail('INVALID_ACTION', '이 객체에서 지원하지 않는 상태 변경입니다.')
     operation, field, accepted, required = STATUS_ACTIONS[key][action]
-    missing = [INPUT_LABELS.get(n, n) for n in required if not inputs.get(n)]
+    from .stages import DESIGNATES, engine_moves, follow
+    engine = engine_moves(key, obj.id)
+    # a workflow may name the approvers in its own steps instead of here
+    missing = [INPUT_LABELS.get(n, n) for n in required if not inputs.get(n) and not (engine and n in DESIGNATES)]
     if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 입력이 필요합니다.')
     require_signature(actor, key, 'STATUS:' + action, obj)
     obj.refresh_from_db(fields=['row_version'])
@@ -132,8 +139,7 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     if isinstance(payload.get('approver_ids'), str): payload['approver_ids'] = [x.strip() for x in payload['approver_ids'].split(',') if x.strip()]
     payload['expected_version'] = obj.row_version
     if field: payload[field] = action
-    from .stages import engine_moves, follow
-    if not engine_moves(key, obj.id): s.authorize_command(actor, operation, obj.id)
+    if not engine: s.authorize_command(actor, operation, obj.id)
     from .statemachine import guard
     guard(actor, operation, payload, obj.id)  # no-code actions and workflows obey the configured state machine too
     result, _ = s.mutate(actor, operation, payload, request_id or uuid.uuid4(), obj.id, None)

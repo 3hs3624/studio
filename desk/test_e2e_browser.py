@@ -927,6 +927,62 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.shot('workflow-switch')
         self.assert_clean()
 
+    def test_22_change_workflow_with_its_own_approvers(self):
+        """The first draft of the change workflow, an approval step without a separate approval line, and the record screen (ADR-065)."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from desk import change_control, process_engine
+        from desk.models import ChangeRequest, ConfigurationItem, Membership, ObjectProcessBinding, Person, ProcessDefinition, ProcessRun, RoleGrant
+        manager, operator, agent = (Person.objects.get(user__username=u) for u in ('manager', 'orgadmin', 'agent'))
+        RoleGrant.objects.get_or_create(organization=manager.organization, person=operator, role='DEVELOPER')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/workflows/new'))
+        self.page.select_option('#process-object', 'CHANGE')
+        self.page.fill('[name=code]', 'E2E_CHANGE_FLOW')
+        self.page.fill('[name=name]', 'E2E 변경 흐름')
+        with self.page.expect_navigation():
+            self.page.click('#process-create button[type=submit]')
+        self.page.locator('[data-node-picker] button', has_text='변경 승인').first.click()
+        node = self.page.locator('.selected-node')
+        expect(node.locator('[data-p=selectorKind]')).to_be_visible()
+        expect(node.locator('[data-p=selectorIds] option:checked')).to_have_text('승인자')
+        node.locator('[data-p=label]').fill('CAB 승인')
+        node.locator('[data-p=timeout_minutes]').fill('1440')
+        node.locator('[data-p=timeout]').select_option('refused')
+        self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
+        self.shot('change-designer')
+        self.page.fill('#process-editor [name=reason]', 'E2E')
+        with self.page.expect_navigation():
+            self.page.click('#process-editor .configuration-savebar button')
+        draft = ProcessDefinition.objects.get(code='E2E_CHANGE_FLOW')
+        self.assertEqual(draft.validation_errors, [])
+        approval = next(n for n in draft.draft['nodes'] if n['label'] == 'CAB 승인')
+        self.assertEqual((approval['type'], approval['selector']['ids'], 'version_id' in approval, approval['timeout_minutes'], approval['timeout']), ('APPROVAL', ['approver'], False, 1440, 'refused'))
+        version = process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
+        ObjectProcessBinding.objects.create(organization=manager.organization, object_key='CHANGE', version=version, auto_start=True, active=True, updated_by=operator, reason='E2E')
+        start, group = timezone.now() + timedelta(days=40), Membership.objects.filter(person=agent, group__active=True).first().group_id
+        ci = ConfigurationItem.objects.filter(organization=manager.organization).first()
+        out, _ = change_control.create_change(agent, dict(title='E2E 변경', description='설명', group_id=str(group), impact=1, likelihood=1, implementation_plan='작업', backout_plan='복구', test_plan='시험',
+                                                          planned_start=start.isoformat(), planned_end=(start + timedelta(hours=1)).isoformat(), ci_ids=[str(ci.id)]), uuid4(), None)
+        run = ProcessRun.objects.get(object_key='CHANGE', object_id=out['id'])
+        self.login('agent')
+        for picks in ({'assignee_id': str(agent.id)}, {'approver_ids': [str(manager.id)]}):
+            self.page.goto(self.url(f'/processes/{run.id}'))
+            for name, value in picks.items(): self.page.locator(f'[data-stage-input={name}]').select_option(value)
+            self.shot('change-step-' + next(iter(picks)))
+            with self.page.expect_navigation():
+                self.page.click('form[data-kind=flow-act] button.primary')
+        self.login('manager')
+        self.page.goto(self.url(f"/work/changes/{out['id']}"))
+        step = self.page.locator('.open-steps li', has_text='CAB 승인')
+        step.locator('summary').click()
+        self.shot('change-approval')
+        with self.page.expect_navigation():
+            step.locator('button.primary').click()
+        self.assertEqual(ChangeRequest.objects.get(id=out['id']).status, 'SCHEDULED')
+        self.assert_clean()
+
     def shot(self, name):
         folder = os.environ.get('E2E_SHOTS')
         if folder: self.page.screenshot(path=os.path.join(folder, name + '.png'), full_page=False)

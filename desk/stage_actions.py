@@ -353,9 +353,10 @@ def check_publish(organization, graph):
     """A required approval stage needs an approver on every service people can request."""
     if graph.get('object_key') != 'SERVICE_REQUEST' or not any((n.get('settings') or {}).get('approval') == 'REQUIRED' for n in graph['nodes']): return
     from .models import CatalogVersion
+    from .catalog import own_flow
     latest = {}
-    for v in CatalogVersion.objects.filter(organization=organization).order_by('item_id', 'version'): latest[v.item_id] = v
-    missing = sorted(v.name for v in latest.values() if v.available and not v.workflow_version_id and not v.approver_id)
+    for v in CatalogVersion.objects.filter(organization=organization).select_related('workflow_version').order_by('item_id', 'version'): latest[v.item_id] = v
+    missing = sorted(v.name for v in latest.values() if v.available and not own_flow(v) and not v.approver_id)
     if missing:
         s.fail('APPROVER_REQUIRED', '승인 단계를 필수로 하려면 서비스마다 승인자가 있어야 합니다. 승인자가 없는 서비스: ' + ', '.join(missing[:5])
                + (f' 외 {len(missing) - 5}건' if len(missing) > 5 else ''), 409)

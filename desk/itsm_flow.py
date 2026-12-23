@@ -122,7 +122,9 @@ def group_manager(p, key, obj):
 
 
 def workflow_managed(key, obj):
-    return key == 'SERVICE_REQUEST' and bool(obj.service_request.catalog_version.workflow_version_id)
+    if key != 'SERVICE_REQUEST': return False
+    from .catalog import own_flow
+    return own_flow(obj.service_request.catalog_version)
 
 
 def is_take(p, obj, group, person):

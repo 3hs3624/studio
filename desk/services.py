@@ -64,6 +64,12 @@ def staff(p, t):
     from .itsm_flow import delegators
     return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
+def offered(p):
+    """Incidents whose workflow has an open step for this person: a group may read what it is asked to receive."""
+    from .models import ProcessAssignment
+    return ProcessAssignment.objects.filter(person=p,task__status='OPEN',task__run__status__in=['ACTIVE','BLOCKED'],
+                                            task__run__object_key='INCIDENT').values('task__run__object_id')
+
 def ticket_query(p, queue=False):
     q = Ticket.objects.filter(organization=p.organization,type='INCIDENT').select_related('incident','requested_by__profile','group','assignee__profile','sla_instance')
     from .data_access import restrict
@@ -75,7 +81,7 @@ def ticket_query(p, queue=False):
     from .itsm_flow import delegators
     permitted = (Q(group_id__in=group_ids(p)) | Q(assignee_id__in=delegators(p))) & ~Q(status='NEW')
     if queue:
-        return q.filter(permitted)
+        return q.filter(permitted | Q(status='NEW',group_id__in=group_ids(p),id__in=offered(p)))
     return q.filter(requested_by=p)
 
 def get_ticket(p, ident, lock=False):
@@ -90,7 +96,7 @@ def get_ticket(p, ident, lock=False):
     from .object_security import row_filter
     q=row_filter(p,'INCIDENT',q)
     t = q.filter(id=ident).first()
-    if not t or not (t.requested_by_id == p.id or staff(p, t)):
+    if not t or not (t.requested_by_id == p.id or staff(p, t) or not lock and t.group_id in group_ids(p) and offered(p).filter(task__run__object_id=t.id).exists()):
         fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
     return t
 
