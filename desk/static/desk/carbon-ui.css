@@ -229,10 +229,11 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 /* Record side panel: vertical tabs (stages, comments, history, workflow) on the panel's left edge; folding widens the body */
 .detail-grid.has-side-tabs{grid-template-columns:minmax(0,2fr) minmax(320px,1fr);transition:grid-template-columns .15s ease}
 .detail-grid.has-side-tabs.side-collapsed{grid-template-columns:minmax(0,1fr) 44px}
-.record-side[data-side-tabs]{display:flex;align-items:flex-start;gap:0;min-width:0}
-.record-side .side-body{flex:1 1 auto;min-width:0}
+/* The tabs and the open tab's body stay in place while the record scrolls; a long body scrolls inside the panel */
+.record-side[data-side-tabs]{display:flex;align-items:flex-start;gap:0;min-width:0;position:sticky;top:64px;align-self:start;--side-height:calc(100vh - 80px)}
+.record-side .side-body{flex:1 1 auto;min-width:0;max-height:var(--side-height);overflow-y:auto;overscroll-behavior:contain}.record-side .side-body>.record-side-tabs{margin-bottom:0}
 .record-side.collapsed .side-body{display:none}
-.record-side .side-tab-rail{flex:none;width:44px;position:sticky;top:64px;display:flex;flex-direction:column;background:#f4f4f4;border:1px solid #e0e0e0;border-right:0;margin-bottom:24px}
+.record-side .side-tab-rail{flex:none;width:44px;max-height:var(--side-height);overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;background:#f4f4f4;border:1px solid #e0e0e0;border-right:0}
 .record-side.collapsed .side-tab-rail{border-right:1px solid #e0e0e0}
 .record-side .side-tab-toggle{height:44px;min-height:44px;width:43px;padding:0;border:0;border-bottom:1px solid #e0e0e0;background:none;color:#393939;font-size:20px;line-height:1;cursor:pointer}
 .record-side .side-tab-toggle:hover,.record-side [role=tab]:hover{background:#e8e8e8}
@@ -244,8 +245,9 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .record-side-tabs .stage-steps{flex-direction:column}
 .record-side-tabs .stage-steps li{flex:none}
 .record-side-tabs .side-list-title{margin:28px 0 8px;font-size:14px}
-.record-side-tabs .timeline{margin:0;max-height:560px;overflow-y:auto}
-@media(max-width:1050px){.detail-grid.has-side-tabs,.detail-grid.has-side-tabs.side-collapsed{grid-template-columns:1fr}.record-side .side-tab-rail{position:static}}
+.record-side-tabs .timeline{margin:0}
+.timeline-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0 0;font-size:12px}.timeline-facts dt{color:#525252;margin:0}.timeline-facts dd{margin:0;word-break:keep-all;overflow-wrap:anywhere}
+@media(max-width:1050px){.detail-grid.has-side-tabs,.detail-grid.has-side-tabs.side-collapsed{grid-template-columns:1fr}.record-side[data-side-tabs]{position:static;--side-height:none}}
 /* Left menu accordion (nav-accordion.js) */
 .sidebar .nav-group-toggle{display:flex;width:100%;align-items:center;justify-content:space-between;background:none;border:0;text-align:left;cursor:pointer;min-height:0;border-radius:0}
 .sidebar .nav-group-toggle:hover{background:#e8e8e8;color:#161616}
@@ -290,7 +292,7 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .record-side-tabs .stage-steps li{display:flex;align-items:center;gap:0;min-height:44px}
 .record-side-tabs .stage-steps li::before{margin-right:4px}
 .record-side-tabs .stage-steps li .stage-label{flex:none;white-space:nowrap}
-.record-side-tabs .stage-steps .stage-meta{margin:0 0 0 auto;padding-left:12px;text-align:right}
+.record-side-tabs .stage-steps .stage-meta{margin:0 0 0 auto;padding-left:12px;text-align:right;word-break:keep-all}
 /* Record body grouped by stage (접수·승인·배정·처리·이관): compact two-column cards per stage, each stage foldable */
 .stage-group{margin:0 0 24px}
 .stage-group>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:6px 2px 8px;margin-bottom:12px;border-bottom:2px solid #161616}

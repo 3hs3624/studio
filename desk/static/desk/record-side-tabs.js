@@ -16,6 +16,7 @@
   };
   const activate=(tab,focus=false,remember=true)=>{
    for(const t of tabs){const selected=t===tab;t.setAttribute('aria-selected',String(selected));t.tabIndex=selected?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!selected;}
+   panel.querySelector('.side-body').scrollTop=0;
    if(panel.classList.contains('collapsed'))setCollapsed(false);
    if(remember){try{sessionStorage.setItem(TAB,tab.id);}catch(e){}}
    if(focus)tab.focus();

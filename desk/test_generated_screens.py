@@ -411,8 +411,9 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         # the stage tab shows only the stages, with who handled each one and when; input panels are in the main column
         stages = next(s for s in agent.context['side_tabs'] if s['key'] == 'progress')['related']['steps']
         current = next(st for st in stages if st['state'] == 'current')
-        self.assertIn(self.agent.display_name, current['who']); self.assertTrue(current['took'].startswith('경과'))
-        self.assertTrue(next(st for st in stages if st['state'] == 'done')['who'].startswith('처리 · '))
+        self.assertIn(self.agent.display_name, current['who']); self.assertTrue(current['who'].startswith('진행 중 · ')); self.assertNotIn('at', current)
+        done = next(st for st in stages if st['state'] == 'done')
+        self.assertTrue(done['who'].startswith('완료 · ')); self.assertTrue(done['at'])
         page = agent.content.decode()
         side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
         self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)

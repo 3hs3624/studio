@@ -339,6 +339,14 @@ def broadcasts(t):
     return list(IncidentBroadcast.objects.filter(ticket=t).select_related('sent_by').order_by('-created_at'))
 
 
+def broadcast_targets(row):
+    """[(label, names)] for the history: the chosen work groups, and everyone who was actually notified."""
+    groups = Group.objects.filter(organization_id=row.organization_id, id__in=row.group_ids).order_by('name').values_list('name', flat=True)
+    sent = Notification.objects.filter(organization_id=row.organization_id, kind='INCIDENT_BROADCAST', dispatch_key=str(row.id))
+    people = sorted(n.recipient.display_name for n in sent.select_related('recipient', 'recipient__user'))
+    return [(label, ', '.join(names)) for label, names in (('작업그룹', groups), ('받은 사람', people)) if names]
+
+
 # ---------------------------------------------------------------- command plumbing
 
 def authorize(p, op, target):

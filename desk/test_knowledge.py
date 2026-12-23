@@ -94,6 +94,8 @@ class KnowledgeTests(Fixtures, TestCase):
         t = self.incident('메일 전사 장애')
         body = {'message': '메일 송수신 불가, 웹메일로 우회', 'group_ids': [str(self.other_group.id)], 'person_ids': [str(self.peer.id)], 'expected_version': t['version']}
         self.call(self.employee, f'/api/v1/incidents/{t["id"]}/broadcasts', body, 403)
+        self.client.force_login(self.agent.user)
+        self.assertNotContains(self.client.get(f'/work/incidents/{t["id"]}'), '장애 전파 이력')  # no tab before the first broadcast
         self.call(self.agent, f'/api/v1/incidents/{t["id"]}/broadcasts', dict(body, group_ids=[], person_ids=[]), 422)
         out = self.call(self.agent, f'/api/v1/incidents/{t["id"]}/broadcasts', body, 201)
         self.assertEqual(out['recipients'], 2)  # other_agent (group member) + peer
@@ -104,7 +106,12 @@ class KnowledgeTests(Fixtures, TestCase):
         self.assertEqual(len(self.call(self.agent, f'/api/v1/incidents/{t["id"]}/broadcasts', method='get')['items']), 1)
         self.client.force_login(self.agent.user)
         page = self.client.get(f'/work/incidents/{t["id"]}').content.decode()
-        self.assertIn('장애 전파 이력', page); self.assertIn('data-command="broadcast"', page)
+        self.assertIn('data-command="broadcast"', page)
+        # the history is a side tab that names who was notified
+        tab = next(x for x in self.client.get(f'/work/incidents/{t["id"]}').context['side_tabs'] if x['key'] == 'broadcasts')
+        facts = dict(tab['related']['items'][0]['facts'])
+        self.assertEqual((tab['label'], facts['작업그룹']), ('장애 전파 이력', self.other_group.name))
+        self.assertEqual(set(facts['받은 사람'].split(', ')), {self.other_agent.display_name, self.peer.display_name})
         # the peer's inbox shows it
         self.client.force_login(self.peer.user)
         self.assertIn('장애 전파', json.dumps(self.client.get('/api/v1/notifications').json(), ensure_ascii=False))
