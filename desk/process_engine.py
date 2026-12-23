@@ -564,6 +564,12 @@ def authorize(actor,operation,target):
 
 
 def mutate(actor,operation,data,request_id,target):
+    if operation!='flow_act':return _mutate(actor,operation,data,request_id,target)
+    from .stages import one_reading
+    with one_reading():return _mutate(actor,operation,data,request_id,target)
+
+
+def _mutate(actor,operation,data,request_id,target):
     reason=s.text(data,'reason',2000,False)
     if operation=='flow_save':
         s.check_fields(data,['kind','code','name','graph','active','expected_version','reason'],['kind','code','name','graph','active','expected_version','reason'])

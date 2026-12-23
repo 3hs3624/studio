@@ -716,12 +716,13 @@ def active_run(organization, key, obj_id):
     return ProcessRun.objects.filter(organization=organization, object_key=key, object_id=obj_id, status__in=['ACTIVE', 'BLOCKED']).first()
 
 
-def start_workflow(actor, key, obj, binding, starter=None):
-    """`starter` is the person the run counts as started by when somebody else puts the record under a workflow."""
+def start_workflow(actor, key, obj, binding, starter=None, graph=None):
+    """`starter` is the person the run counts as started by when somebody else puts the record under a workflow;
+    `graph` is the compiled version when the caller starts many runs of it."""
     from . import process_engine as engine
-    version = engine.version(actor, binding.version_id, 'WORKFLOW', True)
+    version = binding.version if graph else engine.version(actor, binding.version_id, 'WORKFLOW', True)
     if active_run(actor.organization, key, obj.id): s.fail('RUN_EXISTS', '이 객체에 진행 중인 워크플로우가 있습니다.', 409)
-    graph = engine.compile_graph(actor, version)
+    graph = graph or engine.compile_graph(actor, version)
     source = values(actor.organization, key, obj)
     declared = {f['key']: f for f in graph.get('fields', [])}
     initial = {k: v for k, v in source.items() if k in declared and v not in (None, '')}

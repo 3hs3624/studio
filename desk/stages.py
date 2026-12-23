@@ -25,6 +25,7 @@ from . import services as s
 from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun, ProcessVote
 
 _moving = ContextVar('workflow_moving_record', default=None)
+_known = ContextVar('workflow_stage_model', default=None)
 AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
 EDGES = ('next', 'true', 'false', 'reject', 'timeout')
@@ -66,8 +67,23 @@ def sync(organization, objects_by_key):
             t.save(update_fields=['inputs'])
 
 
+@contextmanager
+def one_reading():
+    """One reading of the stage model for everything inside; the command holds the organization lock, so it cannot change."""
+    token = _known.set(_known.get() or {})
+    try: yield
+    finally: _known.reset(token)
+
+
 def stages(organization, key):
     """Stages of an object in order: [{code, label, statuses, final}]; empty when it has no status model."""
+    known = _known.get()
+    if known is None: return _stages(organization, key)
+    if (organization.id, key) not in known: known[organization.id, key] = _stages(organization, key)
+    return known[organization.id, key]
+
+
+def _stages(organization, key):
     from .objects import is_custom
     if is_custom(key):
         from .statemachine import custom_rows, status_field, status_values
@@ -617,6 +633,7 @@ def open_steps(p, key, obj):
 # ---- switching a process over (per object, reversible) ----
 
 BATCH = 100
+OWNERS = ('requested_by', 'created_by', 'requester')
 
 
 def _working(organization, key):
@@ -632,7 +649,7 @@ def _working(organization, key):
 
 def _owner(obj):
     """Who registered the record, while that account is in use."""
-    person = next((getattr(obj, name) for name in ('requested_by', 'created_by', 'requester') if getattr(obj, name, None)), None)
+    person = next((getattr(obj, name) for name in OWNERS if getattr(obj, name, None)), None)
     return person if person and person.active and person.user.is_active else None
 
 
@@ -652,7 +669,6 @@ def switch(actor, key, data, request_id):
     with `after` until `next` is null."""
     from . import process_engine as engine
     from .models import ObjectProcessBinding
-    from .objects import start_workflow
     s.check_fields(data, ['mode', 'after', 'reason'], ['mode', 'reason'])
     reason, after, organization = s.text(data, 'reason', 500), data.get('after'), actor.organization
     if after is not None: after = s.identifier(after)
@@ -664,10 +680,23 @@ def switch(actor, key, data, request_id):
         query = ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED'], graph__staged=True)
     else: s.fail('INVALID_FIELD', '전환 방식은 START 또는 STOP입니다.')
     if after: query = query.filter(id__gt=after)
+    if data['mode'] == 'START':
+        from .objects import spec
+        owners = [f.name + '__user' for f in spec(key, organization)['model']._meta.get_fields() if f.name in OWNERS]
+        if owners: query = query.select_related(*owners)
+        graph = engine.compile_graph(actor, engine.version(actor, binding.version_id, 'WORKFLOW', True))
     rows = list(query.order_by('id')[:BATCH])
+    with one_reading(): done, failed = _switch_rows(actor, key, data['mode'], rows, reason, *((binding, graph) if data['mode'] == 'START' else (None, None)))
+    s.record(actor, organization, 'OBJECT_WORKFLOW_SWITCHED', request_id, after={'object_key': key, 'mode': data['mode'], 'done': done, 'failed': len(failed), 'reason': reason})
+    return dict(done=done, failed=failed, next=str(rows[-1].id) if len(rows) == BATCH else None), 200
+
+
+def _switch_rows(actor, key, mode, rows, reason, binding, graph):
+    from . import process_engine as engine
+    from .objects import start_workflow
     done, failed = 0, []
     for row in rows:
-        if data['mode'] == 'STOP':
+        if mode == 'STOP':
             run = ProcessRun.objects.select_for_update().get(pk=row.pk)
             run.status = 'CANCELLED'; run.row_version += 1; run.save(update_fields=['status', 'row_version'])
             engine.cancel_descendants(actor, run)
@@ -676,8 +705,7 @@ def switch(actor, key, data, request_id):
             done += 1
             continue
         try:
-            with transaction.atomic(): start_workflow(actor, key, row, binding, _owner(row))
+            with transaction.atomic(): start_workflow(actor, key, row, binding, _owner(row), graph)
             done += 1
         except s.BusinessError as exc: failed.append(dict(id=str(row.id), number=getattr(row, 'number', ''), message=exc.message))
-    s.record(actor, organization, 'OBJECT_WORKFLOW_SWITCHED', request_id, after={'object_key': key, 'mode': data['mode'], 'done': done, 'failed': len(failed), 'reason': reason})
-    return dict(done=done, failed=failed, next=str(rows[-1].id) if len(rows) == BATCH else None), 200
+    return done, failed
