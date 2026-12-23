@@ -9,6 +9,7 @@ from . import services as s
 
 # object key -> action -> (operation, how the action is passed, inputs the command accepts, required inputs)
 # 'field' names the payload key that carries the action ('action' or 'decision'); None = operation only.
+_PLAN = ('implementation_plan', 'backout_plan', 'test_plan', 'planned_start', 'planned_end', 'override_reason')
 STATUS_ACTIONS = {
     'INCIDENT': {
         'START': ('transition', 'action', ('assignee_id',), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
@@ -16,8 +17,9 @@ STATUS_ACTIONS = {
         'CLOSE': ('transition', 'action', ('reason',), ()), 'REOPEN': ('transition', 'action', ('reason',), ('reason',)),
     },
     'SERVICE_REQUEST': {
-        'START': ('req_action', 'action', ('reason',), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
-        'CLOSE': ('req_action', 'action', ('reason',), ()), 'CANCEL': ('req_action', 'action', ('reason',), ('reason',)),
+        'START': ('req_action', 'action', ('assignee_id', 'reason'), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
+        'CLOSE': ('req_action', 'action', ('satisfaction', 'comment'), ('satisfaction',)), 'EXPIRE': ('req_action', 'action', ('reason',), ('reason',)),
+        'REOPEN': ('req_action', 'action', ('reason',), ('reason',)), 'CANCEL': ('req_action', 'action', ('reason',), ('reason',)),
         'APPROVE': ('req_decision', 'decision', ('reason',), ()), 'REJECT': ('req_decision', 'decision', ('reason',), ('reason',)),
     },
     'ASSET': {
@@ -41,8 +43,10 @@ STATUS_ACTIONS = {
         'CLOSE': ('prb_action', 'action', ('reason',), ()), 'CANCEL': ('prb_action', 'action', ('reason',), ('reason',)),
     },
     'CHANGE': {
-        'SUBMIT': ('chg_action', 'action', ('reason',), ()),
-        'START': ('chg_action', 'action', ('reason',), ()),
+        'SUBMIT': ('chg_action', 'action', ('assignee_id', 'reason'), ()),
+        'REQUEST_APPROVAL': ('chg_action', 'action', ('approver_ids', *_PLAN, 'reason'), ('approver_ids',)),
+        'SCHEDULE': ('chg_action', 'action', (*_PLAN, 'reason'), ()),
+        'COMPLETE': ('chg_action', 'action', ('outcome', 'outcome_notes', 'actual_start', 'reason'), ('outcome',)),
         'CLOSE': ('chg_action', 'action', ('review_notes', 'reason'), ()),
         'CANCEL': ('chg_action', 'action', ('reason',), ('reason',)),
         'APPROVE': ('chg_decide', 'decision', ('reason',), ()), 'REJECT': ('chg_decide', 'decision', ('reason',), ('reason',)),
@@ -53,7 +57,10 @@ STATUS_ACTIONS = {
     },
 }
 INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치', 'root_cause': '근본 원인',
-                'workaround': '임시 해결책', 'review_notes': '사후 검토 의견'}
+                'workaround': '임시 해결책', 'review_notes': '사후 검토 의견', 'assignee_id': '담당자',
+                'approver_ids': '승인자(쉼표로 구분)', 'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획',
+                'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
+                'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견'}
 
 # operation -> (object key, payload key that names the action); used to apply signature options to the
 # existing buttons and APIs, not only to no-code actions.
@@ -101,7 +108,7 @@ def resolve_inputs(inputs, dialog_values):
     for name, value in inputs.items():
         if isinstance(value, dict):
             raw = (dialog_values or {}).get(value['dialog'])
-            if raw not in (None, ''): result[name] = str(raw)
+            if raw not in (None, '', []): result[name] = ','.join(map(str, raw)) if isinstance(raw, list) else str(raw)
         else: result[name] = value
     return result
 
@@ -122,6 +129,7 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     require_signature(actor, key, 'STATUS:' + action, obj)
     obj.refresh_from_db(fields=['row_version'])
     payload = {k: v for k, v in inputs.items() if k in accepted}
+    if isinstance(payload.get('approver_ids'), str): payload['approver_ids'] = [x.strip() for x in payload['approver_ids'].split(',') if x.strip()]
     payload['expected_version'] = obj.row_version
     if field: payload[field] = action
     s.authorize_command(actor, operation, obj.id)

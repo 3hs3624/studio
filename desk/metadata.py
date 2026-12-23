@@ -47,7 +47,9 @@ EXTRA_LABELS = {'TRANSFERRED': '이관'}
 
 def _label_functions():
     from .templatetags import desk_tags as t
-    return dict(state=t.state_label, change=t.change_label, asset=t.asset_label, cmdb=t.cmdb_label, purchase=t.purchase_label)
+    from .knowledge import STATUS_LABELS as knowledge
+    from .slm import STATUS_LABELS as contract
+    return dict(knowledge=lambda v: knowledge.get(v, v), contract=lambda v: contract.get(v, v), state=t.state_label, change=t.change_label, asset=t.asset_label, cmdb=t.cmdb_label, purchase=t.purchase_label)
 
 
 # object key -> (domain code, domain name, internal values, label function name, default internal value)
@@ -58,9 +60,9 @@ STATUS_DOMAINS = {
     'CHANGE': ('CHANGESTATUS', '변경 상태', CHANGE_STATUSES, 'change', 'DRAFT'),
     'RELEASE': ('RELEASESTATUS', '릴리스 상태', RELEASE_STATUSES, 'change', 'PLANNING'),
     'WORK_ORDER': ('WOSTATUS', '작업지시 상태', WORK_ORDER_STATUSES, 'change', 'OPEN'),
-    'KNOWLEDGE': ('KBSTATUS', '지식 상태', KNOWLEDGE_STATUSES, 'change', 'DRAFT'),
+    'KNOWLEDGE': ('KBSTATUS', '지식 상태', KNOWLEDGE_STATUSES, 'knowledge', 'DRAFT'),
     'FEEDBACK': ('FBSTATUS', '피드백 상태', FEEDBACK_STATUSES, 'change', 'NEW'),
-    'SLA_CONTRACT': ('SLACSTATUS', 'SLA 계약 상태', SLA_CONTRACT_STATUSES, 'change', 'DRAFT'),
+    'SLA_CONTRACT': ('SLACSTATUS', 'SLA 계약 상태', SLA_CONTRACT_STATUSES, 'contract', 'DRAFT'),
     'ASSET': ('ASSETSTATUS', '자산 상태', ASSET_STATUSES, 'asset', 'UNVERIFIED'),
     'CI': ('CISTATUS', '구성항목 상태', CI_STATUSES, 'cmdb', 'ACTIVE'),
     'PURCHASE_REQUISITION': ('PRSTATUS', '구매 요청 상태', REQUISITION_STATUSES, 'purchase', 'PENDING'),

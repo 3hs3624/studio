@@ -128,9 +128,15 @@ def pipelines_for(p):
     return PipelineConnector.objects.filter(organization=p.organization, active=True).order_by('code')
 
 
+def _change_running(c):
+    """The change is in its processing stage and its approved start time has come."""
+    from .change_work import window_open
+    return c.status == 'IMPLEMENTING' or c.status == 'SCHEDULED' and window_open(c)
+
+
 def can_run(p, w):
     from .change_work import can_do
-    return w.status == 'IN_PROGRESS' and w.change.status == 'IMPLEMENTING' and can_do(p, w)
+    return w.status == 'IN_PROGRESS' and _change_running(w.change) and can_do(p, w)
 
 
 def trigger(p, data, request_id, target):
@@ -208,7 +214,7 @@ def send_one(r):
     # Lock the work order (cancel paths lock it too) and re-check that the deployment may still run: a change or
     # work order cancelled or finished while the request waited must not start a deployment.
     w = ChangeWorkOrder.objects.select_for_update(of=('self',)).select_related('change').get(id=r.work_order_id)
-    if w.status != 'IN_PROGRESS' or w.change.status != 'IMPLEMENTING':
+    if w.status != 'IN_PROGRESS' or not _change_running(w.change):
         r.status, r.last_error, r.finished_at = 'CANCELLED', 'WORK_NOT_RUNNABLE', timezone.now(); r.save(); return
     r.work_order = w
     url, headers, body = _request(r)

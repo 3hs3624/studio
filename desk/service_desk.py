@@ -91,7 +91,7 @@ def approval_used(key, obj, line):
     if 'APPROVE' not in codes or obj.status in codes['APPROVE'] or any(st in codes['APPROVE'] for st, _, _ in line): return True
     if key != 'CHANGE' or stage_index(key, obj.status) is None or stage_index(key, obj.status) > [c for c, _, _ in STAGES[key]].index('APPROVE'): return False
     from .change_work import flags
-    return bool(flags(obj)['approval'])
+    return bool(flags(obj)['approval'])  # still ahead: the workflow and the change type decide
 
 
 def steps_section(key):
@@ -123,6 +123,11 @@ def stage_people(key, obj, out, line):
             else:
                 actor, at = done[step['code']]
                 step.update(who=f'완료 · {actor.display_name}', at=at.isoformat())
+    if key == 'SERVICE_REQUEST' and obj.status == 'CLOSED':
+        from .catalog import survey_data
+        if (survey_data(obj) or {}).get('automatic'):
+            for step in out:
+                if step['code'] in ('CONFIRM', 'CLOSE'): step['who'] = '완료 · 미응답 자동 종료'
 
 
 def _handler(key, obj):

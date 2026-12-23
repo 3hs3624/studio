@@ -76,7 +76,7 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(response['error']['code'], 'CHANGE_NOT_COMPLETED')
         c = self.approved_from(c)
         c = self.call(self.manager, f'/api/v1/changes/{c["id"]}/assign', {'assignee_id': str(self.agent.id), 'expected_version': c['version']})
-        c = self.act(self.agent, c, 'START'); c = self.act(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')
+        c = self.act(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')
         c = self.act(self.manager, c, 'CLOSE')
         pr = self.call(self.agent, f'/api/v1/problems/{pr["id"]}/actions', {'action': 'RESOLVE', 'resolution': '패치', 'expected_version': pr['version']})
         self.assertEqual(pr['status'], 'CLOSED')
@@ -105,7 +105,7 @@ class ChangeControlTests(Fixtures, TestCase):
         c = self.new_change()
         self.assertEqual((c['status'], c['risk']), ('DRAFT', 'MEDIUM'))
         c = self.act(self.agent, c, 'SUBMIT')
-        self.act(self.agent, c, 'REQUEST_APPROVAL', 409, approver_ids=[str(self.cab.id)])
+        self.assertEqual(c['assignee']['id'], str(self.agent.id))  # [접수] settles who handles the change
         bad = self.act(self.manager, c, 'REQUEST_APPROVAL', 422, approver_ids=[str(self.agent.id)], planned_start=iso(1), planned_end=iso(2))
         self.assertEqual(bad['error']['code'], 'INVALID_APPROVERS')
         c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id), str(self.manager.id)], planned_start=iso(-1), planned_end=iso(3))
@@ -115,9 +115,6 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(c['status'], 'APPROVAL')
         c = self.decide(self.manager, c)
         self.assertEqual(c['status'], 'SCHEDULED')
-        self.act(self.agent, c, 'START', 409)  # no assignee yet
-        c = self.call(self.manager, f'/api/v1/changes/{c["id"]}/assign', {'assignee_id': str(self.agent.id), 'expected_version': c['version']})
-        c = self.act(self.agent, c, 'START')
         self.act(self.agent, c, 'COMPLETE', 422, outcome='FAILED')
         c = self.act(self.agent, c, 'COMPLETE', outcome='FAILED', backout_performed=True, outcome_notes='메일 큐 오류로 복구')
         self.assertEqual(c['status'], 'REVIEW')
@@ -128,13 +125,12 @@ class ChangeControlTests(Fixtures, TestCase):
 
     def test_submit_requires_plans_and_reject_ends_change(self):
         c = self.new_change(test_plan='')
-        response = self.act(self.agent, c, 'SUBMIT', 422)
-        self.assertEqual(response['error']['code'], 'PLAN_REQUIRED')
-        std = self.new_change(type='STANDARD', test_plan='')
-        self.act(self.agent, std, 'SUBMIT')
-        c = self.call(self.agent, f'/api/v1/changes/{c["id"]}/update', {'test_plan': '확인', 'expected_version': c['version']})
         c = self.act(self.agent, c, 'SUBMIT')
-        c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(1), planned_end=iso(2))
+        window = dict(approver_ids=[str(self.cab.id)], planned_start=iso(1), planned_end=iso(2))
+        response = self.act(self.agent, c, 'REQUEST_APPROVAL', 422, **window)
+        self.assertEqual(response['error']['code'], 'PLAN_REQUIRED')
+        c = self.act(self.agent, c, 'REQUEST_APPROVAL', test_plan='확인', **window)  # the plan can be written in the dialog
+        self.assertEqual(c['test_plan'], '확인')
         self.decide(self.cab, c, 'REJECT', 422)
         c = self.decide(self.cab, c, 'REJECT', reason='영향 분석 부족')
         self.assertEqual(c['status'], 'REJECTED')
@@ -182,7 +178,8 @@ class ChangeControlTests(Fixtures, TestCase):
         c = self.act(self.agent, self.new_change(type='STANDARD', assignee_id=str(self.agent.id)), 'SUBMIT')
         self.act(self.agent, c, 'SCHEDULE', 422, planned_start=iso(-5), planned_end=iso(-1))
         c = self.act(self.agent, c, 'SCHEDULE', planned_start=iso(5), planned_end=iso(6))
-        response = self.act(self.agent, c, 'START', 409)
+        response = self.act(self.agent, c, 'COMPLETE', 409, outcome='SUCCESSFUL')
+        self.assertIn('전입니다', c['complete_blocked'])
         self.assertEqual(response['error']['code'], 'WINDOW_NOT_OPEN')
 
     def test_reschedule_requires_new_approval_round(self):
@@ -241,7 +238,7 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(r['status'], 'DEPLOYMENT')
         self.call(self.manager, f'/api/v1/releases/{r["id"]}/actions', {'action': 'CLOSE', 'expected_version': r['version']}, 409)
         c = self.call(self.manager, f'/api/v1/changes/{ready["id"]}/assign', {'assignee_id': str(self.agent.id), 'expected_version': self.call(self.agent, f'/api/v1/changes/{ready["id"]}', method='get')['version']})
-        c = self.act(self.agent, c, 'START'); c = self.act(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL'); self.act(self.manager, c, 'CLOSE')
+        c = self.act(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL'); self.act(self.manager, c, 'CLOSE')
         r = self.call(self.manager, f'/api/v1/releases/{r["id"]}', method='get')
         self.assertEqual(self.call(self.manager, f'/api/v1/releases/{r["id"]}/actions', {'action': 'CLOSE', 'expected_version': r['version']})['status'], 'CLOSED')
 

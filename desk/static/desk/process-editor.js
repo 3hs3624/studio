@@ -42,7 +42,7 @@ function fieldRules(row,node){
 function stageRules(row,actions={},settings=null){
  const output=row.querySelector('[data-stage-actions]'),status=row.querySelector('[data-p=status]').value;output.replaceChildren();
  const own=stageDesigner.settings[status]||[],line=el('fieldset');line.className='stage-action-rule';line.append(el('legend','단계 설정'));line.append(el('span',stageDesigner.unnamed.includes(status)?'앞 단계 안의 세부 상태입니다. 단계 이름은 앞 단계 노드에서 정합니다.':'위의 이름이 처리 단계에 표시되는 단계 명칭입니다.'));
- for(const item of own){const box=input(settings?.[item.key]??item.value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=90;}else box.maxLength=40;line.append(label(item.label,box));}output.append(line);
+ for(const item of own){const value=settings?.[item.key]??item.value,box=item.options?select(item.options,value):input(value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=90;}else if(!item.options)box.maxLength=40;line.append(label(item.label,box));}output.append(line);
  for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
   const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));
   const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
