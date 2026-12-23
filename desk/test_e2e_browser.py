@@ -37,6 +37,16 @@ if E2E_ENABLED:
     os.environ.setdefault('DJANGO_ALLOW_ASYNC_UNSAFE', 'true')
 
 
+MEASURE_SEARCH_BARS = """forms => forms.map(form => {
+    const boxes = [...form.querySelectorAll('input,select,button,a.primary,a.secondary')]
+        .filter(e => e.offsetParent && !['hidden', 'checkbox', 'radio'].includes(e.type))
+        .map(e => { const b = e.getBoundingClientRect(); return {name: e.name || e.textContent.trim(), top: b.top, bottom: b.bottom}; });
+    const uneven = boxes.filter(a => boxes.some(b => a.top < b.bottom && b.top < a.bottom
+        && (Math.abs(a.bottom - b.bottom) > 0.5 || Math.abs(a.top - b.top) > 0.5)));
+    return {count: boxes.length, uneven};
+})"""
+
+
 @skipUnless(E2E_ENABLED, 'Browser E2E runs only with E2E=1 and requirements-e2e.txt installed')
 @override_settings(SECURE_SSL_REDIRECT=False, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
 class BrowserFlowTests(StaticLiveServerTestCase):
@@ -116,6 +126,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
 
     def assert_clean(self):
         self.assertEqual(self.problems, [], '\n'.join(self.problems))
+
+    def assert_search_bars_aligned(self):
+        forms = self.page.eval_on_selector_all('form.search-bar', MEASURE_SEARCH_BARS)
+        self.assertTrue([f for f in forms if f['count'] > 1], f'search bar missing: {self.page.url}')
+        self.assertEqual([f['uneven'] for f in forms if f['uneven']], [], self.page.url)
 
     def create_incident(self, title='E2E 접속 장애'):
         self.login('employee')
@@ -202,6 +217,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.command('itsm_assign', selects={'itsm_assignment': {'value': f'{member.group_id}:{member.person_id}'}})
         expect(self.page.locator('main')).to_contain_text('배정')
         self.transition('agent', incident_id, 'START')
+        self.page.locator('dialog:has(.knowledge-query)').evaluate('dialog => dialog.showModal()')
+        self.assert_search_bars_aligned()
+        self.page.locator('dialog[open] [data-dialog-close]').first.click()
         self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')
         expect(self.page.locator('main')).to_contain_text('해결')
         self.login('employee')
@@ -344,6 +362,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('manager')
         self.page.goto(self.url('/objects/INCIDENT/lists/E2E_OPEN'))
         expect(self.page.locator('main')).to_contain_text('목록 화면 확인')
+        self.assert_search_bars_aligned()
         self.assert_clean()
 
     def test_10_every_demo_role_can_browse_its_menu_without_errors(self):
@@ -370,6 +389,27 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                         queue.append(href)
             self.assertGreater(len(seen), 3, user)
             context.close()
+        self.assert_clean()
+
+    def test_search_bars_share_one_bottom_line(self):
+        """Controls on the same visual row of a search form end on the same pixel, on every search screen."""
+        from desk.models import Person, RoleGrant
+        operator = Person.objects.get(user__username='orgadmin')
+        RoleGrant.objects.get_or_create(organization=operator.organization, person=operator, role='SERVICE_MANAGER')
+        screens = {
+            'agent': ['/catalog', '/documents', '/work/incidents', '/work/requests', '/work/problems', '/work/changes'],
+            'manager': ['/work/cmdb'],
+            'orgadmin': ['/console/users', '/console/privacy-access', '/console/workflows', '/console/screens',
+                         '/console/slm', '/resources/changes', '/resources/deployments'],
+        }
+        for user, paths in screens.items():
+            self.login(user)
+            for width in (1440, 1024, 390):
+                self.page.set_viewport_size({'width': width, 'height': 900})
+                for path in paths:
+                    with self.subTest(user=user, path=path, width=width):
+                        self.assertEqual(self.page.goto(self.url(path)).status, 200)
+                        self.assert_search_bars_aligned()
         self.assert_clean()
 
     def test_11_change_request_submit_approve_schedule(self):
@@ -448,6 +488,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             baseline.locator('button[type=submit]').click()
         expect(self.page.locator('h1')).to_have_text('E2E 기준선')
         expect(self.page.locator('main')).to_contain_text('추가 0 · 제거 0 · 변경 0')
+        self.assert_search_bars_aligned()
         self.assert_clean()
 
     def test_13_stock_count_and_contract_expiry(self):
@@ -539,6 +580,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.page.expect_navigation():
             self.page.click('text=E2E 공급사 앱')
         expect(self.page.locator('main')).to_contain_text('E2E 상사')
+        self.assert_search_bars_aligned()
         self.assert_clean()
 
     def test_16_generated_purchasing_request_order_and_serialized_receipt(self):
