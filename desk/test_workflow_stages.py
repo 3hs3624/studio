@@ -196,3 +196,37 @@ class StagedCustomObjectTests(StagedHelpers, TestCase):
         self.act(self.manager, run); self.assertEqual((state(first), run.status), ('GRANTED', 'COMPLETED'))
         second = create(); run = self.run_of(second)
         self.act(self.manager, run, decision='REJECT', reason='불필요'); self.assertEqual((state(second), run.status), ('REJECTED', 'COMPLETED'))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class StageDesignerTests(StagedHelpers, TestCase):
+    def test_default_graph_is_valid_for_every_offered_object(self):
+        offered = {o['key']: o['graph'] for o in stages.drivable(self.org)}
+        self.assertLessEqual({'INCIDENT', 'PROBLEM'}, set(offered))
+        for key, graph in offered.items():
+            with self.subTest(key): engine.validate(self.admin, 'WORKFLOW', graph)
+        self.assertEqual([n.get('stage') for n in offered['PROBLEM']['nodes']], [None, 'RECEIVE', 'ANALYSE', 'PROCESS', 'CLOSE'])
+
+    def test_condition_reads_the_record_as_it_is_now(self):
+        fields = [dict(key='priority', label='우선순위', type='integer', required=False)]
+        graph = self.graph(self.node('receive', 'RECEIVE', 'urgent', role='GROUP'),
+                           dict(key='urgent', label='긴급', type='CONDITION', condition=dict(field='priority', op='eq', value=1), true='war', false='analyse'),
+                           self.node('war', 'ANALYSE', 'analyse'), self.node('analyse', 'ANALYSE', 'solve'), self.node('solve', 'PROCESS'))
+        self.bind(self.publish({**graph, 'fields': fields}))
+        pr = Problem.objects.get(id=self.ok(self.post(self.agent, '/api/v1/problems', dict(title='반복', description='분석', group_id=str(self.group.id))), 201)['id'])
+        Problem.objects.filter(id=pr.id).update(priority=1)
+        run = self.run_of(pr.id); self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        self.assertEqual(self.open(run), ['war'])
+
+    def test_screens(self):
+        self.client.force_login(self.admin.user)
+        self.assertContains(self.client.get('/console/workflows/new'), 'process-drivable')
+        version = self.publish(self.standard())
+        page = self.client.get(f'/console/workflows/{version.definition_id}')
+        self.assertContains(page, 'process-stage-flow'); self.assertContains(page, '병렬 구간 추가')
+        self.bind(version)
+        pr = self.ok(self.post(self.agent, '/api/v1/problems', dict(title='반복', description='분석', group_id=str(self.group.id))), 201)
+        run = self.run_of(pr['id']); self.client.force_login(self.agent.user)
+        self.assertContains(self.client.get(f'/processes/{run.id}'), 'data-stage-input="assignee_id"')
+        self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        self.assertContains(self.client.get(f'/processes/{run.id}'), 'data-stage-input="root_cause"')

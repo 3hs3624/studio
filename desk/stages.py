@@ -34,13 +34,14 @@ def seeds():
     """Code definitions of the stages, stage actions and command inputs (part of the catalog fingerprint)."""
     from .itsm_flow import ROUTES
     from .object_actions import INPUT_LABELS, STATUS_ACTIONS
+    labels = {**INPUT_LABELS, 'assignee_id': '담당자'}
     from .service_desk import STAGES
     from .stage_actions import LABELS, SPEC
     stages = {key: [dict(code=code, label=label, statuses=list(statuses), position=i * 10, final=i == len(rows) - 1)
                     for i, (code, label, statuses) in enumerate(rows)] for key, rows in STAGES.items()}
     actions = {key: [dict(key=a, label=LABELS[a], target=a if a in ROUTES.get(key, []) else '', statuses=possible, defaults=default, position=i * 10)
                      for i, (a, (possible, default)) in enumerate(rows.items())] for key, rows in SPEC.items()}
-    inputs = {key: {a: [dict(key=n, label=INPUT_LABELS.get(n, n), required=n in required) for n in accepted]
+    inputs = {key: {a: [dict(key=n, label=labels.get(n, n), required=n in required) for n in accepted]
                     for a, (_, _, accepted, required) in rows.items()} for key, rows in STATUS_ACTIONS.items()}
     return dict(stages=stages, actions=actions, inputs=inputs)
 
@@ -221,6 +222,20 @@ def completion_inputs(run, node, edge='next'):
         if following['stage'] == node['stage']: continue
         for move in between(moves, rows, node['stage'], following['stage'])[:1]:
             for field in move['inputs']: out.setdefault(field['key'], dict(field))
+    return list(out.values())
+
+
+def task_inputs(run, node, decision_edges=('next', 'reject')):
+    """The same inputs for the screen of an open step: one list, each with the decisions that use it."""
+    out = {}
+    for edge in decision_edges:
+        for field in completion_inputs(run, node, edge):
+            if field['key'] == 'reason': continue  # the comment of the decision
+            item = out.setdefault(field['key'], dict(field, edges=[]))
+            item['edges'].append(edge)
+            if field['key'] == 'assignee_id':
+                from .models import Person
+                item['options'] = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(id__in=record_people(run, 'GROUP'), organization=run.organization)]
     return list(out.values())
 
 
@@ -434,3 +449,75 @@ def refresh_people(actor, organization, key, ident):
             empty = any(t.kind in ('TASK', 'APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN'))
             run.status = 'BLOCKED' if run.block_reason or empty else 'ACTIVE'
             run.save(update_fields=['status', 'row_version'])
+
+
+# ---- workflow designer ----
+
+STARTER = dict(kind='STARTER', ids=[])
+LATER = ('SERVICE_REQUEST',)  # still run by the catalog's own binding; offered here once that moves to stages
+
+
+def default_graph(organization, key):
+    """A first draft that works at once: one step for every stage on the way from the first stage to the last."""
+    rows = [r for r in stages(organization, key) if r['statuses']]
+    moves = transitions(organization, key)
+    if not rows or not moves: return None
+    path = [rows[0]]
+    while not path[-1]['final']:
+        later = rows[rows.index(path[-1]) + 1:]
+        following = next((r for r in sorted(later, key=lambda r: r['final']) if between(moves, rows, path[-1]['code'], r['code'])), None)
+        if not following: return None
+        path.append(following)
+    if len(path) < 2: return None
+    roles = [r['id'] for r in record_roles(organization, key)]
+    def people(first):
+        role = next((r for r in (('GROUP', 'assignee') if first else ('assignee', 'GROUP')) if r in roles), roles[0] if roles else None)
+        return dict(kind='RECORD', ids=[role]) if role else STARTER
+    names = [f'step_{i + 1}' for i in range(len(path) - 1)] + ['end']
+    nodes = [dict(key='start', label='시작', type='START', next=names[0])]
+    nodes += [dict(key=names[i], label=r['label'], type='TASK', stage=r['code'], selector=people(i == 0), mode='ANY', next=names[i + 1]) for i, r in enumerate(path[:-1])]
+    nodes.append(dict(key='end', label='종료', type='END', stage=path[-1]['code']))
+    return dict(staged=True, object_key=key, start='start', fields=[], nodes=nodes)
+
+
+def drivable(organization):
+    """Objects whose stages a workflow can drive, each with its first draft."""
+    from .metadata import ensure
+    from .models import MetaObject
+    ensure(organization)
+    keys = list(MetaObject.objects.filter(organization=organization, active=True, kind='SYSTEM', stages__active=True).exclude(key__in=LATER).distinct().values_list('key', 'label', 'label_override'))
+    keys += list(MetaObject.objects.filter(organization=organization, active=True, kind='CUSTOM').exclude(status_attribute='').values_list('key', 'label', 'label_override'))
+    found = [dict(key=k, label=override or label, graph=default_graph(organization, k)) for k, label, override in keys]
+    return [f for f in found if f['graph']]
+
+
+def designer(organization, key):
+    """What the workflow designer needs to know about the stages of the object."""
+    from .data_types import SCREEN_TYPES
+    from .objects import fields
+    rows = stages(organization, key)
+    names = _status_names(organization, key)
+    outside = endings(organization, key, rows) - {r['code'] for r in rows}
+    return dict(stages=[dict(id=r['code'], name=r['label'], statuses=r['statuses'], final=r['final']) for r in rows if r['statuses']],
+                endings=[dict(id=r['code'], name=r['label']) for r in rows if r['final']] + [dict(id=c, name=names.get(c, c)) for c in sorted(outside)],
+                transitions=transitions(organization, key),
+                fields=[dict(key=f['key'], label=f['label'], type=f['type']) for f in fields(organization, key) if f['type'] in SCREEN_TYPES])
+
+
+def _status_names(organization, key):
+    from .models import MetaDomainValue
+    return dict(MetaDomainValue.objects.filter(organization=organization, domain__attributes__object__key=key, domain__type='SYNONYM', system=True).values_list('value', 'label'))
+
+
+def live(actor, run):
+    """Before a condition of a staged run: the data items named like an attribute of the record take its present value."""
+    if not run.graph.get('staged'): return
+    from .objects import values
+    from .process_engine import values_validate
+    current = values(run.organization, run.object_key, bound(run))
+    for field in run.graph.get('fields', []):
+        if field['key'] not in current: continue
+        value = current[field['key']]
+        try: run.data.update(values_validate([field], {} if value in (None, '') else {field['key']: value}, False, actor=actor))
+        except s.BusinessError: value = None
+        if value in (None, ''): run.data.pop(field['key'], None)

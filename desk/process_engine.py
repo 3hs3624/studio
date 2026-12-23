@@ -483,7 +483,7 @@ def condition_match(data,spec,fields=None):
 
 
 def advance(actor,run,tokens,notify=True):
-    from .stages import enter
+    from .stages import enter,live
     nodes={n['key']:n for n in run.graph['nodes']};count=0
     if run.block_reason.startswith('STAGE:'):run.block_reason=''
     while tokens:
@@ -513,7 +513,9 @@ def advance(actor,run,tokens,notify=True):
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
         elif kind=='END':
             if frames:s.fail('OPEN_FORK','병렬 경로가 합류 전에 종료되었습니다.',409)
-        elif kind=='CONDITION':tokens.append((node['true'] if condition_match(run.data,node['condition'],run.graph.get('fields',[])) else node['false'],frames))
+        elif kind=='CONDITION':
+            live(actor,run)
+            tokens.append((node['true'] if condition_match(run.data,node['condition'],run.graph.get('fields',[])) else node['false'],frames))
         elif kind=='PARALLEL':
             fork=str(uuid.uuid4())
             for index,target in enumerate(node['branches']):tokens.append((target,frames+[dict(id=fork,branch=index,count=len(node['branches']),join=node['join'])]))

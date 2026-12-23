@@ -363,3 +363,8 @@ form.search-bar>:is(button,a.primary,a.secondary){height:40px;min-height:40px;pa
 .stage-hold{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:12px;background:#fff;color:#8a3800;font-size:11px;font-weight:600}
 .sidebar nav .nav-sub-label{display:block;padding:8px 13px 4px;font-size:11px;color:#8d9bb5}
 .sidebar nav a.nav-sub{padding-left:26px}
+
+/* Workflow that moves the stages of a business record (ADR-065). */
+.process-lane{fill:#fff;stroke:#e0e0e0}.process-lane-name{font-weight:600;fill:#525252}.process-node-tools{display:flex;gap:8px;flex-wrap:wrap}.process-node-tools>select{width:auto;margin:0}.workflow-step-main .process-canvas:has(.process-lane){max-height:560px}
+.process-simulator{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 64px);overflow:auto;padding:24px;border:1px solid #c6c6c6}.simulator-step{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;margin:0 0 8px;background:#edf5ff;border:1px solid #0f62fe}.simulator-step strong{margin-right:auto}
+.stage-inputs{border:1px solid #e0e0e0;padding:12px 16px;margin:16px 0}

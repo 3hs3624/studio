@@ -810,3 +810,60 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.reload()
         expect(choice.locator('input[value=N]')).to_be_disabled()
         self.assert_clean()
+
+    def test_21_workflow_that_moves_stages(self):
+        """A problem workflow made from the stages of the process, extended, simulated and run (ADR-065)."""
+        from uuid import uuid4
+        from desk import process_engine, stages
+        from desk.models import Membership, ObjectProcessBinding, Person, Problem, ProcessDefinition, ProcessRun, RoleGrant
+        manager, operator, agent = (Person.objects.get(user__username=u) for u in ('manager', 'orgadmin', 'agent'))
+        RoleGrant.objects.get_or_create(organization=manager.organization, person=operator, role='DEVELOPER')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/workflows/new'))
+        self.page.select_option('#process-object', 'PROBLEM')
+        self.page.fill('[name=code]', 'E2E_PROBLEM_FLOW')
+        self.page.fill('[name=name]', 'E2E 문제 흐름')
+        with self.page.expect_navigation():
+            self.page.click('#process-create button[type=submit]')
+        picker = self.page.locator('[data-node-picker] button')
+        expect(picker).to_have_count(5)
+        picker.nth(2).click()
+        self.page.click('[data-process-add-parallel]')
+        expect(picker).to_have_count(9)
+        picker.nth(6).click()
+        self.page.locator('.selected-node [data-p=label]').fill('로그 분석')
+        # walk the edited flow without saving it
+        self.page.click('[data-process-simulate]')
+        dialog = self.page.locator('#process-simulator')
+        for button in ('완료', '완료', '완료', '완료'):
+            dialog.locator('[data-simulator-open] button', has_text=button).first.click()
+        expect(dialog.locator('[data-simulator-log]')).to_contain_text('근본 원인')
+        dialog.locator('[data-simulator-open] button').first.click()
+        expect(dialog.locator('[data-simulator-open]')).to_contain_text('흐름이 끝났습니다')
+        self.shot('workflow-simulator')
+        dialog.locator('[data-simulator-close]').click()
+        self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
+        self.shot('workflow-designer')
+        self.page.fill('#process-editor [name=reason]', 'E2E 병렬 분석 추가')
+        with self.page.expect_navigation():
+            self.page.click('#process-editor .configuration-savebar button')
+        draft = ProcessDefinition.objects.get(code='E2E_PROBLEM_FLOW')
+        self.assertEqual(draft.validation_errors, [])
+        version = process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
+        ObjectProcessBinding.objects.create(organization=manager.organization, object_key='PROBLEM', version=version, auto_start=True, active=True, updated_by=operator, reason='E2E')
+        from desk import change_control
+        group = Membership.objects.filter(person=agent, group__active=True).first().group_id
+        out, _ = change_control.create_problem(agent, dict(title='E2E 단계 흐름', description='설명', group_id=str(group)), uuid4(), None)
+        run = ProcessRun.objects.get(object_key='PROBLEM', object_id=out['id'])
+        self.login('agent')
+        self.page.goto(self.url(f'/processes/{run.id}'))
+        self.page.locator('[data-stage-input=assignee_id]').select_option(str(agent.id))
+        self.shot('workflow-task')
+        with self.page.expect_navigation():
+            self.page.click('form[data-kind=flow-act] button.primary')
+        self.assertEqual(Problem.objects.get(id=out['id']).status, 'ANALYSIS')
+        self.assert_clean()
+
+    def shot(self, name):
+        folder = os.environ.get('E2E_SHOTS')
+        if folder: self.page.screenshot(path=os.path.join(folder, name + '.png'), full_page=False)
