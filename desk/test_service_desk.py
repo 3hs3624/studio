@@ -49,11 +49,10 @@ class ServiceDeskTests(CatalogFixtures, TestCase):
         self.client.force_login(self.agent.user)
         page = self.client.get(f"/work/incidents/{t['id']}").content.decode()
         self.assertIn('stage-current', page); self.assertIn('[배정] employee', page); self.assertIn('[처리 중] agent', page)
-        self.assertIn('처리 소요시간', page)
-        self.client.force_login(self.employee.user)  # requesters see the stepper but not handling time
-        page = self.client.get(f"/work/incidents/{t['id']}")
-        if page.status_code == 200:
-            self.assertNotIn('처리 소요시간', page.content.decode())
+        self.assertNotIn('처리 소요시간', page)  # not in the default layout
+        from .app_runtime import related_keys
+        self.assertIn('effort', related_keys('INCIDENT'))  # but an operator can place it
+        self.assertIsNone(sd.effort_section(self.employee, obj, {}))  # requesters never see handling time
 
     def test_rule_based_assignment_and_notification(self):
         NotificationChannel.objects.create(organization=self.org, kind='SLACK', name='운영실', active=True, updated_by=self.admin)

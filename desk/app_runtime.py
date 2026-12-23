@@ -1199,7 +1199,8 @@ def _with_knowledge(key, build):
             if not (s.staff(p, obj) or s.manager(p)): return None
             rows = kb.broadcasts(obj)
             if not rows: return None
-            return dict(kind='timeline', empty='', items=[dict(title=f'전파 {b.recipients}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message) for b in rows])
+            return dict(kind='timeline', empty='', items=[dict(title=f'전파 {b.recipients}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message,
+                                                               facts=kb.broadcast_targets(b)) for b in rows])
         extra = {'knowledge': ('연결된 지식', related)}
         if key == 'INCIDENT': extra['broadcasts'] = ('장애 전파 이력', sent)
         sc['tabs'] = lambda: {**tabs(), **extra}
@@ -1587,8 +1588,8 @@ def _with_desk(key, build):
             return {**t, **extra}
         sc['tabs'] = all_tabs
         sections = list(sc['sections'])
-        add = [dict(title='처리 소요시간', related='effort')] if 'effort' in extra else []
-        if key == 'SERVICE_REQUEST': add.insert(0, dict(title='우선순위', related='priority'))
+        # 처리 소요시간 is not part of the default layout; an operator can still place it in the application designer.
+        add = [dict(title='우선순위', related='priority')] if key == 'SERVICE_REQUEST' else []
         sc['sections'] = [dict(title='처리 단계', related='progress')] + sections[:-1] + add + sections[-1:]
         if key == 'INCIDENT':
             previous = sc.get('list_extras')
@@ -2012,7 +2013,7 @@ def _stage_groups(sections, actions, commands, links):
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
 
 
-SIDE_TABS = ('progress', 'comments', 'history', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
+SIDE_TABS = ('progress', 'comments', 'history', 'broadcasts', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
 
 
 def detail_page(person, key, ident, params, mode=None):

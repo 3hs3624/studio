@@ -252,6 +252,34 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(table.locator('.row-remove')).to_have_count(1)
         self.assert_clean()
 
+    def test_side_tabs_stay_in_place_and_scroll_inside(self):
+        incident_id = self.create_incident()
+        self.login('manager')
+        self.page.set_viewport_size({'width': 1440, 'height': 600})
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        choice = self.page.locator('[data-command=broadcast][data-choice]')
+        expect(self.page.locator('#side-tab-broadcasts')).to_have_count(0)
+        for n in range(4):
+            choice.locator('input[value=Y]').check()
+            choice.locator('[data-dialog-open]').click()
+            dialog = self.page.locator('dialog[open]')
+            dialog.locator('[name=message]').fill(f'{n + 1}차 전파\n' + '웹메일로 우회하십시오.\n' * 4)
+            dialog.locator('[name=group_ids]').select_option(index=0)
+            with self.page.expect_navigation():
+                dialog.locator('button[type=submit]').click()
+        self.page.locator('#side-tab-broadcasts').click()
+        expect(self.page.locator('#side-panel-broadcasts')).to_contain_text('받은 사람')
+        rail, body = self.page.locator('.side-tab-rail'), self.page.locator('#side-body')
+        self.page.mouse.move(600, 300)
+        self.page.evaluate('window.scrollTo(0, 400)')
+        before = (rail.bounding_box(), body.bounding_box())
+        self.page.evaluate('window.scrollTo(0, 700)')
+        self.assertEqual((rail.bounding_box(), body.bounding_box()), before)
+        self.assertGreaterEqual(before[1]['y'], 48)  # below the fixed top bar
+        self.assertLessEqual(before[1]['y'] + before[1]['height'], 600)
+        self.assertTrue(body.evaluate('e => e.scrollHeight > e.clientHeight'))
+        self.assert_clean()
+
     def test_03_comment_visibility_internal_vs_public(self):
         incident_id = self.create_incident('댓글 공개 범위 확인')
         self.login('manager')
