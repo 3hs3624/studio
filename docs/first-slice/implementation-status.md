@@ -59,3 +59,5 @@ SSO는 2026-12-13에 OIDC로 구현했습니다([SSO 명세](../sso.md)). 실제
 외부 접속용 [Render Blueprint](../render-deployment.md)는 2026-11-16 기준 main 커밋으로 live 상태가 기록되어 있습니다([진행 기록](../configuration-upgrade-status.md)). 운영 수준의 외부 로그인 검수는 미완료입니다.
 
 IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문제·변경 관리의 현황과 관리 목록)으로 바꾸고 메뉴 배치를 콘솔에서 구성하도록 했습니다(2026-12-22, [ADR-062](../adr/062-process-menu-and-layout.md)).
+
+모든 검색·조회 줄은 공통 `search-bar` 클래스로 입력·선택·버튼의 높이(40px)와 아래쪽 줄을 맞춥니다(2026-12-23). 새 검색 화면도 이 클래스를 쓰고, 정렬은 브라우저 E2E `test_search_bars_share_one_bottom_line`이 확인합니다.

@@ -1,6 +1,6 @@
 {% extends base_template %}{% block content %}<div class="page-heading"><div><h1>개인정보 접속기록</h1><p class="muted">개인정보를 조회·변경·파기·내려받은 기록입니다. 처리자, 일시, 접속지(IP), 정보주체, 수행업무를 남기며 삭제하지 않습니다. 보관 기준 {{ retention }}일 이상.</p></div><a class="secondary" href="/console/security">보안 관리</a></div>
 {% if reviewed %}<p class="success" role="status">점검 기록을 저장했습니다.</p>{% endif %}
-<section class="panel"><form method="get" class="form-row" action="/console/privacy-access">
+<section class="panel"><form method="get" class="search-bar" action="/console/privacy-access">
 <label>시작일<input type="date" name="from" value="{{ filters.from }}" required></label>
 <label>종료일<input type="date" name="to" value="{{ filters.to }}" required></label>
 <label>처리자<input name="user" value="{{ filters.user }}" maxlength="150" placeholder="로그인 ID"></label>
