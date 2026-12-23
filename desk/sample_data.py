@@ -103,7 +103,7 @@ INCIDENTS = [
     ('웹 사이트 응답 지연', '대외 홈페이지 응답 시간이 평소의 3배입니다.', 1, 1), ('노트북 블루스크린', '업무용 노트북이 부팅 중 블루스크린이 발생합니다.', 3, 2),
 ]
 # per incident index: how far to progress (0 new, 1 assigned, 2 in progress, 3 resolved, 4 closed)
-INCIDENT_STEPS = [4, 3, 2, 2, 1, 1, 0, 3, 2, 0]
+INCIDENT_STEPS = [3, 3, 2, 2, 1, 1, 0, 3, 2, 0]
 PROBLEMS = [
     ('메일 발송 지연 반복', 'MTA 큐 적체가 주 2회 이상 반복됩니다.'), ('ERP 세션 만료 오류', 'WAS 세션 복제 설정 오류로 추정됩니다.'),
     ('무선 AP 간헐 재부팅', '펌웨어 버그로 AP가 재부팅됩니다.'), ('야간 백업 실패 반복', '백업 창 내 작업이 끝나지 않습니다.'),
@@ -111,7 +111,7 @@ PROBLEMS = [
     ('파일 서버 용량 급증', '중복 파일과 오래된 데이터가 누적됩니다.'), ('그룹웨어 성능 저하', '결재 조회 쿼리가 느립니다.'),
     ('프린터 대기열 정지', '드라이버 버전 혼재가 원인으로 보입니다.'), ('노트북 블루스크린 반복', '특정 모델 그래픽 드라이버 문제입니다.'),
 ]
-PROBLEM_STEPS = [3, 2, 2, 1, 1, 1, 0, 0, 0, 4]  # 0 new, 1 analysis, 2 known error, 3 resolved, 4 closed
+PROBLEM_STEPS = [2, 2, 2, 1, 1, 1, 0, 0, 0, 3]  # 0 received next, 1 analysis, 2 cause known, 3 closed
 CHANGES = [
     ('메일 서버 큐 설정 변경', 'NORMAL'), ('WAS 세션 복제 설정 변경', 'NORMAL'), ('무선 AP 펌웨어 업그레이드', 'NORMAL'),
     ('백업 정책 변경', 'STANDARD'), ('VPN 타임아웃 정책 변경', 'STANDARD'), ('홈페이지 DB 인덱스 추가', 'EMERGENCY'),

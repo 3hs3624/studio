@@ -212,6 +212,8 @@ PLT-05는 알림함 알림을 이메일·카카오워크·Slack·Teams·서명 �
 
 서비스수준관리(SLA 계약 차수·갱신, 서비스그룹→서비스→KPI 3단계 카탈로그, KPI Pool 자동 8종·수동 지표, 목표·최소·가중치, 월 실적 자동 집계와 수기 입력, 계약 월·연 종합점수와 등급)를 **부분 구현**했습니다(2026-12-15, [ADR-021](adr/021-service-level-management.md)). 실시간 잠정치 대시보드, 계약별 등급표·패널티, 운영자 정의 산식은 후속입니다.
 
+처리 단계를 단계별 완료 버튼으로 개편했습니다(장애·문제, 2026-12-23, [ADR-064](adr/064-process-stages.md)). 서비스 요청·변경은 후속입니다.
+
 서비스데스크 공통 기능(처리 단계 표시, 단계별 댓글, 처리 소요시간 자동 산출, 서비스 요청 우선순위, 분류 규칙 기반 자동 할당·통보, 사용자 피드백)을 **부분 구현**했습니다(2026-12-15, [ADR-022](adr/022-service-desk-common-functions.md)). 노코드 조건식 연결과 부하 분산 할당은 후속입니다.
 
 메일 접수·이벤트 수신→장애 자동 등록(경보 키 중복 억제·해소 기록), CI 기본항목(설치일자·위치·라이선스)·유형별 속성, 요청 유형·CI별 통계를 **부분 구현**했습니다(2026-12-15, [ADR-023](adr/023-intake-channels-ci-attributes-statistics.md)). 실제 메일 서버·모니터링 도구 연결은 미검증이며, 웹 문서함은 후속입니다. 원본 형식 접수 어댑터(Alertmanager·Zabbix·메일 원문)는 플러그인 종류 `intake_adapter`로 추가했습니다([ADR-024](adr/024-intake-adapter-plugins.md), 실제 도구 연결 미검증). 문자(SMS·LMS) 알림 채널과 CTI 발신자 조회를 추가했습니다([ADR-025](adr/025-sms-channel-and-cti-lookup.md), 실제 게이트웨이·교환기 연동 미검증). 그룹웨어 결재 연계를 추가했습니다([ADR-026](adr/026-groupware-approval-bridge.md), 실제 그룹웨어 미검증). 변경 작업지시에서 Jenkins 작업·GitHub Actions 워크플로를 실행하고 서명 회신으로 결과를 기록하는 배포 파이프라인 연계를 **부분 구현**했습니다([ADR-027](adr/027-deployment-pipelines.md), 실제 도구 연결 미검증). CI 자동 수집기(수집 도구 전용 토큰 진입점)와 수집 어댑터 플러그인(Ansible facts·AWS EC2·Kubernetes 노드)을 **부분 구현**했습니다([ADR-028](adr/028-discovery-collectors.md), 실제 도구 연결 미검증, 끌어오기형 수집은 후속). 웹 문서함(폴더 권한·버전 이력·SHA-256)과 문서 뷰어(PDF·이미지·텍스트, 그 밖의 형식은 내려받기), 장애·요청·문제·변경·CI 연결을 **부분 구현**했습니다([ADR-029](adr/029-web-document-box.md), Office 미리보기·바이러스 검사는 후속), ITSM 규칙 테이블(우선순위 매트릭스·이관 경로 설정, [ADR-030](adr/030-itsm-rule-tables.md)), 보고서 디자이너(객체·기준·집계·조건·그래프 노코드 설계, [ADR-031](adr/031-report-designer.md)).

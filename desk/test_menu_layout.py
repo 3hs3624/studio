@@ -67,12 +67,12 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         menu = self.menu(self.agent)
         self.assertIn('장애 관리', menu)
         self.assertNotIn('문제 관리', menu)
-        self.assertEqual(menu['변경 관리'], ['변경 작업지시'])
+        self.assertEqual(menu['변경 관리'], ['작업 현황', '작업 목록'])
         self.get(self.agent, '/work/problems/open', 403)
 
     def test_one_active_entry(self):
         t = self.incident('활성 메뉴', assignee=self.agent)
-        for person, path, label in [(self.agent, '/work/incidents', '장애 관리 목록'), (self.agent, '/work/incidents/open', '장애 현황'), (self.agent, f'/work/incidents/{t.id}', '장애 관리 목록'),
+        for person, path, label in [(self.agent, '/work/incidents', '장애 관리 목록'), (self.agent, '/work/incidents/open', '장애 현황'), (self.agent, '/work/change-tasks/open', '작업 현황'), (self.agent, '/work/change-tasks', '작업 목록'), (self.agent, f'/work/incidents/{t.id}', '장애 관리 목록'),
                                     (self.employee, f'/portal/incidents/{t.id}', '내 요청 현황'), (self.employee, '/portal/requests', '내 요청 현황'), (self.manager, '/approvals', '결재함'),
                                     (self.manager, '/processes', '결재함'), (self.manager, '/knowledge/kedb', '알려진 오류 (KEDB)'), (self.manager, '/knowledge', '지식 · FAQ'),
                                     (self.manager, '/tasks/work', '내 처리 현황'), (self.admin, '/portal/requests/open', '서비스요청 현황'), (self.admin, '/portal/requests', '서비스요청 관리 목록')]:
@@ -86,11 +86,11 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
 
     # status list and management list
     def test_status_list_shows_only_records_in_progress(self):
-        for status in ('IN_PROGRESS', 'RESOLVED', 'CLOSED'): self.incident('장애-' + status, status, assignee=self.agent)
+        for status in ('IN_PROGRESS', 'PENDING', 'CLOSED'): self.incident('장애-' + status, status, assignee=self.agent)
         for status in ('NEW', 'KNOWN_ERROR', 'CLOSED'): self.problem('문제-' + status, status)
         titles = lambda path: {row['cells'][0]['value'] for row in self.get(self.agent, path).context['items']}
-        self.assertEqual(titles('/work/incidents/open'), {'장애-IN_PROGRESS', '장애-RESOLVED'})
-        self.assertEqual(titles('/work/incidents'), {'장애-IN_PROGRESS', '장애-RESOLVED', '장애-CLOSED'})
+        self.assertEqual(titles('/work/incidents/open'), {'장애-IN_PROGRESS', '장애-PENDING'})
+        self.assertEqual(titles('/work/incidents'), {'장애-IN_PROGRESS', '장애-PENDING', '장애-CLOSED'})
         self.assertEqual(titles('/work/problems/open'), {'문제-NEW', '문제-KNOWN_ERROR'})
         self.assertEqual(titles('/work/problems'), {'문제-NEW', '문제-KNOWN_ERROR', '문제-CLOSED'})
         page = self.get(self.agent, '/work/incidents/open').content.decode()
@@ -104,13 +104,13 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
 
     def test_status_board_counts_match_the_filtered_list(self):
         now = timezone.now()
-        for n, (status, due) in enumerate([('IN_PROGRESS', 1), ('IN_PROGRESS', 30), ('PENDING', -1), ('RESOLVED', 1), ('CLOSED', 1)]):
+        for n, (status, due) in enumerate([('IN_PROGRESS', 1), ('IN_PROGRESS', 30), ('PENDING', -1), ('CLOSED', 1)]):
             t = self.incident(f'현황 {n}', status, assignee=self.agent)
-            SLAInstance.objects.filter(ticket=t).update(resolution_due_at=now + timedelta(hours=due), resolved_at=now if status in ('RESOLVED', 'CLOSED') else None)
+            SLAInstance.objects.filter(ticket=t).update(resolution_due_at=now + timedelta(hours=due), resolved_at=now if status == 'CLOSED' else None)
         self.incident('다른 그룹', group=self.other_group)
         board = self.board(self.agent, '/work/incidents/open')
-        self.assertEqual({k: v['value'] for k, v in board['상태별'].items() if v['value']}, {'처리 중': 2, '대기': 1, '해결': 1})
-        self.assertEqual(sum(v['value'] for v in board['우선순위별'].values()), 4)
+        self.assertEqual({k: v['value'] for k, v in board['상태별'].items() if v['value']}, {'처리': 2, '대기': 1})
+        self.assertEqual(sum(v['value'] for v in board['우선순위별'].values()), 3)
         self.assertEqual([(m['value'], m['state']) for m in board['SLA'].values()], [(1, 'WARN'), (1, 'ALARM')])
         for cards in board.values():
             for m in cards.values():
@@ -156,17 +156,16 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         self.incident('동료 담당', assignee=self.manager)
         self.incident('다른 그룹', 'ASSIGNED', group=self.other_group)
         self.incident('끝난 건', 'CLOSED', assignee=self.agent)
-        self.incident('확인 대기', 'RESOLVED', assignee=self.agent)  # still in progress for the process, not a task of the agent
         self.problem('내 문제', 'NEW', self.agent)
         self.assertEqual(self.titles(self.agent, 'todo'), {'내 담당', '그룹 대기', '내 문제'})
         self.assertEqual(self.titles(self.agent, 'todo', '?scope=MINE'), {'내 담당', '내 문제'})
         self.assertEqual(self.titles(self.agent, 'todo', '?scope=GROUP'), {'그룹 대기'})
         self.assertEqual(self.titles(self.employee, 'todo'), set())
-        self.assertEqual(self.titles(self.agent, 'work'), {'내 담당', '내 문제', '확인 대기'})
+        self.assertEqual(self.titles(self.agent, 'work'), {'내 담당', '내 문제'})
         self.assertEqual(self.titles(self.agent, 'work', '?scope=DONE'), {'끝난 건'})
         self.assertEqual(self.titles(self.employee, 'requests', '?scope=ALL') - self.titles(self.employee, 'requests'), {'끝난 건'})
         links = {x['label']: x.get('count') for x in self.get(self.agent, '/catalog').context['nav_groups'][0]['links']}
-        self.assertEqual(links, {'내 할 일': 3, '결재함': 0, '내 요청 현황': 0, '내 처리 현황': 3})
+        self.assertEqual(links, {'내 할 일': 3, '결재함': 0, '내 요청 현황': 0, '내 처리 현황': 2})
         self.assertIn('<span class="nav-count">3</span>', self.get(self.agent, '/catalog').content.decode())
         self.get(self.agent, '/tasks/todo?scope=ALL', 400)
         self.assertEqual(self.get(self.agent, '/tasks/todo?page=x').context['page_number'], 1)

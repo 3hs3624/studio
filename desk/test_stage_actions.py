@@ -35,9 +35,9 @@ class StageActionTests(CatalogFixtures, TestCase):
 
     def test_default_stages(self):
         c = {k: sa.configured(self.org, k) for k in sa.SPEC}
-        self.assertEqual(c['INCIDENT']['ASSIGN'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'])
+        self.assertEqual(c['INCIDENT']['ASSIGN'], ['IN_PROGRESS', 'PENDING'])  # 처리; the receiving stage has [접수]
         self.assertEqual(c['INCIDENT']['CHANGE'], ['IN_PROGRESS', 'PENDING'])
-        self.assertEqual(c['INCIDENT']['PROBLEM'], ['IN_PROGRESS', 'PENDING', 'RESOLVED'])
+        self.assertEqual(c['INCIDENT']['PROBLEM'], ['IN_PROGRESS', 'PENDING'])
         self.assertEqual(c['SERVICE_REQUEST']['INCIDENT'], ['APPROVED', 'IN_PROGRESS'])
         self.assertEqual(c['SERVICE_REQUEST']['CHANGE'], ['IN_PROGRESS'])
         for key, actions in sa.SPEC.items():
@@ -47,20 +47,18 @@ class StageActionTests(CatalogFixtures, TestCase):
 
     def test_buttons_follow_the_stage(self):
         t = self.assigned()
-        self.assertEqual({k for k in self.commands(self.agent, 'INCIDENT', t['id']) if k.startswith(('itsm_', 'kb_', 'broad'))}, {'itsm_assign', 'kb_search', 'broadcast'})
+        self.assertEqual({k for k in self.commands(self.agent, 'INCIDENT', t['id']) if k.startswith(('itsm_', 'kb_', 'broad'))}, {'itsm_dispatch', 'kb_search', 'broadcast'})
         t = self.call(self.agent, 'transition', {'action': 'START', 'expected_version': t['version']}, uuid.UUID(t['id']))
         self.assertLessEqual({'itsm_assign', 'itsm_transfer_change', 'itsm_transfer_problem', 'kb_search', 'broadcast'}, set(self.commands(self.agent, 'INCIDENT', t['id'])))
         t = self.call(self.agent, 'transition', {'action': 'RESOLVE', 'resolution': '재기동', 'expected_version': t['version']}, uuid.UUID(t['id']))
         shown = set(self.commands(self.agent, 'INCIDENT', t['id']))
-        self.assertLessEqual({'itsm_transfer_problem', 'kb_register'}, shown)
-        self.assertFalse({'itsm_assign', 'itsm_transfer_change', 'kb_search', 'broadcast'} & shown)
+        self.assertIn('kb_register', shown)
+        self.assertFalse({'itsm_assign', 'itsm_dispatch', 'itsm_transfer_change', 'itsm_transfer_problem', 'kb_search', 'broadcast'} & shown)
         # the server refuses what the screen hides, on both assign endpoints
         other = dict(group_id=str(self.other_group.id), assignee_id=str(self.other_agent.id))
         self.itsm(self.agent, 'itsm_assign', 'INCIDENT', t, expected='INVALID_STATE', reason='x', **other)
         self.call(self.manager, 'assign', {**other, 'expected_version': t['version']}, uuid.UUID(t['id']), 'INVALID_STATE')
         self.itsm(self.agent, 'itsm_transfer', 'INCIDENT', t, expected='INVALID_STATE', to='CHANGE', group_id=str(self.group.id), reason='x')
-        t = self.call(self.employee, 'transition', {'action': 'CLOSE', 'expected_version': t['version']}, uuid.UUID(t['id']))
-        self.assertFalse([k for k in self.commands(self.agent, 'INCIDENT', t['id']) if k.startswith('itsm_')])
 
     def test_only_the_assignee_or_the_group_manager(self):
         self.teammate()
@@ -81,7 +79,10 @@ class StageActionTests(CatalogFixtures, TestCase):
         self.teammate()
         t = self.itsm(self.manager, 'itsm_assign', 'INCIDENT', self.incident(), group_id=str(self.group.id))
         shown = self.commands(self.other_agent, 'INCIDENT', t['id'])
-        self.assertIn('itsm_take', shown); self.assertNotIn('itsm_assign', shown)
+        self.assertFalse({'itsm_take', 'itsm_assign', 'itsm_dispatch'} & set(shown))  # [접수] is the one button here
+        from .app_runtime import detail_page
+        start = detail_page(self.other_agent, 'INCIDENT', t['id'], {})['stage_buttons'][0]
+        self.assertEqual((start['action'], start['inputs']), ('START', []))
         self.itsm(self.other_agent, 'itsm_assign', 'INCIDENT', t, expected='FORBIDDEN', group_id=str(self.group.id), assignee_id=str(self.agent.id))
         self.assertEqual(self.itsm(self.other_agent, 'itsm_assign', 'INCIDENT', t, group_id=str(self.group.id), assignee_id=str(self.other_agent.id))['kind'], 'TAKE')
 
@@ -116,6 +117,9 @@ class StageActionTests(CatalogFixtures, TestCase):
         self.teammate()
         t = self.started_incident()
         path, move = f"/api/v1/itsm/incidents/{t['id']}/decisions", dict(group_id=str(self.group.id), assignee_id=str(self.other_agent.id), reason='휴가')
+        self.post(self.agent, path, {'action': 'ASSIGN', 'value': False}, 422)  # a plain button in the standard workflow
+        def ask(stages): stages['IN_PROGRESS']['ASSIGN']['ask'] = True
+        self.workflow('INCIDENT', ask)
         self.post(self.agent, path, {'action': 'ASSIGN', 'value': False})
         self.itsm(self.agent, 'itsm_assign', 'INCIDENT', t, expected='DECISION_IS_NO', **move)
         self.post(self.agent, path, {'action': 'ASSIGN', 'value': True})
@@ -186,16 +190,16 @@ class StageActionTests(CatalogFixtures, TestCase):
         self.assertIn('process-stage-designer', page)
 
     def test_saved_transfer_routes_carry_over(self):
-        self.post(self.manager, '/api/v1/itsm-rules/routes', {'source': 'INCIDENT', 'target': 'CHANGE', 'active': True, 'from_statuses': ['RESOLVED'], 'expected_version': 0, 'reason': 'x'})
+        self.post(self.manager, '/api/v1/itsm-rules/routes', {'source': 'INCIDENT', 'target': 'CHANGE', 'active': True, 'from_statuses': ['ASSIGNED'], 'expected_version': 0, 'reason': 'x'})
         self.workflow('INCIDENT')
-        self.assertEqual(sa.configured(self.org, 'INCIDENT')['CHANGE'], ['RESOLVED'])
+        self.assertEqual(sa.configured(self.org, 'INCIDENT')['CHANGE'], ['ASSIGNED'])
 
     def test_designer_validation(self):
         d = self.workflow('INCIDENT')
         rule = sa.standard('CHANGE')
         for bad in (lambda st: st['CLOSED'].update(CHANGE=rule), lambda st: st['IN_PROGRESS'].update(CHANGE=dict(rule, roles=[])),
                     lambda st: st['IN_PROGRESS'].update(CHANGE=dict(rule, required=True, default='N')), lambda st: st['IN_PROGRESS'].update(CHANGE=dict(rule, ask=False, default='Y')),
-                    lambda st: st['NEW'].update(ASSIGN=dict(sa.standard('ASSIGN'), required=True)), lambda st: st['NEW'].update(DELETE=rule),
+                    lambda st: st['IN_PROGRESS'].update(ASSIGN=dict(sa.standard('ASSIGN'), required=True)), lambda st: st['NEW'].update(DELETE=rule),
                     lambda st: st['IN_PROGRESS'].update(CHANGE=dict(rule, types={'NORMAL': 'OFF'}))):
             self.assertTrue(self.edit(d.id, bad))
             ProcessDefinition.objects.filter(id=d.id).update(draft=ProcessDefinition.objects.get(id=d.id).published.graph)
