@@ -306,6 +306,8 @@ def update_record(actor, entity, record_id, payload, request_id):
     update_entity(record)
     s.record(actor, record, 'ENTITY_RECORD_UPDATED', request_id,
              before={'field_keys': sorted(before)}, after={'entity_id': str(entity.id), 'changed': sorted(k for k in cleaned if before.get(k) != cleaned.get(k))})
+    from .stages import follow
+    follow(actor, 'ENT_' + entity.code, record.id)
     return record_data(record), 200
 
 

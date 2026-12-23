@@ -162,13 +162,14 @@ def can_receive(p, key, obj):
 
 def receive(p, key, obj, data, request_id):
     """Settles the assignee when the record is received; part of the START action, which moves the status."""
+    from .stages import engine_moves
     raw, before = data.get('assignee_id'), obj.assignee_id
     if raw in (None, ''):
         person = obj.assignee if before else p if _eligible(p, key, obj) else None
         if person is None: s.fail('ASSIGNEE_REQUIRED', '이 작업그룹의 처리자가 아니므로 담당자를 선택해야 합니다.')
     else:
         person = _member(p, key, obj.group, raw)
-        if person.id not in (p.id, before) and not group_manager(p, key, obj):
+        if person.id not in (p.id, before) and not group_manager(p, key, obj) and not engine_moves(key, obj.id):
             s.fail('FORBIDDEN', '다른 사람을 담당자로 지정하는 것은 그룹 매니저만 할 수 있습니다.', 403)
     if person.id == before: return
     rep = represented(p, before)

@@ -12,6 +12,15 @@ from .models import IntegrationVersion
 
 def versions(actor,kind):return ProcessVersion.objects.filter(organization=actor.organization,definition__kind=kind,definition__active=True,processretirement__isnull=True).filter(graph__stage_only__isnull=True).select_related('definition').order_by('definition__name','-version')
 
+def record_targets(actor,value,kind):
+    """People a step can take from the business record: by the object of the workflow, or all roles for an approval line."""
+    from .stages import PERSON_LABELS,RECORD_ROLES,record_roles
+    if kind=='APPROVAL':return [dict(id=k,name=v) for k,v in {**PERSON_LABELS,**RECORD_ROLES}.items()]
+    key=value.draft.get('object_key') if value and kind=='WORKFLOW' else None
+    try:return record_roles(actor.organization,key) if key else []
+    except s.BusinessError:return []
+
+
 @login_required
 def manage(request,kind='WORKFLOW',id=None,new=False):
     try:
@@ -24,6 +33,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
             if new or request.GET.get('new')=='1':
                 graph={'fields':[],'read_only':[],'columns':3} if kind=='SCREEN' else {'stages':[]} if kind=='APPROVAL' else {'start':'start','fields':[],'nodes':[{'key':'start','label':'시작','type':'START','next':'end'},{'key':'end','label':'종료','type':'END'}]}
                 c['initial_graph']=graph
+                if kind=='WORKFLOW':
+                    from .stages import drivable
+                    c['drivable_objects']=drivable(actor.organization)
                 return render(request,'desk/process-create.html',c)
             query=ProcessDefinition.objects.filter(organization=actor.organization,kind=kind).select_related('published','draft_author__profile')
             search=request.GET.get('q','').strip()[:100];state=request.GET.get('state','all')
@@ -49,6 +61,7 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
         from .organization_views import catalog
         targets={'USER':[{'id':str(p.id),'name':p.display_name+' · '+p.user.username} for p in Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile','user')],
           'ROLE':[{'id':r['key'],'name':r['name']} for r in catalog(actor)],'GROUP':[{'id':str(g.id),'name':g.name} for g in Group.objects.filter(organization=actor.organization,active=True)],
+          'RECORD':record_targets(actor,value,kind),
           'DEPARTMENT':[{'id':str(d.id),'name':d.indent+d.name} for d in departments_tree(actor.organization) if d.active]}
         c.update(process_api_options=[dict(id=str(v.id),label=v.definition.name+' · v'+str(v.version)) for v in IntegrationVersion.objects.filter(organization=actor.organization,definition__active=True).select_related('definition')],process_screen_options=[dict(id=str(v.id),label=v.definition.name+' · v'+str(v.version),graph=v.graph) for v in versions(actor,'SCREEN')],process_approval_options=[dict(id=str(v.id),label=v.definition.name+' · v'+str(v.version)) for v in versions(actor,'APPROVAL')],process_workflow_options=[dict(id=str(v.id),label=v.definition.name+' · v'+str(v.version)) for v in versions(actor,'WORKFLOW')],process_targets=targets,process_draft=value.draft if value else {'fields':[],'read_only':[],'columns':3} if kind=='SCREEN' else {'stages':[]} if kind=='APPROVAL' else {'start':'start','fields':[],'nodes':[{'key':'start','label':'시작','type':'START','next':'end'},{'key':'end','label':'종료','type':'END'}]},
           process_reviews=ProcessReview.objects.filter(definition=value).select_related('reviewer').order_by('-created_at')[:20] if value else [],
@@ -61,6 +74,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
         if value and value.draft.get('stage_only'):
             from .stage_actions import current_draft,designer
             c['stage_designer']=designer(value.draft['object_key']);c['process_draft']=current_draft(value)
+        if value and value.draft.get('staged') and value.draft.get('object_key'):
+            from .stages import designer as flow_designer
+            c['stage_flow']=flow_designer(actor.organization,value.draft['object_key'])
         c['process_field_types']=[item for item in catalogue() if item['key'] in SCREEN_TYPES]
         return render(request,'desk/process-manage.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
@@ -87,6 +103,10 @@ def inbox(request,id=None):
                 task.screen_columns=screen.get('columns',2)
                 task.screen_layout_mode=screen.get('layout',{}).get('mode','sections')
                 task.fields=engine.task_fields(actor,run,node,task,task.can_act)
+                task.complete_label=node.get('complete_label')
+                if task.can_act:
+                    from .stages import task_inputs
+                    task.stage_inputs=task_inputs(run,node)
                 from .screen_layout import visible_groups
                 task.screen_groups=visible_groups(screen,task.fields)
             c.update(process_run=run,run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=run.parent_task.run if run.parent_task_id else None)
