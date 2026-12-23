@@ -155,7 +155,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         else: self.page.click(f'details[data-action={action}] summary')
         form = self.page.locator(f':is(dialog,details)[data-action={action}] form')
         for name, value in fields.items():
-            form.locator(f'[name={name}]').fill(value)
+            field = form.locator(f'[name={name}]')
+            field.select_option(value) if field.evaluate('e=>e.tagName') == 'SELECT' else field.fill(value)
         with self.page.expect_navigation():
             form.locator('button.primary').click()
 
@@ -327,13 +328,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('업무용 노트북')
         with self.page.expect_navigation():
             self.page.click(f'main a[href*="{match.group(0)[1:]}"]')
-        decide = self.page.locator('[data-command=decide] form')  # generated request screen (ADR-017)
-        decide.locator('[data-field=decision]').select_option('APPROVE')
-        decide.locator('[data-field=reason]').fill('업무상 필요 확인')
-        with self.page.expect_navigation():
-            decide.locator('button').click()
-        expect(self.page.locator('[data-command=decide]')).to_have_count(0)
-        expect(self.page.locator('.page-heading .badge')).not_to_have_text('승인 대기')
+        self.act('APPROVE', reason='업무상 필요 확인')  # stage button of the generated request screen (ADR-064)
+        expect(self.page.locator('[data-dialog-open=stage-APPROVE]')).to_have_count(0)
+        expect(self.page.locator('.page-heading .badge')).to_have_text('접수')
         # handler assigns, starts, then issues a stock asset from the request (target chosen in the dialog)
         import uuid
         from desk.models import Person, Ticket
@@ -353,6 +350,15 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.page.expect_navigation():
             issue.locator('button').click()
         expect(self.page.locator('[data-section="자산 지급·반납"]')).to_contain_text('지급')
+        # completion, then the requester's survey closes the request (ADR-064)
+        self.act('FULFILL', reason='지급 완료')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('요청자 확인')
+        self.login('employee')
+        self.page.goto(self.url(f'/portal/requests/{ticket.id}'))
+        expect(self.page.locator('[data-dialog-open=stage-REOPEN]')).to_have_text('재처리 요청')
+        self.act('CLOSE', satisfaction='5', comment='빠른 처리')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('종료')
+        expect(self.page.locator('[data-section="만족도 조사"]')).to_contain_text('5점')
         self.assert_clean()
 
     def test_06_asset_registration(self):
@@ -486,7 +492,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         change_url = self.page.url
         self.assertIsNotNone(UUID_PATH.search(change_url), change_url)
         self.act('SUBMIT')
-        expect(self.page.locator('.page-heading .badge')).to_have_text('평가')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('변경계획')
         self.login('manager')
         self.page.goto(change_url)
         self.page.click('[data-dialog-open=stage-REQUEST_APPROVAL]')
@@ -497,9 +503,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
         with self.page.expect_navigation():
             approval.locator('button.primary').click()
-        expect(self.page.locator('.page-heading .badge')).to_have_text('승인 대기')
-        self.command('decide')
-        expect(self.page.locator('.page-heading .badge')).to_have_text('일정 확정')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('변경 승인')
+        self.act('APPROVE')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
         self.page.goto(self.url('/work/changes'))
         expect(self.page.locator('main')).to_contain_text('E2E 방화벽 정책 변경')
         expect(self.page.locator('[data-section="변경 일정 (오늘부터 14일)"]')).to_contain_text('E2E 방화벽 정책 변경')

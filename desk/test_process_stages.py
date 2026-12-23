@@ -41,7 +41,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
 
     def settings(self, key, change):
         """Edits whole STAGE nodes (name and settings) of the standard workflow and publishes them."""
-        d = self.workflow(key)
+        d = ProcessDefinition.objects.filter(code=sa.CODES[key]).first() or self.workflow(key)
         nodes = {n.get('status') or n['key']: n for n in d.draft['nodes']}
         change(nodes)
         d.save()

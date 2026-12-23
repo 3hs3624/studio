@@ -2,14 +2,16 @@
 import json
 import time
 import uuid
+from datetime import timedelta
 from unittest import mock
 
 from django.test import TestCase, override_settings
 
+from django.utils import timezone
 from . import pipelines as pl
 from . import test_change_work as tcw
 from .integrations.transport import TransportError, unseal
-from .models import AuditEvent, IntegrationNetworkPolicy, PipelineConnector, PipelineRun
+from .models import AuditEvent, ChangeRequest, IntegrationNetworkPolicy, PipelineConnector, PipelineRun
 from .tests import Fixtures
 
 SECRET = 'pipeline-callback-secret-1'
@@ -34,8 +36,8 @@ class PipelineTests(Fixtures, TestCase):
     def implementing_work(self):
         c = self.scheduled()
         w = self.order(c, assignee_ids=[str(self.agent.id)])['work_orders'][0]
-        c = self.act(self.agent, self.fresh(c), 'START')
-        return c, self.work(self.agent, w, 'START')
+        w = self.work(self.agent, w, 'START')  # the first work order starts the work of the change
+        return self.fresh(c), w
 
     def start_run(self, w, pipeline, expected=201, person=None):
         return self.call(person or self.agent, f'/api/v1/work-orders/{w["id"]}/pipeline-runs', {'pipeline_id': pipeline['id'], 'expected_version': w['version']}, expected)
@@ -139,10 +141,11 @@ class PipelineTests(Fixtures, TestCase):
     def test_run_requires_implementing_change_and_fails_permanently(self):
         jenkins = self.register()
         c = self.scheduled()
+        ChangeRequest.objects.filter(id=c['id']).update(planned_start=timezone.now() + timedelta(hours=1))
         w = self.order(c, assignee_ids=[str(self.agent.id)])['work_orders'][0]
-        w = self.work(self.agent, w, 'START')  # change still SCHEDULED
+        w = self.work(self.agent, w, 'START')  # preparation before the approved start time
         self.start_run(w, jenkins, 409)
-        self.act(self.agent, self.fresh(c), 'START')
+        ChangeRequest.objects.filter(id=c['id']).update(planned_start=timezone.now())
         self.start_run(w, jenkins)
         with mock.patch('desk.integrations.transport.request', side_effect=TransportError('HTTP_ERROR', 401, False)):
             pl.run_due()

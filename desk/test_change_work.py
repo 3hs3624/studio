@@ -71,9 +71,10 @@ class ChangeWorkTests(Fixtures, TestCase):
         c = self.act(self.agent, self.new_change('STANDARD'), 'SUBMIT')
         self.assertIn('SCHEDULE', c['allowed_actions']); self.assertNotIn('REQUEST_APPROVAL', c['allowed_actions'])
         self.assertFalse(c['process']['flags']['work_orders'])
-        # every type needs a target CI before submission
-        bare = self.new_change('NORMAL', ci_ids=[])
-        self.act(self.agent, bare, 'SUBMIT', 422)
+        # every type needs a target CI before its plan is complete
+        bare = self.act(self.agent, self.new_change('NORMAL', ci_ids=[]), 'SUBMIT')
+        out = self.act(self.agent, bare, 'REQUEST_APPROVAL', 422, approver_ids=[str(self.cab.id)], planned_start=iso(1), planned_end=iso(2))
+        self.assertEqual(out['error']['code'], 'CI_REQUIRED')
         # an operator switches approval on for 단순 and work orders off for 일반: the process follows the setting
         std = ProcessVariant.objects.get(organization=self.org, object_key='CHANGE', value='STANDARD')
         self.call(self.agent, f'/api/v1/process-variants/{std.id}', {'name': '단순', 'approval': True, 'expected_version': std.row_version, 'reason': '통제 강화'}, 403)
@@ -103,7 +104,9 @@ class ChangeWorkTests(Fixtures, TestCase):
         self.work(self.agent, mine, 'DONE', 422)  # result required
         mine = self.work(self.agent, mine, 'DONE', result='업그레이드 완료')
         self.assertEqual(mine['status'], 'DONE')
-        c = self.act(self.agent, self.fresh(c), 'START')
+        c = self.fresh(c)
+        self.assertEqual(c['status'], 'IMPLEMENTING')  # the first work order starts the work of the change
+        self.assertIn('2건', c['complete_blocked'])
         # completion is blocked while work orders are open
         response = self.act(self.agent, c, 'COMPLETE', 409, outcome='SUCCESSFUL')
         self.assertEqual(response['error']['code'], 'WORK_ORDERS_OPEN')
@@ -135,8 +138,7 @@ class ChangeWorkTests(Fixtures, TestCase):
         return self.call(self.agent, f'/api/v1/changes/{c["id"]}/ci-updates', {'expected_version': c['version'], 'ci_id': str(self.server.id), **data}, expected)
 
     def finish(self, c, outcome='SUCCESSFUL'):
-        c = self.act(self.agent, self.fresh(c), 'START')
-        c = self.act(self.agent, c, 'COMPLETE', outcome=outcome, outcome_notes='' if outcome == 'SUCCESSFUL' else '일부 실패')
+        c = self.act(self.agent, self.fresh(c), 'COMPLETE', outcome=outcome, outcome_notes='' if outcome == 'SUCCESSFUL' else '일부 실패')
         return self.act(self.cab, c, 'CLOSE', review_notes='검토 완료')
 
     def test_ci_updates_apply_only_when_the_change_succeeds(self):
@@ -239,7 +241,7 @@ class ChangeWorkTests(Fixtures, TestCase):
         engine.publish_version(self.manager, d, graph, engine.digest(graph), self.cab, 'x', uuid.uuid4())
 
     def test_answer_reveals_orders_and_holds_completion(self):
-        c = self.act(self.agent, self.scheduled(), 'START')
+        c = self.scheduled()
         self.answer(self.agent, c, False)
         self.order(c, 409)
         self.answer(self.agent, c, True)
@@ -259,7 +261,6 @@ class ChangeWorkTests(Fixtures, TestCase):
         c = self.scheduled()
         self.assertEqual(c['process']['work_order_mode'], 'REQUIRED')
         self.answer(self.agent, c, False, 409)
-        c = self.act(self.agent, c, 'START')  # still in the processing stage: the order is required to leave it
         self.assertIn(self.act(self.agent, c, 'COMPLETE', 409, outcome='SUCCESSFUL')['error']['code'], ('ACTION_REQUIRED', 'WORK_ORDER_MISSING'))
         w = self.order(c, assignee_ids=[str(self.agent.id)])['work_orders'][0]
         self.work(self.agent, w, 'CANCEL', reason='x')

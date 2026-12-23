@@ -149,7 +149,7 @@ API
 | 객체 | 동작 | 호출하는 업무 명령 | 입력 |
 |---|---|---|---|
 | 장애 | START, WAIT, RESUME, RESOLVE, CLOSE, REOPEN | `transition` | reason(WAIT·REOPEN 필수), resolution(RESOLVE 필수) |
-| 서비스 요청 | START, FULFILL, CLOSE, CANCEL / APPROVE, REJECT | `req_action` / `req_decision` | reason(FULFILL·CANCEL·REJECT 필수) |
+| 서비스 요청 | START, FULFILL, CLOSE, REOPEN, EXPIRE, CANCEL / APPROVE, REJECT | `req_action` / `req_decision` | reason(FULFILL·REOPEN·EXPIRE·CANCEL·REJECT 필수), assignee_id(START), satisfaction(CLOSE 필수)·comment |
 | 자산 | VERIFY, MOVE, RETIRE | `asset_action` | location(VERIFY·MOVE), reason(필수) |
 | 구매 요청 | APPROVE, REJECT, CANCEL | `buy_decide` / `buy_cancel_request` | reason |
 | 발주 | RELEASE, CANCEL | `buy_order_action` | reason(필수) |

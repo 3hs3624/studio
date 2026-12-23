@@ -30,8 +30,9 @@ ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PRO
 ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS'],
               'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR'],
               'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']}
-# statuses of the receiving stage: START ([접수]) settles the assignee
-RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'PROBLEM': ['NEW']}
+# statuses of the receiving stage: its button ([접수]) settles the assignee
+RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], 'PROBLEM': ['NEW'], 'CHANGE': ['DRAFT']}
+RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for the others
 # a transferred record is finished in these statuses (its outcome is written back to the source)
 FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
 
@@ -142,7 +143,7 @@ def check_reassign(p, key, obj, group, person):
 
 
 def receiving(key, obj):
-    return obj.status in RECEIVING.get(key, [])
+    return obj.status in RECEIVING.get(key, []) and not workflow_managed(key, obj)
 
 
 def can_dispatch(p, key, obj):
@@ -161,7 +162,7 @@ def can_receive(p, key, obj):
 
 
 def receive(p, key, obj, data, request_id):
-    """Settles the assignee when the record is received; part of the START action, which moves the status."""
+    """Settles the assignee when the record is received; part of the action that moves the status."""
     from .stages import engine_moves
     raw, before = data.get('assignee_id'), obj.assignee_id
     if raw in (None, ''):
@@ -519,6 +520,7 @@ def screen_data(p, key, obj, d):
     from .stage_actions import screen_rules
     d['stage_rules'] = screen_rules(key, obj)
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
+    if key == 'SERVICE_REQUEST' and d['itsm_open_transfers']: d['fulfill_blocked'] = f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다."
     return d
 
 

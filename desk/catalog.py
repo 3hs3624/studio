@@ -137,6 +137,9 @@ def publish(p,data,request_id):
             s.fail('INVALID_APPROVER','활성 승인자를 선택하십시오.')
     elif data['approver_id'] is not None:
         s.fail('INVALID_APPROVER','승인이 없으면 승인자는 비워야 합니다.')
+    elif not workflow:
+        from .stage_actions import approval_needed
+        if approval_needed(p.organization,'SERVICE_REQUEST',False):s.fail('APPROVER_REQUIRED','워크플로우에서 승인 단계가 필수입니다. 승인 필요와 승인자를 지정하십시오.')
     ids=data['audience_group_ids']
     if not isinstance(ids,list) or len(ids)>30:
         s.fail('INVALID_AUDIENCE','공개 그룹은 최대 30개입니다.')
@@ -209,13 +212,15 @@ def allowed_actions(p,t):
     owner=t.requested_by_id==p.id
     if owner and t.status in ('PENDING_APPROVAL','APPROVED'):
         actions.append('CANCEL')
-    from .itsm_flow import acts_for
-    if t.status=='APPROVED' and t.assignee_id and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)):
+    from .itsm_flow import acts_for,can_receive
+    if can_receive(p,'SERVICE_REQUEST',t):
         actions.append('START')
     if t.status=='IN_PROGRESS' and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)):
         actions.append('FULFILL')
-    if t.status=='FULFILLED' and (owner or s.manager(p)):
-        actions.append('CLOSE')
+    if t.status=='FULFILLED' and owner:
+        actions+=['CLOSE','REOPEN']
+    if t.status=='FULFILLED' and s.manager(p):
+        actions.append('EXPIRE')
     if actions:
         from .statemachine import disabled
         off=disabled(p.organization,'SERVICE_REQUEST');actions=[a for a in actions if a not in off]
@@ -238,6 +243,7 @@ def request_data(p,t,detail=True):
         can_comment_internal=request_staff(p,t),can_decide=bool(approval and approval.approver_id==p.id and approval.status=='PENDING' and t.status=='PENDING_APPROVAL' and not t.requested_by_id==p.id),
         approval={'approver':s.person_data(approval.approver),'status':approval.status,
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
+    result['survey']=survey_data(t)
     from .assets import request_asset_events
     result['asset_events']=request_asset_events(p,t)
     if sr.catalog_version.workflow_version_id:
@@ -287,7 +293,7 @@ def replay(p,op,data,result,target):
         if op=='req_action':
             action=data.get('action')
             from .itsm_flow import acts_for
-            allowed=(t.requested_by_id==p.id) if action=='CANCEL' else (t.requested_by_id==p.id or s.manager(p)) if action=='CLOSE' else (request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)))
+            allowed=(t.requested_by_id==p.id) if action in ('CANCEL','CLOSE','REOPEN') else s.manager(p) if action=='EXPIRE' else (request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)))
             if not allowed:
                 s.fail('FORBIDDEN','현재 처리 권한이 없습니다.',403)
         current=request_data(p,t)
@@ -333,7 +339,7 @@ def mutate(p,op,data,request_id,target):
         s.bump(t)
         s.record(p,t,'REQUEST_ASSIGNED',request_id,{'assignee_id':old},{'assignee_id':str(person.id)})
         return request_data(p,t),200
-    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','expected_version'],
+    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','assignee_id','satisfaction','comment','expected_version'],
                    ['decision','expected_version'] if op=='req_decision' else ['action','expected_version'])
     s.version(t,data)
     old=t.status
@@ -352,17 +358,24 @@ def mutate(p,op,data,request_id,target):
         action='APPROVAL_DECIDED'
     else:
         action=data['action']
-        if not isinstance(action,str) or action not in ('START','FULFILL','CLOSE','CANCEL'):
+        if not isinstance(action,str) or action not in ('START','FULFILL','CLOSE','EXPIRE','REOPEN','CANCEL'):
             s.fail('INVALID_ACTION','지원하지 않는 요청 동작입니다.')
         if action not in allowed_actions(p,t):
             s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
-        reason=s.text(data,'reason',required=action in ('FULFILL','CANCEL'))
-        from .itsm_flow import open_transfers, note
+        reason=s.text(data,'reason',required=action in ('FULFILL','EXPIRE','REOPEN','CANCEL'))
+        from .itsm_flow import open_transfers, note, receive
         if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
             numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
             s.fail('TRANSFER_OPEN',f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.',409)
+        if action=='START':receive(p,'SERVICE_REQUEST',t,data,request_id)
+        if action=='CLOSE':
+            score=rating(data.get('satisfaction'))
+            comment=s.text(data,'comment',2000,False)
+            survey(t,score,comment)
+            reason=f'만족도 {score}점'+(f': {comment}' if comment else '')
+        if action=='EXPIRE':survey(t,comment=reason)
         reason=note(p,t,reason)
-        t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','CANCEL':'CANCELLED'}[action]
+        t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED'}[action]
         if action=='CANCEL':
             approval=approval_for(t)
             if approval and approval.status=='PENDING':
@@ -377,10 +390,55 @@ def mutate(p,op,data,request_id,target):
             notify(p,t,event,'REQUEST_READY',ready_recipients(t))
     elif action=='REQUEST_FULFILL':
         notify(p,t,event,'REQUEST_FULFILLED',[t.requested_by_id])
+    elif action=='REQUEST_REOPEN':
+        notify(p,t,event,'REQUEST_READY',[t.assignee_id] if t.assignee_id else ready_recipients(t))
     elif action=='REQUEST_CANCEL':
         approval=approval_for(t)
         notify(p,t,event,'REQUEST_CANCELLED',[approval.approver_id] if approval else ready_recipients(t))
     return request_data(p,t),200
+
+def rating(value):
+    if isinstance(value,str) and value in ('1','2','3','4','5'):value=int(value)
+    if type(value) is not int or not 1<=value<=5:s.fail('INVALID_SATISFACTION','만족도를 1~5점으로 선택하십시오.')
+    return value
+
+def survey(t,score=None,comment='',automatic=False):
+    from .models import RequestSurvey
+    RequestSurvey.objects.create(organization_id=t.organization_id,ticket=t,rating=score,comment=comment,automatic=automatic)
+
+def survey_data(t):
+    from .models import RequestSurvey
+    row=RequestSurvey.objects.filter(ticket=t).first()
+    return dict(rating=row.rating,comment=row.comment,automatic=row.automatic,at=row.created_at.isoformat()) if row else None
+
+def close_unanswered(now=None,limit=100):
+    """Scheduled job: closes requests whose requester did not answer within the period the workflow sets (ADR-064).
+    The person who completed the work is recorded as the actor; the reason says that it was automatic."""
+    from datetime import timedelta
+    from django.db import transaction
+    from .models import Organization,StatusHistory
+    from .stage_actions import profile
+    now=now or timezone.now();closed=0
+    waiting=Ticket.objects.filter(type='SERVICE_REQUEST',status='FULFILLED',service_request__catalog_version__workflow_version__isnull=True)
+    entered=StatusHistory.objects.filter(ticket=OuterRef('pk'),to_status='FULFILLED').order_by('-created_at')
+    for org in Organization.objects.filter(id__in=waiting.values('organization_id')):
+        days=profile(org,'SERVICE_REQUEST')['survey_days']
+        if not days:continue
+        due=waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])).filter(since__lte=now-timedelta(days=days))
+        for ident in list(due.order_by('since').values_list('id',flat=True)[:limit-closed]):
+            with transaction.atomic():
+                Organization.objects.select_for_update().get(pk=org.pk)
+                t=Ticket.objects.select_for_update().get(id=ident)
+                last=StatusHistory.objects.filter(ticket=t,to_status='FULFILLED').select_related('actor').order_by('-created_at').first()
+                if t.status!='FULFILLED' or last.created_at>now-timedelta(days=days):continue
+                survey(t,automatic=True)
+                t.status='CLOSED';s.bump(t)
+                reason=f'요청자 미응답 {days}일 경과로 자동 종료'
+                s.history(last.actor,t,'FULFILLED',reason)
+                s.record(last.actor,t,'REQUEST_AUTO_CLOSED',uuid.uuid4(),{'status':'FULFILLED'},{'status':'CLOSED','version':t.row_version,'reason':reason,'automatic':True})
+                closed+=1
+        if closed>=limit:break
+    return closed
 
 def submit(p,data,request_id):
     s.check_fields(data,['catalog_version_id','values','resubmission_of'],['catalog_version_id','values'])
@@ -392,7 +450,11 @@ def submit(p,data,request_id):
         s.fail('VERSION_CONFLICT','신청 양식이 변경되었습니다. 최신 양식을 확인하십시오.',409)
     if not v.fulfillment_group.active:
         s.fail('INVALID_GROUP','처리 그룹이 비활성 상태입니다.')
-    if v.approval_required and (not v.approver.active or not v.approver.user.is_active or v.approver_id==p.id):
+    from .stage_actions import approval_needed
+    needs_approval=not v.workflow_version_id and approval_needed(p.organization,'SERVICE_REQUEST',v.approval_required)
+    if needs_approval and not v.approver_id:
+        s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
+    if needs_approval and (not v.approver.active or not v.approver.user.is_active or v.approver_id==p.id):
         s.fail('INVALID_APPROVER','활성 승인자가 필요하며 자기 승인은 허용되지 않습니다.')
     previous=None
     if data.get('resubmission_of') is not None:
@@ -404,7 +466,7 @@ def submit(p,data,request_id):
     values=validate_values(v.fields,data['values'])
     t=Ticket.objects.create(organization=p.organization,type='SERVICE_REQUEST',number='SR-'+uuid.uuid4().hex.upper(),
             title=(values.get('title','').strip()[:300] if isinstance(values.get('title'),str) and values['title'].strip() else v.name),description=v.description,requested_by=p,group=v.fulfillment_group,
-            status='PENDING_APPROVAL' if v.approval_required else 'APPROVED')
+            status='PENDING_APPROVAL' if needs_approval else 'APPROVED')
     snapshot=catalog_data(v,True)
     ServiceRequest.objects.create(organization=p.organization,ticket=t,catalog_version=v,values=values,snapshot=snapshot,resubmission_of=previous)
     if v.workflow_version_id:
@@ -412,7 +474,7 @@ def submit(p,data,request_id):
         workflow=process_version(p,str(v.workflow_version_id),'WORKFLOW',True)
         keys={field['key'] for field in workflow.graph.get('fields',[])}
         start_run(p,workflow,t.title,{key:val for key,val in values.items() if key in keys},ticket=t);t.refresh_from_db()
-    if v.approval_required:
+    if needs_approval:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=v.approver)
     s.history(p,t,'')
     if not v.workflow_version_id:  # workflow-bound requests are routed by their workflow
@@ -422,7 +484,7 @@ def submit(p,data,request_id):
             'resubmission_of':str(previous.id) if previous else None})
     if v.workflow_version_id:
         pass
-    elif v.approval_required:
+    elif needs_approval:
         notify(p,t,event,'APPROVAL_REQUESTED',[v.approver_id])
     else:
         notify(p,t,event,'REQUEST_READY',ready_recipients(t))

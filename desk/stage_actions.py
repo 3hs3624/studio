@@ -45,7 +45,7 @@ SPEC = {
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
     },
     'SERVICE_REQUEST': {
-        'ASSIGN': (['APPROVED', 'IN_PROGRESS'], ['APPROVED', 'IN_PROGRESS']),
+        'ASSIGN': (['IN_PROGRESS'], ['IN_PROGRESS']),
         'INCIDENT': (['APPROVED', 'IN_PROGRESS'], ['APPROVED', 'IN_PROGRESS']),
         'CHANGE': (['APPROVED', 'IN_PROGRESS'], ['IN_PROGRESS']),
         'KB_SEARCH': (['APPROVED', 'IN_PROGRESS', 'FULFILLED', 'CLOSED'], ['APPROVED', 'IN_PROGRESS']),
@@ -58,23 +58,27 @@ SPEC = {
         'KB_REGISTER': (['KNOWN_ERROR', 'CLOSED'], ['CLOSED']),
     },
     'CHANGE': {
-        'ASSIGN': (['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'],
-                   ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
+        'ASSIGN': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'], ['ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']),
         'WORK_ORDER': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING'], ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
     },
 }
 
 
 # process -> status -> what the workflow can set on that stage besides its name: the button that completes the stage
-# (action, standard label) and periods in days (standard value)
+# (action or actions, standard label), whether the approval stage is used, and periods in days (standard value)
 SETTINGS = {
     'INCIDENT': {'NEW': {'button': ('START', '접수')}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')}, 'CLOSED': {'reopen_days': 3}},
-    'SERVICE_REQUEST': {},
+    'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수')},
+                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 3}},
     'PROBLEM': {'NEW': {'button': ('START', '접수')}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료')},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'CLOSED': {'reopen_days': 3}},
-    'CHANGE': {},
+    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수')}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
+               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'SCHEDULED': {'button': ('COMPLETE', '처리완료')},
+               'REVIEW': {'button': ('CLOSE', '검토완료')}},
 }
-PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함'}
+PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함'}
+# use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
+APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
 
 
@@ -149,9 +153,17 @@ def profile(organization, key):
     out = dict(names={**names, **renamed}, renamed=renamed, buttons={})
     for st, given in settings.items():
         for name, value in given.items():
-            if name == 'button': out['buttons'][SETTINGS[key][st]['button'][0]] = value
+            if name == 'button':
+                actions = SETTINGS[key][st]['button'][0]
+                out['buttons'].update({a: value for a in ((actions,) if isinstance(actions, str) else actions)})
             else: out[name] = value
     return out
+
+
+def approval_needed(organization, key, own):
+    """Is the approval stage used? `own` is the setting of the catalog item or change type, used when it is optional."""
+    mode = profile(organization, key).get('approval', 'OPTIONAL')
+    return own if mode == 'OPTIONAL' else mode == 'REQUIRED'
 
 
 def configured(organization, key):
@@ -274,7 +286,10 @@ def leaving(key, obj, old):
     from .service_desk import stage_index
     here, there = stage_index(key, old), stage_index(key, obj.status)
     if here is None or there is None or there <= here or workflow_managed(key, obj): return
-    missing = [LABELS[a] for a in SPEC[key] if (rule(key, obj, a, old) or {}).get('required') and not done(key, obj, a)]
+    # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
+    from .service_desk import STAGES
+    left = STAGES[key][here][2] if key == 'CHANGE' else [old]
+    missing = [LABELS[a] for a in SPEC[key] if any((rule(key, obj, a, st) or {}).get('required') for st in left) and not done(key, obj, a)]
     if missing: s.fail('ACTION_REQUIRED', '다음 단계로 가기 전에 필요한 업무가 있습니다: ' + ', '.join(missing), 409)
 
 
@@ -285,7 +300,8 @@ def designer(key):
     from .change_work import DEFAULTS
     from .service_desk import STAGES, _label
     main = {statuses[0] for _, _, statuses in STAGES[key] if statuses}
-    settings = {st: [dict(key=k, label='완료 버튼 이름' if k == 'button' else PERIODS[k], number=k != 'button', value=v) for k, v in standard_settings(key, st).items()]
+    settings = {st: [dict(key=k, value=v, **({'label': '완료 버튼 이름'} if k == 'button' else {'label': APPROVAL_LABEL[key], 'options': [dict(id=i, name=n) for i, n in MODES.items()]}
+                                    if k == 'approval' else {'label': PERIODS[k], 'number': True})) for k, v in standard_settings(key, st).items()]
                 for st in statuses(key)}
     return dict(settings=settings, unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
@@ -327,8 +343,22 @@ def validate_settings(key, status, raw):
         if name == 'button':
             if not isinstance(value, str) or not 1 <= len(value.strip()) <= 40: s.fail('INVALID_STAGE_SETTING', '완료 버튼 이름은 1~40자입니다.')
             out[name] = value.strip()
+        elif name == 'approval':
+            if not isinstance(value, str) or value not in MODES: s.fail('INVALID_STAGE_SETTING', '승인 단계 사용 여부를 선택하십시오.')
         elif type(value) is not int or not 0 <= value <= MAX_DAYS: s.fail('INVALID_STAGE_SETTING', f'기간은 0~{MAX_DAYS}일입니다.')
     return out
+
+
+def check_publish(organization, graph):
+    """A required approval stage needs an approver on every service people can request."""
+    if graph.get('object_key') != 'SERVICE_REQUEST' or not any((n.get('settings') or {}).get('approval') == 'REQUIRED' for n in graph['nodes']): return
+    from .models import CatalogVersion
+    latest = {}
+    for v in CatalogVersion.objects.filter(organization=organization).order_by('item_id', 'version'): latest[v.item_id] = v
+    missing = sorted(v.name for v in latest.values() if v.available and not v.workflow_version_id and not v.approver_id)
+    if missing:
+        s.fail('APPROVER_REQUIRED', '승인 단계를 필수로 하려면 서비스마다 승인자가 있어야 합니다. 승인자가 없는 서비스: ' + ', '.join(missing[:5])
+               + (f' 외 {len(missing) - 5}건' if len(missing) > 5 else ''), 409)
 
 
 def _node_defaults(key, status):
