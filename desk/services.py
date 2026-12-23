@@ -533,6 +533,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         if status_detail is not None:
             from .status_detail import after_command
             after_command(p,operation,status_detail,target,request_id)
+        from .stages import after_command as follow_workflow
+        follow_workflow(p,target)
         from .privacy import cache_value
         IdempotencyRecord.objects.create(organization=p.organization,actor=p,operation=op_key,key=key,
                                          request_hash=digest,response_code=status,response_body=cache_value(result,p))

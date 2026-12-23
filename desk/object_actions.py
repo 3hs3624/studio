@@ -128,5 +128,7 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     from .statemachine import guard
     guard(actor, operation, payload, obj.id)  # no-code actions and workflows obey the configured state machine too
     result, _ = s.mutate(actor, operation, payload, request_id or uuid.uuid4(), obj.id, None)
+    from .stages import follow
+    follow(actor, key, obj.id)
     obj.refresh_from_db()
     return result

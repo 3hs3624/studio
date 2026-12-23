@@ -937,6 +937,7 @@ class ProcessRun(Base):
     started_by = models.ForeignKey(Person,on_delete=models.PROTECT)
     title = models.CharField(max_length=300)
     data = models.JSONField(default=dict)
+    inputs = models.JSONField(null=True)  # collected for the command behind the next stage (staged runs, ADR-065)
     graph = models.JSONField()
     status = models.CharField(max_length=12,default='ACTIVE')
     row_version = models.PositiveIntegerField(default=1)
@@ -2090,6 +2091,8 @@ class MetaStatusTransition(Base):
     label_override = models.CharField(max_length=100, blank=True, default='')
     roles = models.JSONField(default=list, blank=True)
     condition = models.JSONField(null=True, blank=True)
+    # what the business command accepts: [{key, label, required}]; NULL = no command a workflow can run (ADR-065)
+    inputs = models.JSONField(null=True, blank=True)
     system = models.BooleanField(default=True)
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
@@ -2097,6 +2100,39 @@ class MetaStatusTransition(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['object', 'action'], name='meta_transition_action')]
         ordering = ['action']
+
+
+class MetaStage(Base):
+    """One stage of a catalog object: an ordered group of internal statuses (ADR-065).
+
+    SYSTEM objects only; the stages of a custom object are the values of its status attribute."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='stages')
+    code = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    statuses = models.JSONField(default=list, blank=True)  # empty = before the record exists (registration)
+    position = models.PositiveIntegerField(default=0)
+    final = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object', 'code'], name='meta_stage_code')]
+        ordering = ['position', 'code']
+
+
+class MetaStageAction(Base):
+    """An occasional action (reassignment, transfer, broadcast ...) the stages of an object may offer (ADR-063, ADR-065)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object = models.ForeignKey(MetaObject, on_delete=models.PROTECT, related_name='stage_actions')
+    key = models.CharField(max_length=40)
+    label = models.CharField(max_length=100)
+    target = models.CharField(max_length=40, blank=True, default='')  # object a transfer creates
+    statuses = models.JSONField(default=list, blank=True)             # statuses that may offer it
+    defaults = models.JSONField(default=list, blank=True)             # statuses that offer it until configured
+    position = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object', 'key'], name='meta_stage_action_key')]
+        ordering = ['position', 'key']
 
 
 class MetaApp(Base):

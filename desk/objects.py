@@ -705,6 +705,8 @@ def _store_record(actor, key, record, updates, definitions, expected, source, re
     changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))
     s.record(actor, record, 'OBJECT_ATTRIBUTES_CHANGED', request_id or uuid.uuid4(), before={'fields': changed},
              after={'object_key': key, 'fields': changed, 'source': source, 'version': record.row_version})
+    from .stages import follow
+    follow(actor, key, record.id)
     return record
 
 
@@ -727,7 +729,8 @@ def start_workflow(actor, key, obj, binding):
                                     data=engine.values_validate(graph.get('fields', []), initial, actor=actor, apply_defaults=True),
                                     graph=graph, object_key=key, object_id=obj.id)
     engine.event(actor, run, 'STARTED', details={'version': str(version.id), 'digest': version.digest, 'object_key': key, 'object_id': str(obj.id)})
-    engine.advance(actor, run, [(graph['start'], [])])
+    from .stages import begin
+    engine.advance(actor, run, [(begin(run, obj), [])])
     return run
 
 

@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 11  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 12  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -172,7 +172,8 @@ def _shape(type_, options):
 
 
 def fingerprint(organization):
-    data = dict(version=CATALOG_VERSION, system=_system_definitions(), status=_status_definitions(),
+    from .stages import seeds
+    data = dict(version=CATALOG_VERSION, system=_system_definitions(), status=_status_definitions(), stages=seeds(),
                 attributes=_stamp(ObjectAttribute.objects.filter(organization=organization), 'updated_at'),
                 relationships=_stamp(ObjectRelationship.objects.filter(organization=organization), 'updated_at'),
                 entities=_stamp(EntitySchemaVersion.objects.filter(organization=organization), 'created_at'),
@@ -266,6 +267,8 @@ def sync(organization):
     _deactivate(MetaObject.objects.filter(organization=organization, kind='SYSTEM').exclude(id__in=[o.id for o in objects_by_key.values()]))
     from .statemachine import sync as sync_transitions
     counts['transitions'] = sync_transitions(organization, objects_by_key)
+    from .stages import sync as sync_stages
+    sync_stages(organization, objects_by_key)
     from .applications import sync as sync_apps
     sync_apps(organization, counts)
     # CUSTOM objects: published entities (latest schema version).

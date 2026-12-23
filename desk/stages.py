@@ -1,0 +1,436 @@
+"""Stage model of the catalog and the workflow that drives it (ADR-065).
+
+Maximo separates two things: statuses are fixed internal values with business logic behind them, and a workflow is a
+free graph whose actions change those statuses. Studio does the same:
+
+- MetaStage: the ordered stages of a catalog object, each made of internal statuses. SYSTEM rows are registered from the
+  code definitions by metadata.sync; a custom object has one stage per value of its status attribute.
+- MetaStageAction: the occasional actions a stage may offer (reassignment, transfers, broadcast ...) and, for a
+  transfer, the object it creates.
+- MetaStatusTransition.inputs: what the business command behind a transition accepts and requires.
+- A workflow with `staged: true` puts every step (task, approval, wait ...) in one stage. When the run enters a step of
+  another stage, the engine runs the transition that leads there. It never writes a status itself, so the required
+  inputs, approvals and permissions of the command still apply. This module has no branch on an object's name.
+
+While such a run is active it alone moves the record forward. A direct command may pause and resume the record
+within its stage, stop it (the run is cancelled) or send it back (the run continues from that stage).
+"""
+import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+from . import services as s
+from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun
+
+_moving = ContextVar('workflow_moving_record', default=None)
+AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
+NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
+EDGES = ('next', 'true', 'false', 'reject', 'timeout')
+
+
+# ---- catalog ----
+
+def seeds():
+    """Code definitions of the stages, stage actions and command inputs (part of the catalog fingerprint)."""
+    from .itsm_flow import ROUTES
+    from .object_actions import INPUT_LABELS, STATUS_ACTIONS
+    from .service_desk import STAGES
+    from .stage_actions import LABELS, SPEC
+    stages = {key: [dict(code=code, label=label, statuses=list(statuses), position=i * 10, final=i == len(rows) - 1)
+                    for i, (code, label, statuses) in enumerate(rows)] for key, rows in STAGES.items()}
+    actions = {key: [dict(key=a, label=LABELS[a], target=a if a in ROUTES.get(key, []) else '', statuses=possible, defaults=default, position=i * 10)
+                     for i, (a, (possible, default)) in enumerate(rows.items())] for key, rows in SPEC.items()}
+    inputs = {key: {a: [dict(key=n, label=INPUT_LABELS.get(n, n), required=n in required) for n in accepted]
+                    for a, (_, _, accepted, required) in rows.items()} for key, rows in STATUS_ACTIONS.items()}
+    return dict(stages=stages, actions=actions, inputs=inputs)
+
+
+def sync(organization, objects_by_key):
+    """Registers the SYSTEM rows; called by metadata.sync after the transitions."""
+    from .metadata import _deactivate, _upsert
+    found = seeds()
+    for model, rows, name in ((MetaStage, found['stages'], 'code'), (MetaStageAction, found['actions'], 'key')):
+        for key, obj in objects_by_key.items():
+            seen = []
+            for row in rows.get(key, []):
+                values = {k: v for k, v in row.items() if k != name}
+                seen.append(_upsert(model, {'object': obj, name: row[name]}, dict(organization=organization, active=True, **values))[0].id)
+            _deactivate(model.objects.filter(object=obj).exclude(id__in=seen))
+    for t in MetaStatusTransition.objects.filter(organization=organization, system=True).select_related('object'):
+        inputs = found['inputs'].get(t.object.key, {}).get(t.action)
+        if t.inputs != inputs:
+            t.inputs = inputs
+            t.save(update_fields=['inputs'])
+
+
+def stages(organization, key):
+    """Stages of an object in order: [{code, label, statuses, final}]; empty when it has no status model."""
+    from .objects import is_custom
+    if is_custom(key):
+        from .statemachine import custom_rows, status_field, status_values
+        field = status_field(organization, key)
+        if not field: return []
+        leaves = {v for r in custom_rows(organization, key) for v in r.from_values}
+        return [dict(code=v, label=v, statuses=[v], final=v not in leaves) for v in status_values(organization, field)]
+    from .metadata import ensure
+    ensure(organization)
+    return [dict(code=r.code, label=r.label, statuses=r.statuses, final=r.final)
+            for r in MetaStage.objects.filter(organization=organization, object__key=key, active=True)]
+
+
+def endings(organization, key, rows):
+    """Codes an END step may carry: the final stages and the statuses that stop a record outside of its stages."""
+    from .objects import is_custom
+    if is_custom(key): return {r['code'] for r in rows if r['final']} or {r['code'] for r in rows}
+    from .models import MetaDomainValue
+    inside = {st for r in rows for st in r['statuses']}
+    values = MetaDomainValue.objects.filter(organization=organization, domain__attributes__object__key=key, domain__type='SYNONYM', system=True, active=True)
+    return {r['code'] for r in rows if r['final']} | (set(values.values_list('value', flat=True)) - inside)
+
+
+def statuses_of(rows, code):
+    """Internal statuses of a stage code; a stopping status stands for itself."""
+    return next((r['statuses'] for r in rows if r['code'] == code), [code])
+
+
+def stage_of(rows, status):
+    return next((r['code'] for r in rows if status in r['statuses']), status)
+
+
+def transitions(organization, key):
+    from .objects import is_custom
+    rows = MetaStatusTransition.objects.filter(organization=organization, object__key=key, active=True, system=not is_custom(key)).order_by('action')
+    # a system transition without `inputs` has no command the engine can run
+    return [dict(action=r.action, label=r.label_override or r.label, sources=r.from_values, to=r.to_value, inputs=r.inputs or [])
+            for r in rows if is_custom(key) or r.inputs is not None]
+
+
+def between(moves, rows, source, target):
+    """Transitions that lead from one stage to another."""
+    here, there = set(statuses_of(rows, source)), set(statuses_of(rows, target))
+    return [m for m in moves if here & set(m['sources']) and m['to'] in there]
+
+
+# ---- graph ----
+
+def edges(node):
+    return [node[e] for e in EDGES if e in node] + node.get('branches', [])
+
+
+def ahead(nodes, key):
+    """Steps with a stage that are reached from `key` through automatic nodes only (the step itself when it has one)."""
+    found, seen, pending = [], set(), [key]
+    while pending:
+        current = pending.pop(0)
+        if current in seen: continue
+        seen.add(current)
+        node = nodes[current]
+        if node['type'] in AUTOMATIC: pending += edges(node)
+        else: found.append(node)
+    return found
+
+
+def validate_node(organization, key, node, rows, raw):
+    """Stage properties of one step of a staged workflow, added to the normalized node."""
+    kind = node['type']
+    if kind not in NODE_KINDS: s.fail('INVALID_NODE', f'"{node["label"]}": 업무 단계 워크플로우에서 사용할 수 없는 노드 유형입니다.')
+    if kind == 'ACTION' and node.get('action') == 'CHANGE_OBJECT_STATUS':
+        s.fail('INVALID_ACTION', f'"{node["label"]}": 업무 상태는 다음 단계의 노드로 넘어갈 때 자동으로 바뀝니다. 상태 변경 동작은 사용하지 않습니다.')
+    if kind in AUTOMATIC:
+        if raw.get('stage'): s.fail('INVALID_STAGE', f'"{node["label"]}": 조건·병렬·합류·데이터 동작 노드는 업무 단계를 지정하지 않습니다.')
+        return
+    allowed = endings(organization, key, rows) if kind == 'END' else {r['code'] for r in rows if r['statuses'] and not r['final']}
+    if raw.get('stage') not in allowed: s.fail('INVALID_STAGE', f'"{node["label"]}": 업무 단계를 선택하십시오.')
+    node['stage'] = raw['stage']
+    label = raw.get('complete_label', '')
+    if not isinstance(label, str) or len(label.strip()) > 30: s.fail('INVALID_NODE', '완료 버튼 이름은 30자 이내입니다.')
+    if label.strip() and kind == 'TASK': node['complete_label'] = label.strip()
+
+
+def validate_graph(organization, key, nodes, start, rows):
+    """Every connection either stays in its stage or has a transition of the catalog that leads to the next one."""
+    if not rows: s.fail('STAGE_MODEL_REQUIRED', '이 업무 객체에는 단계(상태 속성)가 정의되지 않았습니다.')
+    names = {r['code']: r['label'] for r in rows}
+    moves = transitions(organization, key)
+    for node in nodes.values():
+        if node['type'] in AUTOMATIC: continue
+        if (node['type'] == 'APPROVAL' or node.get('approval_version_id')) and not node.get('reject'):
+            s.fail('REJECT_REQUIRED', f'"{node["label"]}": 반려했을 때 이동할 노드를 지정하십시오.')
+        for target in edges(node):
+            for following in ahead(nodes, target):
+                source, to = node['stage'], following['stage']
+                if source == to or between(moves, rows, source, to): continue
+                s.fail('NO_TRANSITION', f'"{node["label"]}" → "{following["label"]}": {names.get(source, source)}에서 '
+                                        f'{names.get(to, to)}(으)로 바꾸는 상태 전이가 없습니다. 중간 단계를 추가하거나 연결을 바꾸십시오.')
+    for node in nodes.values():
+        if node['type'] != 'PARALLEL': continue
+        found = {n['stage'] for n in _inside(nodes, node)}
+        if len(found) > 1: s.fail('STAGE_IN_PARALLEL', f'"{node["label"]}": 병렬 구간의 노드는 모두 같은 업무 단계여야 합니다.')
+    first = {n['stage'] for n in ahead(nodes, start)}
+    if len(first) != 1: s.fail('INVALID_STAGE', '시작 노드 다음에는 하나의 업무 단계만 올 수 있습니다.')
+
+
+def _inside(nodes, fork):
+    """Steps between a parallel fork and its join."""
+    seen, pending = set(), list(fork['branches'])
+    while pending:
+        current = pending.pop()
+        if current == fork['join'] or current in seen: continue
+        seen.add(current)
+        pending += edges(nodes[current])
+    return [nodes[k] for k in seen if nodes[k]['type'] not in AUTOMATIC]
+
+
+def entry(graph, stage):
+    """Node at which a record that already is in `stage` starts: where the flow crosses into that stage."""
+    nodes = {n['key']: n for n in graph['nodes']}
+    order, seen, pending = [], set(), [graph['start']]
+    while pending:
+        current = pending.pop(0)
+        if current in seen: continue
+        seen.add(current); order.append(nodes[current]); pending += edges(nodes[current])
+    for node in order:
+        if node['type'] != 'START' and (node['type'] in AUTOMATIC or node.get('stage') == stage): continue
+        for edge in ('next', 'true', 'false', 'timeout'):
+            if edge in node and {n['stage'] for n in ahead(nodes, node[edge])} == {stage}: return node[edge]
+    inside = {n['key'] for f in order if f['type'] == 'PARALLEL' for n in _inside(nodes, f)}
+    return next((n['key'] for n in order if n.get('stage') == stage and n['type'] != 'END' and n['key'] not in inside), None)
+
+
+# ---- running ----
+
+def record_status(organization, key, obj):
+    from .objects import is_custom, values
+    if not is_custom(key): return obj.status
+    from .statemachine import status_field
+    return values(organization, key, obj).get(status_field(organization, key)['key'])
+
+
+def bound(run):
+    from .objects import system_get
+    return system_get(run.organization, run.object_key, run.object_id)
+
+
+def completion_inputs(run, node, edge='next'):
+    """Inputs the command behind the next stage takes, for the dialog that completes this step."""
+    if not run.graph.get('staged') or edge not in node: return []
+    nodes = {n['key']: n for n in run.graph['nodes']}
+    rows = stages(run.organization, run.object_key)
+    moves, out = transitions(run.organization, run.object_key), {}
+    for following in ahead(nodes, node[edge]):
+        if following['stage'] == node['stage']: continue
+        for move in between(moves, rows, node['stage'], following['stage'])[:1]:
+            for field in move['inputs']: out.setdefault(field['key'], dict(field))
+    return list(out.values())
+
+
+@contextmanager
+def moving(run):
+    token = _moving.set((run.object_key, str(run.object_id)))
+    try: yield
+    finally: _moving.reset(token)
+
+
+def enter(actor, run, node):
+    """Called when the run enters a step: moves the record to the stage of the step."""
+    stage = node.get('stage')
+    if not run.graph.get('staged') or not stage: return
+    from .object_actions import change_status
+    rows, obj = stages(run.organization, run.object_key), bound(run)
+    status = record_status(run.organization, run.object_key, obj)
+    if status in statuses_of(rows, stage): return
+    there = statuses_of(rows, stage)
+    move = next((m for m in transitions(run.organization, run.object_key) if status in m['sources'] and m['to'] in there), None)
+    if not move:
+        s.fail('NO_TRANSITION', f'현재 상태에서는 "{node["label"]}" 단계로 넘어갈 수 없습니다. 대기 중이면 먼저 처리를 재개하십시오.', 409)
+    accepted = {f['key'] for f in move['inputs']}
+    given = {k: v for k, v in (run.inputs or {}).items() if k in accepted}
+    with moving(run):
+        change_status(actor, run.object_key, obj, move['action'], given)
+    run.inputs = {k: v for k, v in (run.inputs or {}).items() if k not in given} or None
+    from .process_engine import event
+    event(actor, run, 'OBJECT_STATUS_CHANGED', node['key'], {'action': move['action'], 'stage': stage})
+
+
+def active(organization, key, ident):
+    """The staged run that moves this record, or None."""
+    run = ProcessRun.objects.filter(organization=organization, object_key=key, object_id=ident, status__in=['ACTIVE', 'BLOCKED']).order_by('-created_at').first()
+    return run if run and run.graph.get('staged') else None
+
+
+def _moved_by_engine(key, ident):
+    return _moving.get() == (key, str(ident))
+
+
+def check_direct(organization, key, ident, status, target):
+    """Refuses a status change outside of the workflow that would carry the record past its open steps."""
+    if _moved_by_engine(key, ident) or status == target: return
+    run = active(organization, key, ident)
+    if not run: return
+    rows = stages(organization, key)
+    order = [r['code'] for r in rows]
+    here, there = stage_of(rows, status), stage_of(rows, target)
+    if here == there or there not in order: return  # pause, resume, stop
+    from .objects import is_custom
+    if not is_custom(key) and here in order and order.index(there) < order.index(here): return  # sent back
+    waiting = ', '.join(run.tasks.filter(status='OPEN').values_list('label', flat=True))
+    s.fail('WORKFLOW_MANAGED', f'워크플로우가 진행하는 건입니다. 현재 단계를 완료하십시오: {waiting}', 409)
+
+
+def check_command(organization, key, ident, row):
+    """The same check for a business command, before it runs (statemachine.guard)."""
+    if _moved_by_engine(key, ident) or not active(organization, key, ident): return
+    from .objects import system_get
+    status = record_status(organization, key, system_get(organization, key, ident))
+    if status in row.from_values: check_direct(organization, key, ident, status, row.to_value)
+
+
+def begin(run, obj):
+    """Node at which a new run starts: the start, or the stage a record already is in (transferred or existing records)."""
+    if not run.graph.get('staged'): return run.graph['start']
+    nodes = {n['key']: n for n in run.graph['nodes']}
+    stage = stage_of(stages(run.organization, run.object_key), record_status(run.organization, run.object_key, obj))
+    if stage in {n['stage'] for n in ahead(nodes, run.graph['start'])}: return run.graph['start']
+    key = entry(run.graph, stage)
+    if not key: s.fail('NO_STAGE_STEP', '워크플로우에 이 건의 현재 단계에 해당하는 노드가 없습니다.', 409)
+    return key
+
+
+def collect(run, node, decision, inputs, reason):
+    """Keeps the inputs a person gave with a decision until the run crosses into the next stage."""
+    if inputs is None: inputs = {}
+    fields = {f['key'] for f in completion_inputs(run, node, 'reject' if decision == 'REJECT' else 'next')}
+    if not isinstance(inputs, dict) or set(inputs) - fields or any(not isinstance(v, str) or len(v) > 20000 for v in inputs.values()):
+        s.fail('INVALID_VALUES', '다음 단계에 필요한 입력 항목만 전달하십시오.')
+    if reason and 'reason' in fields: inputs = {'reason': reason, **inputs}
+    given = {k: v for k, v in inputs.items() if v.strip()}
+    if given: run.inputs = {**(run.inputs or {}), **given}
+
+
+def after_command(actor, target):
+    """After any business command (services.execute): the runs of the record the command worked on follow it."""
+    from .objects import OBJECTS
+    try: ident = uuid.UUID(str(target))
+    except ValueError: return
+    found = ProcessRun.objects.filter(organization=actor.organization, object_key__in=list(OBJECTS), object_id=ident).values_list('object_key', flat=True).distinct()
+    for key in found: follow(actor, key, ident)
+
+
+def follow(actor, key, ident):
+    """Status first, then the people: a run sent back opens its steps with the present assignee."""
+    if _moved_by_engine(key, ident): return
+    if not ProcessRun.objects.filter(organization=actor.organization, object_key=key, object_id=ident).exists(): return
+    from .objects import system_get
+    obj = system_get(actor.organization, key, ident)
+    status_changed(actor, actor.organization, key, obj, record_status(actor.organization, key, obj))
+    refresh_people(actor, actor.organization, key, ident)
+
+
+def status_changed(actor, organization, key, obj, status):
+    """After a direct status change: the run follows the record."""
+    from . import process_engine as engine
+    rows = stages(organization, key)
+    order, stage = [r['code'] for r in rows], stage_of(rows, status)
+    ended = {r['code'] for r in rows if r['final']}
+    run = active(organization, key, obj.id)
+    if run:
+        here = {n['stage'] for n in _open_nodes(run)}
+        if stage in here: return
+        run = ProcessRun.objects.select_for_update().get(pk=run.pk)
+        run.row_version += 1
+        if stage not in order:
+            run.status = 'CANCELLED'; run.save()
+            engine.cancel_descendants(actor, run)
+            run.tasks.filter(status='OPEN').update(status='CANCELLED')
+            engine.event(actor, run, 'CANCELLED', details={'reason': f'업무 상태 변경: {status}'})
+            return
+    else:
+        last = ProcessRun.objects.filter(organization=organization, object_key=key, object_id=obj.id).order_by('-created_at').first()
+        if not last or not last.graph.get('staged') or last.status != 'COMPLETED' or stage not in order or stage in ended: return
+        run = ProcessRun.objects.select_for_update().get(pk=last.pk)  # reopened: the same run goes on, with its history
+        run.row_version += 1
+    resume(actor, run, stage)
+
+
+def resume(actor, run, stage):
+    """Closes the open steps and continues the run where the flow enters `stage`."""
+    from . import process_engine as engine
+    key = entry(run.graph, stage)
+    if not key: s.fail('NO_STAGE_STEP', '워크플로우에 이 단계의 노드가 없어 되돌릴 수 없습니다.', 409)
+    engine.cancel_descendants(actor, run)
+    run.tasks.filter(status='OPEN').update(status='CANCELLED')
+    run.status, run.block_reason, run.inputs = 'ACTIVE', '', None
+    run.save()
+    engine.event(actor, run, 'RESUMED_AT_STAGE', key, {'stage': stage})
+    engine.advance(actor, run, [(key, [])])
+
+
+def _open_nodes(run):
+    keys = set(run.tasks.filter(status='OPEN').values_list('node_key', flat=True))
+    return [n for n in run.graph['nodes'] if n['key'] in keys]
+
+
+# ---- people of the record ----
+
+RECORD_ROLES = {'GROUP': '담당 작업그룹', 'GROUP_MANAGER': '그룹 매니저'}
+PERSON_LABELS = {'requester': '요청자', 'assignee': '담당자', 'creator': '등록자', 'custodian': '사용자', 'approver': '승인자'}
+
+
+def record_roles(organization, key):
+    """Who a step can be assigned to by the record itself: its person attributes, its work group and the group's manager."""
+    from .objects import attribute_field, attributes, is_custom, spec
+    item = spec(key, organization)
+    if is_custom(key):
+        return [dict(id=a.key, name=a.label) for a in attributes(organization, key) if attribute_field(a)['type'] == 'person']
+    out = [dict(id=k, name=PERSON_LABELS.get(k, k)) for k in item['people']]
+    if any(f.name == 'group' for f in item['model']._meta.get_fields()): out += [dict(id=k, name=v) for k, v in RECORD_ROLES.items()]
+    return out
+
+
+def record_role_ids(organization, key):
+    """Accepted role ids; key None = an approval line, checked again by the workflow that uses it."""
+    if key is None: return set(RECORD_ROLES) | set(PERSON_LABELS)
+    return {r['id'] for r in record_roles(organization, key)} if key else set()
+
+
+def record_people(run, role):
+    """Person ids for one record role. An unassigned record belongs to its whole work group."""
+    from .models import Membership
+    from .objects import is_custom, spec, values
+    if not run or not run.object_id: return []
+    obj, key = bound(run), run.object_key
+    group = getattr(obj, 'group_id', None)
+    members = Membership.objects.filter(organization=run.organization, group_id=group, group__active=True, person__active=True, person__user__is_active=True)
+    if role == 'GROUP': return list(members.values_list('person_id', flat=True)) if group else []
+    if role == 'GROUP_MANAGER': return list(members.filter(manager=True).values_list('person_id', flat=True)) if group else []
+    if is_custom(key): return [v for v in [values(run.organization, key, obj).get(role)] if v]
+    path = spec(key)['people'].get(role)
+    value = obj
+    for part in (path or '').split('__'): value = getattr(value, part, None) if part else None
+    if value is None and role == 'assignee' and group: return list(members.values_list('person_id', flat=True))
+    return [value] if value else []
+
+
+def refresh_people(actor, organization, key, ident):
+    """After a command on a record: open steps assigned through the record follow its new assignee or group."""
+    from . import process_engine as engine
+    from .models import ProcessAssignment
+    runs = ProcessRun.objects.filter(organization=organization, object_key=key, object_id=ident, status__in=['ACTIVE', 'BLOCKED'])
+    for run in runs:
+        changed = False
+        for task in run.tasks.filter(status='OPEN', kind__in=['TASK', 'APPROVAL']):
+            if task.selector.get('kind') != 'RECORD' or task.processvote_set.exists(): continue
+            people, required, represents = engine.assignment(actor, task.selector, run, task.kind)
+            people = [str(p) for p in people]
+            if set(people) == set(task.person_ids): continue
+            before, task.person_ids, task.required_ids, task.represents = task.person_ids, people, required, represents
+            task.row_version += 1; task.save()
+            ProcessAssignment.objects.filter(task=task).exclude(person_id__in=people).delete()
+            for person in people: ProcessAssignment.objects.get_or_create(organization=organization, task=task, person_id=person)
+            engine.event(actor, run, 'REASSIGNED', task.node_key, {'before': before, 'after': people, 'reason': '업무 담당 변경'})
+            changed = True
+        if changed:
+            run.row_version += 1
+            empty = any(t.kind in ('TASK', 'APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN'))
+            run.status = 'BLOCKED' if run.block_reason or empty else 'ACTIVE'
+            run.save(update_fields=['status', 'row_version'])
