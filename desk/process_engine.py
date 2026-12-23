@@ -605,6 +605,9 @@ def _mutate(actor,operation,data,request_id,target):
             s.record(actor,value,'PROCESS_VERSION_CLONED',request_id,after={'from_version':str(original.id),'revision':value.row_version,'reason':reason})
         else:
             graph=validate(actor,value.kind,value.draft);hash_=digest(graph)
+            if graph.get('stage_only'):
+                from .stage_actions import check_publish
+                check_publish(actor.organization,graph)
             if operation=='flow_review':
                 if value.draft_author_id==actor.id:s.fail('INDEPENDENT_REVIEW','초안 작성자와 다른 검토자가 필요합니다.',409)
                 ProcessReview.objects.create(organization=actor.organization,definition=value,revision=value.row_version,digest=hash_,reviewer=actor,reason=s.text(data,'reason',500))

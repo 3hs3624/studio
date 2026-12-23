@@ -79,6 +79,11 @@ def get_problem(p, ident, lock=False):
     if engine_moves('PROBLEM', ident): return _get(Problem.objects.filter(organization=p.organization).select_related('group', 'assignee', 'created_by'), ident, '문제', lock)
     return _get(problem_query(p), ident, '문제', lock)
 def get_change(p, ident, lock=False): return _get(change_query(p), ident, '변경 요청', lock)
+def get_locked(c):
+    """The change of a work order, locked; whoever works the order need not see the change itself."""
+    return ChangeRequest.objects.select_for_update(of=('self',)).get(id=c.id)
+
+
 def get_release(p, ident, lock=False): return _get(release_query(p), ident, '릴리스', lock)
 
 
@@ -269,18 +274,28 @@ def change_actions(p, c):
     if not staff(p): return []
     owner = c.requested_by_id == p.id
     manager, worker = change_manager(p), can_work(p, c)
+    from .itsm_flow import acts_for, can_receive
     rules = {
-        'SUBMIT': c.status == 'DRAFT' and (owner or manager),
-        'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and _flags(c)['approval'] and manager,
-        'SCHEDULE': c.status == 'ASSESSMENT' and not _flags(c)['approval'] and (worker or manager),
+        'SUBMIT': can_receive(p, 'CHANGE', c),  # [접수]
+        'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and _flags(c)['approval'] and worker,
+        'SCHEDULE': c.status == 'ASSESSMENT' and not _flags(c)['approval'] and worker,
         # APPROVAL: a freeze registered while approval was pending blocks the final decision; move the window.
         'RESCHEDULE': c.status in ('SCHEDULED', 'APPROVAL') and manager,
-        'START': c.status == 'SCHEDULED' and worker and c.assignee_id is not None,
-        'COMPLETE': c.status == 'IMPLEMENTING' and worker,
-        'CLOSE': c.status == 'REVIEW' and manager,
+        'COMPLETE': c.status in ('SCHEDULED', 'IMPLEMENTING') and worker and c.assignee_id is not None,
+        'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c.assignee_id)),
         'CANCEL': c.status in ('DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
     }
     return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok])
+
+
+def can_edit(p, c):
+    """The requester and change managers until the plan is complete; whoever works the change writes its plan."""
+    return c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or c.status == 'ASSESSMENT' and can_work(p, c))
+
+
+def _complete_blocked(c):
+    from .change_work import complete_blocked
+    return complete_blocked(c) if c.status in ('SCHEDULED', 'IMPLEMENTING') else None
 
 
 def _flags(c):
@@ -308,7 +323,7 @@ def change_data(p, c, detail=False):
                     approval_round=rnd,
                     approvals=[{'approver': _person_data(a.approver), 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
                     can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals),
-                    can_edit=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p)),
+                    can_edit=can_edit(p, c), complete_blocked=_complete_blocked(c),
                     can_assign=_assignable(p, 'CHANGE', c),
                     process=_process_data(p, c),
                     conflicts=[{'id': str(x.id), 'number': x.number, 'status': x.status} for x in conflicts(c, c.planned_start, c.planned_end)[:10]]
@@ -522,8 +537,7 @@ def update_change(p, data, request_id, target):
     fields = ['title', 'description', 'type', 'impact', 'likelihood', 'planned_start', 'planned_end', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['expected_version'])
     c = get_change(p, target, True); s.version(c, data)
-    if c.status not in ('DRAFT', 'ASSESSMENT') or not (c.requested_by_id == p.id or change_manager(p)):
-        s.fail('INVALID_STATE', '초안·평가 단계에서 요청자 또는 변경 관리자만 수정할 수 있습니다.', 409)
+    if not can_edit(p, c): s.fail('INVALID_STATE', '접수·변경계획 단계에서 요청자, 담당 그룹 또는 변경 관리자만 수정할 수 있습니다.', 409)
     before = {'type': c.type, 'risk': c.risk}
     if 'title' in data: c.title = s.text(data, 'title', 200)
     if 'description' in data: c.description = s.text(data, 'description')
@@ -544,7 +558,7 @@ def change_ci(p, data, request_id, target):
     s.check_fields(data, ['ci_id', 'remove', 'expected_version'], ['ci_id', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     if c.status not in ('DRAFT', 'ASSESSMENT') or not (c.requested_by_id == p.id or change_manager(p) or can_work(p, c)):
-        s.fail('INVALID_STATE', '초안·평가 단계에서만 구성항목을 바꿀 수 있습니다.', 409)
+        s.fail('INVALID_STATE', '접수·변경계획 단계에서만 구성항목을 바꿀 수 있습니다.', 409)
     if data.get('remove') is True:
         link = ChangeCI.objects.filter(change=c, ci_id=s.identifier(data['ci_id'])).first()
         if not link: s.fail('NOT_FOUND', '연결된 구성항목이 아닙니다.', 404)
@@ -587,18 +601,17 @@ def _approvers(p, c, raw):
 
 def change_action(p, data, request_id, target):
     fields = ['action', 'reason', 'approver_ids', 'planned_start', 'planned_end', 'override_reason', 'outcome',
-              'backout_performed', 'outcome_notes', 'review_notes', 'expected_version']
+              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'assignee_id', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['action', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     action = data['action']
     if action not in change_actions(p, c): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
     reason = s.text(data, 'reason', 10000, action in ('CANCEL', 'RESCHEDULE'))
     if action == 'SUBMIT':
-        missing = [k for k in ('implementation_plan', 'backout_plan') if not getattr(c, k).strip()]
-        if _flags(c)['full_plan'] and not c.test_plan.strip(): missing.append('test_plan')
-        if missing: s.fail('PLAN_REQUIRED', '제출 전에 작성할 계획: ' + ', '.join(missing))
-        if _flags(c)['ci_required'] and not c.ci_links.exists(): s.fail('CI_REQUIRED', '대상 구성항목(CI)을 1개 이상 지정하십시오.')
+        from .itsm_flow import receive
+        receive(p, 'CHANGE', c, data, request_id)
         return _change_move(p, c, 'ASSESSMENT', request_id, reason)
+    if action in ('REQUEST_APPROVAL', 'SCHEDULE'): _complete_plan(c, data)
     if action == 'REQUEST_APPROVAL':
         people = _approvers(p, c, data.get('approver_ids'))
         check_window(p, c, data)
@@ -626,19 +639,20 @@ def change_action(p, data, request_id, target):
             s.record(p, c, 'CHANGE_RESCHEDULED', request_id, after={'round': previous + 1, 'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
             return change_data(p, c, True), 200
         return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': previous + 1, 'rescheduled': True})
-    if action == 'START':
-        if not _flags(c)['expedite'] and timezone.now() < c.planned_start:
-            s.fail('WINDOW_NOT_OPEN', '승인된 작업 시작 시각 전에는 착수할 수 없습니다.', 409)
-        c.actual_start = timezone.now()
-        return _change_move(p, c, 'IMPLEMENTING', request_id, reason)
     if action == 'COMPLETE':
         outcome = _choice(data, 'outcome', ['SUCCESSFUL', 'FAILED', 'PARTIAL'])
         notes = s.text(data, 'outcome_notes', 10000, outcome != 'SUCCESSFUL')
         backout = data.get('backout_performed', False)
         if type(backout) is not bool: s.fail('INVALID_FIELD', 'backout_performed는 참/거짓입니다.')
-        from .change_work import before_complete
+        from .change_work import before_complete, window_open
+        now = timezone.now()
+        if data.get('actual_start'):
+            c.actual_start = moment(data['actual_start'], 'actual_start')
+            if c.actual_start > now: s.fail('INVALID_WINDOW', '실제 작업 시작은 현재 시각 이후일 수 없습니다.')
         last = before_complete(c)  # every work order done or cancelled; actual times from the work orders
-        c.outcome, c.outcome_notes, c.backout_performed, c.actual_end = outcome, notes, backout, last or timezone.now()
+        if not window_open(c, now): s.fail('WINDOW_NOT_OPEN', '승인된 작업 시작 시각 전에는 처리를 완료할 수 없습니다.', 409)
+        c.actual_start = min(c.actual_start or c.planned_start or now, last or now)
+        c.outcome, c.outcome_notes, c.backout_performed, c.actual_end = outcome, notes, backout, last or now
         return _change_move(p, c, 'REVIEW', request_id, reason, {'outcome': outcome, 'backout_performed': backout})
     if action == 'CLOSE':
         needs_review = c.outcome != 'SUCCESSFUL' or _flags(c)['review_required']
@@ -646,6 +660,17 @@ def change_action(p, data, request_id, target):
         return _change_move(p, c, 'CLOSED', request_id, reason)
     ChangeApproval.objects.filter(change=c, decision='PENDING').update(decision='REJECTED', reason='변경 취소로 종료', decided_at=timezone.now())
     return _change_move(p, c, 'CANCELLED', request_id, reason)
+
+
+def _complete_plan(c, data):
+    """[계획완료]: the plan can be written in the dialog; what the change type asks for has to be there."""
+    for key in CHANGE_TEXT:
+        if key in data: setattr(c, key, s.text(data, key, 20000, False))
+    names = {'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획'}
+    needed = ['implementation_plan', 'backout_plan'] + (['test_plan'] if _flags(c)['full_plan'] else [])
+    missing = [names[k] for k in needed if not getattr(c, k).strip()]
+    if missing: s.fail('PLAN_REQUIRED', '계획을 완료하려면 작성해야 합니다: ' + ', '.join(missing))
+    if _flags(c)['ci_required'] and not c.ci_links.exists(): s.fail('CI_REQUIRED', '대상 구성항목(CI)을 1개 이상 지정하십시오.')
 
 
 def _change_move(p, c, status, request_id, reason, after=None):

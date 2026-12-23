@@ -22,11 +22,11 @@ from .models import (ChangeCI, ChangeCIUpdate, ChangeRequest, ChangeWorkOrder, C
 
 DEFAULTS = {
     'CHANGE': [
-        dict(value='NORMAL', name='일반', description='접수 → 평가 → 승인 → 계획 확정 → 작업지시 → 처리 → 종료',
+        dict(value='NORMAL', name='일반', description='접수 → 변경계획 → 변경 승인 → 처리 → 사후검토 → 종료',
              approval=True, full_plan=True, work_orders=True, expedite=False, review_required=False, ci_required=True),
         dict(value='EMERGENCY', name='긴급', description='신속 승인(1명), 동결 기간 예외, 예정 전 착수, 사후 검토 필수',
              approval=True, full_plan=True, work_orders=True, expedite=True, review_required=True, ci_required=True),
-        dict(value='STANDARD', name='단순', description='사전 승인된 단순 변경: 승인 없이 계획 확정 → 처리 → 종료',
+        dict(value='STANDARD', name='단순', description='사전 승인된 단순 변경: 접수 → 변경계획 → 처리 → 사후검토 → 종료',
              approval=False, full_plan=False, work_orders=False, expedite=False, review_required=False, ci_required=True),
     ],
 }
@@ -48,11 +48,14 @@ def variant(org, key, value, attribute='type'):
 
 
 def flags(c):
-    """Flags of a change's type; an inactive or missing variant falls back to the system defaults of the type."""
+    """Flags of a change's type; an inactive or missing variant falls back to the system defaults of the type.
+    The workflow decides whether the approval stage follows the type or is never or always used (ADR-064)."""
     row = variant(c.organization, 'CHANGE', c.type)
-    if row: return {f: getattr(row, f) for f in FLAGS}
     default = next((d for d in DEFAULTS['CHANGE'] if d['value'] == c.type), DEFAULTS['CHANGE'][0])
-    return {f: default[f] for f in FLAGS}
+    out = {f: getattr(row, f) if row else default[f] for f in FLAGS}
+    from .stage_actions import approval_needed
+    out['approval'] = approval_needed(c.organization, 'CHANGE', out['approval'])
+    return out
 
 
 def types(org, key='CHANGE'):
@@ -268,7 +271,24 @@ def work_action(p, data, request_id, target):
     c = w.change
     if old != w.status:
         _cc().history(p, 'CHANGE', c, c.status, f'작업지시 {w.number} {LABELS[w.status]}' + (f': {text}' if text else ''))
+    if action == 'START' and c.status == 'SCHEDULED' and window_open(c):  # the first work order starts the work of the change
+        c = _cc().get_locked(c)
+        c.actual_start = c.actual_start or w.actual_start
+        _cc().move(p, 'CHANGE', c, 'IMPLEMENTING', request_id, f'작업지시 {w.number} 시작')
     return work_data(p, w, True), 200
+
+
+def window_open(c, now=None):
+    """Work and its completion wait for the approved start time; the expedite flag of the type lifts this."""
+    return flags(c)['expedite'] or not c.planned_start or (now or timezone.now()) >= c.planned_start
+
+
+def complete_blocked(c):
+    """Why [처리완료] of a change cannot be used now, or None."""
+    count = open_work(c).count()
+    if count: return f'완료되지 않은 작업지시가 {count}건 있습니다.'
+    if not window_open(c): return f'작업 시작 예정 시각({timezone.localtime(c.planned_start):%m.%d %H:%M}) 전입니다.'
+    return None
 
 
 def open_work(c):

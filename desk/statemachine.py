@@ -35,8 +35,9 @@ TRANSITIONS = {
     },
     'SERVICE_REQUEST': {
         'APPROVE': (['PENDING_APPROVAL'], 'APPROVED', '승인'), 'REJECT': (['PENDING_APPROVAL'], 'REJECTED', '반려'),
-        'START': (['APPROVED'], 'IN_PROGRESS', '처리 시작'), 'FULFILL': (['IN_PROGRESS'], 'FULFILLED', '처리 완료'),
-        'CLOSE': (['FULFILLED'], 'CLOSED', '종료'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED'], 'CANCELLED', '취소'),
+        'START': (['APPROVED'], 'IN_PROGRESS', '접수'), 'FULFILL': (['IN_PROGRESS'], 'FULFILLED', '처리완료'),
+        'CLOSE': (['FULFILLED'], 'CLOSED', '만족도조사완료'), 'EXPIRE': (['FULFILLED'], 'CLOSED', '응답 없이 종료'),
+        'REOPEN': (['FULFILLED'], 'IN_PROGRESS', '재처리 요청'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED'], 'CANCELLED', '취소'),
     },
     'ASSET': {
         'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE'], 'STOCK', '반납'),
@@ -55,10 +56,10 @@ TRANSITIONS = {
         'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'CANCEL': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], 'CANCELLED', '취소'),
     },
     'CHANGE': {
-        'SUBMIT': (['DRAFT'], 'ASSESSMENT', '평가 요청(제출)'), 'REQUEST_APPROVAL': (['ASSESSMENT'], 'APPROVAL', '승인 요청'),
-        'SCHEDULE': (['ASSESSMENT'], 'SCHEDULED', '일정 확정(표준 변경)'), 'APPROVE': (['APPROVAL'], 'SCHEDULED', '승인'),
-        'REJECT': (['APPROVAL'], 'REJECTED', '반려'), 'START': (['SCHEDULED'], 'IMPLEMENTING', '작업 착수'),
-        'COMPLETE': (['IMPLEMENTING'], 'REVIEW', '작업 완료 · 결과 등록'), 'CLOSE': (['REVIEW'], 'CLOSED', '사후 검토 · 종료'),
+        'SUBMIT': (['DRAFT'], 'ASSESSMENT', '접수'), 'REQUEST_APPROVAL': (['ASSESSMENT'], 'APPROVAL', '계획완료'),
+        'SCHEDULE': (['ASSESSMENT'], 'SCHEDULED', '계획완료(승인 없음)'), 'APPROVE': (['APPROVAL'], 'SCHEDULED', '승인'),
+        'REJECT': (['APPROVAL'], 'REJECTED', '반려'),
+        'COMPLETE': (['SCHEDULED', 'IMPLEMENTING'], 'REVIEW', '처리완료'), 'CLOSE': (['REVIEW'], 'CLOSED', '검토완료'),
         'CANCEL': (['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '변경 취소'),
     },
     'RELEASE': {

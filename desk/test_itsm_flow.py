@@ -143,7 +143,6 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         c = self.call(self.agent, 'chg_action', {'action': 'SUBMIT', 'expected_version': c['version']}, uuid.UUID(c['id']))
         c = self.call(self.manager, 'chg_assign', {'assignee_id': str(self.agent.id), 'expected_version': c['version']}, uuid.UUID(c['id']))
         c = self.call(self.agent, 'chg_action', {'action': 'SCHEDULE', 'planned_start': iso(-1), 'planned_end': iso(2), 'expected_version': c['version']}, uuid.UUID(c['id']))
-        c = self.call(self.agent, 'chg_action', {'action': 'START', 'expected_version': c['version']}, uuid.UUID(c['id']))
         c = self.call(self.agent, 'chg_action', {'action': 'COMPLETE', 'outcome': 'SUCCESSFUL', 'expected_version': c['version']}, uuid.UUID(c['id']))
         return self.call(self.manager, 'chg_action', {'action': 'CLOSE', 'expected_version': c['version']}, uuid.UUID(c['id']))
 

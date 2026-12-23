@@ -65,6 +65,11 @@ def _workflow_waits():
     return process_waits()
 
 
+def _request_surveys():
+    from .catalog import close_unanswered
+    return close_unanswered()
+
+
 def _contract_expiry():
     from .lifecycle import expiry_notices
     return expiry_notices()
@@ -108,6 +113,7 @@ JOBS = {
     'ESCALATIONS': ('에스컬레이션', _escalations, 2),
     'WORKFLOW_TIMEOUTS': ('워크플로우 태스크 기한', _workflow_timeouts, 2),
     'WORKFLOW_WAITS': ('워크플로우 시간 대기', _workflow_waits, 2),
+    'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),
     'SLM_MONTHLY': ('SLA 월 실적 집계', _slm_monthly, 600),
     'SLM_LIVE': ('실시간 SLM 경보', _slm_live, 600),

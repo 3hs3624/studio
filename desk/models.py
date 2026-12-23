@@ -2480,6 +2480,17 @@ class RequestPriority(Base):
         constraints = [models.CheckConstraint(condition=Q(impact__range=(1, 3), urgency__range=(1, 3), priority__range=(1, 5)), name='request_priority_range')]
 
 
+class RequestSurvey(Base):
+    """How the requester's confirmation of a service request ended (ADR-064): a rating, or closed without an answer."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='survey')
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    comment = models.TextField(blank=True)
+    automatic = models.BooleanField(default=False)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(rating__isnull=True) | Q(rating__range=(1, 5), automatic=False), name='request_survey_rating')]
+
+
 class AssignmentRule(Base):
     """Classification rule: a new incident or service request that matches goes to a work group (and person)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)

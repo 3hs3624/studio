@@ -50,7 +50,7 @@ class CatalogTests(CatalogFixtures,TestCase):
         return self.call(self.manager,'req_assign',{'assignee_id':str(self.agent.id),'expected_version':r['version']},uuid.UUID(r['id']))
 
     def action(self,r,action,p=None,key=None):
-        return self.call(p or self.agent,'req_action',{'action':action,'reason':'처리 내용','expected_version':r['version']},uuid.UUID(r['id']),key)
+        return self.call(p or self.agent,'req_action',{'action':action,'reason':'처리 내용','expected_version':r['version'],**({'satisfaction':5} if action=='CLOSE' else {})},uuid.UUID(r['id']),key)
 
     def test_complete_request_flow_and_notifications(self):
         r=self.submit()

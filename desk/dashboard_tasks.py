@@ -58,7 +58,7 @@ def dashboard(actor,request):
         assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
         requests=(approvals|assigned).distinct();counts['requests']=requests.count()
         for ticket in requests.order_by('-created_at','-id')[:10]:
-            rows.append(dict(title=ticket.title,step='승인 대기' if ticket.status=='PENDING_APPROVAL' else '처리 대기',type='서비스 요청',created_at=ticket.created_at,url='/portal/requests/'+str(ticket.id)))
+            rows.append(dict(title=ticket.title,step='승인 대기' if ticket.status=='PENDING_APPROVAL' else '접수' if ticket.status=='APPROVED' else '처리',type='서비스 요청',created_at=ticket.created_at,url='/portal/requests/'+str(ticket.id)))
     if path_allowed(actor,'/portal/incidents'):
         incidents=s.ticket_query(actor,True)|s.ticket_query(actor,False)
         incidents=scoped_people(incidents.filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()

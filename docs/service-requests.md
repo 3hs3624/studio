@@ -6,11 +6,11 @@
 
 1. 서비스 관리자가 /work/catalog에서 서비스 코드·설명·처리 그룹·승인 기준·신청 양식을 게시합니다.
 2. 직원은 /catalog에서 본인에게 공개된 최신 서비스를 선택해 신청합니다.
-3. 승인 필요 서비스는 지정 승인자 1명에게 배정되고 /approvals와 알림함에 표시됩니다. 승인 생략 서비스는 바로 처리 대기로 접수됩니다.
-4. 승인 후 처리 그룹에서 담당자를 배정하고 처리 시작→처리 완료를 기록합니다.
-5. 요청자가 결과를 확인하고 종료합니다. 서비스 관리자도 종료할 수 있습니다.
+3. 승인 단계는 워크플로우에서 사용 안 함·선택·필수로 정하고, 선택이면 서비스 항목의 승인 설정을 따릅니다([ADR-064](adr/064-process-stages.md)). 승인 필요 서비스는 지정 승인자 1명에게 배정되고 /approvals와 알림함에 표시됩니다. 승인 생략 서비스는 바로 처리 대기로 접수됩니다.
+4. 승인 후 처리 그룹에서 [접수]로 담당자를 정하고 [처리완료]에 처리 내용을 기록합니다.
+5. 요청자가 만족도를 남기고 [만족도조사완료]를 누르면 종료됩니다. 해결되지 않았으면 [재처리 요청]을 합니다. 3일(워크플로우 설정) 동안 응답이 없으면 자동 종료됩니다. 서비스 관리자는 사유를 남기고 [응답 없이 종료]할 수 있습니다.
 
-신청자는 승인 대기·승인 완료 상태에서 사유를 입력하고 취소할 수 있습니다. 처리 시작 후에는 이 버전에서 취소할 수 없습니다. 반려·취소 건은 원본을 수정하지 않고 최신 양식으로 새 요청을 만들며 이전 요청 ID를 연결합니다.
+신청자는 요청승인·접수 단계에서 사유를 입력하고 취소할 수 있습니다. 접수 후에는 이 버전에서 취소할 수 없습니다. 반려·취소 건은 원본을 수정하지 않고 최신 양식으로 새 요청을 만들며 이전 요청 ID를 연결합니다.
 
 계정 발급을 외부 시스템에서 자동 실행하지는 않습니다. 자산 지급·반납은 [자산 수명주기](assets.md)에서 요청과 연결해 기록할 수 있으며 물리적 인수인계는 담당자가 수행합니다.
 
@@ -30,9 +30,11 @@
 |---|---|---|
 | PENDING_APPROVAL | APPROVE→APPROVED 또는 REJECT→REJECTED | 접수 시 지정 승인자만, 반려 사유 필수 |
 | PENDING_APPROVAL/APPROVED | CANCEL→CANCELLED | 신청자만, 취소 사유 필수 |
-| APPROVED | 담당자 배정·START→IN_PROGRESS | 처리 권한과 해당 그룹의 활성 AGENT 배정 필요 |
+| APPROVED | START→IN_PROGRESS (담당자 확정) | 그룹의 활성 AGENT 본인, 또는 `assignee_id`로 구성원을 고르는 그룹 매니저·서비스 관리자 |
 | IN_PROGRESS | FULFILL→FULFILLED | 배정된 본인 담당자 또는 서비스 관리자, 처리 내용 필수 |
-| FULFILLED | CLOSE→CLOSED | 신청자 또는 서비스 관리자 |
+| FULFILLED | CLOSE→CLOSED | 신청자, `satisfaction`(1~5) 필수, `comment` 선택 |
+| FULFILLED | REOPEN→IN_PROGRESS | 신청자, 사유 필수 |
+| FULFILLED | EXPIRE→CLOSED | 서비스 관리자, 사유 필수. 기간이 지나면 예약 작업이 자동 종료 |
 | REJECTED/CANCELLED | 새 요청으로 재신청 | 같은 서비스·본인 원본만, 원본 상태 유지 |
 
 처리 담당자는 승인 완료 이후에만 요청을 조회·처리합니다. 서비스 관리자는 조직 내 감독 조회가 가능하지만 지정 승인자가 아니면 승인·반려할 수 없습니다. 조직 관리자 역할은 업무 조회·승인 권한을 자동으로 주지 않습니다. 지정 승인자는 본인에게 배정된 요청과 과거 결정을 조회할 수 있으나 별도 처리 권한 없이 내부 댓글을 볼 수 없습니다.
@@ -70,7 +72,7 @@ SLA 알림은 기존 alert 참조를 유지하고 서비스 요청 알림은 imm
 | GET /api/v1/requests/{id} | 본인·지정 승인자·허용 처리 범위의 상세 |
 | POST /api/v1/requests/{id}/decision | decision=APPROVE/REJECT,reason(반려 필수),expected_version |
 | POST /api/v1/requests/{id}/assign | assignee_id,expected_version |
-| POST /api/v1/requests/{id}/actions | action=START/FULFILL/CLOSE/CANCEL,reason(완료·취소 필수),expected_version |
+| POST /api/v1/requests/{id}/actions | action=START/FULFILL/CLOSE/REOPEN/EXPIRE/CANCEL,reason(처리완료·재처리·응답 없이 종료·취소 필수),assignee_id(START),satisfaction·comment(CLOSE),expected_version |
 | GET/POST /api/v1/requests/{id}/comments | GET 공개 범위 필터, POST body,visibility,expected_version |
 | GET /api/v1/approvals | 본인 승인 대기 목록 |
 
@@ -82,6 +84,6 @@ SLA 알림은 기존 alert 참조를 유지하고 서비스 요청 알림은 imm
 
 자동 테스트는 공개 범위·자기 승인·지정 승인자·버전 보존·반려·재신청·취소·역할 분리·자료형 검증·내부 댓글·알림·원자적 롤백·DB 보호를 포함합니다. PostgreSQL 전용 테스트는 승인/반려 및 승인/취소의 실제 동시 처리를 검증합니다.
 
-Chromium에서는 항목 빌더로 카탈로그 게시→직원 신청→반려→입력값을 보존한 새 요청→승인→배정→처리 완료→요청자 종료, 내부 댓글 격리·알림 링크·모바일 화면을 확인했습니다.
+Chromium에서는 항목 빌더로 카탈로그 게시→직원 신청→반려→입력값을 보존한 새 요청→승인→접수→처리완료→요청자 만족도 조사·종료, 내부 댓글 격리·알림 링크·모바일 화면을 확인했습니다.
 
 후속 범위: 다단계·조건부·대리 승인, 직속 상사 자동 배정, 신청 후 수정·재승인, SLA의 서비스 요청 적용, 파일, 자동 프로비저닝, 구매와의 연동입니다. 자산 지급·반납의 부분 연결은 자산 추가 명세를 따릅니다.
