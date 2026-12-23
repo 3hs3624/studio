@@ -400,7 +400,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_dialogs_follow_roles(self):
         t = self.create()
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
-        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign', 'kb_search', 'broadcast', 'recommendation'])  # service manager is staff
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_take', 'itsm_assign', 'kb_search', 'broadcast'])  # service manager is staff
         option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_assign')['inputs'][0]['options'][0]
         self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
         t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})
@@ -422,6 +422,21 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
         self.assertContains(agent, 'Public laptop')
+        # 관련 자산 · CI: [연결] beside the title and an x on each row, not cards of their own
+        linked = next(x for x in agent.context['sections'] if x['key'] == 'resources')
+        self.assertEqual([c['key'] for c in linked['buttons']], ['attach'])
+        link = t['resources'][0]['link_id']
+        self.assertEqual([r['url'] for r in linked['related']['row_items']], [f"/api/v1/incidents/{t['id']}/resources/{link}"])
+        self.assertContains(agent, f'data-dialog-open="dialog-detach-{link}"')
+        self.assertFalse({'attach', 'detach'} & {k for keys in groups.values() for k in keys})
+        self.assertNotContains(self.get(self.employee, f"/portal/incidents/{t['id']}"), 'data-dialog-open')
+        # an operator layout without that table keeps the inputs as cards
+        from .models import MetaApp
+        app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')
+        app.sections = [dict(title='장애 내용', related='content')]; app.save()
+        cards = [i['cmd']['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] if i.get('cmd')]
+        self.assertLessEqual({'attach', 'detach'}, set(cards))
+        app.sections = []; app.save()
         requester = self.get(self.employee, f"/portal/incidents/{t['id']}")
         self.assertEqual([c['key'] for c in requester.context['commands']], ['comment'])
         self.assertEqual(requester.context['actions'], [])

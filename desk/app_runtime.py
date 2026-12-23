@@ -582,7 +582,7 @@ def _incident():
 
         def resources(p, obj, params):
             rows = obj._screen_data['resources']
-            return dict(kind='table', columns=['유형', '이름'], empty='연결된 항목이 없습니다.',
+            return dict(kind='table', columns=['유형', '이름'], empty='연결된 항목이 없습니다.', row_ids=[r['link_id'] for r in rows],
                         rows=[['자산' if r['resource_type'] == 'ASSET' else 'CI', r['name']] for r in rows])
 
         def comments(p, obj, params):
@@ -644,9 +644,9 @@ def _incident():
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/incidents/{id}/assign', when=lambda p, d: 'ASSIGN' in d['allowed_actions'], version=True, choices=choices,
                  fields=[dict(key='assignment', label='담당 그룹 / 담당자', type='select', choices='assignees', required=True, extra_only=True)]),
-            dict(key='attach', label='연결', title='자산 · CI 연결', url='/api/v1/incidents/{id}/resources', when=editable, version=True, choices=choices,
+            dict(key='attach', label='연결', title='자산 · CI 연결', url='/api/v1/incidents/{id}/resources', section='resources', when=editable, version=True, choices=choices,
                  fields=[dict(key='resource', label='대상', type='select', choices='resources', required=True, extra_only=True)]),
-            dict(key='detach', label='연결 해제', title='연결 해제', url='', url_template='/api/v1/incidents/{ticket}/resources/{id}', method='DELETE',
+            dict(key='detach', label='연결 해제', title='연결 해제', url='', url_template='/api/v1/incidents/{ticket}/resources/{id}', method='DELETE', section='resources', per_row=True,
                  when=lambda p, d: editable(p, d) and d['resources'], version=True, choices=choices,
                  fields=[dict(key='link', label='연결 항목', type='select', choices='linked', required=True, url_param=True)]),
             dict(key='comment', label='댓글 등록', title='댓글 작성', url='/api/v1/incidents/{id}/comments', when=lambda p, d: True, version=True, choices=choices,
@@ -1242,15 +1242,21 @@ def _with_knowledge(key, build):
 
 def _with_recommendations(key, build):
     """Recommendations (AI-01, ADR-051): similar records, knowledge and assignees with score and reasons, and the
-    command that adopts or dismisses one. Shown only to the people who work the record."""
+    command that adopts or dismisses one. Shown only to the people who work the record, and only while
+    settings.RECOMMENDATIONS_VISIBLE is on. When it is off the tab and command keys stay registered, so application
+    definitions saved with them remain valid."""
     def wrapped():
+        from django.conf import settings
         from . import recommend as rec
+
+        def visible(p, obj):
+            return settings.RECOMMENDATIONS_VISIBLE and rec.can_view(p, key, obj)
         sc = build()
         tabs = sc['tabs']
 
         def current(p, obj):
             if not hasattr(obj, '_recommendations'):
-                obj._recommendations = rec.recommend(p, key, obj) if rec.can_view(p, key, obj) else None
+                obj._recommendations = rec.recommend(p, key, obj) if visible(p, obj) else None
             return obj._recommendations
 
         def section(p, obj, params):
@@ -1292,7 +1298,7 @@ def _with_recommendations(key, build):
 
         def ser(o, p):
             d = serialize(o, p)
-            d['can_recommend'] = rec.can_view(p, key, o)
+            d['can_recommend'] = visible(p, o)
             return d
         sc['serialize'] = ser
         return sc
@@ -1965,6 +1971,24 @@ def _stage_of(item_key, section=None):
     return 'work'  # processing records and every other input (actions, links, work orders, broadcasts ...)
 
 
+def _place_in_sections(sections, commands):
+    """Commands that belong to a related table (command 'section') sit on that table instead of in their own card: a button
+    beside its title, or, with 'per_row', an x on every row. Without the table on the screen they keep their own card."""
+    tables = {x['key']: x for x in sections if x.get('related') and x.get('key')}
+    for c in commands:
+        section = tables.get(c.get('section'))
+        if not section: continue
+        if not c.get('per_row'):
+            section.setdefault('buttons', []).append(c)
+        else:
+            related = section['related']
+            if not related.get('row_ids'): continue
+            related['row_command'] = c
+            related['row_items'] = [dict(id=i, cells=cells, label=' · '.join(str(v) for v in cells), url=c['url_template'].replace('{id}', str(i)))
+                                    for i, cells in zip(related['row_ids'], related['rows'])]
+        c['in_section'] = True
+
+
 def _stage_groups(sections, actions, commands, links):
     items = {k: [] for k, _ in STAGE_GROUPS}
     for s in sections:
@@ -1975,7 +1999,7 @@ def _stage_groups(sections, actions, commands, links):
     if actions: items['work'].insert(0, dict(type='actions'))
     choices = {}
     for c in commands:
-        if c.get('in_side') or c.get('dialog'): continue  # dialogs open from the buttons beside the title
+        if c.get('in_side') or c.get('dialog') or c.get('in_section'): continue  # dialogs open from the buttons beside the title
         if 'chosen' in c:  # the Y/N questions of one stage share a card
             stage = _stage_of('cmd:' + c['key'])
             if stage not in choices:
@@ -2065,6 +2089,7 @@ def detail_page(person, key, ident, params, mode=None):
     if comment and not any(x['key'] == 'comments' for x in side_tabs):
         side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))
     side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
+    _place_in_sections(sections, commands)
     stage_groups = _stage_groups(sections, actions, commands, _links(person, sc, data))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):

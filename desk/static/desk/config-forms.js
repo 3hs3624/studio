@@ -4,7 +4,7 @@
 // [data-redirect] URL prefix after success (+ result[data-redirect-field], default code or id),
 // select[data-url-param] chooses the target ({id} in [data-url-template]) and also merges its option [data-extra],
 // select[data-extra-select] sends only the chosen option's [data-extra] JSON (composite choices such as group:person),
-// [data-method] HTTP method (default POST), select option [data-extra] JSON merged into the payload when chosen,
+// [data-method] HTTP method (default POST; DELETE sends no body, only ?expected_version= as the API reads it), select option [data-extra] JSON merged into the payload when chosen,
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
@@ -54,8 +54,10 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
     if(form.dataset.payload!==serialized){form.dataset.payload=serialized;form.dataset.key=crypto.randomUUID();}
     button.disabled=true;error.hidden=true;
     try{
-      const response=await fetch(form.dataset.url,{method:form.dataset.method||'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
-      const result=await response.json();
+      const method=form.dataset.method||'POST',remove=method==='DELETE';
+      const url=form.dataset.url+(remove?`?${new URLSearchParams({expected_version:payload.expected_version})}`:'');
+      const response=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},...(remove?{}:{body:serialized})});
+      const result=response.status===204?{}:await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
       if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}
       else if(form.dataset.redirect)location.assign(form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''));else location.reload();

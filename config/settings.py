@@ -77,6 +77,10 @@ if AUTH_MODE == 'sso' and not SSO_BREAK_GLASS_USERS:
 # Public origin used in notification links and the SSO redirect URI, e.g. https://itsm.example.com
 STUDIO_BASE_URL = os.environ.get('STUDIO_BASE_URL','').rstrip('/')
 
+# Recommendation panels (추천 · 추천 채택 기록 · 추천 채택·부적합) on incident and service request screens. Hidden unless 1;
+# the engine, its API and past decisions stay (docs/recommendations.md).
+RECOMMENDATIONS_VISIBLE = os.environ.get('RECOMMENDATIONS_VISIBLE','0') == '1'
+
 # Outbound e-mail for notifications. Without EMAIL_HOST, e-mail is written to the console (DEBUG) or not sent.
 if os.environ.get('EMAIL_HOST'):
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
