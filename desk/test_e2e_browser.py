@@ -228,6 +228,30 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('종료')
         self.assert_clean()
 
+    def test_incident_resources_link_and_unlink_on_the_table(self):
+        incident_id = self.create_incident()
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        main = self.page.locator('main')
+        expect(main).not_to_contain_text('추천 채택')  # recommendation panels are hidden by default
+        table = self.page.locator('[data-section="관련 자산 · CI"]')
+        for _ in range(2):  # an empty table first, then one that already has a row
+            table.locator('.section-head [data-dialog-open]').click()
+            dialog = self.page.locator('dialog[open]')
+            options = dialog.locator('[name=resource] option')
+            dialog.locator('[name=resource]').select_option(index=options.count() - 1 - table.locator('.row-remove').count())
+            with self.page.expect_navigation():
+                dialog.locator('button[type=submit]').click()
+        expect(table.locator('.row-remove')).to_have_count(2)
+        table.locator('.row-remove').first.click()
+        self.page.locator('dialog[open] [data-dialog-close]').click()
+        expect(table.locator('.row-remove')).to_have_count(2)
+        table.locator('.row-remove').first.click()
+        with self.page.expect_navigation():
+            self.page.locator('dialog[open] button[type=submit]').click()
+        expect(table.locator('.row-remove')).to_have_count(1)
+        self.assert_clean()
+
     def test_03_comment_visibility_internal_vs_public(self):
         incident_id = self.create_incident('댓글 공개 범위 확인')
         self.login('manager')

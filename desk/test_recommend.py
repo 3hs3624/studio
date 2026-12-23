@@ -104,6 +104,23 @@ class RecommendationTests(Fixtures, TestCase):
         self.call(self.agent, '/api/v1/recommendations/stats', expected=403, method='get')
         self.call(self.manager, '/api/v1/recommendations/stats?days=0', expected=422, method='get')
 
+    def test_panels_are_hidden_by_default(self):
+        self.call(self.agent, f'/api/v1/recommendations/{self.new["id"]}',
+                  {'kind': 'SIMILAR', 'target_id': self.old2['id'], 'outcome': 'DISMISSED', 'note': '원인이 다름'})
+        for person in (self.agent, self.manager):
+            self.client.force_login(person.user)
+            response = self.client.get(f'/work/incidents/{self.new["id"]}')
+            self.assertFalse({'recommendations', 'recommendation_feedback'} & {x.get('key') for x in response.context['sections']})
+            self.assertNotIn('recommendation', [c['key'] for c in response.context['commands']])
+            self.assertNotContains(response, '추천 채택')
+        self.assertTrue(self.recs()['similar'])  # the API and past decisions stay
+
+    def test_saved_layout_with_panels_stays_valid(self):
+        from .app_runtime import related_keys
+        for key in ('INCIDENT', 'SERVICE_REQUEST'):
+            self.assertLessEqual({'recommendations', 'recommendation_feedback'}, set(related_keys(key)))
+
+    @override_settings(RECOMMENDATIONS_VISIBLE=True)
     def test_detail_screen_shows_section_and_command(self):
         self.client.force_login(self.agent.user)
         page = self.client.get(f'/work/incidents/{self.new["id"]}').content.decode()
@@ -145,7 +162,8 @@ class RequestRecommendationTests(CatalogFixtures, TestCase):
         self.assertEqual(r['similar'][0]['id'], done['id'])
         self.assertEqual(r['similar'][0]['url'], f'/portal/requests/{done["id"]}')
         self.assertEqual(r['assignees'][0]['id'], str(self.agent.id))
-        page = self.client.get(f'/portal/requests/{new["id"]}').content.decode()
-        self.assertIn('추천 판단 저장', page)
+        self.assertNotContains(self.client.get(f'/portal/requests/{new["id"]}'), '추천 채택')  # hidden by default
+        with override_settings(RECOMMENDATIONS_VISIBLE=True):
+            self.assertContains(self.client.get(f'/portal/requests/{new["id"]}'), '추천 판단 저장')
         self.client.force_login(self.employee.user)
         self.assertEqual(self.client.get(f'/api/v1/recommendations/{new["id"]}').status_code, 403)
