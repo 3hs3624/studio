@@ -39,8 +39,10 @@ function fieldRules(row,node){
  control(line,'fieldRequired','이 태스크에서 필수',checkbox((node.required_fields||[]).includes(field.key)));control(line,'fieldReadRoles','조회 역할 · 미선택은 제한 없음',select(targets.ROLE,node.field_roles?.[field.key]?.read||[],true));control(line,'fieldWriteRoles','입력 역할 · 미선택은 제한 없음',select(targets.ROLE,node.field_roles?.[field.key]?.write||[],true));output.append(line);}
 }
 // One line per stage action the product supports in the chosen status: offered, Y/N question, default, required, roles, per type.
-function stageRules(row,actions={}){
+function stageRules(row,actions={},settings=null){
  const output=row.querySelector('[data-stage-actions]'),status=row.querySelector('[data-p=status]').value;output.replaceChildren();
+ const own=stageDesigner.settings[status]||[],line=el('fieldset');line.className='stage-action-rule';line.append(el('legend','단계 설정'));line.append(el('span',stageDesigner.unnamed.includes(status)?'앞 단계 안의 세부 상태입니다. 단계 이름은 앞 단계 노드에서 정합니다.':'위의 이름이 처리 단계에 표시되는 단계 명칭입니다.'));
+ for(const item of own){const box=input(settings?.[item.key]??item.value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=90;}else box.maxLength=40;line.append(label(item.label,box));}output.append(line);
  for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
   const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));
   const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
@@ -57,7 +59,7 @@ function serializeStage(row){
   const part=key=>line.querySelector('[data-p='+key+']');if(!part('stageOn').checked)continue;
   actions[line.dataset.stageAction]={ask:part('stageAsk').checked,default:part('stageDefault').value,required:part('stageRequired').checked,roles:[...line.querySelectorAll('[data-stage-role]')].filter(r=>r.checked).map(r=>r.dataset.stageRole),types:Object.fromEntries([...line.querySelectorAll('[data-stage-type]')].filter(t=>t.value).map(t=>[t.dataset.stageType,t.value]))};
  }
- return {status:row.querySelector('[data-p=status]').value,stage_actions:actions};
+ return {status:row.querySelector('[data-p=status]').value,stage_actions:actions,settings:Object.fromEntries([...row.querySelectorAll('[data-stage-setting]')].map(b=>[b.dataset.stageSetting,b.type==='number'?Number(b.value):b.value]))};
 }
 function chooseNode(row,scroll=false){
  activeNode=row;for(const other of nodeBody.children){other.hidden=other!==row;other.classList.toggle('selected-node',other===row);}refreshNodePicker();
@@ -109,7 +111,7 @@ function addNode(node){
  if(kind==='WORKFLOW'){const refresh=el('button','공통 화면·데이터 항목으로 필드 규칙 갱신');refresh.type='button';refresh.className='secondary';const rules=el('div');rules.dataset.fieldRules='';const permissions=el('details');permissions.className='node-permissions';permissions.append(el('summary','화면 항목·그룹 권한'),refresh,rules);details.append(permissions);refresh.addEventListener('click',()=>{const saved=serializeNode(row);fieldRules(row,saved);});}
  row.append(details);const remove=el('button','단계 삭제');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{const next=row.nextElementSibling||row.previousElementSibling;row.remove();if(kind==='WORKFLOW'){refreshConnections();if(next)chooseNode(next);else{activeNode=null;refreshNodePicker();}draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});row.append(remove);nodeBody.append(row);
  if(kind==='WORKFLOW'){
-  if(stageDesigner)stageRules(row,node.stage_actions||{});
+  if(stageDesigner)stageRules(row,node.stage_actions||{},node.settings);
   fieldRules(row,node);showNodeOptions(row);row.hidden=true;refreshConnections();refreshNodePicker();
   row.addEventListener('input',event=>{if(['label','key','type'].includes(event.target.dataset.p))refreshNodePicker();});
   row.addEventListener('change',event=>{

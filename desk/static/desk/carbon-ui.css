@@ -358,3 +358,8 @@ form.search-bar.filter>label{flex:none;line-height:40px}form.search-bar>label.ch
 form.search-bar :is(input:not([type=checkbox],[type=radio],[type=hidden]),select){height:40px;min-height:40px;margin-bottom:0}form.search-bar.filter>:is(input,select){margin:0}
 form.search-bar>:is(button,a.primary,a.secondary){height:40px;min-height:40px;padding-top:9px;padding-bottom:9px;margin:0;align-items:center}
 @media(max-width:700px){form.search-bar:not(.filter)>label:not(.check){flex:1 1 100%;max-width:none}}
+/* Process stages (ADR-064) and menu headings inside a group */
+.stage-steps .stage-skip{opacity:.6}
+.stage-hold{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:12px;background:#fff;color:#8a3800;font-size:11px;font-weight:600}
+.sidebar nav .nav-sub-label{display:block;padding:8px 13px 4px;font-size:11px;color:#8d9bb5}
+.sidebar nav a.nav-sub{padding-left:26px}

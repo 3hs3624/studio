@@ -226,7 +226,7 @@ class Loader:
             if step >= 1:
                 t = self.call(self.operator, 'assign', {'group_id': str(group.id), 'assignee_id': str(self.operator.id),
                                                         'expected_version': t['version']}, tid)
-            for action, n in (('START', 2), ('RESOLVE', 3), ('CLOSE', 4)):
+            for action, n in (('START', 2), ('RESOLVE', 3)):
                 if step >= n:
                     data = {'action': action, 'expected_version': t['version']}
                     if action == 'RESOLVE': data['resolution'] = '원인 조치 후 정상 동작을 확인했습니다.'
@@ -242,7 +242,7 @@ class Loader:
                                                          'assignee_id': str(self.operator.id), 'incident_ids': [incidents[i]['id']]})
             pid = s.identifier(pr['id'])
             plan = [('START', 1, {}), ('KNOWN_ERROR', 2, {'root_cause': '분석 결과 설정 오류로 확인했습니다.', 'workaround': '서비스 재기동으로 임시 조치합니다.'}),
-                    ('RESOLVE', 3, {'resolution': '근본 원인을 제거했습니다.'}), ('CLOSE', 4, {})]
+                    ('RESOLVE', 3, {'resolution': '근본 원인을 제거했습니다.'})]
             for action, n, extra in plan:
                 if step >= n:
                     pr = self.call(self.operator, 'prb_action', {'action': action, 'expected_version': pr['version'], **extra}, pid)

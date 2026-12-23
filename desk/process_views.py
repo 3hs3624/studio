@@ -59,8 +59,8 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
             from .configuration_impact import process_impact
             c['configuration_impact']=process_impact(value)
         if value and value.draft.get('stage_only'):
-            from .stage_actions import designer
-            c['stage_designer']=designer(value.draft['object_key'])
+            from .stage_actions import current_draft,designer
+            c['stage_designer']=designer(value.draft['object_key']);c['process_draft']=current_draft(value)
         c['process_field_types']=[item for item in catalogue() if item['key'] in SCREEN_TYPES]
         return render(request,'desk/process-manage.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)

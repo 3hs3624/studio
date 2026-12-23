@@ -4,7 +4,7 @@ The screens themselves are generated from the PROBLEM, CHANGE and RELEASE specs 
 """
 
 STATUS_LABELS = {
-    'NEW': '접수', 'ANALYSIS': '원인 분석', 'KNOWN_ERROR': '알려진 오류', 'RESOLVED': '해결', 'CLOSED': '종료', 'CANCELLED': '취소',
+    'NEW': '접수', 'ANALYSIS': '원인 분석', 'KNOWN_ERROR': '해결', 'RESOLVED': '해결(확인 대기)', 'CLOSED': '종료', 'CANCELLED': '취소',
     'DRAFT': '초안', 'ASSESSMENT': '평가', 'APPROVAL': '승인 대기', 'SCHEDULED': '일정 확정', 'IMPLEMENTING': '작업 중',
     'REVIEW': '사후 검토', 'REJECTED': '반려', 'PLANNING': '계획', 'BUILD': '빌드', 'DEPLOYMENT': '배포',
 }

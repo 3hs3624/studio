@@ -208,7 +208,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions','settings'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -231,8 +231,9 @@ def validate(actor,kind,raw):
             if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if (type_=='STAGE')!=stage_only and type_ not in ('START','END'):s.fail('INVALID_NODE','업무 단계 노드는 표준 워크플로우에서만, 표준 워크플로우에는 업무 단계만 사용합니다.')
         if type_=='STAGE':
-            from .stage_actions import validate_node
+            from .stage_actions import validate_node,validate_settings
             node.update(status=value.get('status'),stage_actions=validate_node(object_key,value.get('status'),value.get('stage_actions',{})))
+            if 'settings' in value:node['settings']=validate_settings(object_key,node['status'],value['settings'])
             if any(n.get('status')==node['status'] for n in result.values()):s.fail('DUPLICATE_STAGE','같은 업무 상태의 단계가 두 개 있습니다.')
         if type_=='PARALLEL':
             branches=value.get('branches')

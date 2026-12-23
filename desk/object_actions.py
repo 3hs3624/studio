@@ -11,7 +11,7 @@ from . import services as s
 # 'field' names the payload key that carries the action ('action' or 'decision'); None = operation only.
 STATUS_ACTIONS = {
     'INCIDENT': {
-        'START': ('transition', 'action', (), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
+        'START': ('transition', 'action', ('assignee_id',), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
         'RESUME': ('transition', 'action', ('reason',), ()), 'RESOLVE': ('transition', 'action', ('resolution', 'reason'), ('resolution',)),
         'CLOSE': ('transition', 'action', ('reason',), ()), 'REOPEN': ('transition', 'action', ('reason',), ('reason',)),
     },
@@ -34,7 +34,7 @@ STATUS_ACTIONS = {
         'CANCEL': ('buy_order_action', 'action', ('reason',), ('reason',)),
     },
     'PROBLEM': {
-        'START': ('prb_action', 'action', ('reason',), ()),
+        'START': ('prb_action', 'action', ('assignee_id', 'reason'), ()),
         'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'reason'), ('root_cause', 'workaround')),
         'RESOLVE': ('prb_action', 'action', ('resolution', 'reason'), ('resolution',)),
         'REOPEN': ('prb_action', 'action', ('reason',), ('reason',)),

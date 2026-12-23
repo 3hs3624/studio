@@ -54,7 +54,8 @@ ITEMS = {
     'kedb': ('알려진 오류 (KEDB)', '/knowledge/kedb', _process('can_change', '/work/problems'), (), None),
     'change-open': ('변경 현황', '/work/changes/open', _flag('can_change'), (), None),
     'change-all': ('변경 관리 목록', '/work/changes', _flag('can_change'), (), None),
-    'change-tasks': ('변경 작업지시', '/work/change-tasks', _flag('can_work'), (), None),
+    'change-tasks-open': ('작업 현황', '/work/change-tasks/open', _flag('can_work'), (), None),
+    'change-tasks': ('작업 목록', '/work/change-tasks', _flag('can_work'), (), None),
     'releases': ('릴리스 관리', '/work/releases', _flag('can_change'), (), None),
     'ci': ('구성항목 대장', '/cis', _everyone, (), None),
     'cmdb': ('CMDB 대사·영향·기준선', '/work/cmdb', _flag('can_cmdb'), (), None),
@@ -77,6 +78,7 @@ ITEMS = {
     'source': ('소스 변경 목록', '/resources/changes', _flag('delivery_can_read'), (), None),
     'deployments': ('배포 목록', '/resources/deployments', _flag('delivery_can_read'), (), None),
 }
+SUBMENUS = {'change-tasks-open': '작업 지시', 'change-tasks': '작업 지시'}  # entries shown under a heading inside their group
 MY = ('할 일', ['my-todo', 'my-approvals', 'my-requests', 'my-work'])
 DEFAULTS = {
     'HOME': [MY, ('내 자산', ['my-assets'])],
@@ -84,7 +86,7 @@ DEFAULTS = {
                 ('서비스요청 관리', ['request-open', 'request-all', 'catalog', 'documents', 'feedback']),
                 ('장애 관리', ['incident-open', 'incident-all', 'incident-new', 'cti']),
                 ('문제 관리', ['problem-open', 'problem-all', 'kedb']),
-                ('변경 관리', ['change-open', 'change-all', 'change-tasks', 'releases']),
+                ('변경 관리', ['change-open', 'change-all', 'change-tasks-open', 'change-tasks', 'releases']),
                 ('구성 관리', ['ci', 'cmdb']),
                 ('서비스 수준 관리', ['sla-contracts', 'sla-live']),
                 ('지식 관리', ['knowledge'])],
@@ -129,6 +131,9 @@ def build(area, path, c):
             else: label, url, others, counter = item['label'], item['path'], (), None
             if not path_allowed(c['actor'], url): continue
             link = dict(label=label, url=url, active=False, counter=counter)
+            if SUBMENUS.get(item.get('key')):
+                link['sub'] = SUBMENUS[item['key']]
+                link['sub_head'] = not links or links[-1].get('sub') != link['sub']
             links.append(link)
             # a home page is active only on its own address; the longest matching address wins, then an exact one, then the later entry
             for prefix in (url,) + tuple(others):

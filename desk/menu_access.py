@@ -26,7 +26,7 @@ MENUS={
  'work-requests':('서비스요청 관리',('/work/requests',),(),'service.work'),
  'problems':('문제 관리',('/work/problems',),('/api/v1/problems',),'service.work'),
  'changes':('변경 관리',('/work/changes',),('/api/v1/changes','/api/v1/change-freezes','/api/v1/process-variants'),'service.work'),
- 'change-tasks':('변경 작업지시',('/work/change-tasks',),('/api/v1/work-orders',),'service.work'),
+ 'change-tasks':('변경 작업 지시',('/work/change-tasks',),('/api/v1/work-orders',),'service.work'),
  'releases':('릴리스 관리',('/work/releases',),('/api/v1/releases',),'service.work'),
  'documents':('웹 문서함',('/documents',),('/api/v1/documents','/api/v1/document-folders'),''),
  'knowledge':('지식 · FAQ',('/knowledge',),('/api/v1/knowledge',),''),

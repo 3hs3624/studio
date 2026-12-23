@@ -3,7 +3,7 @@ register=template.Library()
 
 @register.filter
 def state_label(value):
-    return {'NEW':'접수','ASSIGNED':'배정','IN_PROGRESS':'처리 중','PENDING':'대기',
+    return {'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'대기',
             'RESOLVED':'해결','CLOSED':'종료','PENDING_APPROVAL':'승인 대기','APPROVED':'승인 완료',
             'FULFILLED':'처리 완료','REJECTED':'반려','CANCELLED':'취소'}.get(value,value)
 

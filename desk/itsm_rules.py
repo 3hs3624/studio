@@ -85,7 +85,7 @@ def routes(org):
                             from_statuses=statuses, version=row.row_version if row else 0, managed_by='WORKFLOW'))
             continue
         out.append(dict(source=src, target=to, source_label=LABELS[src], target_label=LABELS[to], allowed_statuses=allowed,
-                        active=row.active if row else True, from_statuses=list(row.from_statuses) if row else default,
+                        active=row.active if row else True, from_statuses=[x for x in row.from_statuses if x in allowed] if row else default,
                         version=row.row_version if row else 0))
     return out
 

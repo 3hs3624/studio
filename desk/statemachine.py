@@ -29,9 +29,9 @@ from .models import MetaObject, MetaStatusTransition
 # assets, procurement and change_control; `to` equal to a from status means the status does not change.
 TRANSITIONS = {
     'INCIDENT': {
-        'START': (['ASSIGNED'], 'IN_PROGRESS', '처리 시작'), 'WAIT': (['IN_PROGRESS'], 'PENDING', '대기'),
-        'RESUME': (['PENDING'], 'IN_PROGRESS', '처리 재개'), 'RESOLVE': (['IN_PROGRESS'], 'RESOLVED', '해결'),
-        'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'REOPEN': (['RESOLVED'], 'IN_PROGRESS', '재개방'),
+        'START': (['NEW', 'ASSIGNED'], 'IN_PROGRESS', '접수'), 'WAIT': (['IN_PROGRESS'], 'PENDING', '대기'),
+        'RESUME': (['PENDING'], 'IN_PROGRESS', '처리 재개'), 'RESOLVE': (['IN_PROGRESS'], 'CLOSED', '처리완료'),
+        'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'REOPEN': (['CLOSED'], 'IN_PROGRESS', '재처리 요청'),
     },
     'SERVICE_REQUEST': {
         'APPROVE': (['PENDING_APPROVAL'], 'APPROVED', '승인'), 'REJECT': (['PENDING_APPROVAL'], 'REJECTED', '반려'),
@@ -50,8 +50,8 @@ TRANSITIONS = {
         'RELEASE': (['DRAFT'], 'ORDERED', '발주 확정'), 'CANCEL': (['DRAFT', 'ORDERED'], 'CANCELLED', '발주 취소'),
     },
     'PROBLEM': {
-        'START': (['NEW'], 'ANALYSIS', '분석 시작'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '알려진 오류로 등록'),
-        'RESOLVE': (['ANALYSIS', 'KNOWN_ERROR'], 'RESOLVED', '해결'), 'REOPEN': (['RESOLVED'], 'ANALYSIS', '재분석'),
+        'START': (['NEW'], 'ANALYSIS', '접수'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '원인분석완료'),
+        'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '해결'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '재분석'),
         'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'CANCEL': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], 'CANCELLED', '취소'),
     },
     'CHANGE': {

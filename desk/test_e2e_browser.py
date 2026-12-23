@@ -150,13 +150,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.act(action, **fields)
 
     def act(self, action, **fields):
-        """Run a generated screen action dialog (details[data-action])."""
-        self.page.click(f'details[data-action={action}] summary')
-        form = self.page.locator(f'details[data-action={action}] form')
+        """Run a generated screen action: a stage button with its dialog (ADR-064) or a foldable form."""
+        if self.page.locator(f'dialog[data-action={action}]').count(): self.page.click(f'[data-dialog-open=stage-{action}]')
+        else: self.page.click(f'details[data-action={action}] summary')
+        form = self.page.locator(f':is(dialog,details)[data-action={action}] form')
         for name, value in fields.items():
             form.locator(f'[name={name}]').fill(value)
         with self.page.expect_navigation():
-            form.locator('button').click()
+            form.locator('button.primary').click()
 
     def command(self, key, selects=None, fills=None):
         """Submit a generated screen command dialog ([data-command]), opening its side tab first when it sits in one."""
