@@ -26,10 +26,10 @@
 ## 결과
 
 - 마이그레이션 0068: 해결(RESOLVED) 상태의 장애·문제를 종료(CLOSED)로 바꾸고 상태 이력을 남긴다. 스키마는 바꾸지 않는다. 전환 중 구버전이 남긴 해결 건은 [종료]로 마칠 수 있다.
-- 마이그레이션 0069: 만족도 결과 `RequestSurvey` 테이블과 조직 경계 트리거.
+- 마이그레이션 0070: 만족도 결과 `RequestSurvey` 테이블과 조직 경계 트리거.
 - "다음 단계 전 필수" 작업지시는 작업 착수가 아니라 [처리완료] 때 검사한다. 처리 단계의 두 상태(SCHEDULED, IMPLEMENTING) 중 하나에서 필수면 필수다.
 - 변경 API의 `START`(작업 착수)는 없어졌다. 첫 작업지시를 시작하면 IMPLEMENTING이 되고, 작업지시가 없으면 SCHEDULED에서 바로 `COMPLETE`한다. 이때 실제 시작 시각은 입력값, 없으면 예정 시작 시각이다.
 - 서비스 요청 API의 `CLOSE`는 요청자만 할 수 있고 `satisfaction`(1~5)이 필요하다. `REOPEN`, `EXPIRE`를 추가했다.
 - 메뉴: 변경 관리 아래 "작업 지시" 제목에 작업 현황(`/work/change-tasks/open`)과 작업 목록(`/work/change-tasks`)을 둔다.
 - 시험: `desk/test_process_stages.py`, `desk/test_request_change_stages.py`, `desk/test_stage_actions.py`, 브라우저 E2E.
-- 한계: 단계 추가와 순서 변경은 설정할 수 없다. 별도 워크플로우 실행에 연결된 서비스 요청은 그 워크플로우가 진행하며 만족도 조사와 자동 종료를 적용하지 않는다.
+- 한계: 내부 단계의 추가와 순서 변경은 설정할 수 없고, 단계 안의 업무·분기·승인은 [ADR-065](065-workflow-driven-stages.md)의 워크플로우로 그린다. 별도 워크플로우 실행에 연결된 서비스 요청은 그 워크플로우가 진행하며 만족도 조사와 자동 종료를 적용하지 않는다.

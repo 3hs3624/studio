@@ -1,5 +1,6 @@
 """Version-pinned graph execution. No eval, executable uploads or external side effects."""
 import hashlib,json,re,uuid
+from contextlib import contextmanager
 from datetime import timedelta
 from django.db import transaction
 from django.db.models import Max
@@ -38,7 +39,8 @@ def run_for(actor,id):
     return run
 
 
-def selector(actor,value):
+def selector(actor,value,object_key=None):
+    """object_key: the catalog object of the workflow; None for an approval line, which any workflow may use."""
     if not isinstance(value,dict):s.fail('INVALID_SELECTOR','할당 대상을 선택하십시오.')
     s.check_fields(value,['kind','ids','include_children'],['kind','ids'])
     kind=value['kind'];ids=value['ids']
@@ -47,6 +49,10 @@ def selector(actor,value):
         return dict(kind=kind,ids=[])
     if kind=='FIELD_USER':
         if not isinstance(ids,list) or len(ids)!=1 or not isinstance(ids[0],str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}',ids[0]):s.fail('INVALID_SELECTOR','담당자 필드 하나를 선택하십시오.')
+        return dict(kind=kind,ids=ids)
+    if kind=='RECORD':
+        from .stages import record_role_ids
+        if not isinstance(ids,list) or len(ids)!=1 or ids[0] not in record_role_ids(actor.organization,object_key):s.fail('INVALID_SELECTOR','업무 건의 담당 역할을 선택하십시오. 대상 업무 객체가 있는 워크플로우에서만 사용합니다.')
         return dict(kind=kind,ids=ids)
     if kind not in ('USER','ROLE','GROUP','DEPARTMENT') or not isinstance(ids,list) or not 1<=len(ids)<=200 or any(not isinstance(v,str) for v in ids) or len(set(ids))!=len(ids):s.fail('INVALID_SELECTOR','할당 유형과 대상 목록을 확인하십시오.')
     if type(value.get('include_children',False)) is not bool:s.fail('INVALID_SELECTOR','하위 부서 포함 여부를 확인하십시오.')
@@ -113,6 +119,9 @@ def _selector_people(actor,spec,run=None):
         try:person=people.filter(id=uuid.UUID(value)).first()
         except (ValueError,TypeError,AttributeError):return []
         return [person.id] if person and (not field.get('group_id') or field['group_id'] in effective_groups(person)) else []
+    if kind=='RECORD':
+        from .stages import record_people
+        return list(people.filter(id__in=record_people(run,spec['ids'][0])).values_list('id',flat=True))
     if kind=='USER':return list(people.filter(id__in=values).values_list('id',flat=True))
     result=[]
     for person in people:
@@ -188,13 +197,17 @@ def validate(actor,kind,raw):
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in ('ALL','ANY'):s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
             result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
         return {'stages':result}
-    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key','stage_only'],['nodes','start'])
+    s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key','stage_only','staged'],['nodes','start'])
     object_key=raw.get('object_key','')
     if object_key:
         from .objects import spec as object_spec
         object_spec(object_key,actor.organization)
     stage_only=raw.get('stage_only',False)
     if type(stage_only) is not bool:s.fail('INVALID_GRAPH','stage_only는 참/거짓입니다.')
+    staged=raw.get('staged',False)
+    if type(staged) is not bool or staged and (not object_key or stage_only or raw.get('catalog_only') or raw.get('close_on_complete') or raw.get('ticket_assignee_field')):s.fail('INVALID_GRAPH','업무 단계를 움직이는 워크플로우에는 대상 업무 객체가 필요하며, 상태와 담당자는 업무 단계가 정합니다.')
+    from . import stages as stage_model
+    stage_rows=stage_model.stages(actor.organization,object_key) if staged else []
     if stage_only:
         # Standard workflow of an ITSM process (ADR-063): stages of the business record, never executed.
         from .stage_actions import SPEC as stage_spec
@@ -208,7 +221,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions','settings'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions','settings','stage','complete_label'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -227,7 +240,7 @@ def validate(actor,kind,raw):
                 code=value.get('timeout_template')
                 if not object_key or not CommTemplate.objects.filter(organization=actor.organization,code=code,object_key=object_key,active=True).exists():s.fail('INVALID_TIMEOUT','기한 알림은 대상 객체가 있는 워크플로우에서 같은 객체의 템플릿으로 지정하십시오.')
                 node['timeout_template']=code
-            if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'))
+            if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'),object_key)
             if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if (type_=='STAGE')!=stage_only and type_ not in ('START','END'):s.fail('INVALID_NODE','업무 단계 노드는 표준 워크플로우에서만, 표준 워크플로우에는 업무 단계만 사용합니다.')
         if type_=='STAGE':
@@ -251,7 +264,7 @@ def validate(actor,kind,raw):
                 if mapping_key=='output_mapping' and (set(mapping)-declared or set(mapping.values())-set(api.settings['response_mapping'])):s.fail('INVALID_MAPPING','API 결과 항목과 프로세스 항목을 확인하십시오.')
                 node[mapping_key]=mapping
         if type_=='TASK':
-            node['selector']=selector(actor,value.get('selector'))
+            node['selector']=selector(actor,value.get('selector'),object_key)
             if node['selector']['kind']=='FIELD_USER' and not any(f['key']==node['selector']['ids'][0] and f['type']=='person' for f in fields):s.fail('INVALID_SELECTOR','선언된 담당자 유형 필드를 연결하십시오.')
             node['mode']=value.get('mode','ANY')
             if node['mode'] not in ('ALL','ANY'):s.fail('INVALID_NODE','처리 방식을 확인하십시오.')
@@ -266,6 +279,7 @@ def validate(actor,kind,raw):
             if value.get('approval_version_id'):
                 approval=version(actor,value['approval_version_id'],'APPROVAL',True)
                 if value.get('approval_timing','AFTER') not in ('BEFORE','AFTER'):s.fail('INVALID_APPROVAL_TIMING','결재 시점을 확인하십시오.')
+                check_line(actor,approval,object_key)
                 node.update(approval_version_id=str(approval.id),approval_timing=value.get('approval_timing','AFTER'))
             elif value.get('reject'):s.fail('INVALID_APPROVAL','반려 경로에는 결재선 설정이 필요합니다.')
         if type_ in ('TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER'):
@@ -302,6 +316,8 @@ def validate(actor,kind,raw):
             if type_=='TASK' and screen:node['field_keys']=[k for k,mode in modes.items() if mode=='EDIT' and group_modes.get(field_groups.get(k),'EDIT')=='EDIT']
         if type_ in ('APPROVAL','SUBPROCESS','TRANSFER'):
             ref=version(actor,value.get('version_id'),'APPROVAL' if type_=='APPROVAL' else 'WORKFLOW',True);node['version_id']=str(ref.id)
+            if type_=='APPROVAL':check_line(actor,ref,object_key)
+            elif ref.graph.get('staged'):s.fail('INVALID_GRAPH','업무 단계를 움직이는 워크플로우는 하위 프로세스로 실행할 수 없습니다.')
             if type_ in ('SUBPROCESS','TRANSFER'):
                 count=value.get('count',1)
                 if type(count) is not int or not 1<=count<=20:s.fail('INVALID_CHILD_COUNT','하위 실행 수는 1~20개입니다.')
@@ -326,6 +342,7 @@ def validate(actor,kind,raw):
                 # Compound expression (all/any/not/ref, extended operators, field-to-field comparison).
                 from .conditions import validate as validate_condition
                 node['condition']=validate_condition(condition,[{k:v for k,v in f.items() if k not in ('visible_when','readonly_when','required_when')} for f in fields],actor)
+                if staged:stage_model.validate_node(actor.organization,object_key,node,stage_rows,value)
                 result[key]=node;continue
             if not isinstance(condition,dict) or condition.get('field') not in {f['key'] for f in fields}:s.fail('INVALID_CONDITION','선언된 항목과 허용 연산자로 조건을 구성하십시오.')
             if condition['op']!='empty':
@@ -370,6 +387,8 @@ def validate(actor,kind,raw):
                         s.fail('INVALID_ACTION','이 사용자 객체에 정의된 상태 전이를 선택하십시오(입력 없음).')
                     node.update(status_action=value.get('status_action'),inputs={})
                 else:node.update(status_action=value.get('status_action'),inputs=validate_inputs(object_key,value.get('status_action'),converted))
+        if staged:stage_model.validate_node(actor.organization,object_key,node,stage_rows,value)
+        elif value.get('stage') or value.get('complete_label'):s.fail('INVALID_NODE','업무 단계는 단계를 움직이는 워크플로우에서만 지정합니다.')
         result[key]=node
     if start not in result or result[start]['type']!='START' or sum(n['type']=='START' for n in result.values())!=1 or not any(n['type'] in ('END','TRANSFER') for n in result.values()):s.fail('INVALID_GRAPH','시작 노드 하나와 종료 노드가 필요합니다.')
     def edges(node):return [node[e] for e in ('next','true','false','reject','timeout') if e in node]+node.get('branches',[])
@@ -415,13 +434,20 @@ def validate(actor,kind,raw):
                 pending+=edges(result[current])
             if not joined:s.fail('JOIN_BYPASS','합류에 도달할 수 없는 병렬 경로입니다.')
     if any(n['type']=='JOIN' and key not in claimed for key,n in result.items()):s.fail('ORPHAN_JOIN','연결된 병렬 분기가 없는 합류 노드입니다.')
+    if staged:stage_model.validate_graph(actor.organization,object_key,result,start,stage_rows)
     positions=raw.get('positions',{})
     if not isinstance(positions,dict) or set(positions)-set(result):s.fail('INVALID_POSITION','캔버스 위치를 확인하십시오.')
     for point in positions.values():
         if not isinstance(point,dict) or set(point)!= {'x','y'} or any(type(v) is not int or not 0<=v<=4000 for v in point.values()):s.fail('INVALID_POSITION','캔버스 좌표를 확인하십시오.')
     close=raw.get('close_on_complete',False);assignment=raw.get('ticket_assignee_field','');catalog_only=raw.get('catalog_only',False)
     if type(catalog_only) is not bool or type(close) is not bool or assignment and not any(f['key']==assignment and f['type']=='person' for f in fields):s.fail('INVALID_TICKET_BINDING','종료 정책과 담당자 필드를 확인하십시오.')
-    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}),**({'stage_only':True} if stage_only else {}))
+    return dict(start=start,nodes=list(result.values()),fields=fields,positions=positions,catalog_only=catalog_only,close_on_complete=close,ticket_assignee_field=assignment,**({'screen_version_id':str(common_screen.id),'screen':common_screen.graph} if common_screen else {}),**({'object_key':object_key} if object_key else {}),**({'stage_only':True} if stage_only else {}),**({'staged':True} if staged else {}))
+
+
+def check_line(actor,line,object_key):
+    """An approval line that names people of the record needs a workflow whose object has them."""
+    for stage in line.graph['stages']:
+        if stage['selector']['kind']=='RECORD':selector(actor,stage['selector'],object_key)
 
 
 def compile_graph(actor,version_,depth=0):
@@ -434,19 +460,19 @@ def compile_graph(actor,version_,depth=0):
             before=node['approval_timing']=='BEFORE'
             work['next']=node['next'] if before else prefix+stages[0]['key']
             output.extend([dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key'] if before else work['key']),work])
-            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+            for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','stage') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         elif type_=='APPROVAL':
             ref=version(actor,node['version_id'],'APPROVAL',True);stages=ref.graph['stages'];prefix=node['key']+'__'
             output.append(dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key']))
             for index,stage in enumerate(stages):
-                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
+                output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','stage') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
         else:
             if type_ in ('SUBPROCESS','TRANSFER'):
                 ref=version(actor,node['version_id'],'WORKFLOW',True);node['child_graph']=compile_graph(actor,ref,depth+1);total+=len(node['child_graph']['nodes'])
             output.append(node)
     if len({n['key'] for n in output})!=len(output):s.fail('DUPLICATE_COMPILED_NODE','확장된 노드 식별자가 중복되었습니다.')
     if len(output)+total>300:s.fail('EXPANSION_LIMIT','확장된 프로세스 크기가 제한을 초과합니다.')
-    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}),**({'object_key':graph['object_key']} if graph.get('object_key') else {}))
+    return dict(start=graph['start'],nodes=output,fields=graph.get('fields',[]),catalog_only=graph.get('catalog_only',False),close_on_complete=graph.get('close_on_complete',False),ticket_assignee_field=graph.get('ticket_assignee_field',''),**({'screen':graph['screen'],'screen_version_id':graph['screen_version_id']} if graph.get('screen') else {}),**({'object_key':graph['object_key']} if graph.get('object_key') else {}),**({'staged':True} if graph.get('staged') else {}))
 
 
 def event(actor,run,action,key='',details=None):ProcessEvent.objects.create(organization=actor.organization,run=run,actor=actor,action=action,node_key=key,details=details or {})
@@ -457,11 +483,13 @@ def condition_match(data,spec,fields=None):
 
 
 def advance(actor,run,tokens,notify=True):
+    from .stages import enter,live
     nodes={n['key']:n for n in run.graph['nodes']};count=0
+    if run.block_reason.startswith('STAGE:'):run.block_reason=''
     while tokens:
         count+=1
         if count>600:s.fail('EXECUTION_LIMIT','자동 전이 제한을 초과했습니다.',409)
-        key,frames=tokens.pop(0);node=nodes[key];kind=node['type'];event(actor,run,'NODE_ENTERED',key)
+        key,frames=tokens.pop(0);node=nodes[key];kind=node['type'];event(actor,run,'NODE_ENTERED',key);enter(actor,run,node)
         if kind=='API':
             from .integrations.service import version as api_version,enqueue
             api=api_version(actor,node['api_version_id'])
@@ -485,7 +513,9 @@ def advance(actor,run,tokens,notify=True):
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
         elif kind=='END':
             if frames:s.fail('OPEN_FORK','병렬 경로가 합류 전에 종료되었습니다.',409)
-        elif kind=='CONDITION':tokens.append((node['true'] if condition_match(run.data,node['condition'],run.graph.get('fields',[])) else node['false'],frames))
+        elif kind=='CONDITION':
+            live(actor,run)
+            tokens.append((node['true'] if condition_match(run.data,node['condition'],run.graph.get('fields',[])) else node['false'],frames))
         elif kind=='PARALLEL':
             fork=str(uuid.uuid4())
             for index,target in enumerate(node['branches']):tokens.append((target,frames+[dict(id=fork,branch=index,count=len(node['branches']),join=node['join'])]))
@@ -508,7 +538,7 @@ def advance(actor,run,tokens,notify=True):
     tasks=run.tasks.filter(status='OPEN')
     run.status='COMPLETED' if not tasks.exists() else 'BLOCKED' if run.block_reason or any(task.kind in ('TASK','APPROVAL') and not task.person_ids or task.kind=='SUBPROCESS' and any(effective_child(c).status in ('BLOCKED','REJECTED','CANCELLED') for c in ProcessRun.objects.filter(id__in=task.child_ids)) for task in tasks) else 'ACTIVE'
     if run.status=='COMPLETED':event(actor,run,'COMPLETED')
-    run.save(update_fields=['data','status','row_version'])
+    run.save(update_fields=['data','inputs','status','block_reason','row_version'])
     sync_ticket(actor,run)
     if notify:settle_parent(actor,run)
 
@@ -534,6 +564,12 @@ def authorize(actor,operation,target):
 
 
 def mutate(actor,operation,data,request_id,target):
+    if operation!='flow_act':return _mutate(actor,operation,data,request_id,target)
+    from .stages import one_reading
+    with one_reading():return _mutate(actor,operation,data,request_id,target)
+
+
+def _mutate(actor,operation,data,request_id,target):
     reason=s.text(data,'reason',2000,False)
     if operation=='flow_save':
         s.check_fields(data,['kind','code','name','graph','active','expected_version','reason'],['kind','code','name','graph','active','expected_version','reason'])
@@ -629,7 +665,7 @@ def mutate(actor,operation,data,request_id,target):
             task.status='COMPLETED';task.save(update_fields=['status']);node=next(n for n in run.graph['nodes'] if n['key']==task.node_key);tokens.append((node['next'],task.frames));event(actor,run,'WAIT_ELAPSED',task.node_key)
         if not tokens:s.fail('NO_DUE_WAIT','만료된 대기 노드가 없습니다.',409)
         run.row_version+=1;advance(actor,run,tokens);return {'id':str(run.id),'version':run.row_version},200
-    s.check_fields(data,['expected_version','reason','task_id','decision','values','person_ids'],['expected_version','reason','task_id'])
+    s.check_fields(data,['expected_version','reason','task_id','decision','values','person_ids','inputs'],['expected_version','reason','task_id'])
     from .data_access import can_write
     if not can_write(actor,'workflow-inbox',run,'started_by','tasks__assignments__person_id'):s.fail('FORBIDDEN','이 실행 건의 입력 범위를 벗어났습니다.',403)
     task=run.tasks.filter(id=s.identifier(data['task_id']),status='OPEN').first()
@@ -656,6 +692,8 @@ def mutate(actor,operation,data,request_id,target):
         if task.kind=='TASK':
             fields=[{**field,'required':False} for field in task_fields(actor,run,node,task,True) if not field['read_only']];updates=values_validate(fields,data.get('values',{}),False,actor=actor);run.data.update(updates)
         elif data.get('values'):s.fail('READ_ONLY_TASK','결재 단계에서는 업무 데이터를 수정할 수 없습니다.')
+        from .stages import collect
+        collect(run,node,decision,data.get('inputs'),reason)
         event(actor,run,decision,task.node_key,{'reason':reason,'task_id':str(task.id)})
         run.row_version+=1
         if decision=='REJECT':
@@ -671,7 +709,7 @@ def mutate(actor,operation,data,request_id,target):
                 for field in all_fields:
                     if field['key'] in required:values_validate([{**field,'required':True}],{field['key']:run.data[field['key']]} if field['key'] in run.data else {},actor=actor)
             task.status='COMPLETED';task.save(update_fields=['status']);advance(actor,run,[(node['next'],task.frames)])
-        else:run.save(update_fields=['data','row_version'])
+        else:run.save(update_fields=['data','inputs','row_version'])
     return {'id':str(run.id),'version':run.row_version},200
 
 
@@ -847,13 +885,29 @@ def timeout_task(actor,run,task,now):
     advance(actor,run,[(node['timeout'],task.frames)])
 
 
+@contextmanager
+def _worker_step(run_id):
+    """One run of a worker loop. When a business rule refuses the next stage (missing input, permission), nothing of the
+    step is kept, the run is shown as blocked with the reason, and the worker tries again on its next round."""
+    try:
+        with transaction.atomic():yield
+    except s.BusinessError as exc:
+        with transaction.atomic():
+            run=ProcessRun.objects.select_for_update().get(pk=run_id)
+            if not run.graph.get('staged'):raise
+            reason=('STAGE:'+exc.code)[:80]
+            if run.status not in ('ACTIVE','BLOCKED') or run.block_reason==reason:return
+            run.status='BLOCKED';run.block_reason=reason;run.row_version+=1;run.save(update_fields=['status','block_reason','row_version'])
+            event(run.started_by,run,'STAGE_BLOCKED',details={'code':exc.code,'message':exc.message,'worker':True})
+
+
 def process_timeouts(now=None,limit=50):
     """Worker entry point for workflow task deadlines."""
     from .models import Organization
     now=now or timezone.now();count=0
     ids=list(ProcessTask.objects.filter(kind__in=['TASK','APPROVAL'],status='OPEN',timed_out_at__isnull=True,due_at__lte=now,run__status__in=['ACTIVE','BLOCKED']).values_list('id',flat=True)[:limit])
     for ident in ids:
-        with transaction.atomic():
+        with _worker_step(ProcessTask.objects.values_list('run_id',flat=True).get(id=ident)):
             task=ProcessTask.objects.select_related('run').get(id=ident)
             Organization.objects.select_for_update().get(pk=task.organization_id)
             run=ProcessRun.objects.select_for_update().get(pk=task.run_id);task=ProcessTask.objects.select_for_update().get(pk=ident)
@@ -870,7 +924,7 @@ def process_waits(now=None, limit=50):
     now = now or timezone.now(); count = 0
     due = list(ProcessTask.objects.filter(kind='WAIT', status='OPEN', due_at__lte=now, run__status__in=['ACTIVE', 'BLOCKED']).values_list('run_id', flat=True).distinct()[:limit])
     for ident in due:
-        with transaction.atomic():
+        with _worker_step(ident):
             candidate = ProcessRun.objects.get(id=ident); Organization.objects.select_for_update().get(pk=candidate.organization_id); run = ProcessRun.objects.select_for_update().get(pk=ident)
             if run.status not in ('ACTIVE', 'BLOCKED'): continue
             tokens = []; actor = run.started_by

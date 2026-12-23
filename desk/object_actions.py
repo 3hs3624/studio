@@ -132,9 +132,11 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     if isinstance(payload.get('approver_ids'), str): payload['approver_ids'] = [x.strip() for x in payload['approver_ids'].split(',') if x.strip()]
     payload['expected_version'] = obj.row_version
     if field: payload[field] = action
-    s.authorize_command(actor, operation, obj.id)
+    from .stages import engine_moves, follow
+    if not engine_moves(key, obj.id): s.authorize_command(actor, operation, obj.id)
     from .statemachine import guard
     guard(actor, operation, payload, obj.id)  # no-code actions and workflows obey the configured state machine too
     result, _ = s.mutate(actor, operation, payload, request_id or uuid.uuid4(), obj.id, None)
+    follow(actor, key, obj.id)
     obj.refresh_from_db()
     return result

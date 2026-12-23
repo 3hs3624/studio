@@ -29,7 +29,7 @@ class Migration(migrations.Migration):
     upgrade_ack = 'expand: new table; RunPython installs the organization guard on it'
 
     dependencies = [
-        ("desk", "0068_process_stages"),
+        ("desk", "0069_workflow_stages"),
     ]
 
     operations = [

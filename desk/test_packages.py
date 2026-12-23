@@ -185,6 +185,23 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual((imported.published.version, imported.name), (2, '변경된 흐름'))
         self.assertEqual(ObjectProcessBinding.objects.get(organization=self.other_org, object_key='INCIDENT').version_id, imported.published_id)
 
+    def test_stage_workflow_travels_with_its_binding(self):
+        """A workflow that moves the stages of a record (ADR-065) keeps its stages, record assignees and binding."""
+        from . import process_engine as engine, stages
+        from .models import ObjectProcessBinding, ProcessDefinition, ProcessRun, Ticket
+        flow = ProcessDefinition(organization=self.org, kind='WORKFLOW', code='INC_FLOW', name='장애 흐름', row_version=0, draft_author=self.admin)
+        flow.draft = engine.validate(self.admin, 'WORKFLOW', stages.default_graph(self.org, 'INCIDENT')); flow.save()
+        engine.publish_version(self.admin, flow, flow.draft, engine.digest(flow.draft), self.peer, '게시', uuid.uuid4())
+        ObjectProcessBinding.objects.create(organization=self.org, object_key='INCIDENT', version=flow.published, auto_start=True, active=True, updated_by=self.admin, reason='연결')
+        manifest = packages.export(self.org)
+        self.ok(self.post(self.foreign_reviewer(), '/api/v1/metadata/packages/review', dict(manifest=manifest, reason='검토')), 201)
+        self.assertTrue((done := self.importing(self.foreign, manifest=manifest, reason='이관'))['applied'], done)
+        imported = ProcessDefinition.objects.get(organization=self.other_org, code='INC_FLOW').published
+        self.assertEqual(imported.graph, flow.published.graph)
+        made = self.ok(self.post(self.foreign, '/api/v1/incidents', dict(title='이관 확인', description='설명', impact=2, urgency=2)), 201)
+        self.assertEqual(ProcessRun.objects.get(object_id=made['id']).version_id, imported.id)
+        self.assertEqual(Ticket.objects.get(id=made['id']).status, 'NEW')
+
     def test_changed_dependency_republishes_consumers_in_dependency_order(self):
         from .models import ProcessDefinition
         self.attribute('note', type_='textarea')

@@ -469,6 +469,8 @@ def object_configuration(request,key=None):
                 field=statemachine.status_field(org,key)
                 c.update(status_field=field,custom_status_values=statemachine.status_values(org,field) if field else [],
                          status_candidates=[a for a in objects.attributes(org,key) if a.type in ('choice','code')])
+            from .stages import switch_state
+            c['workflow_switch']=switch_state(org,key)
             published=ProcessVersion.objects.filter(organization=org,definition__active=True,processretirement__isnull=True).select_related('definition').order_by('definition__name','-version')
             edit=request.GET.get('attribute','')
             c.update(object_label=spec['label'],base_fields=objects.base_fields(key),
