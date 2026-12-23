@@ -716,7 +716,8 @@ def active_run(organization, key, obj_id):
     return ProcessRun.objects.filter(organization=organization, object_key=key, object_id=obj_id, status__in=['ACTIVE', 'BLOCKED']).first()
 
 
-def start_workflow(actor, key, obj, binding):
+def start_workflow(actor, key, obj, binding, starter=None):
+    """`starter` is the person the run counts as started by when somebody else puts the record under a workflow."""
     from . import process_engine as engine
     version = engine.version(actor, binding.version_id, 'WORKFLOW', True)
     if active_run(actor.organization, key, obj.id): s.fail('RUN_EXISTS', '이 객체에 진행 중인 워크플로우가 있습니다.', 409)
@@ -725,7 +726,7 @@ def start_workflow(actor, key, obj, binding):
     declared = {f['key']: f for f in graph.get('fields', [])}
     initial = {k: v for k, v in source.items() if k in declared and v not in (None, '')}
     title = (spec(key)['label'] + ' · ' + str(source.get('number') or source.get('asset_no') or source.get('ci_no') or source.get('code') or source.get('title') or obj.id))[:300]
-    run = ProcessRun.objects.create(organization=actor.organization, version=version, started_by=actor, title=title,
+    run = ProcessRun.objects.create(organization=actor.organization, version=version, started_by=starter or actor, title=title,
                                     data=engine.values_validate(graph.get('fields', []), initial, actor=actor, apply_defaults=True),
                                     graph=graph, object_key=key, object_id=obj.id)
     engine.event(actor, run, 'STARTED', details={'version': str(version.id), 'digest': version.digest, 'object_key': key, 'object_id': str(obj.id)})
@@ -769,7 +770,7 @@ def authorize(actor, operation, target):
     elif operation == 'obj_import':
         # Bulk change: configuration permission, then every row still goes through the object's write permission.
         require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
-    elif operation == 'obj_workflow':
+    elif operation in ('obj_workflow', 'obj_adopt'):
         require(actor, 'workflow.manage'); require_recent(actor); spec(target, actor.organization)
     elif operation in ('obj_values', 'obj_start', 'obj_action', 'obj_transition'):
         from .object_security import require_signature
@@ -842,6 +843,9 @@ def mutate(actor, operation, data, request_id, target):
         row.version = version; row.updated_by = actor; row.reason = reason; row.row_version += 1; row.save()
         s.record(actor, row, 'OBJECT_SCREEN_BOUND', request_id, after={'object_key': target, 'version_id': str(version.id), 'reason': reason})
         return {'id': str(row.id), 'version': row.row_version}, 200
+    if operation == 'obj_adopt':
+        from .stages import switch
+        return switch(actor, target, data, request_id)
     if operation == 'obj_workflow':
         s.check_fields(data, ['version_id', 'auto_start', 'active', 'expected_version', 'reason'], ['version_id', 'auto_start', 'active', 'expected_version', 'reason'])
         row = ObjectProcessBinding.objects.select_for_update().filter(organization=actor.organization, object_key=target).first()

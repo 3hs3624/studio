@@ -140,7 +140,7 @@ def guard(person, operation, data, target):
     if not row: return
     if not row.active: s.fail('TRANSITION_DISABLED', f'"{row.label_override or row.label}" 상태 변경은 사용 중지되었습니다.', 409)
     from .stages import check_command
-    check_command(person.organization, key, target, row)
+    check_command(person, key, target, row)
     if not row.roles and not row.condition: return
     from .object_security import role_keys, _holds
     if row.roles and not (set(row.roles) & role_keys(person)): s.fail('TRANSITION_FORBIDDEN', f'"{row.label_override or row.label}" 상태 변경 권한이 없습니다.', 403)
@@ -273,7 +273,7 @@ def check_change(person, key, before, after, obj=None, create=False):
         if old == new: return
         if obj is not None:
             from .stages import check_direct
-            check_direct(person.organization, key, obj.id, old, new)
+            check_direct(person, key, obj.id, old, new)
         candidates = [r for r in rows if r.active and old in r.from_values and r.to_value == new]
         if not candidates: s.fail('TRANSITION_NOT_ALLOWED', f'{field["label"]}: {old or "(없음)"}에서 {new or "(없음)"}(으)로 바꾸는 전이가 없습니다.', 409)
         condition_data = before  # like system transitions, the condition is checked on the record before the change

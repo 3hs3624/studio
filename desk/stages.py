@@ -19,8 +19,10 @@ import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from django.db import transaction
+
 from . import services as s
-from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun
+from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun, ProcessVote
 
 _moving = ContextVar('workflow_moving_record', default=None)
 AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
@@ -277,9 +279,48 @@ def _moved_by_engine(key, ident):
     return _moving.get() == (key, str(ident))
 
 
-def check_direct(organization, key, ident, status, target):
+def engine_moves(key, ident):
+    """True while the workflow itself moves this record. Who may complete a step is decided by the published workflow, so
+    the command it runs does not ask again whether the person works the record; every other rule of the command applies."""
+    return _moved_by_engine(key, ident)
+
+
+def landing(actor, run, key):
+    """Steps the run would open from node `key`, with conditions read on the record as it is now."""
+    from .process_engine import condition_match
+    nodes = {n['key']: n for n in run.graph['nodes']}
+    live(actor, run)
+    found, seen, pending = [], set(), [key]
+    while pending:
+        node = nodes[pending.pop(0)]
+        if node['key'] in seen: continue
+        seen.add(node['key'])
+        if node['type'] == 'CONDITION': pending.append(node['true'] if condition_match(run.data, node['condition'], run.graph.get('fields', [])) else node['false'])
+        elif node['type'] in AUTOMATIC: pending += edges(node)
+        else: found.append(node)
+    return found
+
+
+def finishing(actor, run, stage=None):
+    """(task, node) that a business button finishes: the only open step, the actor's own vote completes it, and the flow
+    goes from it straight to `stage` (None = to any other stage). The button then does what completing the step would."""
+    from .process_engine import _slots
+    tasks = list(run.tasks.filter(status='OPEN'))
+    if len(tasks) != 1 or tasks[0].kind != 'TASK': return None
+    task = tasks[0]
+    node = next(n for n in run.graph['nodes'] if n['key'] == task.node_key)
+    if task.selector.get('kind') != 'RECORD' and str(actor.id) not in task.person_ids: return None  # people of the record: its command decides
+    if task.mode == 'ALL' and set(task.required_ids or task.person_ids) - _slots(task, actor.id): return None
+    if any(run.data.get(k) in (None, '') for k in node.get('required_fields', [])): return None
+    following = {n['stage'] for n in landing(actor, run, node['next'])}
+    if len(following) != 1 or following == {node['stage']} or stage and following != {stage}: return None
+    return task, node
+
+
+def check_direct(actor, key, ident, status, target):
     """Refuses a status change outside of the workflow that would carry the record past its open steps."""
     if _moved_by_engine(key, ident) or status == target: return
+    organization = actor.organization
     run = active(organization, key, ident)
     if not run: return
     rows = stages(organization, key)
@@ -288,16 +329,18 @@ def check_direct(organization, key, ident, status, target):
     if here == there or there not in order: return  # pause, resume, stop
     from .objects import is_custom
     if not is_custom(key) and here in order and order.index(there) < order.index(here): return  # sent back
+    if finishing(actor, run, there): return
     waiting = ', '.join(run.tasks.filter(status='OPEN').values_list('label', flat=True))
     s.fail('WORKFLOW_MANAGED', f'워크플로우가 진행하는 건입니다. 현재 단계를 완료하십시오: {waiting}', 409)
 
 
-def check_command(organization, key, ident, row):
+def check_command(actor, key, ident, row):
     """The same check for a business command, before it runs (statemachine.guard)."""
+    organization = actor.organization
     if _moved_by_engine(key, ident) or not active(organization, key, ident): return
     from .objects import system_get
     status = record_status(organization, key, system_get(organization, key, ident))
-    if status in row.from_values: check_direct(organization, key, ident, status, row.to_value)
+    if status in row.from_values: check_direct(actor, key, ident, status, row.to_value)
 
 
 def begin(run, obj):
@@ -358,6 +401,14 @@ def status_changed(actor, organization, key, obj, status):
             engine.cancel_descendants(actor, run)
             run.tasks.filter(status='OPEN').update(status='CANCELLED')
             engine.event(actor, run, 'CANCELLED', details={'reason': f'업무 상태 변경: {status}'})
+            return
+        done = finishing(actor, run, stage)
+        if done:
+            task, node = done
+            ProcessVote.objects.create(organization=organization, task=task, actor=actor, decision='COMPLETE', reason='')
+            task.status = 'COMPLETED'; task.save(update_fields=['status'])
+            engine.event(actor, run, 'COMPLETE', task.node_key, {'task_id': str(task.id), 'by': 'BUSINESS_COMMAND'})
+            engine.advance(actor, run, [(node['next'], task.frames)])
             return
     else:
         last = ProcessRun.objects.filter(organization=organization, object_key=key, object_id=obj.id).order_by('-created_at').first()
@@ -521,3 +572,112 @@ def live(actor, run):
         try: run.data.update(values_validate([field], {} if value in (None, '') else {field['key']: value}, False, actor=actor))
         except s.BusinessError: value = None
         if value in (None, ''): run.data.pop(field['key'], None)
+
+
+# ---- record screens ----
+
+def blocked(p, key, obj):
+    """Business actions the running workflow holds back now; screens and commands leave them out."""
+    if engine_moves(key, obj.id): return set()
+    mark = (obj.row_version, obj.status, p.id)
+    if getattr(obj, '_held_back', (None,))[0] == mark: return obj._held_back[1]
+    out, run = set(), active(obj.organization, key, obj.id)
+    obj._held_back = (mark, out)
+    if not run: return out
+    for move in transitions(obj.organization, key):
+        if obj.status not in move['sources']: continue
+        try: check_direct(p, key, obj.id, obj.status, move['to'])
+        except s.BusinessError: out.add(move['action'])
+    return out
+
+
+def open_steps(p, key, obj):
+    """Open steps of the running workflow for the stage display: who has them, and the inputs when `p` completes one here."""
+    from . import process_engine as engine
+    from .models import Person
+    run = active(obj.organization, key, obj.id)
+    if not run: return []
+    nodes = {n['key']: n for n in run.graph['nodes']}
+    button = finishing(p, run)  # the button of the stage does it already
+    out = []
+    for task in run.tasks.filter(status='OPEN').order_by('created_at', 'id'):
+        node = nodes[task.node_key]
+        names = list(Person.objects.filter(id__in=task.person_ids).select_related('profile')) if task.kind in ('TASK', 'APPROVAL') else []
+        step = dict(id=str(task.id), label=task.label, stage=node['stage'], kind=task.kind, run=str(run.id), version=run.row_version,
+                    who=', '.join(x.display_name for x in names[:3]) + (f' 외 {len(names) - 3}명' if len(names) > 3 else ''))
+        mine = (task.kind in ('TASK', 'APPROVAL') and str(p.id) in task.person_ids and not (task.kind == 'APPROVAL' and run.started_by_id == p.id)
+                and p.id in engine.recipients(p, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=p).exists())
+        if mine and not button:
+            fields = engine.task_fields(p, run, node, task, True) if task.kind == 'TASK' else []
+            step.update(form=not fields, url=f'/processes/{run.id}', inputs=task_inputs(run, node), button=node.get('complete_label') or '완료')
+        out.append(step)
+    return out
+
+
+# ---- switching a process over (per object, reversible) ----
+
+BATCH = 100
+
+
+def _working(organization, key):
+    """Records of the object that are in a stage a workflow drives."""
+    from .objects import is_custom, queryset
+    rows = [r for r in stages(organization, key) if not r['final']]
+    values = [st for r in rows for st in r['statuses']]
+    if is_custom(key):
+        from .statemachine import status_field
+        return queryset(organization, key).filter(**{'values__' + status_field(organization, key)['key'] + '__in': values})
+    return queryset(organization, key).filter(status__in=values)
+
+
+def _owner(obj):
+    """Who registered the record, while that account is in use."""
+    person = next((getattr(obj, name) for name in ('requested_by', 'created_by', 'requester') if getattr(obj, name, None)), None)
+    return person if person and person.active and person.user.is_active else None
+
+
+def switch_state(organization, key):
+    """How many open records follow the workflow, for the configuration screen."""
+    if not stages(organization, key): return None
+    from django.db.models import Count, Q
+    running = ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED'], graph__staged=True)
+    count = running.aggregate(total=Count('id'), blocked=Count('id', filter=Q(status='BLOCKED')))
+    waiting = _working(organization, key).exclude(id__in=ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED']).values('object_id')).count()
+    return dict(running=count['total'], blocked=count['blocked'], waiting=waiting)
+
+
+def switch(actor, key, data, request_id):
+    """Command obj_adopt. START: open records without a run continue in the bound workflow from their present stage.
+    STOP: running workflows end and the records go on with the plain stage buttons. Works in batches: the caller repeats
+    with `after` until `next` is null."""
+    from . import process_engine as engine
+    from .models import ObjectProcessBinding
+    from .objects import start_workflow
+    s.check_fields(data, ['mode', 'after', 'reason'], ['mode', 'reason'])
+    reason, after, organization = s.text(data, 'reason', 500), data.get('after'), actor.organization
+    if after is not None: after = s.identifier(after)
+    if data['mode'] == 'START':
+        binding = ObjectProcessBinding.objects.filter(organization=organization, object_key=key, active=True).select_related('version').first()
+        if not binding or not binding.version.graph.get('staged'): s.fail('BINDING_REQUIRED', '업무 단계를 움직이는 워크플로우를 먼저 연결하십시오.', 409)
+        query = _working(organization, key).exclude(id__in=ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED']).values('object_id'))
+    elif data['mode'] == 'STOP':
+        query = ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED'], graph__staged=True)
+    else: s.fail('INVALID_FIELD', '전환 방식은 START 또는 STOP입니다.')
+    if after: query = query.filter(id__gt=after)
+    rows = list(query.order_by('id')[:BATCH])
+    done, failed = 0, []
+    for row in rows:
+        if data['mode'] == 'STOP':
+            run = ProcessRun.objects.select_for_update().get(pk=row.pk)
+            run.status = 'CANCELLED'; run.row_version += 1; run.save(update_fields=['status', 'row_version'])
+            engine.cancel_descendants(actor, run)
+            run.tasks.filter(status='OPEN').update(status='CANCELLED')
+            engine.event(actor, run, 'CANCELLED', details={'reason': reason, 'source': 'SWITCH'})
+            done += 1
+            continue
+        try:
+            with transaction.atomic(): start_workflow(actor, key, row, binding, _owner(row))
+            done += 1
+        except s.BusinessError as exc: failed.append(dict(id=str(row.id), number=getattr(row, 'number', ''), message=exc.message))
+    s.record(actor, organization, 'OBJECT_WORKFLOW_SWITCHED', request_id, after={'object_key': key, 'mode': data['mode'], 'done': done, 'failed': len(failed), 'reason': reason})
+    return dict(done=done, failed=failed, next=str(rows[-1].id) if len(rows) == BATCH else None), 200

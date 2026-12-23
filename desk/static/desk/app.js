@@ -188,6 +188,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       else if(kind==='kpi-report')location.assign('/console/slm/reports/'+result.id+'/csv');
       else if(kind==='kpi-policy')location.reload();
       else if(kind==='kpi-adjust')location.reload();
+      else if('stay' in form.dataset)location.reload();
       else if(kind?.startsWith('flow-'))location.assign(kind==='flow-start'||!form.dataset.detailBase?'/processes/'+result.id:form.dataset.detailBase+'/'+result.id+(['flow-save','flow-standard'].includes(kind)?'':'?tab=versions'));
       else if(kind==='org-department')location.assign('/console/access?tab=departments&selected='+result.id);
       else if(kind==='org-delete')location.assign('/console/access?tab=departments');

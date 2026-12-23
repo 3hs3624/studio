@@ -82,6 +82,9 @@ def get_ticket(p, ident, lock=False):
     q = Ticket.objects.filter(organization=p.organization,type='INCIDENT')
     if lock:
         q = q.select_for_update()
+        from .stages import engine_moves
+        if engine_moves('INCIDENT',ident):  # the workflow moves the record for whoever completed its step
+            return q.get(id=ident)
     from .data_access import restrict
     q=restrict(p,'incidents',q,'requested_by','assignee_id')
     from .object_security import row_filter
@@ -151,6 +154,9 @@ def can_transition(p, t, action):
     from .statemachine import disabled
     if action in disabled(p.organization, 'INCIDENT'):
         return False
+    from .stages import blocked, engine_moves
+    if engine_moves('INCIDENT',t.id): return True
+    if action in blocked(p,'INCIDENT',t): return False
     if action in ('CLOSE','REOPEN'):
         if not (t.requested_by_id == p.id or manager(p)): return False
         from .service_desk import reopenable

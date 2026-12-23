@@ -565,7 +565,7 @@ def timeliness_command(request,action,id=None):
 
 @endpoint(['POST'])
 def object_config_command(request,action,key):
-    operations={'attribute':'obj_attribute','screen':'obj_screen','workflow':'obj_workflow','signature':'obj_signature',
+    operations={'attribute':'obj_attribute','screen':'obj_screen','workflow':'obj_workflow','workflow-switch':'obj_adopt','signature':'obj_signature',
                 'restriction':'obj_restriction','list':'obj_list','relationship':'obj_relation','import':'obj_import'}
     if action not in operations:s.fail('NOT_FOUND','객체 구성 작업을 찾을 수 없습니다.',404)
     return command(request,operations[action],key)

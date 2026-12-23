@@ -99,7 +99,8 @@ def steps_section(key):
         line = moves(key, obj)
         out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key))
         stage_people(key, obj, out, line)
-        return dict(kind='steps', steps=out)
+        from .stages import open_steps
+        return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
     return provider
 
 

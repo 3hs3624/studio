@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from .models import (EntityRecord, Membership, MetaStage, MetaStageAction, MetaStatusTransition, ObjectProcessBinding, Problem, ProcessDefinition,
-                     ProcessRun, ProcessTask, RoleGrant)
+                     ProcessRun, ProcessTask, RoleGrant, Ticket)
 from .test_objects import NoCodeHelpers
 from .tests import Fixtures
 from . import process_engine as engine, services as s, stages
@@ -20,6 +20,10 @@ class StagedHelpers(NoCodeHelpers, Fixtures):
     def setUpTestData(cls):
         cls.build_fixtures()
         RoleGrant.objects.create(organization=cls.org, person=cls.peer, role='SOLUTION_OPERATOR')
+
+    def get(self, person, path):
+        self.client.force_login(person.user)
+        return self.client.get(path)
 
     def node(self, key, stage, next='end', type='TASK', role='assignee', **extra):
         return dict(key=key, label=key, type=type, stage=stage, next=next, **({'selector': RECORD(role), 'mode': 'ANY'} if type == 'TASK' else {}), **extra)
@@ -113,9 +117,15 @@ class StagedProblemTests(StagedHelpers, TestCase):
         self.assertEqual((self.status(pr), self.open(run)), ('KNOWN_ERROR', ['solve']))
 
     def test_direct_commands_respect_the_run(self):
-        pr, run = self.started()
-        self.assertEqual(self.command(self.agent, pr, 'START', 409)['error']['code'], 'WORKFLOW_MANAGED')
-        self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        pr, run = self.started(self.graph(self.node('receive', 'RECEIVE', 'check', role='GROUP'), self.node('check', 'RECEIVE', 'analyse', role='GROUP'),
+                                          self.node('analyse', 'ANALYSE', 'solve'), self.node('solve', 'PROCESS')))
+        self.assertEqual(self.command(self.agent, pr, 'START', 409)['error']['code'], 'WORKFLOW_MANAGED')  # a step of the stage is still ahead
+        self.assertNotIn('START', self.ok(self.get(self.agent, f'/api/v1/problems/{pr.id}'))['allowed_actions'])
+        self.act(self.agent, run)
+        # the button of the stage finishes its last step
+        self.command(self.agent, pr, 'START', assignee_id=str(self.agent.id))
+        run.refresh_from_db(); self.assertEqual((self.status(pr), self.open(run)), ('ANALYSIS', ['analyse']))
+        self.assertEqual(run.tasks.get(node_key='check').status, 'COMPLETED')
         self.command(self.manager, pr, 'CANCEL', reason='중복')
         run.refresh_from_db(); self.assertEqual((run.status, self.open(run)), ('CANCELLED', []))
 
@@ -230,3 +240,66 @@ class StageDesignerTests(StagedHelpers, TestCase):
         self.assertContains(self.client.get(f'/processes/{run.id}'), 'data-stage-input="assignee_id"')
         self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
         self.assertContains(self.client.get(f'/processes/{run.id}'), 'data-stage-input="root_cause"')
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class StagedIncidentTests(StagedHelpers, TestCase):
+    key = 'INCIDENT'
+
+    def standard(self, **extra):
+        return self.graph(self.node('receive', 'RECEIVE', 'handle', role='GROUP'), self.node('handle', 'PROCESS', **extra))
+
+    def transition(self, person, ident, action, expected=200, **extra):
+        version = Ticket.objects.get(id=ident).row_version
+        return self.ok(self.post(person, f'/api/v1/incidents/{ident}/transitions', dict(action=action, expected_version=version, **extra)), expected)
+
+    def switch(self, mode, **extra):
+        return self.ok(self.post(self.admin, '/api/v1/object-config/INCIDENT/workflow-switch', dict(mode=mode, reason='전환', **extra)))
+
+    def test_buttons_steps_pause_and_reopen(self):
+        self.bind(self.publish(self.standard()))
+        t = self.incident(); run = self.run_of(t.id)
+        # the workflow gives the group its first step although the triage queue is the service manager's
+        self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        t.refresh_from_db(); self.assertEqual((t.status, t.assignee_id, self.open(run)), ('IN_PROGRESS', self.agent.id, ['handle']))
+        self.transition(self.agent, t.id, 'WAIT', reason='부품'); self.assertEqual(self.open(run), ['handle'])
+        self.assertEqual(self.act(self.agent, run, 409, inputs={'resolution': '교체'})['error']['code'], 'NO_TRANSITION')
+        self.transition(self.agent, t.id, 'RESUME')
+        self.transition(self.agent, t.id, 'RESOLVE', resolution='교체')
+        run.refresh_from_db(); self.assertEqual(run.status, 'COMPLETED')
+        self.transition(self.employee, t.id, 'REOPEN', reason='재발')
+        run.refresh_from_db(); self.assertEqual((run.status, self.open(run)), ('ACTIVE', ['handle']))
+
+    def test_a_person_outside_of_the_group_completes_an_assigned_step(self):
+        outside = dict(kind='USER', ids=[str(self.peer.id)])
+        graph = self.graph(self.node('receive', 'RECEIVE', 'handle', role='GROUP'), {**self.node('handle', 'PROCESS'), 'selector': outside})
+        self.bind(self.publish(graph))
+        t = self.incident(); run = self.run_of(t.id)
+        self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        self.assertEqual(self.transition(self.agent, t.id, 'RESOLVE', 409, resolution='x')['error']['code'], 'WORKFLOW_MANAGED')
+        self.act(self.peer, run, inputs={'resolution': '교체'})
+        t.refresh_from_db(); self.assertEqual((t.status, run.status), ('CLOSED', 'COMPLETED'))
+
+    def test_record_screen_shows_open_steps(self):
+        graph = self.graph(self.node('receive', 'RECEIVE', 'log', role='GROUP'), self.node('log', 'PROCESS', 'handle', complete_label='로그 확인 완료'), self.node('handle', 'PROCESS'))
+        self.bind(self.publish(graph))
+        t = self.incident(); run = self.run_of(t.id); self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
+        self.assertContains(self.get(self.agent, f'/work/incidents/{t.id}'), '로그 확인 완료')
+        self.act(self.agent, run)
+        page = self.get(self.agent, f'/work/incidents/{t.id}')
+        self.assertContains(page, 'open-steps'); self.assertNotContains(page, 'data-kind="flow-act"')  # the stage button finishes this one
+
+    def test_switching_open_records_over_and_back(self):
+        new, working = self.incident(), self.incident()
+        self.transition(self.manager, working.id, 'START', assignee_id=str(self.agent.id))
+        self.assertEqual(self.ok(self.post(self.admin, '/api/v1/object-config/INCIDENT/workflow-switch', dict(mode='START', reason='전환')), 409)['error']['code'], 'BINDING_REQUIRED')
+        self.bind(self.publish(self.standard()))
+        self.assertEqual(stages.switch_state(self.org, 'INCIDENT')['waiting'], 2)
+        self.assertEqual(self.switch('START'), dict(done=2, failed=[], next=None))
+        self.assertEqual((self.open(self.run_of(new.id)), self.open(self.run_of(working.id))), (['receive'], ['handle']))
+        self.assertEqual(self.run_of(new.id).started_by_id, self.employee.id)
+        self.assertContains(self.get(self.admin, '/console/objects/INCIDENT'), 'workflow-switch')
+        self.assertEqual(self.switch('STOP')['done'], 2)
+        self.transition(self.agent, working.id, 'RESOLVE', resolution='교체')
+        self.assertEqual(self.run_of(working.id).status, 'CANCELLED')
+        self.ok(self.post(self.agent, '/api/v1/object-config/INCIDENT/workflow-switch', dict(mode='STOP', reason='x')), 403)

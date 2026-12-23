@@ -74,7 +74,10 @@ def _get(query, ident, label, lock=False):
     return obj
 
 
-def get_problem(p, ident, lock=False): return _get(problem_query(p), ident, '문제', lock)
+def get_problem(p, ident, lock=False):
+    from .stages import engine_moves
+    if engine_moves('PROBLEM', ident): return _get(Problem.objects.filter(organization=p.organization).select_related('group', 'assignee', 'created_by'), ident, '문제', lock)
+    return _get(problem_query(p), ident, '문제', lock)
 def get_change(p, ident, lock=False): return _get(change_query(p), ident, '변경 요청', lock)
 def get_release(p, ident, lock=False): return _get(release_query(p), ident, '릴리스', lock)
 
@@ -227,7 +230,10 @@ def _enabled(p, key, actions):
 
 
 def problem_actions(p, pr):
+    from .stages import blocked, engine_moves
+    if engine_moves('PROBLEM', pr.id): return _enabled(p, 'PROBLEM', ['START', 'KNOWN_ERROR', 'RESOLVE', 'REOPEN', 'CLOSE', 'CANCEL'])  # transitions fix the source
     if not staff(p): return []
+    held = blocked(p, 'PROBLEM', pr)
     from .itsm_flow import can_receive
     from .service_desk import reopenable
     worker, manager = can_work(p, pr), change_manager(p)
@@ -235,7 +241,7 @@ def problem_actions(p, pr):
     rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
              'RESOLVE': pr.status == 'KNOWN_ERROR' and worker, 'REOPEN': worker and reopenable('PROBLEM', pr),
              'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') and manager}
-    return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok])
+    return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok and a not in held])
 
 
 def problem_data(p, pr, detail=False):
