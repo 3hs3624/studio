@@ -228,9 +228,12 @@ def _enabled(p, key, actions):
 
 def problem_actions(p, pr):
     if not staff(p): return []
+    from .itsm_flow import can_receive
+    from .service_desk import reopenable
     worker, manager = can_work(p, pr), change_manager(p)
-    rules = {'START': pr.status == 'NEW' and worker, 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
-             'RESOLVE': pr.status in ('ANALYSIS', 'KNOWN_ERROR') and worker, 'REOPEN': pr.status == 'RESOLVED' and worker,
+    # CLOSE only finishes a problem an earlier version left in RESOLVED (ADR-064)
+    rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
+             'RESOLVE': pr.status == 'KNOWN_ERROR' and worker, 'REOPEN': worker and reopenable('PROBLEM', pr),
              'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') and manager}
     return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok])
 
@@ -432,7 +435,7 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'assignee_id', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
     if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
@@ -444,6 +447,8 @@ def problem_action(p, data, request_id, target):
     if action not in problem_actions(p, pr): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
     reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL'))
     if action == 'START':
+        from .itsm_flow import receive
+        receive(p, 'PROBLEM', pr, data, request_id)
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
     if action == 'KNOWN_ERROR':
         pr.root_cause = s.text(data, 'root_cause'); pr.workaround = s.text(data, 'workaround')
@@ -454,7 +459,7 @@ def problem_action(p, data, request_id, target):
         linked = pr.changes.exclude(status__in=['CANCELLED', 'REJECTED'])
         if linked.exists() and not linked.filter(status='CLOSED', outcome='SUCCESSFUL').exists():
             s.fail('CHANGE_NOT_COMPLETED', '연결된 변경 중 성공적으로 종료된 건이 있어야 해결할 수 있습니다.', 409)
-        return _problem_move(p, pr, 'RESOLVED', request_id, reason)
+        return _problem_move(p, pr, 'CLOSED', request_id, reason)
     if action == 'REOPEN':
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
     if action == 'CLOSE':

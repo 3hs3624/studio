@@ -7,15 +7,15 @@
 | 경로 | 내용 | 권한 |
 |---|---|---|
 | `/work/problems` | 문제 목록·등록 | `service.work` 또는 `change.manage` |
-| `/work/problems/<id>` | 분석 시작·알려진 오류 등록·해결·재분석·종료·취소, 배정, 장애 연결, 확장 속성 | 같음(종료·취소는 변경 관리자) |
+| `/work/problems/<id>` | 접수·원인분석완료·해결·재분석(종료 후 3일)·취소, 배정, 장애 연결, 확장 속성 | 같음(재분석·취소는 변경 관리자) |
 | `/work/changes` | 변경 목록(상태·유형·위험도 필터), 14일 변경 일정·동결 기간, 변경 등록, 동결 기간 등록(변경 관리자) | 같음 |
 | `/work/changes/<id>` | 계획·일정 수정, CI 추가·제외, 제출·승인 요청·일정 확정·일정 변경·착수·완료·종료·취소, 승인 결정, 충돌·동결 경고 | 같음 |
-| `/work/change-tasks`, `/work/change-tasks/<id>` | 변경 작업지시 목록(상태·담당 범위 필터)·상세, 내가 맡기·작업 시작·작업 완료(결과 필수)·취소 | `service.work`(작업그룹 구성원·작업자·대결자) |
+| `/work/change-tasks/open`, `/work/change-tasks`, `/work/change-tasks/<id>` | 작업 현황(끝나지 않은 작업지시)·작업 목록(상태·담당 범위 필터)·상세, 내가 맡기·작업 시작·작업 완료(결과 필수)·취소 | `service.work`(작업그룹 구성원·작업자·대결자) |
 | `/work/releases`, `/work/releases/<id>` | 릴리스 등록, 변경 포함·제외, 빌드·배포·종료·취소 | 등록·처리는 변경 관리자 |
 
 ## 상태
 
-- 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 알려진 오류(KNOWN_ERROR) → 해결(RESOLVED) → 종료(CLOSED). 해결에서 재분석 가능, 종료 전 취소 가능.
+- 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [해결]을 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 재분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
 - 변경: 초안(DRAFT) → 평가(ASSESSMENT) → 승인 대기(APPROVAL) → 일정 확정(SCHEDULED) → 작업 중(IMPLEMENTING) → 사후 검토(REVIEW) → 종료(CLOSED). 반려(REJECTED), 취소(CANCELLED). 표준 변경은 평가에서 바로 일정 확정.
 - 릴리스: 계획(PLANNING) → 빌드(BUILD) → 배포(DEPLOYMENT) → 종료(CLOSED), 취소.
 

@@ -17,16 +17,24 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
-from .models import (AssignmentRule, CatalogItem, Department, Feedback, Group, Incident, Membership, Notification, Person,
+from .models import (AssignmentRule, CatalogItem, ChangeHistory, Department, Feedback, Group, Incident, Membership, Notification, Person,
                      RequestPriority, StatusHistory, Ticket, WorkAssignment, FEEDBACK_STATUSES)
 
-PATHS = {
-    'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'],
-    'SERVICE_REQUEST': ['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'FULFILLED', 'CLOSED'],
-    'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED'],
-    'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED'],
+# Process stages (ADR-064). A stage is what people see ("진행 중" or "완료"); the statuses behind it are what the business
+# rules use. The first stage is complete as soon as the record exists, the last one completes with the stage before it.
+# RESOLVED is the former "waiting for confirmation" status of incidents and problems: nothing enters it any more.
+STAGES = {
+    'INCIDENT': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW', 'ASSIGNED']), ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']),
+                 ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
+    'SERVICE_REQUEST': [('REGISTER', '등록', []), ('APPROVE', '요청승인', ['PENDING_APPROVAL']), ('RECEIVE', '접수', ['APPROVED']),
+                        ('PROCESS', '처리', ['IN_PROGRESS']), ('CONFIRM', '요청자 확인', ['FULFILLED']), ('CLOSE', '종료', ['CLOSED'])],
+    'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR']),
+                ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
+    'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
+               ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
 }
-ON_PATH = {'PENDING': 'IN_PROGRESS'}  # off-path states shown on the stage they pause
+RETIRED = {'RESOLVED'}
+WAIT_LABEL = '대기'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
 
 
@@ -38,54 +46,119 @@ def _label(key, status):
     return change_label(status)
 
 
-def steps(key, status):
-    path = PATHS[key]
-    current = ON_PATH.get(status, status)
-    at = path.index(current) if current in path else None
-    out = []
-    for i, st in enumerate(path):
-        state = 'todo' if at is None or i > at else 'done' if i < at or st == 'CLOSED' else 'current'
-        label = _label(key, st)
-        if state == 'current' and status != st: label += f' · {_label(key, status)}'
-        out.append(dict(label=label, state=state))
-    if status in STOPPED: out.append(dict(label=_label(key, status), state='stopped'))
+def stage_index(key, status):
+    """Position of the stage a status belongs to, or None (rejected, cancelled, transferred)."""
+    return next((i for i, (_, _, statuses) in enumerate(STAGES[key]) if status in statuses), None)
+
+
+def stage_names(organization, key):
+    from .stage_actions import profile
+    return profile(organization, key)['names']
+
+
+def stage_label(key, status, names):
+    at = stage_index(key, status)
+    return _label(key, status) if at is None else names[STAGES[key][at][0]] + (f' · {WAIT_LABEL}' if status == 'PENDING' else '')
+
+
+def status_order(key):
+    """Statuses a record can be in, in stage order (the workflow designer has one node for each)."""
+    return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED]
+
+
+def steps(key, status, approval=True, names=None):
+    """Stages with their state: done, current or todo. A stopped record keeps its stages open and adds how it ended."""
+    at, out = stage_index(key, status), []
+    for i, (code, label, _) in enumerate(STAGES[key]):
+        if code == 'APPROVE' and not approval: continue
+        state = 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
+        out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
+        if state == 'current' and status == 'PENDING': out[-1]['hold'] = WAIT_LABEL
+    if status in STOPPED: out.append(dict(code=status, label=_label(key, status), state='stopped'))
     return out
+
+
+def moves(key, obj):
+    """[(status, actor, time)] in order; the first row is the registration."""
+    if isinstance(obj, Ticket): rows = StatusHistory.objects.filter(ticket=obj)
+    else: rows = ChangeHistory.objects.filter(organization_id=obj.organization_id, object_key=key, object_id=obj.id)
+    return [(h.to_status, h.actor, h.created_at) for h in rows.select_related('actor').order_by('created_at', 'id')]
+
+
+def approval_used(key, obj, line):
+    """The approval stage is shown only on records that need it."""
+    codes = {code: statuses for code, _, statuses in STAGES[key]}
+    if 'APPROVE' not in codes or obj.status in codes['APPROVE'] or any(st in codes['APPROVE'] for st, _, _ in line): return True
+    if key != 'CHANGE' or stage_index(key, obj.status) is None or stage_index(key, obj.status) > [c for c, _, _ in STAGES[key]].index('APPROVE'): return False
+    from .change_work import flags
+    return bool(flags(obj)['approval'])
 
 
 def steps_section(key):
     def provider(p, obj, params):
-        out = steps(key, obj.status)
-        if isinstance(obj, Ticket): stage_people(key, obj, out)
+        line = moves(key, obj)
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key))
+        stage_people(key, obj, out, line)
         return dict(kind='steps', steps=out)
     return provider
 
 
-def stage_people(key, t, out):
-    """Adds to each stage who handled it and when, from the status history (task performer and handling time):
-    a finished stage names the person who completed it and when; the current stage names who is handling it now."""
-    path = PATHS[key]
-    entered, last = {}, None  # stage -> (entered_at, entered_by), latest visit; a pause (PENDING) stays on its stage
-    for h in StatusHistory.objects.filter(ticket=t).select_related('actor').order_by('created_at', 'id'):
-        st = ON_PATH.get(h.to_status, h.to_status)
-        if st in path and st != last: entered[st] = (h.created_at, h.actor)
-        last = st
-    for i, step in enumerate(out[:len(path)]):
-        st = path[i]
-        if st not in entered: continue
-        start, by = entered[st]
-        if step['state'] == 'current':
-            handler = t.assignee.display_name if t.assignee_id else f'{t.group.name} (담당자 미배정)'
-            if t.status == 'PENDING_APPROVAL':  # the approval stage is handled by the designated approver
-                from .catalog import approval_for
-                approval = approval_for(t)
-                if approval: handler = f'{approval.approver.display_name} (승인자)'
-            step.update(who=f'진행 중 · {handler}')
+def stage_people(key, obj, out, line):
+    """Adds to each stage who handled it, from the status history: a finished stage names the person who completed it
+    and when; the current stage names who is handling it now."""
+    if not line: return
+    entered, left, last = {}, {}, None  # stage -> (actor, time) of its latest visit; a pause stays on its stage
+    for status, actor, at in line:
+        i = stage_index(key, status)
+        if i == last: continue
+        if last is not None: left[STAGES[key][last][0]] = (actor, at)
+        if i is not None: entered[STAGES[key][i][0]] = (actor, at)
+        last = i
+    done = {**left, 'REGISTER': line[0][1:]}
+    if 'CLOSE' in entered: done['CLOSE'] = entered['CLOSE']
+    for step in out:
+        if step['state'] == 'current': step['who'] = f'진행 중 · {_handler(key, obj)}'
         elif step['state'] == 'done':
-            nxt = next((entered[n] for n in path[i + 1:] if n in entered and entered[n][0] >= start), None)
-            if st == path[-1] or nxt is None:
-                step.update(who=f'완료 · {by.display_name}', at=start.isoformat())
+            if step['code'] not in done: step.update(state='skip', who='생략')
             else:
-                step.update(who=f'완료 · {nxt[1].display_name}', at=nxt[0].isoformat())
+                actor, at = done[step['code']]
+                step.update(who=f'완료 · {actor.display_name}', at=at.isoformat())
+
+
+def _handler(key, obj):
+    """Who the current stage waits for."""
+    if obj.status == 'PENDING_APPROVAL':
+        from .catalog import approval_for
+        approval = approval_for(obj)
+        if approval: return f'{approval.approver.display_name} (승인자)'
+    if obj.status == 'APPROVAL':
+        from .change_control import current_round
+        waiting = obj.approvals.filter(round=current_round(obj), decision='PENDING').select_related('approver').order_by('created_at')
+        names = [a.approver.display_name for a in waiting]
+        if names: return ', '.join(names) + ' (승인자)'
+    if obj.status == 'FULFILLED': return f'{obj.requested_by.display_name} (요청자)'
+    return obj.assignee.display_name if obj.assignee_id else f'{obj.group.name} (담당자 미배정)'
+
+
+def closed_at(key, obj):
+    """When the record was closed last, or None while it is open."""
+    if obj.status != 'CLOSED': return None
+    line = moves(key, obj)
+    return next((at for status, _, at in reversed(line) if status == 'CLOSED'), None)
+
+
+def reopen_days(organization, key):
+    from .stage_actions import profile
+    return profile(organization, key).get('reopen_days', 0)
+
+
+def reopenable(key, obj, now=None):
+    """Closed within the period the workflow sets on the closing stage (standard: 3 days)."""
+    if obj.status != 'CLOSED': return False
+    limit = (now or timezone.now()) - timedelta(days=reopen_days(obj.organization, key))
+    if obj.updated_at < limit: return False  # nothing happened since then, so it was closed earlier still
+    at = closed_at(key, obj)
+    return bool(at and at >= limit)
 
 
 # ---------------------------------------------------------------- per-stage comments and handling time
@@ -112,9 +185,10 @@ def with_stages(provider):
         if not out or out.get('kind') != 'timeline': return out
         line = stage_timeline(obj)
         key = 'INCIDENT' if obj.type == 'INCIDENT' else 'SERVICE_REQUEST'
+        names = stage_names(obj.organization, key)
         for item in out['items']:
             st = stage_at(line, parse_datetime(item['at'])) if item.get('at') else None
-            if st: item['title'] = f"[{_label(key, st)}] {item['title']}"
+            if st: item['title'] = f"[{stage_label(key, st, names)}] {item['title']}"
         out['note'] = '댓글 앞의 [단계]는 작성 당시의 처리 단계입니다.'
         return out
     return wrapped
@@ -161,7 +235,7 @@ def effort_section(p, obj, params):
     pairs = [('접수 후 ' + ('완료까지' if b['finished'] else '현재까지'), duration(b['elapsed'])), ('처리 중 시간', duration(b['working']))]
     if b['waiting']: pairs.append(('대기 시간', duration(b['waiting'])))
     if b['approval']: pairs.append(('승인 대기 시간', duration(b['approval'])))
-    return dict(kind='pairs', pairs=pairs, note='상태 이력으로 자동 계산합니다. 처리 중 시간은 "처리 중" 상태였던 시간의 합(투입 공수 기준)이며 달력 시간입니다.')
+    return dict(kind='pairs', pairs=pairs, note='상태 이력으로 자동 계산합니다. 처리 중 시간은 "처리" 단계(대기 제외)였던 시간의 합(투입 공수 기준)이며 달력 시간입니다.')
 
 
 # ---------------------------------------------------------------- service request priority

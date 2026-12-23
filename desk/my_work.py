@@ -5,8 +5,8 @@ approvals, my requests and the work I handle. They only narrow what each object'
 see; every source also needs its menu, so a role without the menu gets no rows and no count from it.
 
 FINAL is also the one definition of "in progress" for the process status lists (OO 현황): everything that is not closed
-or cancelled. A resolved incident or fulfilled request waits for the requester's confirmation, so it is still in
-progress for the process, but it is no longer something its assignee has to do (AWAITING, left out of 내 할 일).
+or cancelled. A fulfilled request waits for the requester's confirmation, so it is still in progress for the process, but it is
+no longer something its assignee has to do (AWAITING, left out of 내 할 일).
 """
 from urllib.parse import urlencode
 
@@ -23,8 +23,9 @@ FINAL = {
     'RELEASE': ('CLOSED', 'CANCELLED'),
     'WORK_ORDER': ('DONE', 'CANCELLED'),
 }
-AWAITING = {'INCIDENT': 'RESOLVED', 'SERVICE_REQUEST': 'FULFILLED'}
-OPEN_TITLES = {'INCIDENT': '장애 현황', 'SERVICE_REQUEST': '서비스요청 현황', 'PROBLEM': '문제 현황', 'CHANGE': '변경 현황'}
+AWAITING = {'SERVICE_REQUEST': 'FULFILLED'}
+OPEN_TITLES = {'INCIDENT': '장애 현황', 'SERVICE_REQUEST': '서비스요청 현황', 'PROBLEM': '문제 현황', 'CHANGE': '변경 현황',
+               'WORK_ORDER': '작업 현황'}
 LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '변경 작업지시',
           'WORKFLOW': '워크플로우'}
 PAGE = 25

@@ -71,8 +71,8 @@ class ItsmRuleTests(CatalogFixtures, TestCase):
     def test_narrowed_statuses_refuse_transfer(self):
         t = self.started_incident()
         self.post(self.manager, '/api/v1/itsm-rules/routes', {'source': 'INCIDENT', 'target': 'CHANGE', 'active': True,
-                                                               'from_statuses': ['RESOLVED'], 'expected_version': 0, 'reason': '해결 후에만'})
-        self.assertEqual(TransferRoute.objects.get(organization=self.org, source_key='INCIDENT', target_key='CHANGE').from_statuses, ['RESOLVED'])
+                                                               'from_statuses': ['ASSIGNED'], 'expected_version': 0, 'reason': '처리 전에만'})
+        self.assertEqual(TransferRoute.objects.get(organization=self.org, source_key='INCIDENT', target_key='CHANGE').from_statuses, ['ASSIGNED'])
         self.assertNotIn('CHANGE', itsm_flow.transfer_targets(self.agent, 'INCIDENT', Ticket.objects.get(id=t['id'])))
         self.itsm(self.agent, 'itsm_transfer', 'INCIDENT', t, expected='INVALID_STATE', to='CHANGE', change_type='NORMAL',
                   group_id=str(self.group.id), reason='x')

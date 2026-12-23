@@ -41,14 +41,15 @@ class ServiceDeskTests(CatalogFixtures, TestCase):
         t = self.run_op(self.agent, 'transition', {'action': 'START', 'expected_version': t['version']}, uuid.UUID(t['id']))
         self.run_op(self.agent, 'comment', {'body': '토너 교체 중', 'visibility': 'PUBLIC', 'expected_version': t['version']}, uuid.UUID(t['id']))
         obj = Ticket.objects.get(id=t['id'])
-        self.assertEqual([x['state'] for x in sd.steps('INCIDENT', 'IN_PROGRESS')], ['done', 'done', 'current', 'todo', 'todo'])
+        self.assertEqual([x['state'] for x in sd.steps('INCIDENT', 'IN_PROGRESS')], ['done', 'done', 'current', 'todo'])
         self.assertEqual(sd.steps('SERVICE_REQUEST', 'REJECTED')[-1]['state'], 'stopped')
-        self.assertIn('대기', sd.steps('INCIDENT', 'PENDING')[2]['label'])
+        self.assertEqual({k: sd.steps('INCIDENT', 'PENDING')[2][k] for k in ('label', 'state', 'hold')}, {'label': '처리', 'state': 'current', 'hold': '대기'})
+        self.assertEqual([x['label'] for x in sd.steps('SERVICE_REQUEST', 'APPROVED', approval=False)], ['등록', '접수', '처리', '요청자 확인', '종료'])
         b = sd.handling_time(obj)
         self.assertFalse(b['finished']); self.assertGreaterEqual(b['elapsed'], b['working'])
         self.client.force_login(self.agent.user)
         page = self.client.get(f"/work/incidents/{t['id']}").content.decode()
-        self.assertIn('stage-current', page); self.assertIn('[배정] employee', page); self.assertIn('[처리 중] agent', page)
+        self.assertIn('stage-current', page); self.assertIn('[접수] employee', page); self.assertIn('[처리] agent', page)
         self.assertNotIn('처리 소요시간', page)  # not in the default layout
         from .app_runtime import related_keys
         self.assertIn('effort', related_keys('INCIDENT'))  # but an operator can place it

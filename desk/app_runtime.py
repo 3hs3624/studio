@@ -33,7 +33,14 @@ def status_labels(organization, key):
     attr = MetaAttribute.objects.filter(organization=organization, object__key=key, key='status', domain__isnull=False).first()
     if not attr: return {}
     rows = list(MetaDomainValue.objects.filter(domain_id=attr.domain_id, active=True))
-    return {v.internal_value: v.label for v in rows if v.system} | {v.value: v.label for v in rows}
+    out = {v.internal_value: v.label for v in rows if v.system} | {v.value: v.label for v in rows}
+    from .stage_actions import SPEC, profile
+    if key in SPEC:  # stages renamed in the workflow (ADR-064) rename the statuses behind them
+        from .service_desk import STAGES
+        renamed = profile(organization, key)['renamed']
+        for code, _, statuses in STAGES[key]:
+            if code in renamed: out.update({st: renamed[code] + (' · 배정됨' if st == 'ASSIGNED' else '') for st in statuses if st != 'PENDING'})
+    return out
 
 
 def display(value, kind='text', labels=None):
@@ -621,14 +628,14 @@ def _incident():
         return {'resources': [dict(o, extra={'resources': [o['extra']]}) for o in resource_options(p)], 'levels': None}
     impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
     urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
-    reason = dict(key='reason', label='사유 · 대기·재개방 시 필수', type='textarea')
+    reason = dict(key='reason', label='사유', type='textarea')
     editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED')
     return dict(
         object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 접수하고 처리 상황을 확인하십시오.',
         modes=modes, list_title='요청 목록', empty='표시할 장애가 없습니다.', page_scope='incidents',
         query=lambda p: s.ticket_query(p, False), serialize=serialize, list_serialize=lambda o, p: s.ticket_data(p, o, False), get=s.get_ticket,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED'], field='status', error='장애 상태를 확인하십시오.'),
+        filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], field='status', error='장애 상태를 확인하십시오.'),
         list_columns=['title', 'status', 'priority', 'assignee', 'group', 'sla_due', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
         computed={'sla_due': ('SLA 해결 기한', sla_due)}, value_labels={'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
@@ -637,10 +644,10 @@ def _incident():
                   dict(title='대화와 처리 기록', related='comments'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/incidents/{id}/transitions', field='action', allowed='transition_actions', label='업무 처리',
-                     labels={'START': '처리 시작', 'WAIT': '대기로 전환', 'RESUME': '처리 재개', 'RESOLVE': '해결 완료', 'CLOSE': '해결 확인 · 종료', 'REOPEN': '재개방'},
-                     inputs={'START': [reason], 'WAIT': [dict(reason, label='대기 사유', required=True)], 'RESUME': [reason],
+                     labels={'START': '접수', 'WAIT': '대기', 'RESUME': '처리 재개', 'RESOLVE': '처리완료', 'CLOSE': '종료', 'REOPEN': '재처리 요청'},
+                     inputs={'START': [], 'WAIT': [dict(reason, label='대기 사유', required=True)], 'RESUME': [reason],
                              'RESOLVE': [dict(key='resolution', label='해결 내용', type='textarea', required=True), reason],
-                             'CLOSE': [reason], 'REOPEN': [dict(reason, label='재개방 사유', required=True)]}),
+                             'CLOSE': [reason], 'REOPEN': [dict(reason, label='재처리 요청 사유', required=True)]}),
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/incidents/{id}/assign', when=lambda p, d: 'ASSIGN' in d['allowed_actions'], version=True, choices=choices,
                  fields=[dict(key='assignment', label='담당 그룹 / 담당자', type='select', choices='assignees', required=True, extra_only=True)]),
@@ -974,17 +981,17 @@ def _problem():
         links=[('/work/changes', '변경 관리 →')], list_title='문제 목록', empty='등록된 문제가 없습니다.', page_scope='problem_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.problem_data(p, o), get=get,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED', 'CANCELLED'],
-                      field='status', error='상태를 확인하십시오.', labels=change_label)],
+        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED', 'CANCELLED'],
+                      field='status', error='상태를 확인하십시오.')],
         list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
-        value_labels={'status': lambda v, d: change_label(v), 'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
+        value_labels={'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='문제 내용', related='content'), dict(title='관련 장애', related='incidents'),
                   dict(title='변경 요청', related='changes'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/problems/{id}/actions', field='action', allowed='allowed_actions', label='문제 처리',
-                     labels={'START': '분석 시작', 'KNOWN_ERROR': '알려진 오류로 등록', 'RESOLVE': '해결', 'REOPEN': '재분석', 'CLOSE': '종료', 'CANCEL': '취소'},
-                     inputs={'START': [reason], 'CLOSE': [reason], 'REOPEN': [required_reason], 'CANCEL': [required_reason],
+                     labels={'START': '접수', 'KNOWN_ERROR': '원인분석완료', 'RESOLVE': '해결', 'REOPEN': '재분석', 'CLOSE': '종료', 'CANCEL': '문제 취소'},
+                     inputs={'START': [], 'CLOSE': [reason], 'REOPEN': [required_reason], 'CANCEL': [required_reason],
                              'KNOWN_ERROR': [dict(key='root_cause', label='근본 원인', type='textarea', required=True),
                                              dict(key='workaround', label='임시 해결책', type='textarea', required=True), reason],
                              'RESOLVE': [dict(key='resolution', label='해결 내용', type='textarea', required=True), reason]}),
@@ -995,7 +1002,7 @@ def _problem():
                  fields=[dict(key='ticket_id', label='장애', type='select', choices='incidents', required=True)]),
         ],
         create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/problems', title='문제 등록', eyebrow='PROBLEM MANAGEMENT', button='문제 등록', link='+ 문제 등록',
-                    description='등록 후 상세 화면에서 원인 분석을 시작합니다.', choices=create_choices,
+                    description='등록 후 상세 화면에서 [접수]를 누르면 담당자가 정해지고 원인 분석을 시작합니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='현상 · 영향', type='textarea', required=True),
                             dict(key='priority', label='우선순위', type='select', options=priorities, value='3', required=True, no_blank=True, number=True),
                             dict(key='group_id', label='담당 그룹', type='select', choices='groups', required=True, no_blank=True)]),
@@ -1123,7 +1130,7 @@ def _work_order():
         return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('관련 변경', change), 'pipelines': ('배포 실행', runs)}
     reason = dict(key='reason', label='메모', type='text')
     return dict(
-        object='WORK_ORDER', base='/work/change-tasks', eyebrow='CHANGE MANAGEMENT', title='변경 작업지시',
+        object='WORK_ORDER', base='/work/change-tasks', eyebrow='CHANGE MANAGEMENT', title='작업 목록',
         description='변경 처리를 위해 작업그룹·작업자에게 내린 작업지시입니다. 모든 작업지시가 완료(또는 취소)되어야 변경을 완료할 수 있습니다.',
         links=[('/work/changes', '변경 관리 →')], list_title='작업지시 목록', empty='표시할 작업지시가 없습니다.', page_scope='work_orders',
         query=cw.work_query, serialize=serialize, list_serialize=lambda o, p: cw.work_data(p, o), get=cw.get_work,
@@ -1159,6 +1166,13 @@ def _with_itsm(key, build):
         sections = list(sc['sections'])
         sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers'), dict(title='담당 이력', related='assignments')] + sections[-1:]
         sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + itsm.screen_commands(key)
+        sc['actions'] = dict(sc['actions'], buttons=True)  # the stage buttons beside the title (ADR-064)
+        if key in itsm.RECEIVING:
+            choices = sc['choices']
+            sc['choices'] = lambda p, obj: {**choices(p, obj), 'itsm_receivers': itsm.receivers(p, key, obj)}
+            sc['actions']['inputs'] = dict(sc['actions']['inputs'], START=[
+                dict(key='assignee_id', label='담당자', type='select', choices='itsm_receivers', when='itsm_can_appoint', default='itsm_receiver', required=True)])
+            sc['actions']['notes'] = dict(START=lambda d: '담당자를 정하고 접수합니다.' if d.get('itsm_can_appoint') else '내가 담당자가 되어 접수합니다.')
         sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
         sc.pop('filter', None)
         sc['links'] = list(sc.get('links') or []) + [('/processes#delegation', '부재 · 대결 설정')]
@@ -1954,6 +1968,7 @@ def _links(person, sc, data):
 
 # Main-column layout: what the record shows and the inputs that act on it are grouped by the stage they belong to,
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'CANCEL', 'REOPEN', 'REJECT', 'RESCHEDULE'}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'documents', 'links:record'},
@@ -2050,6 +2065,8 @@ def detail_page(person, key, ident, params, mode=None):
     spec = sc.get('actions')
     choices = None
     if spec:
+        from .stage_actions import SPEC, profile
+        stage_buttons = profile(person.organization, key)['buttons'] if key in SPEC else {}  # named in the workflow
         from .statemachine import TRANSITIONS
         from .templatetags.desk_tags import asset_label
         for action in data.get(spec['allowed']) or []:
@@ -2067,8 +2084,10 @@ def detail_page(person, key, ident, params, mode=None):
                 item = dict(f, value=data.get(f['default']) if f.get('default') else None)
                 if f.get('choices'): item['options'] = choices[f['choices']]
                 rendered.append(item)
-            label = over.get('label') or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
-            actions.append(dict(action=action, label=label, inputs=app_dialogs.merge_fields(rendered, over), note=over.get('note')))
+            note = (spec.get('notes') or {}).get(action)
+            label = over.get('label') or stage_buttons.get(action) or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
+            actions.append(dict(action=action, label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
+                                note=over['note'] if 'note' in over else note and note(data)))
     commands = []
     detail_moves = detail_available(person, key, obj) if key in detail_keys() else []
     if detail_moves:  # R3 (ADR-057): detail transitions within the current status
@@ -2091,7 +2110,8 @@ def detail_page(person, key, ident, params, mode=None):
         side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))
     side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
     _place_in_sections(sections, commands)
-    stage_groups = _stage_groups(sections, actions, commands, _links(person, sc, data))
+    buttons = bool(spec and spec.get('buttons'))
+    stage_groups = _stage_groups(sections, [] if buttons else actions, commands, _links(person, sc, data))
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
@@ -2109,7 +2129,7 @@ def detail_page(person, key, ident, params, mode=None):
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
-                decision_url=itsm_api_url(key, obj, 'decisions'), record_buttons=[c for c in commands if c.get('dialog')], record_links=_links(person, sc, data),
+                decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=sorted(actions, key=lambda a: not a['main']) if buttons else [], record_buttons=[c for c in commands if c.get('dialog') and not c.get('in_section')], record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
 
 

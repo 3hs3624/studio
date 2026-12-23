@@ -259,9 +259,9 @@ class ChangeWorkTests(Fixtures, TestCase):
         c = self.scheduled()
         self.assertEqual(c['process']['work_order_mode'], 'REQUIRED')
         self.answer(self.agent, c, False, 409)
-        self.assertEqual(self.act(self.agent, c, 'START', 409)['error']['code'], 'ACTION_REQUIRED')
+        c = self.act(self.agent, c, 'START')  # still in the processing stage: the order is required to leave it
+        self.assertIn(self.act(self.agent, c, 'COMPLETE', 409, outcome='SUCCESSFUL')['error']['code'], ('ACTION_REQUIRED', 'WORK_ORDER_MISSING'))
         w = self.order(c, assignee_ids=[str(self.agent.id)])['work_orders'][0]
-        c = self.act(self.agent, self.fresh(c), 'START')
         self.work(self.agent, w, 'CANCEL', reason='x')
         self.act(self.agent, self.fresh(c), 'COMPLETE', 409, outcome='SUCCESSFUL')
         # the workflow wins over the control of the change type in both directions

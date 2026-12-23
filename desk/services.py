@@ -139,20 +139,24 @@ def person_data(p):
     return {'id': str(p.id), 'display_name': p.display_name}
 
 TRANSITIONS = {
-    'START': ('ASSIGNED','IN_PROGRESS'), 'WAIT': ('IN_PROGRESS','PENDING'),
-    'RESUME': ('PENDING','IN_PROGRESS'), 'RESOLVE': ('IN_PROGRESS','RESOLVED'),
-    'CLOSE': ('RESOLVED','CLOSED'), 'REOPEN': ('RESOLVED','IN_PROGRESS')}
+    'START': (('NEW','ASSIGNED'),'IN_PROGRESS'), 'WAIT': (('IN_PROGRESS',),'PENDING'),
+    'RESUME': (('PENDING',),'IN_PROGRESS'), 'RESOLVE': (('IN_PROGRESS',),'CLOSED'),
+    # CLOSE only finishes a record an earlier version left in RESOLVED (ADR-064)
+    'CLOSE': (('RESOLVED',),'CLOSED'), 'REOPEN': (('CLOSED',),'IN_PROGRESS')}
 
 def can_transition(p, t, action):
     expected = TRANSITIONS.get(action)
-    if not expected or t.status != expected[0]:
+    if not expected or t.status not in expected[0]:
         return False
     from .statemachine import disabled
     if action in disabled(p.organization, 'INCIDENT'):
         return False
     if action in ('CLOSE','REOPEN'):
-        return t.requested_by_id == p.id or manager(p)
-    from .itsm_flow import acts_for
+        if not (t.requested_by_id == p.id or manager(p)): return False
+        from .service_desk import reopenable
+        return action=='CLOSE' or reopenable('INCIDENT',t)
+    from .itsm_flow import acts_for, can_receive
+    if action=='START': return staff(p,t) and can_receive(p,'INCIDENT',t)
     return staff(p,t) and (acts_for(p,t.assignee_id) or manager(p))
 
 def ticket_data(p, t, detail=True):
@@ -733,20 +737,27 @@ def mutate(p, op, data, request_id, target, subtarget):
         return ticket_data(p,t),200
 
     if op == 'transition':
-        check_fields(data,['action','reason','resolution','register_knowledge','expected_version'],['action','expected_version'])
+        check_fields(data,['action','reason','resolution','assignee_id','register_knowledge','expected_version'],['action','expected_version'])
         version(t,data)
         from .knowledge import wants
         register = wants(data)
         action = data['action']
         if not isinstance(action,str) or action not in TRANSITIONS:
             fail('INVALID_ACTION','지원하지 않는 동작입니다.')
-        if t.status != TRANSITIONS[action][0]:
+        if t.status not in TRANSITIONS[action][0]:
             fail('INVALID_STATE','현재 상태에서 실행할 수 없습니다.',409)
+        if action=='REOPEN':
+            from .service_desk import reopen_days, reopenable
+            if (t.requested_by_id==p.id or manager(p)) and not reopenable('INCIDENT',t):
+                fail('REOPEN_EXPIRED',f'재처리는 종료 후 {reopen_days(p.organization,"INCIDENT")}일 안에만 요청할 수 있습니다. 새 장애로 접수하십시오.',409)
         if not can_transition(p,t,action):
             fail('FORBIDDEN','상태 변경 권한이 없습니다.',403)
         reason = text(data,'reason',required=action in ('WAIT','REOPEN'))
         resolution = text(data,'resolution',required=action=='RESOLVE')
         old = t.status
+        if action=='START':
+            from .itsm_flow import receive
+            receive(p,'INCIDENT',t,data,request_id)
         t.status=TRANSITIONS[action][1]
         inc = t.incident
         if action=='WAIT':

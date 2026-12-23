@@ -64,6 +64,6 @@ def dashboard(actor,request):
         incidents=scoped_people(incidents.filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()
         counts['incidents']=incidents.count()
         for ticket in incidents.order_by('-created_at','-id')[:10]:
-            rows.append(dict(title=ticket.title,step={'ASSIGNED':'배정','IN_PROGRESS':'처리 중','PENDING':'대기'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))
+            rows.append(dict(title=ticket.title,step={'ASSIGNED':'접수','IN_PROGRESS':'처리','PENDING':'대기'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))
     rows.sort(key=lambda row:(row['created_at'],row['url'],row['step']),reverse=True)
     return dict(todo_scope=scope,todo_tabs=tabs,todo_total=sum(counts.values()),todo_counts=counts,todo_rows=rows[:10],todo_department_missing=scope=='department' and not actor.department_id)

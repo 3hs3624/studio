@@ -150,13 +150,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.act(action, **fields)
 
     def act(self, action, **fields):
-        """Run a generated screen action dialog (details[data-action])."""
-        self.page.click(f'details[data-action={action}] summary')
-        form = self.page.locator(f'details[data-action={action}] form')
+        """Run a generated screen action: a stage button with its dialog (ADR-064) or a foldable form."""
+        if self.page.locator(f'dialog[data-action={action}]').count(): self.page.click(f'[data-dialog-open=stage-{action}]')
+        else: self.page.click(f'details[data-action={action}] summary')
+        form = self.page.locator(f':is(dialog,details)[data-action={action}] form')
         for name, value in fields.items():
             form.locator(f'[name={name}]').fill(value)
         with self.page.expect_navigation():
-            form.locator('button').click()
+            form.locator('button.primary').click()
 
     def command(self, key, selects=None, fills=None):
         """Submit a generated screen command dialog ([data-command]), opening its side tab first when it sits in one."""
@@ -214,18 +215,21 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         from desk.models import Membership
         member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
-        self.command('itsm_assign', selects={'itsm_assignment': {'value': f'{member.group_id}:{member.person_id}'}})
-        expect(self.page.locator('main')).to_contain_text('배정')
-        self.transition('agent', incident_id, 'START')
+        self.page.click('[data-dialog-open=stage-START]')  # [접수]: a manager appoints the person
+        self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
+        with self.page.expect_navigation(): self.page.click('dialog[data-action=START] button.primary')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
+        self.login('agent')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         self.page.locator('dialog:has(.knowledge-query)').evaluate('dialog => dialog.showModal()')
         self.assert_search_bars_aligned()
         self.page.locator('dialog[open] [data-dialog-close]').first.click()
         self.transition('agent', incident_id, 'RESOLVE', resolution='네트워크 장비 재시작으로 복구했습니다.')
-        expect(self.page.locator('main')).to_contain_text('해결')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('종료')  # 처리완료 completes 종료 as well
         self.login('employee')
         self.page.goto(self.url(f'/portal/incidents/{incident_id}'))
-        self.act('CLOSE')
-        expect(self.page.locator('main')).to_contain_text('종료')
+        self.act('REOPEN', reason='같은 현상이 다시 발생합니다.')
+        expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
         self.assert_clean()
 
     def test_incident_resources_link_and_unlink_on_the_table(self):
@@ -485,14 +489,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.page-heading .badge')).to_have_text('평가')
         self.login('manager')
         self.page.goto(change_url)
-        self.page.click('details[data-action=REQUEST_APPROVAL] summary')
-        approval = self.page.locator('details[data-action=REQUEST_APPROVAL] form')
+        self.page.click('[data-dialog-open=stage-REQUEST_APPROVAL]')
+        approval = self.page.locator('dialog[data-action=REQUEST_APPROVAL] form')
         approval.locator('[data-field=approver_ids]').select_option(index=0)
         start = timezone.localtime() - timedelta(hours=1)
         approval.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
         approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
         with self.page.expect_navigation():
-            approval.locator('button').click()
+            approval.locator('button.primary').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('승인 대기')
         self.command('decide')
         expect(self.page.locator('.page-heading .badge')).to_have_text('일정 확정')
@@ -757,6 +761,37 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.start-center-menu')).to_contain_text('서비스 카탈로그')
         self.page.goto(self.url('/systems/service?classic=1'))
         expect(self.page.locator('.start-center-metrics')).to_have_count(0)
+        self.assert_clean()
+
+    def test_stage_name_and_button_are_set_in_the_workflow_designer(self):
+        from uuid import uuid4
+        from desk import process_engine
+        from desk.models import Person, ProcessDefinition, RoleGrant
+        manager, operator = (Person.objects.get(user__username=u) for u in ('manager', 'orgadmin'))
+        RoleGrant.objects.get_or_create(organization=manager.organization, person=operator, role='DEVELOPER')
+        incident_id = self.create_incident()
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/workflows'))
+        with self.page.expect_navigation(url='**/console/workflows/*-*'):
+            self.page.click('[data-stage-workflow=INCIDENT] button')
+        self.page.locator('[data-node-picker] button', has_text='처리').first.click()
+        node = self.page.locator('.selected-node')
+        node.locator('[data-p=label]').fill('조치')
+        expect(node.locator('[data-stage-setting=button]')).to_have_value('처리완료')
+        node.locator('[data-stage-setting=button]').fill('조치 완료')
+        self.page.locator('[data-node-picker] button', has_text='종료').first.click()
+        self.page.locator('.selected-node [data-stage-setting=reopen_days]').fill('5')
+        self.page.fill('[name=reason]', 'E2E 단계 명칭')
+        with self.page.expect_navigation():
+            self.page.click('#process-editor .configuration-savebar button')
+        draft = ProcessDefinition.objects.get(code='ITSM_INCIDENT')
+        self.assertEqual(draft.validation_errors, [])
+        process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        expect(self.page.locator('.stage-steps li').nth(2)).to_contain_text('조치')
+        self.act('START')
+        expect(self.page.locator('[data-dialog-open=stage-RESOLVE]')).to_have_text('조치 완료')
         self.assert_clean()
 
     def test_20_workflow_stage_actions_and_change_work_orders(self):

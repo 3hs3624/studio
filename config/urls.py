@@ -109,6 +109,7 @@ urlpatterns = [
     path('work/requests/open',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'work','open_only':True}),
     path('work/incidents/open',metadata_views.system_list,{'key':'INCIDENT','mode':'work','open_only':True}),
     path('work/problems/open',metadata_views.system_list,{'key':'PROBLEM','open_only':True}),
+    path('work/change-tasks/open',metadata_views.system_list,{'key':'WORK_ORDER','open_only':True}),
     path('work/changes/open',metadata_views.system_list,{'key':'CHANGE','open_only':True}),
     path('knowledge/kedb',metadata_views.system_list,{'key':'KNOWLEDGE','mode':'kedb'}),
     path('console/menus',menu_views.layout),path('console/menus/<str:area>',menu_views.layout),path('api/v1/menu-layouts/<str:area>',menu_views.api),

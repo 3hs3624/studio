@@ -197,8 +197,7 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         t = self.fresh(Ticket, t['id'])
         self.call(self.agent, 'transition', {'action': 'RESOLVE', 'resolution': '임시 조치', 'expected_version': t['version']}, uuid.UUID(t['id']))
         pr = self.call(self.agent, 'prb_action', {'action': 'START', 'expected_version': problem.row_version}, problem.id)
-        self.itsm(self.agent, 'itsm_transfer', 'PROBLEM', pr, expected='FORBIDDEN', to='CHANGE', change_type='NORMAL', group_id=str(self.group.id), reason='영구 해결')
-        pr = self.itsm(self.agent, 'itsm_assign', 'PROBLEM', pr, group_id=str(self.group.id), assignee_id=str(self.agent.id))
+        self.assertEqual(pr['assignee']['id'], str(self.agent.id))  # who receives a record handles it
         out = self.itsm(self.agent, 'itsm_transfer', 'PROBLEM', pr, to='CHANGE', change_type='NORMAL', group_id=str(self.group.id), reason='영구 해결')
         change = ChangeRequest.objects.get(id=out['transfer']['target']['id'])
         self.assertEqual((change.problem_id, list(change.ci_links.values_list('ci_id', flat=True))), (problem.id, [self.ci.id]))
