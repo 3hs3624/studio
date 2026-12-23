@@ -103,10 +103,10 @@ def sign(secret, stamp, body):
 
 def _discover(org):
     """Queue a row for every pending approval of this organization that has none yet."""
+    from .catalog import without_own_flow
     from .change_control import current_round
     # Workflow-managed requests are approved in the workflow inbox, not through req_decision: not mirrored.
-    pending = RequestApproval.objects.filter(organization=org, status='PENDING', ticket__status='PENDING_APPROVAL',
-                                             ticket__service_request__catalog_version__workflow_version__isnull=True)
+    pending = RequestApproval.objects.filter(organization=org, status='PENDING', ticket__status='PENDING_APPROVAL').filter(without_own_flow('ticket__service_request__catalog_version__'))
     from django.db.models import Exists, OuterRef
     mirrored = GroupwareApproval.objects.filter(kind='REQUEST', ticket_id=OuterRef('ticket_id'), approver_id=OuterRef('approver_id'))
     for a in pending.exclude(Exists(mirrored)).select_related('ticket')[:200]:

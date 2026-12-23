@@ -20,11 +20,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from django.db import transaction
+from django.db.models import Q
 
 from . import services as s
 from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun, ProcessVote
 
 _moving = ContextVar('workflow_moving_record', default=None)
+_unattended = ContextVar('workflow_step_without_a_person', default=False)
 _known = ContextVar('workflow_stage_model', default=None)
 AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
@@ -73,6 +75,17 @@ def one_reading():
     token = _known.set(_known.get() or {})
     try: yield
     finally: _known.reset(token)
+
+
+@contextmanager
+def unattended():
+    """The worker moves the run (a wait or a deadline is over): nobody decided, `actor` only stands for the run."""
+    token = _unattended.set(True)
+    try: yield
+    finally: _unattended.reset(token)
+
+
+def automatic(): return _unattended.get()
 
 
 def stages(organization, key):
@@ -166,6 +179,9 @@ def validate_node(organization, key, node, rows, raw):
     if label.strip() and kind == 'TASK': node['complete_label'] = label.strip()
 
 
+def _approves(node): return node['type'] == 'APPROVAL' or bool(node.get('approval_version_id'))
+
+
 def validate_graph(organization, key, nodes, start, rows):
     """Every connection either stays in its stage or has a transition of the catalog that leads to the next one."""
     if not rows: s.fail('STAGE_MODEL_REQUIRED', '이 업무 객체에는 단계(상태 속성)가 정의되지 않았습니다.')
@@ -178,7 +194,10 @@ def validate_graph(organization, key, nodes, start, rows):
         for target in edges(node):
             for following in ahead(nodes, target):
                 source, to = node['stage'], following['stage']
-                if source == to or between(moves, rows, source, to): continue
+                found = between(moves, rows, source, to)
+                if found and all(m['action'] == 'APPROVE' for m in found) and not any(_approves(n) and n['stage'] == source for n in nodes.values()):
+                    s.fail('APPROVAL_STEP_REQUIRED', f'{names.get(source, source)} 단계에는 결재 노드가 하나 이상 있어야 합니다.')
+                if source == to or found: continue
                 s.fail('NO_TRANSITION', f'"{node["label"]}" → "{following["label"]}": {names.get(source, source)}에서 '
                                         f'{names.get(to, to)}(으)로 바꾸는 상태 전이가 없습니다. 중간 단계를 추가하거나 연결을 바꾸십시오.')
     for node in nodes.values():
@@ -239,21 +258,43 @@ def completion_inputs(run, node, edge='next'):
     for following in ahead(nodes, node[edge]):
         if following['stage'] == node['stage']: continue
         for move in between(moves, rows, node['stage'], following['stage'])[:1]:
-            for field in move['inputs']: out.setdefault(field['key'], dict(field))
+            for field in move['inputs']:
+                if field['key'] in DESIGNATES and not _asks(following, DESIGNATES[field['key']]): continue  # the workflow names them itself
+                out.setdefault(field['key'], dict(field))
     return list(out.values())
 
 
+def reason_required(run, node):
+    return any(f['key'] == 'reason' and f['required'] for f in completion_inputs(run, node))
+
+
+def _asks(node, role):
+    """True when a step is for the people of the record in this role."""
+    selector = node.get('selector') or {}
+    return selector.get('kind') == 'RECORD' and role in selector['ids']
+
+
 def task_inputs(run, node, decision_edges=('next', 'reject')):
-    """The same inputs for the screen of an open step: one list, each with the decisions that use it."""
-    out = {}
+    """The same inputs for the screen of an open step: one list, each with the decisions that use it. What the record
+    already holds is left out unless it is required."""
+    if not run.graph.get('staged'): return []
+    from .object_actions import INPUT_CHOICES, INPUT_TYPES
+    out, obj = {}, bound(run)
     for edge in decision_edges:
         for field in completion_inputs(run, node, edge):
             if field['key'] == 'reason': continue  # the comment of the decision
+            if not field['required'] and field['key'] != 'assignee_id' and getattr(obj, field['key'], None): continue
             item = out.setdefault(field['key'], dict(field, edges=[]))
             item['edges'].append(edge)
             if field['key'] == 'assignee_id':
                 from .models import Person
                 item['options'] = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(id__in=record_people(run, 'GROUP'), organization=run.organization)]
+            elif field['key'] in DESIGNATES:
+                from .permissions import people_with
+                item['multiple'] = True
+                item['options'] = [dict(id=str(p.id), name=p.display_name) for p in people_with(run.organization, spec_of(run)['approve_permission']).exclude(id=run.started_by_id)]
+            elif field['key'] in INPUT_CHOICES: item['options'] = [dict(id=v, name=n) for v, n in INPUT_CHOICES[field['key']]]
+            else: item['type'] = INPUT_TYPES.get(field['key'], 'textarea')
     return list(out.values())
 
 
@@ -273,16 +314,32 @@ def enter(actor, run, node):
     status = record_status(run.organization, run.object_key, obj)
     if status in statuses_of(rows, stage): return
     there = statuses_of(rows, stage)
-    move = next((m for m in transitions(run.organization, run.object_key) if status in m['sources'] and m['to'] in there), None)
+    moves = [m for m in transitions(run.organization, run.object_key) if status in m['sources'] and m['to'] in there]
+    given = dict(run.inputs or {})
+    if automatic(): given.setdefault('reason', f'워크플로우 자동 진행: {node["label"]}')
+    def ready(m): return all(given.get(f['key']) for f in m['inputs'] if f['required'] and f['key'] not in DESIGNATES)
+    move = next((m for m in moves if ready(m)), moves[0] if moves else None)
     if not move:
         s.fail('NO_TRANSITION', f'현재 상태에서는 "{node["label"]}" 단계로 넘어갈 수 없습니다. 대기 중이면 먼저 처리를 재개하십시오.', 409)
+    if move['action'] == 'APPROVE' and not _approved(run, stage_of(rows, status)):
+        s.fail('APPROVAL_REQUIRED', '승인한 사람이 없어 승인 단계를 마칠 수 없습니다.', 409)
     accepted = {f['key'] for f in move['inputs']}
-    given = {k: v for k, v in (run.inputs or {}).items() if k in accepted}
+    given = {k: v for k, v in given.items() if k in accepted}
+    for name, role in DESIGNATES.items():
+        if name in accepted and _asks(node, role) and not given.get(name): s.fail('REQUIRED_FIELD', f'"{node["label"]}" 단계의 담당자를 지정해야 합니다.')
     with moving(run):
         change_status(actor, run.object_key, obj, move['action'], given)
     run.inputs = {k: v for k, v in (run.inputs or {}).items() if k not in given} or None
     from .process_engine import event
     event(actor, run, 'OBJECT_STATUS_CHANGED', node['key'], {'action': move['action'], 'stage': stage})
+
+
+def _approved(run, stage):
+    """Somebody approved in this stage since the run last came (back) to it: a deadline or a plain task approves nothing."""
+    keys = [n['key'] for n in run.graph['nodes'] if n['type'] == 'APPROVAL' and n.get('stage') == stage]
+    votes = ProcessVote.objects.filter(task__run=run, task__node_key__in=keys, decision='APPROVE')
+    again = run.events.filter(action='RESUMED_AT_STAGE').order_by('-created_at').first()
+    return votes.filter(created_at__gte=again.created_at).exists() if again else votes.exists()
 
 
 def active(organization, key, ident):
@@ -299,6 +356,54 @@ def engine_moves(key, ident):
     """True while the workflow itself moves this record. Who may complete a step is decided by the published workflow, so
     the command it runs does not ask again whether the person works the record; every other rule of the command applies."""
     return _moved_by_engine(key, ident)
+
+
+def ballot(actor, run):
+    """The open approval step this person still has to decide, or None."""
+    from .process_engine import recipients
+    if not run or actor.id == run.started_by_id: return None
+    for task in run.tasks.filter(status='OPEN', kind='APPROVAL', assignments__person=actor).distinct():
+        if actor.id in recipients(actor, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=actor).exists(): return task
+    return None
+
+
+def may_decide(actor, key, obj):
+    """Whether the approval buttons of the record do something for this person while a workflow runs."""
+    run = active(obj.organization, key, obj.id)
+    return not run or ballot(actor, run) is not None
+
+
+def decide(actor, key, obj, decision, reason, request_id):
+    """An approval button, inbox or connected system decides the step of the workflow. False when no step waits for the
+    person: the command then goes on as without a workflow."""
+    if engine_moves(key, obj.id): return False
+    run = active(obj.organization, key, obj.id)
+    task = ballot(actor, run)
+    if not task: return False
+    from .process_engine import mutate
+    mutate(actor, 'flow_act', dict(expected_version=run.row_version, task_id=str(task.id), decision=decision, reason=reason), request_id, run.id)
+    return True
+
+
+def voted(actor, run, decision, reason):
+    """Keeps the approval record of the business object in step with a decision made in the workflow."""
+    if not run.graph.get('staged'): return
+    hook = spec_of(run).get('voted')
+    if hook: hook(actor, bound(run), decision, reason)
+
+
+def spec_of(run):
+    from .objects import spec
+    return spec(run.object_key, run.organization)
+
+
+def restart(actor, key, obj):
+    """The steps of the present stage start again, for a command that repeats its stage (a new approval round)."""
+    run = active(obj.organization, key, obj.id)
+    if not run: return
+    run = ProcessRun.objects.select_for_update().get(pk=run.pk)
+    run.row_version += 1
+    resume(actor, run, stage_of(stages(obj.organization, key), obj.status))
 
 
 def landing(actor, run, key):
@@ -353,7 +458,8 @@ def check_direct(actor, key, ident, status, target):
 def check_command(actor, key, ident, row):
     """The same check for a business command, before it runs (statemachine.guard)."""
     organization = actor.organization
-    if _moved_by_engine(key, ident) or not active(organization, key, ident): return
+    run = None if _moved_by_engine(key, ident) else active(organization, key, ident)
+    if not run or row.action in DECISIONS and ballot(actor, run): return
     from .objects import system_get
     status = record_status(organization, key, system_get(organization, key, ident))
     if status in row.from_values: check_direct(actor, key, ident, status, row.to_value)
@@ -454,6 +560,9 @@ def _open_nodes(run):
 
 # ---- people of the record ----
 
+# input of a command that names people -> the record role those people get; asked only when a step is for that role
+DESIGNATES = {'approver_ids': 'approver'}
+DECISIONS = ('APPROVE', 'REJECT')
 RECORD_ROLES = {'GROUP': '담당 작업그룹', 'GROUP_MANAGER': '그룹 매니저'}
 PERSON_LABELS = {'requester': '요청자', 'assignee': '담당자', 'creator': '등록자', 'custodian': '사용자', 'approver': '승인자'}
 
@@ -465,6 +574,7 @@ def record_roles(organization, key):
     if is_custom(key):
         return [dict(id=a.key, name=a.label) for a in attributes(organization, key) if attribute_field(a)['type'] == 'person']
     out = [dict(id=k, name=PERSON_LABELS.get(k, k)) for k in item['people']]
+    if item.get('approvers') and 'approver' not in item['people']: out.append(dict(id='approver', name=PERSON_LABELS['approver']))
     if any(f.name == 'group' for f in item['model']._meta.get_fields()): out += [dict(id=k, name=v) for k, v in RECORD_ROLES.items()]
     return out
 
@@ -486,6 +596,7 @@ def record_people(run, role):
     if role == 'GROUP': return list(members.values_list('person_id', flat=True)) if group else []
     if role == 'GROUP_MANAGER': return list(members.filter(manager=True).values_list('person_id', flat=True)) if group else []
     if is_custom(key): return [v for v in [values(run.organization, key, obj).get(role)] if v]
+    if role == 'approver' and spec(key).get('approvers'): return spec(key)['approvers'](obj)
     path = spec(key)['people'].get(role)
     value = obj
     for part in (path or '').split('__'): value = getattr(value, part, None) if part else None
@@ -521,11 +632,14 @@ def refresh_people(actor, organization, key, ident):
 # ---- workflow designer ----
 
 STARTER = dict(kind='STARTER', ids=[])
-LATER = ('SERVICE_REQUEST',)  # still run by the catalog's own binding; offered here once that moves to stages
+# who a step of a stage is for in the first draft, by the stage codes of ADR-064; else the assignee
+STEP_PEOPLE = {'RECEIVE': 'GROUP', 'APPROVE': 'approver', 'CONFIRM': 'requester'}
+NEEDS_APPROVAL = 'approval_required'  # attribute of a record whose approval stage depends on its type
 
 
 def default_graph(organization, key):
     """A first draft that works at once: one step for every stage on the way from the first stage to the last."""
+    from .objects import spec
     rows = [r for r in stages(organization, key) if r['statuses']]
     moves = transitions(organization, key)
     if not rows or not moves: return None
@@ -537,14 +651,27 @@ def default_graph(organization, key):
         path.append(following)
     if len(path) < 2: return None
     roles = [r['id'] for r in record_roles(organization, key)]
-    def people(first):
-        role = next((r for r in (('GROUP', 'assignee') if first else ('assignee', 'GROUP')) if r in roles), roles[0] if roles else None)
+    def people(first, code):
+        wanted = [STEP_PEOPLE[code]] if code in STEP_PEOPLE else []
+        role = next((r for r in (*wanted, *(('GROUP', 'assignee') if first else ('assignee', 'GROUP'))) if r in roles), roles[0] if roles else None)
         return dict(kind='RECORD', ids=[role]) if role else STARTER
     names = [f'step_{i + 1}' for i in range(len(path) - 1)] + ['end']
     nodes = [dict(key='start', label='시작', type='START', next=names[0])]
-    nodes += [dict(key=names[i], label=r['label'], type='TASK', stage=r['code'], selector=people(i == 0), mode='ANY', next=names[i + 1]) for i, r in enumerate(path[:-1])]
+    data, refused = [], None
+    for i, r in enumerate(path[:-1]):
+        decisions = {m['action']: m for m in moves if set(m['sources']) & set(r['statuses']) and m['action'] in DECISIONS}
+        node = dict(key=names[i], label=r['label'], type='TASK', stage=r['code'], selector=people(i == 0, r['code']), mode='ANY', next=names[i + 1])
+        if len(decisions) == 2 and 'approver' in roles:
+            refused = decisions['REJECT']['to']
+            node.update(type='APPROVAL', mode='ALL', reject='refused')
+            if i and between(moves, rows, path[i - 1]['code'], path[i + 1]['code']) and NEEDS_APPROVAL in spec(key, organization).get('live', {}):
+                nodes[-1]['next'] = 'needs_approval'
+                data = [dict(key=NEEDS_APPROVAL, label='승인 필요', type='boolean', required=False)]
+                nodes.append(dict(key='needs_approval', label='승인 필요 여부', type='CONDITION', condition=dict(field=NEEDS_APPROVAL, op='eq', value=True), true=names[i], false=names[i + 1]))
+        nodes.append(node)
     nodes.append(dict(key='end', label='종료', type='END', stage=path[-1]['code']))
-    return dict(staged=True, object_key=key, start='start', fields=[], nodes=nodes)
+    if refused: nodes.append(dict(key='refused', label='반려', type='END', stage=refused))
+    return dict(staged=True, object_key=key, start='start', fields=data, nodes=nodes)
 
 
 def drivable(organization):
@@ -552,7 +679,7 @@ def drivable(organization):
     from .metadata import ensure
     from .models import MetaObject
     ensure(organization)
-    keys = list(MetaObject.objects.filter(organization=organization, active=True, kind='SYSTEM', stages__active=True).exclude(key__in=LATER).distinct().values_list('key', 'label', 'label_override'))
+    keys = list(MetaObject.objects.filter(organization=organization, active=True, kind='SYSTEM', stages__active=True).distinct().values_list('key', 'label', 'label_override'))
     keys += list(MetaObject.objects.filter(organization=organization, active=True, kind='CUSTOM').exclude(status_attribute='').values_list('key', 'label', 'label_override'))
     found = [dict(key=k, label=override or label, graph=default_graph(organization, k)) for k, label, override in keys]
     return [f for f in found if f['graph']]
@@ -561,14 +688,15 @@ def drivable(organization):
 def designer(organization, key):
     """What the workflow designer needs to know about the stages of the object."""
     from .data_types import SCREEN_TYPES
-    from .objects import fields
+    from .objects import fields, spec
     rows = stages(organization, key)
+    computed = [dict(key=k, label=label, type=kind) for k, (label, kind, _) in spec(key, organization).get('live', {}).items()]
     names = _status_names(organization, key)
     outside = endings(organization, key, rows) - {r['code'] for r in rows}
     return dict(stages=[dict(id=r['code'], name=r['label'], statuses=r['statuses'], final=r['final']) for r in rows if r['statuses']],
                 endings=[dict(id=r['code'], name=r['label']) for r in rows if r['final']] + [dict(id=c, name=names.get(c, c)) for c in sorted(outside)],
                 transitions=transitions(organization, key),
-                fields=[dict(key=f['key'], label=f['label'], type=f['type']) for f in fields(organization, key) if f['type'] in SCREEN_TYPES])
+                fields=[dict(key=f['key'], label=f['label'], type=f['type']) for f in fields(organization, key) if f['type'] in SCREEN_TYPES] + computed)
 
 
 def _status_names(organization, key):
@@ -581,7 +709,8 @@ def live(actor, run):
     if not run.graph.get('staged'): return
     from .objects import values
     from .process_engine import values_validate
-    current = values(run.organization, run.object_key, bound(run))
+    obj = bound(run)
+    current = {**values(run.organization, run.object_key, obj), **{k: get(obj) for k, (_, _, get) in spec_of(run).get('live', {}).items()}}
     for field in run.graph.get('fields', []):
         if field['key'] not in current: continue
         value = current[field['key']]
@@ -625,7 +754,7 @@ def open_steps(p, key, obj):
                 and p.id in engine.recipients(p, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=p).exists())
         if mine and not button:
             fields = engine.task_fields(p, run, node, task, True) if task.kind == 'TASK' else []
-            step.update(form=not fields, url=f'/processes/{run.id}', inputs=task_inputs(run, node), button=node.get('complete_label') or '완료')
+            step.update(form=not fields, url=f'/processes/{run.id}', inputs=task_inputs(run, node), reason_required=reason_required(run, node), button=node.get('complete_label') or '완료')
         out.append(step)
     return out
 
@@ -653,13 +782,20 @@ def _owner(obj):
     return person if person and person.active and person.user.is_active else None
 
 
+def _in_a_run(organization, key):
+    """Records a workflow already works on, whether it moves their stages or runs them by itself (Ticket.process_run)."""
+    from django.db.models.functions import Coalesce
+    return ProcessRun.objects.filter(organization=organization, status__in=['ACTIVE', 'BLOCKED']).filter(
+        Q(object_key=key, object_id__isnull=False) | Q(ticket__isnull=False)).values_list(Coalesce('object_id', 'ticket_id'))
+
+
 def switch_state(organization, key):
     """How many open records follow the workflow, for the configuration screen."""
     if not stages(organization, key): return None
-    from django.db.models import Count, Q
+    from django.db.models import Count
     running = ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED'], graph__staged=True)
     count = running.aggregate(total=Count('id'), blocked=Count('id', filter=Q(status='BLOCKED')))
-    waiting = _working(organization, key).exclude(id__in=ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED']).values('object_id')).count()
+    waiting = _working(organization, key).exclude(id__in=_in_a_run(organization, key)).count()
     return dict(running=count['total'], blocked=count['blocked'], waiting=waiting)
 
 
@@ -675,7 +811,7 @@ def switch(actor, key, data, request_id):
     if data['mode'] == 'START':
         binding = ObjectProcessBinding.objects.filter(organization=organization, object_key=key, active=True).select_related('version').first()
         if not binding or not binding.version.graph.get('staged'): s.fail('BINDING_REQUIRED', '업무 단계를 움직이는 워크플로우를 먼저 연결하십시오.', 409)
-        query = _working(organization, key).exclude(id__in=ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED']).values('object_id'))
+        query = _working(organization, key).exclude(id__in=_in_a_run(organization, key))
     elif data['mode'] == 'STOP':
         query = ProcessRun.objects.filter(organization=organization, object_key=key, status__in=['ACTIVE', 'BLOCKED'], graph__staged=True)
     else: s.fail('INVALID_FIELD', '전환 방식은 START 또는 STOP입니다.')
@@ -684,17 +820,26 @@ def switch(actor, key, data, request_id):
         from .objects import spec
         owners = [f.name + '__user' for f in spec(key, organization)['model']._meta.get_fields() if f.name in OWNERS]
         if owners: query = query.select_related(*owners)
-        graph = engine.compile_graph(actor, engine.version(actor, binding.version_id, 'WORKFLOW', True))
+        engine.version(actor, binding.version_id, 'WORKFLOW', True)
     rows = list(query.order_by('id')[:BATCH])
-    with one_reading(): done, failed = _switch_rows(actor, key, data['mode'], rows, reason, *((binding, graph) if data['mode'] == 'START' else (None, None)))
+    with one_reading(): done, failed = _switch_rows(actor, key, data['mode'], rows, reason, binding if data['mode'] == 'START' else None)
     s.record(actor, organization, 'OBJECT_WORKFLOW_SWITCHED', request_id, after={'object_key': key, 'mode': data['mode'], 'done': done, 'failed': len(failed), 'reason': reason})
     return dict(done=done, failed=failed, next=str(rows[-1].id) if len(rows) == BATCH else None), 200
 
 
-def _switch_rows(actor, key, mode, rows, reason, binding, graph):
+def _switch_rows(actor, key, mode, rows, reason, binding):
+    from types import SimpleNamespace
     from . import process_engine as engine
-    from .objects import start_workflow
-    done, failed = 0, []
+    from .objects import flow_version, start_workflow
+    done, failed, flows = 0, [], {}
+    def flow(row):
+        """(version, compiled graph) for the record: the one of its service or type, else the bound one."""
+        ident = flow_version(actor, key, row) or binding.version_id
+        if ident not in flows:
+            version = engine.version(actor, ident, 'WORKFLOW', True)
+            if not version.graph.get('staged'): s.fail('BINDING_REQUIRED', '이 건의 유형에 연결된 워크플로우는 업무 단계를 움직이지 않습니다.', 409)
+            flows[ident] = SimpleNamespace(version_id=ident, version=version), engine.compile_graph(actor, version)
+        return flows[ident]
     for row in rows:
         if mode == 'STOP':
             run = ProcessRun.objects.select_for_update().get(pk=row.pk)
@@ -705,7 +850,9 @@ def _switch_rows(actor, key, mode, rows, reason, binding, graph):
             done += 1
             continue
         try:
-            with transaction.atomic(): start_workflow(actor, key, row, binding, _owner(row), graph)
+            with transaction.atomic():
+                chosen, graph = flow(row)
+                start_workflow(actor, key, row, chosen, _owner(row), graph)
             done += 1
         except s.BusinessError as exc: failed.append(dict(id=str(row.id), number=getattr(row, 'number', ''), message=exc.message))
     return done, failed

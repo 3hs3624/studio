@@ -259,6 +259,10 @@ class StagedIncidentTests(StagedHelpers, TestCase):
     def test_buttons_steps_pause_and_reopen(self):
         self.bind(self.publish(self.standard()))
         t = self.incident(); run = self.run_of(t.id)
+        page = f'/work/incidents/{t.id}'
+        self.client.force_login(self.agent.user); self.assertContains(self.client.get(page), t.number)
+        self.assertContains(self.client.get('/work/incidents'), t.number)
+        self.client.force_login(self.peer.user); self.assertEqual(self.client.get(page).status_code, 403)
         # the workflow gives the group its first step although the triage queue is the service manager's
         self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
         t.refresh_from_db(); self.assertEqual((t.status, t.assignee_id, self.open(run)), ('IN_PROGRESS', self.agent.id, ['handle']))
@@ -303,3 +307,172 @@ class StagedIncidentTests(StagedHelpers, TestCase):
         self.transition(self.agent, working.id, 'RESOLVE', resolution='교체')
         self.assertEqual(self.run_of(working.id).status, 'CANCELLED')
         self.ok(self.post(self.agent, '/api/v1/object-config/INCIDENT/workflow-switch', dict(mode='STOP', reason='x')), 403)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class StagedRequestTests(StagedHelpers, TestCase):
+    key = 'SERVICE_REQUEST'
+
+    def service(self, **extra):
+        data = dict(code='VPN', name='VPN 신청', description='원격 접속', fulfillment_group_id=str(self.group.id), approval_required=True, approver_id=str(self.manager.id),
+                    public_to_org=True, audience_group_ids=[], available=True, fields=[], expected_version=0)
+        return self.ok(self.post(self.manager, '/api/v1/catalog/versions', {**data, **extra}), 201)
+
+    def request(self, service):
+        out = self.ok(self.post(self.employee, '/api/v1/requests', dict(catalog_version_id=service['catalog_version_id'], values={})), 201)
+        return Ticket.objects.get(id=out['id'])
+
+    def command(self, person, t, path, expected=200, **data):
+        t.refresh_from_db()
+        out = self.ok(self.post(person, f'/api/v1/requests/{t.id}/{path}', dict(expected_version=t.row_version, **data)), expected)
+        t.refresh_from_db()
+        return out
+
+    def default(self): return stages.default_graph(self.org, self.key)
+
+    def test_first_draft_follows_the_stages_and_the_buttons_still_work(self):
+        graph = self.default()
+        self.assertEqual([(n['type'], n.get('stage')) for n in graph['nodes']], [('START', None), ('APPROVAL', 'APPROVE'), ('TASK', 'RECEIVE'), ('TASK', 'PROCESS'), ('TASK', 'CONFIRM'), ('END', 'CLOSE'), ('END', 'REJECTED')])
+        self.bind(self.publish(graph))
+        t = self.request(self.service()); run = self.run_of(t.id)
+        self.assertEqual((t.status, run.tasks.get().person_ids), ('PENDING_APPROVAL', [str(self.manager.id)]))
+        self.assertTrue(self.ok(self.get(self.manager, f'/api/v1/requests/{t.id}'))['can_decide'])
+        self.command(self.manager, t, 'decision', decision='APPROVE'); self.assertEqual(t.status, 'APPROVED')
+        self.command(self.agent, t, 'actions', action='START'); self.assertEqual((t.status, t.assignee_id), ('IN_PROGRESS', self.agent.id))
+        run.refresh_from_db(); self.assertEqual(self.act(self.agent, run, 422)['error']['code'], 'REQUIRED_FIELD')
+        self.act(self.agent, run, reason='계정 발급'); t.refresh_from_db(); self.assertEqual(t.status, 'FULFILLED')
+        self.command(self.employee, t, 'actions', action='REOPEN', reason='접속 불가')
+        run.refresh_from_db(); self.assertEqual((t.status, self.open(run)), ('IN_PROGRESS', ['step_3']))
+        self.act(self.agent, run, reason='재발급')
+        self.assertEqual(self.act(self.employee, run, 422)['error']['code'], 'REQUIRED_FIELD')  # the requester rates the service
+        self.act(self.employee, run, inputs={'satisfaction': '5'})
+        t.refresh_from_db(); self.assertEqual((t.status, run.status, t.survey.rating), ('CLOSED', 'COMPLETED', 5))
+
+    def test_two_approval_steps_and_a_deadline_on_the_confirmation(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .process_engine import process_timeouts
+        graph = self.default(); nodes = {n['key']: n for n in graph['nodes']}
+        nodes['step_1']['next'] = 'security'
+        graph['nodes'].append(dict(key='security', label='보안 승인', type='APPROVAL', stage='APPROVE', selector=dict(kind='USER', ids=[str(self.peer.id)]), mode='ALL', next='step_2', reject='refused'))
+        nodes['step_4'].update(timeout_minutes=60, timeout_action='ROUTE', timeout='end')
+        t = self.request(self.service(workflow_version_id=str(self.publish(graph).id)))  # a workflow of this service only
+        run = self.run_of(t.id)
+        self.command(self.manager, t, 'decision', decision='APPROVE')
+        self.assertEqual((t.status, self.open(run)), ('PENDING_APPROVAL', ['security']))
+        self.assertFalse(self.ok(self.get(self.manager, f'/api/v1/requests/{t.id}'))['can_decide'])
+        self.command(self.manager, t, 'decision', 409, decision='APPROVE')
+        self.act(self.peer, run, decision='APPROVE'); t.refresh_from_db(); self.assertEqual(t.status, 'APPROVED')
+        self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)}); self.act(self.agent, run, reason='완료')
+        self.assertEqual(process_timeouts(timezone.now() + timedelta(hours=2)), 1)
+        t.refresh_from_db(); run.refresh_from_db()
+        self.assertEqual((t.status, run.status, t.survey.rating, t.survey.automatic), ('CLOSED', 'COMPLETED', None, True))
+
+    def test_nothing_passes_the_approval_stage_without_an_approval(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .process_engine import process_timeouts
+        graph = self.default(); step = graph['nodes'][1]
+        step.update(type='TASK'); step.pop('reject'); graph['nodes'] = [n for n in graph['nodes'] if n['key'] != 'refused']
+        self.refused(graph, 'APPROVAL_STEP_REQUIRED')
+        graph = self.default(); graph['nodes'][1].update(timeout_minutes=60, timeout_action='ROUTE', timeout='step_2')
+        self.bind(self.publish(graph))
+        t = self.request(self.service()); run = self.run_of(t.id)
+        process_timeouts(timezone.now() + timedelta(hours=2)); t.refresh_from_db(); run.refresh_from_db()
+        self.assertEqual((t.status, run.status, run.block_reason, self.open(run)), ('PENDING_APPROVAL', 'BLOCKED', 'STAGE:APPROVAL_REQUIRED', ['step_1']))
+        self.act(self.manager, run, decision='APPROVE'); t.refresh_from_db(); self.assertEqual((t.status, run.status), ('APPROVED', 'ACTIVE'))
+
+    def test_rejection_and_requests_without_approval(self):
+        self.bind(self.publish(self.default()))
+        t = self.request(self.service()); run = self.run_of(t.id)
+        self.command(self.manager, t, 'decision', decision='REJECT', reason='불필요')
+        run.refresh_from_db(); self.assertEqual((t.status, run.status), ('REJECTED', 'COMPLETED'))
+        t = self.request(self.service(code='MAIL', approval_required=False, approver_id=None))
+        self.assertEqual((t.status, self.open(self.run_of(t.id))), ('APPROVED', ['step_2']))
+
+    def test_unanswered_request_closes_with_its_run(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .catalog import close_unanswered
+        self.bind(self.publish(self.default()))
+        t = self.request(self.service(approval_required=False, approver_id=None)); run = self.run_of(t.id)
+        self.act(self.agent, run); self.act(self.agent, run, reason='완료')
+        self.assertEqual(close_unanswered(timezone.now() + timedelta(days=30)), 1)
+        run.refresh_from_db(); t.refresh_from_db(); self.assertEqual((t.status, run.status), ('CLOSED', 'COMPLETED'))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class StagedChangeTests(StagedHelpers, TestCase):
+    key = 'CHANGE'
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import ConfigurationItem
+        cls.ci = ConfigurationItem.objects.filter(organization=cls.org).first()
+
+    def change(self, type='NORMAL', days=1, **extra):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import ChangeRequest
+        start = timezone.now() + timedelta(days=days)
+        data = dict(title='방화벽 교체', description='설명', type=type, impact=1, likelihood=1, group_id=str(self.group.id), implementation_plan='작업', backout_plan='복구', test_plan='시험',
+                    planned_start=start.isoformat(), planned_end=(start + timedelta(hours=1)).isoformat(), ci_ids=[str(self.ci.id)])
+        return ChangeRequest.objects.get(id=self.ok(self.post(self.agent, '/api/v1/changes', {**data, **extra}), 201)['id'])
+
+    def command(self, person, c, path, expected=200, **data):
+        c.refresh_from_db()
+        out = self.ok(self.post(person, f'/api/v1/changes/{c.id}/{path}', dict(expected_version=c.row_version, **data)), expected)
+        c.refresh_from_db()
+        return out
+
+    def test_first_draft_asks_for_approval_only_when_the_type_does(self):
+        graph = stages.default_graph(self.org, 'CHANGE')
+        self.assertIn('needs_approval', [n['key'] for n in graph['nodes']])
+        self.bind(self.publish(graph))
+        c = self.change(); run = self.run_of(c.id)
+        self.command(self.agent, c, 'actions', action='SUBMIT'); run.refresh_from_db(); self.assertEqual((c.status, self.open(run)), ('ASSESSMENT', ['step_2']))
+        self.assertEqual(self.act(self.agent, run, 422)['error']['code'], 'REQUIRED_FIELD')  # who approves
+        self.act(self.agent, run, inputs={'approver_ids': str(self.manager.id)})
+        c.refresh_from_db(); self.assertEqual((c.status, run.tasks.get(status='OPEN').person_ids), ('APPROVAL', [str(self.manager.id)]))
+        from . import my_work
+        self.assertEqual(sum(q.count() for q, _ in my_work.approvals(self.manager)), 1)  # the step stands for the change
+        self.assertEqual(sum(q.count() for q, _ in my_work.todo(self.agent)), 0)
+        self.command(self.manager, c, 'decision', decision='APPROVE'); run.refresh_from_db()
+        self.assertEqual((c.status, self.open(run), c.approvals.get().decision), ('SCHEDULED', ['step_4'], 'APPROVED'))
+        c = self.change('STANDARD', days=5); run = self.run_of(c.id)
+        self.act(self.agent, run); self.act(self.agent, run); c.refresh_from_db()
+        self.assertEqual((c.status, self.open(run)), ('SCHEDULED', ['step_4']))
+
+    def test_approval_steps_of_the_workflow_and_a_new_round(self):
+        graph = stages.default_graph(self.org, 'CHANGE'); nodes = {n['key']: n for n in graph['nodes']}
+        nodes['step_3'].update(selector=dict(kind='USER', ids=[str(self.peer.id)]), next='cab')
+        graph['nodes'].append(dict(key='cab', label='변경자문위원회', type='APPROVAL', stage='APPROVE', selector=dict(kind='USER', ids=[str(self.manager.id)]), mode='ALL', next='step_4', reject='refused'))
+        self.bind(self.publish(graph))
+        c = self.change(impact=3, likelihood=3); run = self.run_of(c.id); self.assertEqual(c.risk, 'HIGH')
+        self.act(self.agent, run); self.act(self.agent, run)  # no approvers to name
+        self.act(self.peer, run, decision='APPROVE'); c.refresh_from_db()
+        self.assertEqual((c.status, self.open(run), c.approvals.get().approver_id), ('APPROVAL', ['cab'], self.peer.id))
+        self.command(self.manager, c, 'actions', action='RESCHEDULE', reason='일정 변경', planned_start=c.planned_start.isoformat(), planned_end=c.planned_end.isoformat())
+        run.refresh_from_db(); self.assertEqual(self.open(run), ['step_3'])  # both decide again
+        self.act(self.peer, run, decision='APPROVE'); self.act(self.manager, run, decision='APPROVE'); c.refresh_from_db()
+        self.assertEqual((c.status, self.open(run), c.approvals.filter(round=2, decision='APPROVED').count()), ('SCHEDULED', ['step_4'], 2))
+
+    def test_refused_change(self):
+        self.bind(self.publish(stages.default_graph(self.org, 'CHANGE')))
+        c = self.change(); run = self.run_of(c.id)
+        self.act(self.agent, run); self.act(self.agent, run, inputs={'approver_ids': str(self.manager.id)})
+        self.act(self.manager, run, decision='REJECT', reason='위험'); c.refresh_from_db()
+        self.assertEqual((c.status, run.status, c.approvals.get().decision), ('REJECTED', 'COMPLETED', 'REJECTED'))
+
+    def test_each_type_has_its_own_flow_also_when_open_changes_switch_over(self):
+        from .models import ProcessVariant
+        graph = stages.default_graph(self.org, 'CHANGE'); general = self.publish(graph)
+        short = self.publish(self.graph(self.node('receive', 'RECEIVE', 'plan', role='GROUP'), self.node('plan', 'PLAN', 'work'), self.node('work', 'PROCESS', 'review'), self.node('review', 'REVIEW')))
+        before = self.change('STANDARD')
+        ProcessVariant.objects.update_or_create(organization=self.org, object_key='CHANGE', attribute='type', value='STANDARD', defaults=dict(name='단순', approval=False, workflow=short, updated_by=self.admin))
+        self.bind(general)
+        self.ok(self.post(self.admin, '/api/v1/object-config/CHANGE/workflow-switch', dict(mode='START', reason='전환')))
+        self.assertEqual(self.run_of(before.id).version_id, short.id)
+        self.assertEqual(self.run_of(self.change('STANDARD', days=3).id).version_id, short.id)
+        self.assertEqual(self.run_of(self.change(days=5).id).version_id, general.id)

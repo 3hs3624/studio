@@ -78,7 +78,12 @@ def get_problem(p, ident, lock=False):
     from .stages import engine_moves
     if engine_moves('PROBLEM', ident): return _get(Problem.objects.filter(organization=p.organization).select_related('group', 'assignee', 'created_by'), ident, '문제', lock)
     return _get(problem_query(p), ident, '문제', lock)
-def get_change(p, ident, lock=False): return _get(change_query(p), ident, '변경 요청', lock)
+def get_change(p, ident, lock=False):
+    from .stages import engine_moves
+    if engine_moves('CHANGE', ident): return _get(ChangeRequest.objects.filter(organization=p.organization), ident, '변경 요청', lock)
+    return _get(change_query(p), ident, '변경 요청', lock)
+
+
 def get_locked(c):
     """The change of a work order, locked; whoever works the order need not see the change itself."""
     return ChangeRequest.objects.select_for_update(of=('self',)).get(id=c.id)
@@ -270,7 +275,22 @@ def current_round(change):
     return ChangeApproval.objects.filter(change=change).order_by('-round').values_list('round', flat=True).first() or 0
 
 
+def approver_ids(c):
+    """Designated approvers of the present round (role `approver` of a workflow step)."""
+    return list(ChangeApproval.objects.filter(change=c, round=current_round(c)).order_by('id').values_list('approver_id', flat=True))
+
+
+def record_vote(p, c, decision, reason):
+    """An approval step of a workflow was decided: the approval list of the change shows it, whoever the step was for."""
+    if c.status != 'APPROVAL': return
+    ChangeApproval.objects.update_or_create(change=c, round=max(current_round(c), 1), approver=p, defaults=dict(
+        organization=c.organization, decision='APPROVED' if decision == 'APPROVE' else 'REJECTED', reason=reason, decided_at=timezone.now()))
+
+
 def change_actions(p, c):
+    from .stages import blocked, engine_moves
+    if engine_moves('CHANGE', c.id):  # the workflow says who; what the change type asks for still holds
+        return _enabled(p, 'CHANGE', ['SUBMIT', 'REQUEST_APPROVAL', 'COMPLETE', 'CLOSE', 'CANCEL'] + ([] if _flags(c)['approval'] else ['SCHEDULE']))
     if not staff(p): return []
     owner = c.requested_by_id == p.id
     manager, worker = change_manager(p), can_work(p, c)
@@ -285,12 +305,18 @@ def change_actions(p, c):
         'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c.assignee_id)),
         'CANCEL': c.status in ('DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
     }
-    return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok])
+    held = blocked(p, 'CHANGE', c)
+    return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok and a not in held])
 
 
 def can_edit(p, c):
     """The requester and change managers until the plan is complete; whoever works the change writes its plan."""
     return c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or c.status == 'ASSESSMENT' and can_work(p, c))
+
+
+def _may_decide(p, c):
+    from .stages import may_decide
+    return may_decide(p, 'CHANGE', c)
 
 
 def _complete_blocked(c):
@@ -322,7 +348,7 @@ def change_data(p, c, detail=False):
                     affected_cis=affected_count(c),
                     approval_round=rnd,
                     approvals=[{'approver': _person_data(a.approver), 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
-                    can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals),
+                    can_decide=c.status == 'APPROVAL' and any(a.approver_id == p.id and a.decision == 'PENDING' for a in approvals) and _may_decide(p, c),
                     can_edit=can_edit(p, c), complete_blocked=_complete_blocked(c),
                     can_assign=_assignable(p, 'CHANGE', c),
                     process=_process_data(p, c),
@@ -613,7 +639,9 @@ def change_action(p, data, request_id, target):
         return _change_move(p, c, 'ASSESSMENT', request_id, reason)
     if action in ('REQUEST_APPROVAL', 'SCHEDULE'): _complete_plan(c, data)
     if action == 'REQUEST_APPROVAL':
-        people = _approvers(p, c, data.get('approver_ids'))
+        from .stages import engine_moves
+        named = engine_moves('CHANGE', c.id) and not data.get('approver_ids')  # the steps of the workflow name them
+        people = [] if named else _approvers(p, c, data.get('approver_ids'))
         check_window(p, c, data)
         rnd = current_round(c) + 1
         for person in people:
@@ -637,6 +665,8 @@ def change_action(p, data, request_id, target):
         if c.status == 'APPROVAL':
             s.bump(c); history(p, 'CHANGE', c, 'APPROVAL', reason)
             s.record(p, c, 'CHANGE_RESCHEDULED', request_id, after={'round': previous + 1, 'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
+            from .stages import restart
+            restart(p, 'CHANGE', c)
             return change_data(p, c, True), 200
         return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': previous + 1, 'rescheduled': True})
     if action == 'COMPLETE':
@@ -682,6 +712,11 @@ def decide_change(p, data, request_id, target):
     s.check_fields(data, ['decision', 'reason', 'expected_version'], ['decision', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     if c.status != 'APPROVAL': s.fail('INVALID_STATE', '승인 대기 중인 변경이 아닙니다.', 409)
+    from .stages import decide, engine_moves
+    if engine_moves('CHANGE', c.id): return _workflow_decision(p, c, data, request_id)
+    if data['decision'] in ('APPROVE', 'REJECT') and decide(p, 'CHANGE', c, data['decision'], s.text(data, 'reason', 10000, data['decision'] == 'REJECT'), request_id):
+        c.refresh_from_db()
+        return change_data(p, c, True), 200
     # Approval authority is re-checked at decision time: losing change.manage revokes pending approvals.
     if not change_manager(p): s.fail('FORBIDDEN', '변경 관리자 권한이 있는 지정 승인자만 결정할 수 있습니다.', 403)
     row = ChangeApproval.objects.select_for_update().filter(change=c, round=current_round(c), approver=p, decision='PENDING').first()
@@ -696,12 +731,32 @@ def decide_change(p, data, request_id, target):
         ChangeApproval.objects.filter(change=c, round=row.round, decision='PENDING').update(decision='REJECTED', reason='다른 승인자 반려로 종료', decided_at=timezone.now())
         return _change_move(p, c, 'REJECTED', request_id, reason)
     if not ChangeApproval.objects.filter(change=c, round=row.round).exclude(decision='APPROVED').exists():
-        # Re-check the window at the moment of final approval: a freeze or conflict may have appeared meanwhile.
-        if not _flags(c)['expedite'] and freezes(p.organization, c.planned_start, c.planned_end).exists():
-            s.fail('CHANGE_FREEZE', '승인 대기 중에 변경 동결 기간이 등록되었습니다. 일정을 다시 잡으십시오.', 409)
+        _check_freeze(p, c)
         return _change_move(p, c, 'SCHEDULED', request_id, '모든 승인자 승인')
     s.bump(c)
     return change_data(p, c, True), 200
+
+
+def _check_freeze(p, c):
+    """The window at the moment of final approval: a freeze may have appeared meanwhile."""
+    if not _flags(c)['expedite'] and freezes(p.organization, c.planned_start, c.planned_end).exists():
+        s.fail('CHANGE_FREEZE', '승인 대기 중에 변경 동결 기간이 등록되었습니다. 일정을 다시 잡으십시오.', 409)
+
+
+def _workflow_decision(p, c, data, request_id):
+    """The approval steps of the workflow are done; the rules on approvals of the change still apply."""
+    rows = ChangeApproval.objects.filter(change=c, round=current_round(c))
+    reason = s.text(data, 'reason', 10000, False)
+    if data['decision'] == 'REJECT':
+        rows.filter(decision='PENDING').update(decision='REJECTED', reason='다른 승인자 반려로 종료', decided_at=timezone.now())
+        return _change_move(p, c, 'REJECTED', request_id, reason)
+    approved = rows.filter(decision='APPROVED').count()
+    if not approved: s.fail('APPROVAL_REQUIRED', '승인 단계의 결정이 없습니다. 변경 승인 단계에 결재 노드를 두십시오.', 409)
+    if c.risk == 'HIGH' and not _flags(c)['expedite'] and approved < 2:
+        s.fail('INVALID_APPROVERS', '위험도 높음 변경은 승인자 2명 이상이 필요합니다. 워크플로우의 승인 단계를 확인하십시오.', 409)
+    _check_freeze(p, c)
+    rows.filter(decision='PENDING').delete()  # designated, but the step was complete without them
+    return _change_move(p, c, 'SCHEDULED', request_id, '모든 승인 단계 승인')
 
 
 def save_freeze(p, data, request_id, target):

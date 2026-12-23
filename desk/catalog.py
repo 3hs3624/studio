@@ -129,7 +129,8 @@ def publish(p,data,request_id):
     if workflow_id:
         from .process_engine import version as process_version
         workflow=process_version(p,workflow_id,'WORKFLOW',True)
-        data={**data,'approval_required':False,'approver_id':None}
+        if not workflow.graph.get('staged'):data={**data,'approval_required':False,'approver_id':None}
+        elif workflow.graph.get('object_key')!='SERVICE_REQUEST':s.fail('INVALID_WORKFLOW','서비스 요청의 업무 단계를 움직이는 워크플로우를 선택하십시오.')
     approver=None
     if data['approval_required']:
         approver=Person.objects.filter(id=s.identifier(data['approver_id']),organization=p.organization,active=True,user__is_active=True).first()
@@ -137,7 +138,7 @@ def publish(p,data,request_id):
             s.fail('INVALID_APPROVER','활성 승인자를 선택하십시오.')
     elif data['approver_id'] is not None:
         s.fail('INVALID_APPROVER','승인이 없으면 승인자는 비워야 합니다.')
-    elif not workflow:
+    elif not workflow or workflow.graph.get('staged'):
         from .stage_actions import approval_needed
         if approval_needed(p.organization,'SERVICE_REQUEST',False):s.fail('APPROVER_REQUIRED','워크플로우에서 승인 단계가 필수입니다. 승인 필요와 승인자를 지정하십시오.')
     ids=data['audience_group_ids']
@@ -150,7 +151,7 @@ def publish(p,data,request_id):
     if len(groups)!=len(ids):
         s.fail('INVALID_AUDIENCE','같은 조직의 활성 그룹만 선택하십시오.')
     fields=validate_fields(data['fields'])
-    if workflow:
+    if workflow and not workflow.graph.get('staged'):
         types={'text':'text','textarea':'text','choice':'text','date':'text','integer':'number','boolean':'boolean'}
         for field in workflow.graph.get('fields',[]):
             source=next((f for f in fields if f['key']==field['key']),None)
@@ -171,6 +172,11 @@ def request_staff(p,t):
     from .itsm_flow import delegators
     return t.status in WORK_STATES and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
+def flow_requests(p,**task):
+    """Requests with a step for this person in the workflow that moves their stages."""
+    from .models import ProcessAssignment
+    return ProcessAssignment.objects.filter(organization=p.organization,person=p,task__run__object_key='SERVICE_REQUEST',**task).values('task__run__object_id')
+
 def request_query(p,scope='visible'):
     qs=Ticket.objects.filter(organization=p.organization,type='SERVICE_REQUEST').select_related('service_request','group','assignee','requested_by','request_approval')
     from .object_security import row_filter
@@ -188,7 +194,14 @@ def request_query(p,scope='visible'):
         return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))).distinct()
+
+def own_flow(v):
+    """A workflow that runs the request by itself (before ADR-065); one that moves its stages leaves the request commands in place."""
+    return bool(v.workflow_version_id) and not v.workflow_version.graph.get('staged')
+
+def without_own_flow(path=''):
+    return Q(**{path+'workflow_version__isnull':True})|Q(**{path+'workflow_version__graph__staged':True})
 
 def get_request(p,ident,lock=False):
     # No nullable joins in SELECT FOR UPDATE; the organization is already locked for commands.
@@ -196,7 +209,8 @@ def get_request(p,ident,lock=False):
     if lock:
         qs=qs.select_for_update()
     t=qs.filter(id=ident).first()
-    if not t or not request_query(p).filter(id=ident).exists():
+    from .stages import engine_moves
+    if not t or not engine_moves('SERVICE_REQUEST',t.id) and not request_query(p).filter(id=ident).exists():
         s.fail('NOT_FOUND','서비스 요청을 찾을 수 없습니다.',404)
     return t
 
@@ -207,7 +221,10 @@ def approval_for(t):
         return None
 
 def allowed_actions(p,t):
-    if t.service_request.catalog_version.workflow_version_id:return []
+    from .stages import blocked,engine_moves
+    if engine_moves('SERVICE_REQUEST',t.id):  # the transition fixes the source; only the requester rates the service
+        return ['START','FULFILL','EXPIRE','REOPEN','CANCEL']+(['CLOSE'] if t.requested_by_id==p.id else [])
+    if own_flow(t.service_request.catalog_version):return []
     actions=[]
     owner=t.requested_by_id==p.id
     if owner and t.status in ('PENDING_APPROVAL','APPROVED'):
@@ -223,7 +240,7 @@ def allowed_actions(p,t):
         actions.append('EXPIRE')
     if actions:
         from .statemachine import disabled
-        off=disabled(p.organization,'SERVICE_REQUEST');actions=[a for a in actions if a not in off]
+        off=disabled(p.organization,'SERVICE_REQUEST')|blocked(p,'SERVICE_REQUEST',t);actions=[a for a in actions if a not in off]
     return actions
 
 def request_data(p,t,detail=True):
@@ -246,7 +263,9 @@ def request_data(p,t,detail=True):
     result['survey']=survey_data(t)
     from .assets import request_asset_events
     result['asset_events']=request_asset_events(p,t)
-    if sr.catalog_version.workflow_version_id:
+    from .stages import may_decide
+    if result['can_decide'] and not may_decide(p,'SERVICE_REQUEST',t):result['can_decide']=False
+    if own_flow(sr.catalog_version):
         from .models import ProcessRun
         run=ProcessRun.objects.filter(ticket=t).first()
         result.update(can_assign=False,can_decide=False,allowed_actions=[],process_run_id=str(run.id) if run else None,process_status=run.status if run else None)
@@ -279,7 +298,7 @@ def authorize(p,op,target):
     t=get_request(p,target,True)
     from .data_access import can_write
     if not can_write(p,'requests',t,'requested_by','assignee_id'):s.fail('FORBIDDEN','이 요청의 변경 범위를 벗어났습니다.',403)
-    if op in ('req_assign','req_decision','req_action') and t.service_request.catalog_version.workflow_version_id:s.fail('WORKFLOW_MANAGED','연결된 워크플로우 업무·결재 화면에서 처리하십시오.',409)
+    if op in ('req_assign','req_decision','req_action') and own_flow(t.service_request.catalog_version):s.fail('WORKFLOW_MANAGED','연결된 워크플로우 업무·결재 화면에서 처리하십시오.',409)
     if op=='req_assign' and not request_staff(p,t):
         s.fail('FORBIDDEN','요청 처리 권한이 없습니다.',403)
     if op=='req_decision':
@@ -351,6 +370,9 @@ def mutate(p,op,data,request_id,target):
         if decision not in ('APPROVE','REJECT'):
             s.fail('INVALID_DECISION','승인 또는 반려를 선택하십시오.')
         reason=s.text(data,'reason',required=decision=='REJECT')
+        from .stages import decide
+        if decide(p,'SERVICE_REQUEST',t,decision,reason,request_id):
+            t.refresh_from_db();return request_data(p,t),200
         approval.status=t.status='APPROVED' if decision=='APPROVE' else 'REJECTED'
         approval.closed_at=timezone.now()
         approval.save()
@@ -373,7 +395,10 @@ def mutate(p,op,data,request_id,target):
             comment=s.text(data,'comment',2000,False)
             survey(t,score,comment)
             reason=f'만족도 {score}점'+(f': {comment}' if comment else '')
-        if action=='EXPIRE':survey(t,comment=reason)
+        if action=='EXPIRE':
+            from .stages import automatic
+            if t.requested_by_id==p.id and not automatic():s.fail('REQUIRED_FIELD','만족도를 선택하십시오.')
+            survey(t,comment=reason,automatic=automatic())
         reason=note(p,t,reason)
         t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED'}[action]
         if action=='CANCEL':
@@ -419,7 +444,7 @@ def close_unanswered(now=None,limit=100):
     from .models import Organization,StatusHistory
     from .stage_actions import profile
     now=now or timezone.now();closed=0
-    waiting=Ticket.objects.filter(type='SERVICE_REQUEST',status='FULFILLED',service_request__catalog_version__workflow_version__isnull=True)
+    waiting=Ticket.objects.filter(type='SERVICE_REQUEST',status='FULFILLED').filter(without_own_flow('service_request__catalog_version__'))
     entered=StatusHistory.objects.filter(ticket=OuterRef('pk'),to_status='FULFILLED').order_by('-created_at')
     for org in Organization.objects.filter(id__in=waiting.values('organization_id')):
         days=profile(org,'SERVICE_REQUEST')['survey_days']
@@ -436,6 +461,8 @@ def close_unanswered(now=None,limit=100):
                 reason=f'요청자 미응답 {days}일 경과로 자동 종료'
                 s.history(last.actor,t,'FULFILLED',reason)
                 s.record(last.actor,t,'REQUEST_AUTO_CLOSED',uuid.uuid4(),{'status':'FULFILLED'},{'status':'CLOSED','version':t.row_version,'reason':reason,'automatic':True})
+                from .stages import follow
+                follow(last.actor,'SERVICE_REQUEST',t.id)
                 closed+=1
         if closed>=limit:break
     return closed
@@ -451,7 +478,8 @@ def submit(p,data,request_id):
     if not v.fulfillment_group.active:
         s.fail('INVALID_GROUP','처리 그룹이 비활성 상태입니다.')
     from .stage_actions import approval_needed
-    needs_approval=not v.workflow_version_id and approval_needed(p.organization,'SERVICE_REQUEST',v.approval_required)
+    own=own_flow(v)
+    needs_approval=not own and approval_needed(p.organization,'SERVICE_REQUEST',v.approval_required)
     if needs_approval and not v.approver_id:
         s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
     if needs_approval and (not v.approver.active or not v.approver.user.is_active or v.approver_id==p.id):
@@ -469,7 +497,7 @@ def submit(p,data,request_id):
             status='PENDING_APPROVAL' if needs_approval else 'APPROVED')
     snapshot=catalog_data(v,True)
     ServiceRequest.objects.create(organization=p.organization,ticket=t,catalog_version=v,values=values,snapshot=snapshot,resubmission_of=previous)
-    if v.workflow_version_id:
+    if own:
         from .process_engine import version as process_version,start_run
         workflow=process_version(p,str(v.workflow_version_id),'WORKFLOW',True)
         keys={field['key'] for field in workflow.graph.get('fields',[])}
@@ -477,13 +505,17 @@ def submit(p,data,request_id):
     if needs_approval:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=v.approver)
     s.history(p,t,'')
-    if not v.workflow_version_id:  # workflow-bound requests are routed by their workflow
+    if not own:  # workflow-bound requests are routed by their workflow
         from .service_desk import auto_assign
         auto_assign(p,'SERVICE_REQUEST',t,request_id)
     event=s.record(p,t,'SERVICE_REQUEST_CREATED',request_id,after={'status':t.status,'catalog_version_id':str(v.id),
             'resubmission_of':str(previous.id) if previous else None})
-    if v.workflow_version_id:
-        pass
+    run=None
+    if not own:
+        from .objects import created
+        run=created(p,'SERVICE_REQUEST',t,values);t.refresh_from_db()
+    if own or run:
+        pass  # the steps of the workflow notify their people
     elif needs_approval:
         notify(p,t,event,'APPROVAL_REQUESTED',[v.approver_id])
     else:
@@ -493,4 +525,4 @@ def submit(p,data,request_id):
 
 def pending_approval_requests(actor):
     from django.db.models import Q
-    return request_query(actor).filter(Q(request_approval__approver=actor,request_approval__status='PENDING',status='PENDING_APPROVAL')|Q(process_run__tasks__kind='APPROVAL',process_run__tasks__status='OPEN',process_run__tasks__assignments__person=actor,process_run__status__in=['ACTIVE','BLOCKED'])).distinct()
+    return request_query(actor).filter(Q(request_approval__approver=actor,request_approval__status='PENDING',status='PENDING_APPROVAL')|Q(process_run__tasks__kind='APPROVAL',process_run__tasks__status='OPEN',process_run__tasks__assignments__person=actor,process_run__status__in=['ACTIVE','BLOCKED'])|Q(id__in=flow_requests(actor,task__kind='APPROVAL',task__status='OPEN'))).distinct()

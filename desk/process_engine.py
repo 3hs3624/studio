@@ -314,7 +314,12 @@ def validate(actor,kind,raw):
             if any(modes.get(k)=='HIDDEN' or group_modes.get(field_groups.get(k))=='HIDDEN' for k in required):s.fail('INVALID_FIELD_ACCESS','숨김 항목은 이 태스크의 필수 입력으로 지정할 수 없습니다.')
             node.update(field_modes=modes,field_roles=roles,required_fields=required)
             if type_=='TASK' and screen:node['field_keys']=[k for k,mode in modes.items() if mode=='EDIT' and group_modes.get(field_groups.get(k),'EDIT')=='EDIT']
-        if type_ in ('APPROVAL','SUBPROCESS','TRANSFER'):
+        if type_=='APPROVAL' and staged and not value.get('version_id'):
+            # approvers named in the node itself, without a separate approval line
+            node.update(selector=selector(actor,value.get('selector'),object_key),mode=value.get('mode','ALL'))
+            if node['mode'] not in ('ALL','ANY'):s.fail('INVALID_NODE','처리 방식을 확인하십시오.')
+            if node['selector']['kind']=='FIELD_USER' and not any(f['key']==node['selector']['ids'][0] and f['type']=='person' for f in fields):s.fail('INVALID_SELECTOR','선언된 담당자 유형 필드를 연결하십시오.')
+        elif type_ in ('APPROVAL','SUBPROCESS','TRANSFER'):
             ref=version(actor,value.get('version_id'),'APPROVAL' if type_=='APPROVAL' else 'WORKFLOW',True);node['version_id']=str(ref.id)
             if type_=='APPROVAL':check_line(actor,ref,object_key)
             elif ref.graph.get('staged'):s.fail('INVALID_GRAPH','업무 단계를 움직이는 워크플로우는 하위 프로세스로 실행할 수 없습니다.')
@@ -461,7 +466,7 @@ def compile_graph(actor,version_,depth=0):
             work['next']=node['next'] if before else prefix+stages[0]['key']
             output.extend([dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key'] if before else work['key']),work])
             for index,stage in enumerate(stages):output.append(dict(key=prefix+stage['key'],label=node['label']+' / '+stage['label'],type='APPROVAL',selector=stage['selector'],mode=stage['mode'],**{k:node[k] for k in ('screen','field_modes','field_roles','group_modes','group_roles','required_fields','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','stage') if k in node},next=prefix+stages[index+1]['key'] if index+1<len(stages) else work['key'] if before else node['next'],**({'reject':node['reject']} if node.get('reject') else {})))
-        elif type_=='APPROVAL':
+        elif type_=='APPROVAL' and node.get('version_id'):
             ref=version(actor,node['version_id'],'APPROVAL',True);stages=ref.graph['stages'];prefix=node['key']+'__'
             output.append(dict(key=node['key'],label=node['label'],type='ACTION',action='NOOP',next=prefix+stages[0]['key']))
             for index,stage in enumerate(stages):
@@ -695,6 +700,9 @@ def _mutate(actor,operation,data,request_id,target):
         from .stages import collect
         collect(run,node,decision,data.get('inputs'),reason)
         event(actor,run,decision,task.node_key,{'reason':reason,'task_id':str(task.id)})
+        if task.kind=='APPROVAL':
+            from .stages import voted
+            voted(actor,run,decision,reason)
         run.row_version+=1
         if decision=='REJECT':
             task.status='REJECTED';task.save(update_fields=['status'])
@@ -890,7 +898,8 @@ def _worker_step(run_id):
     """One run of a worker loop. When a business rule refuses the next stage (missing input, permission), nothing of the
     step is kept, the run is shown as blocked with the reason, and the worker tries again on its next round."""
     try:
-        with transaction.atomic():yield
+        from .stages import unattended
+        with transaction.atomic(),unattended():yield
     except s.BusinessError as exc:
         with transaction.atomic():
             run=ProcessRun.objects.select_for_update().get(pk=run_id)

@@ -23,8 +23,8 @@ document.querySelectorAll('.api-form').forEach(form => {
       if(['flow-start','flow-act','flow-resolve_outputs'].includes(kind)){
         payload.values={};try{form.querySelectorAll('[data-process-input]').forEach(input=>{if(input.value==='')return;const type=input.dataset.processType;payload.values[input.dataset.processInput]=['number','integer'].includes(type)?Number(input.value):type==='boolean'?input.value==='true':['json','entityset'].includes(type)?JSON.parse(input.value):input.value;});}catch(error){const box=form.querySelector('.form-error');box.textContent='JSON 입력 형식을 확인하십시오.';box.hidden=false;return;}
         if(kind==='flow-start')payload.title=inputs.get('title');
-        const edge=payload.decision==='REJECT'?'reject':'next',given=[...form.querySelectorAll('[data-stage-input]')].filter(item=>item.value.trim()&&item.dataset.edges.split(' ').includes(edge));
-        if(given.length)payload.inputs=Object.fromEntries(given.map(item=>[item.dataset.stageInput,item.value]));
+        const edge=payload.decision==='REJECT'?'reject':'next',stageValue=item=>item.multiple?[...item.selectedOptions].map(o=>o.value).join(','):item.value.trim(),given=[...form.querySelectorAll('[data-stage-input]')].filter(item=>stageValue(item)&&item.dataset.edges.split(' ').includes(edge));
+        if(given.length)payload.inputs=Object.fromEntries(given.map(item=>[item.dataset.stageInput,stageValue(item)]));
       }
     } else if (kind?.startsWith('org-')) {
       payload.reason=inputs.get('reason');

@@ -36,6 +36,12 @@ def workflow_tasks(actor,scope):
     return query.filter(_pending=True)
 
 
+def in_workflow(actor):
+    """Records whose stages a workflow moves: their open step represents them, once, for those who see workflow steps."""
+    if not allowed(actor,'workflow.use') or not path_allowed(actor,'/processes'):return ProcessRun.objects.none().values('object_id')
+    return ProcessRun.objects.filter(organization=actor.organization,object_id__isnull=False,status__in=['ACTIVE','BLOCKED'],graph__staged=True).values('object_id')
+
+
 def dashboard(actor,request):
     scope=request.GET.get('todo_scope','mine')
     if scope not in dict(SCOPES):scope='mine'
@@ -49,10 +55,11 @@ def dashboard(actor,request):
     counts['workflow']=tasks.count()
     for task in tasks.select_related('run__version__definition').order_by('-created_at','-id')[:10]:
         rows.append(dict(title=task.run.title,step=task.label,type='결재' if task.kind=='APPROVAL' else '워크플로우',created_at=task.created_at,url='/processes/'+str(task.run_id)))
+    flows=in_workflow(actor)
     from .catalog import request_query
     if path_allowed(actor,'/portal/requests'):
         # Workflow-backed requests are represented by their human task, once.
-        legacy=request_query(actor).filter(process_run__isnull=True)
+        legacy=request_query(actor).filter(process_run__isnull=True).exclude(id__in=flows)
         approvals=legacy.filter(status='PENDING_APPROVAL',request_approval__status='PENDING',request_approval__approver__active=True,request_approval__approver__user__is_active=True).exclude(requested_by_id=F('request_approval__approver_id'))
         approvals=scoped_people(approvals,actor,scope,'request_approval__approver')
         assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
@@ -61,7 +68,7 @@ def dashboard(actor,request):
             rows.append(dict(title=ticket.title,step='승인 대기' if ticket.status=='PENDING_APPROVAL' else '접수' if ticket.status=='APPROVED' else '처리',type='서비스 요청',created_at=ticket.created_at,url='/portal/requests/'+str(ticket.id)))
     if path_allowed(actor,'/portal/incidents'):
         incidents=s.ticket_query(actor,True)|s.ticket_query(actor,False)
-        incidents=scoped_people(incidents.filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()
+        incidents=scoped_people(incidents.exclude(id__in=flows).filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()
         counts['incidents']=incidents.count()
         for ticket in incidents.order_by('-created_at','-id')[:10]:
             rows.append(dict(title=ticket.title,step={'ASSIGNED':'접수','IN_PROGRESS':'처리','PENDING':'대기'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))

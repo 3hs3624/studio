@@ -155,6 +155,18 @@ def _ticket_base(extra=()):
     ]
 
 
+def _request_flow(t):
+    from .catalog import own_flow
+    version = t.service_request.catalog_version
+    return None if own_flow(version) else version.workflow_version_id
+
+
+def _request_approvers(t):
+    from .catalog import approval_for
+    approval = approval_for(t)
+    return [approval.approver_id] if approval else []
+
+
 def _delivery_query(kind):
     """Provider observations (IT resources): delivery.read sees the organization's records, nobody else any (ADR-060 D2)."""
     def query(p):
@@ -203,7 +215,7 @@ OBJECTS = {
     'SERVICE_REQUEST': dict(label='서비스 요청', model=Ticket, filter={'type': 'SERVICE_REQUEST'}, get=_request_get, write=_request_write,
         columns=dict(number='number', title='title', status='status', assignee='assignee_id', requested_by='requested_by_id', created_at='created_at', updated_at='updated_at'),
         query=_request_query, natural='number', search=['number', 'title'],
-        url=lambda o: f'/portal/requests/{o.id}', base=_ticket_base(),
+        url=lambda o: f'/portal/requests/{o.id}', base=_ticket_base(), approvers=lambda o: _request_approvers(o), flow=lambda o: _request_flow(o),
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'ASSET': dict(label='자산', model=Asset, filter={}, get=_asset_get, write=_asset_write, url=lambda o: f'/assets/{o.id}',
         columns=dict(asset_no='asset_no', name='name', model='model', location='location', manufacturer='manufacturer', serial_number='serial_number', status='status', custodian='custodian_id', created_at='created_at', updated_at='updated_at'),
@@ -277,6 +289,8 @@ OBJECTS = {
               ('group', '담당 그룹', 'text', lambda o: o.group.name), ('assignee', '담당자', 'person', lambda o: _id(o.assignee_id)),
               ('requested_by', '요청자', 'person', lambda o: _id(o.requested_by_id)),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        approvers=lambda o: _cc().approver_ids(o), approve_permission='change.manage', voted=lambda *a: _cc().record_vote(*a),
+        live={'approval_required': ('승인 필요', 'boolean', lambda o: _cc()._flags(o)['approval'])},
         people={'requester': 'requested_by_id', 'assignee': 'assignee_id'}),
     'RELEASE': dict(label='릴리스', model=Release, filter={}, get=_release_get, write=_release_write,
         columns=dict(number='number', name='name', status='status', owner='owner_id', created_at='created_at'),
@@ -716,14 +730,14 @@ def active_run(organization, key, obj_id):
     return ProcessRun.objects.filter(organization=organization, object_key=key, object_id=obj_id, status__in=['ACTIVE', 'BLOCKED']).first()
 
 
-def start_workflow(actor, key, obj, binding, starter=None, graph=None):
+def start_workflow(actor, key, obj, binding, starter=None, graph=None, given=None):
     """`starter` is the person the run counts as started by when somebody else puts the record under a workflow;
-    `graph` is the compiled version when the caller starts many runs of it."""
+    `graph` is the compiled version when the caller starts many runs of it; `given` are the answers of the request form."""
     from . import process_engine as engine
     version = binding.version if graph else engine.version(actor, binding.version_id, 'WORKFLOW', True)
     if active_run(actor.organization, key, obj.id): s.fail('RUN_EXISTS', '이 객체에 진행 중인 워크플로우가 있습니다.', 409)
     graph = graph or engine.compile_graph(actor, version)
-    source = values(actor.organization, key, obj)
+    source = {**(given or {}), **values(actor.organization, key, obj)}
     declared = {f['key']: f for f in graph.get('fields', [])}
     initial = {k: v for k, v in source.items() if k in declared and v not in (None, '')}
     title = (spec(key)['label'] + ' · ' + str(source.get('number') or source.get('asset_no') or source.get('ci_no') or source.get('code') or source.get('title') or obj.id))[:300]
@@ -736,18 +750,28 @@ def start_workflow(actor, key, obj, binding, starter=None, graph=None):
     return run
 
 
-def created(actor, key, obj):
+def flow_version(actor, key, obj):
+    """Workflow chosen for this very record: by its service in the catalog, or by its type (유형별 프로세스, ADR-019). It wins
+    over the object-wide binding."""
+    from .change_work import workflow_for
+    own = spec(key, actor.organization).get('flow')
+    chosen = own(obj) if own else None
+    if chosen: return chosen
+    variant = workflow_for(actor, key, obj)
+    return variant.workflow_id if variant else None
+
+
+def created(actor, key, obj, given=None):
     """Creation hook from business commands. A misconfigured workflow never blocks the business record."""
     binding = ObjectProcessBinding.objects.filter(organization=actor.organization, object_key=key, active=True, auto_start=True).first()
-    from .change_work import workflow_for
-    variant = workflow_for(actor, key, obj)  # a per-type workflow (유형별 프로세스, ADR-019) wins over the object-wide binding
-    if variant:
+    chosen = flow_version(actor, key, obj)
+    if chosen:
         from types import SimpleNamespace
-        binding = SimpleNamespace(version_id=variant.workflow_id)
+        binding = SimpleNamespace(version_id=chosen)
     if not binding: return None
     try:
         with transaction.atomic():
-            return start_workflow(actor, key, obj, binding)
+            return start_workflow(actor, key, obj, binding, given=given)
     except s.BusinessError as exc:
         s.record(actor, obj, 'OBJECT_WORKFLOW_START_FAILED', uuid.uuid4(), after={'object_key': key, 'code': exc.code, 'message': exc.message})
         return None
