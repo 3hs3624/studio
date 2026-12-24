@@ -986,3 +986,47 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def shot(self, name):
         folder = os.environ.get('E2E_SHOTS')
         if folder: self.page.screenshot(path=os.path.join(folder, name + '.png'), full_page=False)
+
+    def test_23_configuration_release_compare_approve_apply(self):
+        """A package file is compared, approved by another person and applied from the console (ADR-067)."""
+        import json
+        from .models import Person, PriorityRule, RoleGrant
+        from .packages import dumps, export
+        operator = Person.objects.get(user__username='orgadmin')
+        for person, role in ((operator, 'SERVICE_MANAGER'), (Person.objects.get(user__username='agent'), 'SOLUTION_OPERATOR')):
+            RoleGrant.objects.get_or_create(organization=person.organization, person=person, role=role)
+        manifest = json.loads(dumps(export(operator.organization)))
+        manifest['components'].append(dict(kind='priority_matrix', key='INCIDENT', object_key='INCIDENT', data=dict(matrix=[[1, 1, 1], [2, 3, 4], [3, 4, 5]])))
+        manifest['components'].append(dict(kind='property', key='report.max_rows', object_key='', data=dict(value='100')))
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/packages'))
+        form = self.page.locator('#release-new')
+        form.locator('[data-field=title]').fill('E2E 이관')
+        form.locator('input[type=file]').set_input_files(dict(name='package.json', mimeType='application/json', buffer=json.dumps(manifest).encode()))
+        expect(form.locator('textarea')).to_have_value(re.compile('priority_matrix'))
+        with self.page.expect_navigation(url='**/console/packages/releases/*'):
+            form.locator('button[type=submit]').click()
+        address = self.page.url
+        expect(self.page.locator('#release-compare > tbody > tr')).to_have_count(2)
+        matrix = self.page.locator('tr[data-ref="priority_matrix:INCIDENT"]')
+        matrix.locator('summary').click()
+        expect(matrix.locator('details table')).to_contain_text('[[1, 1, 1], [2, 3, 4], [3, 4, 5]]')
+        self.page.locator('tr[data-ref="property:report.max_rows"] input[type=checkbox]').check()
+        self.page.fill('#release-submit [data-field=reason]', '우선순위 조정')
+        self.submit('#release-submit')
+        expect(self.page.locator('#release-status')).to_have_attribute('data-status', 'SUBMITTED')
+        expect(self.page.locator('#release-decide')).to_have_count(0)  # the requester does not decide
+        self.login('agent')
+        self.page.goto(address)
+        self.page.fill('#release-decide [data-field=reason]', '확인함')
+        self.submit('#release-decide')
+        expect(self.page.locator('#release-apply')).to_have_count(0)  # the approver does not apply
+        self.login('orgadmin')
+        self.page.goto(address)
+        self.page.fill('#release-apply [data-field=reason]', '정기 이관')
+        self.submit('#release-apply')
+        expect(self.page.locator('#release-status')).to_have_attribute('data-status', 'APPLIED')
+        self.assertEqual(PriorityRule.objects.get(organization=operator.organization, process='INCIDENT', impact=1, urgency=3).priority, 1)
+        from .metadata import prop
+        self.assertEqual(prop(operator.organization, 'report.max_rows'), 2000)  # left out
+        self.assert_clean()

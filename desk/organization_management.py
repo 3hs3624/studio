@@ -152,16 +152,18 @@ def mutate(actor,operation,data,request_id,target):
         if Person.objects.filter(department=value).exists() or Department.objects.filter(parent=value).exists() or ScopedRoleGrant.objects.filter(department=value).exists() or GroupDepartment.objects.filter(department=value).exists():s.fail('DEPARTMENT_IN_USE','참조가 있는 부서는 삭제할 수 없습니다.',409)
         s.record(actor,value,'DEPARTMENT_DELETED',request_id,after=after);value.delete()
     elif action=='role-targets':
-        s.check_fields(data,['person_ids','department_ids','group_ids','include_children','expected_version','reason'],['person_ids','department_ids','group_ids','include_children','expected_version','reason'])
+        s.check_fields(data,['person_ids','department_ids','group_ids','include_children','expected_version','reason'],['department_ids','group_ids','include_children','expected_version','reason'])
         key=target;delegation(actor,key);role=role_object(actor,key)
+        keep='person_ids' not in data  # a configuration package assigns departments and groups only: people stay as they are (ADR-067)
         members=selected(actor,Person,ids(data,'person_ids'));deps=selected(actor,Department,ids(data,'department_ids'));groups=selected(actor,Group,ids(data,'group_ids'))
         if type(data['include_children']) is not bool:s.fail('INVALID_INPUT','하위 부서 포함 여부를 확인하십시오.')
         if key=='ORG_ADMIN':
             if deps or groups:s.fail('PROTECTED_ADMIN','시스템 관리자는 사용자에게 직접 배정하십시오.')
             existing=list(RoleGrant.objects.filter(organization=org,role=key).values_list('person_id',flat=True))
-            if actor.id in existing and actor.id not in {p.id for p in members}:s.fail('SELF_LOCKOUT','현재 관리자의 시스템 관리자 역할은 이 화면에서 회수할 수 없습니다.',409)
-            if not members:s.fail('LAST_ADMIN','시스템 관리자를 최소 한 명 유지하십시오.',409)
-        if role:
+            if not keep and actor.id in existing and actor.id not in {p.id for p in members}:s.fail('SELF_LOCKOUT','현재 관리자의 시스템 관리자 역할은 이 화면에서 회수할 수 없습니다.',409)
+            if not keep and not members:s.fail('LAST_ADMIN','시스템 관리자를 최소 한 명 유지하십시오.',409)
+        if keep:pass
+        elif role:
             CustomRoleGrant.objects.filter(organization=org,role=role).exclude(person__in=members).update(active=False)
             for member in members:CustomRoleGrant.objects.update_or_create(organization=org,role=role,person=member,defaults={'active':True})
         else:
@@ -170,12 +172,14 @@ def mutate(actor,operation,data,request_id,target):
         ScopedRoleGrant.objects.filter(organization=org,role_key=key).delete()
         for field,rows in [('department',deps),('group',groups)]:
             for value in rows:ScopedRoleGrant.objects.create(organization=org,role_key=key,role=role,include_children=data['include_children'] if field=='department' else False,**{field:value})
-        after.update(role_key=key,person_ids=[str(p.id) for p in members],department_ids=[str(d.id) for d in deps],group_ids=[str(g.id) for g in groups],include_children=data['include_children'])
+        after.update(role_key=key,person_ids=None if keep else [str(p.id) for p in members],department_ids=[str(d.id) for d in deps],group_ids=[str(g.id) for g in groups],include_children=data['include_children'])
     elif action=='group-targets':
-        s.check_fields(data,['person_ids','department_ids','include_children','expected_version','reason'],['person_ids','department_ids','include_children','expected_version','reason'])
+        s.check_fields(data,['person_ids','department_ids','include_children','expected_version','reason'],['department_ids','include_children','expected_version','reason'])
         from .identity_management import group
         value=group(actor,target);group_delegation(actor,value)
-        members=selected(actor,Person,ids(data,'person_ids'));deps=selected(actor,Department,ids(data,'department_ids'))
+        keep='person_ids' not in data
+        members=list(Person.objects.filter(membership__group=value)) if keep else selected(actor,Person,ids(data,'person_ids'))
+        deps=selected(actor,Department,ids(data,'department_ids'))
         if type(data['include_children']) is not bool:s.fail('INVALID_INPUT','하위 부서 포함 여부를 확인하십시오.')
         # Do not strand assigned work when removing inherited or direct members.
         for ticket in Ticket.objects.filter(organization=org,group=value).exclude(status__in=['CLOSED','REJECTED','CANCELLED','RESOLVED']).exclude(assignee__isnull=True):
@@ -191,7 +195,7 @@ def mutate(actor,operation,data,request_id,target):
         GroupDepartment.objects.filter(organization=org,group=value).delete()
         for dep in deps:GroupDepartment.objects.create(organization=org,group=value,department=dep,include_children=data['include_children'])
         value.row_version+=1;value.save(update_fields=['row_version']);obj=value
-        after.update(person_ids=[str(p.id) for p in members],department_ids=[str(d.id) for d in deps],include_children=data['include_children'])
+        after.update(person_ids=None if keep else [str(p.id) for p in members],department_ids=[str(d.id) for d in deps],include_children=data['include_children'])
     elif action=='menus':
         s.check_fields(data,['menu_keys','console_button','data_scopes','expected_version','reason'],['menu_keys','console_button','expected_version','reason'])
         key=target;role=role_object(actor,key)

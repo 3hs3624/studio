@@ -1,0 +1,31 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>이관 요청 · {{ release.title }}</h1><p class="muted">{{ release.source|default:"출처 미표시" }}에서 내보낸 구성을 이 환경과 비교했습니다. 신규 {{ release.counts.NEW }} · 변경 {{ release.counts.CHANGED }} · 동일 {{ release.counts.SAME }}</p></div><a class="secondary" href="/console/packages">구성 패키지</a></div>
+{% if release.drifted %}<p class="error" role="alert">비교한 뒤 이 환경의 구성이 바뀌었습니다. 다시 비교하고 승인을 요청하십시오.</p>{% endif %}
+{% if not release.same_version %}<p class="error" role="alert">패키지를 만든 환경과 이 환경의 제품 버전이 다릅니다. 두 환경을 같은 버전으로 맞춘 뒤 옮기는 것이 안전합니다.</p>{% endif %}
+<section class="panel form-panel"><h2>진행</h2>
+<dl class="facts"><dt>상태</dt><dd id="release-status" data-status="{{ release.status }}">{{ release.status_label }}</dd><dt>올림</dt><dd>{{ release.created_by }} · {{ release.created_at|date:"Y-m-d H:i" }}</dd>
+{% if release.submitted_at %}<dt>승인 요청</dt><dd>{{ release.submitted_by }} · {{ release.submitted_at|date:"Y-m-d H:i" }} · {{ release.submit_reason }}</dd>{% endif %}
+{% if release.decided_at %}<dt>승인·반려</dt><dd>{{ release.decided_by }} · {{ release.decided_at|date:"Y-m-d H:i" }} · {{ release.decision_reason }}</dd>{% endif %}
+{% if release.applied_at %}<dt>적용</dt><dd>{{ release.applied_by }} · {{ release.applied_at|date:"Y-m-d H:i" }} · <a href="/api/v1/metadata/package-releases/{{ release.id }}/previous">적용 전 구성 내려받기</a></dd>{% endif %}</dl>
+{% if release.missing_permissions %}<p class="error">이 변경을 검증·적용하려면 다음 권한이 더 필요합니다: {{ release.missing_permissions|join:", " }}</p>{% endif %}</section>
+{% if release.failed %}<section class="panel" id="release-failed"><h2>검증 실패 {{ release.failed|length }}건</h2><p class="muted">원인을 해결하거나 아래 비교 표에서 "제외"를 고른 뒤 다시 요청하십시오. 실패가 하나라도 있으면 아무것도 적용되지 않습니다.</p>
+<div class="table-wrap"><table><thead><tr><th>구성 요소</th><th>사유</th></tr></thead><tbody>{% for f in release.failed %}<tr><td>{{ f.label }}</td><td>{{ f.message }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% if release.can_decide %}<section class="panel form-panel" id="release-decide"><h2>승인</h2><p class="muted">아래 비교 내용을 확인하고 결정하십시오. 승인한 뒤 이 환경의 해당 구성이 바뀌면 승인은 효력을 잃습니다.</p>
+<form data-config-form data-url="/api/v1/metadata/package-releases/{{ release.id }}/decision">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="{{ release.version }}">
+<div class="form-row"><label>결정<select data-field="decision"><option value="APPROVE">승인</option><option value="REJECT">반려</option></select></label><label>의견<input data-field="reason" required maxlength="500"></label></div>
+<div class="form-footer"><button class="primary" type="submit">결정 저장</button></div></form></section>{% endif %}
+{% if release.can_apply %}<section class="panel form-panel" id="release-apply"><h2>적용</h2><p class="muted">승인된 내용을 이 환경에 적용합니다. 하나라도 실패하면 전부 되돌립니다. 진행 중인 건은 기존 워크플로 버전으로 끝납니다.</p>
+<form data-config-form data-url="/api/v1/metadata/package-releases/{{ release.id }}/apply">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="{{ release.version }}">
+<div class="form-row"><label>사유<input data-field="reason" required maxlength="500"></label></div><div class="form-footer"><button class="primary" type="submit">운영 구성에 적용</button></div></form></section>{% endif %}
+<form data-config-form data-url="/api/v1/metadata/package-releases/{{ release.id }}/submit" id="release-submit">{% csrf_token %}
+<section class="panel form-panel"><h2>비교</h2><p class="muted">이 환경의 현재 값과 패키지 값을 비교합니다. "제외"를 고른 구성 요소는 현재 값을 그대로 둡니다.</p>
+<div class="table-wrap"><table id="release-compare"><thead><tr><th>제외</th><th>종류</th><th>키</th><th>판정</th><th>변경 내용</th></tr></thead><tbody>
+{% for r in changed %}<tr data-ref="{{ r.ref }}" data-state="{{ r.state }}"><td><input type="checkbox" data-list="excluded" value="{{ r.ref }}" aria-label="{{ r.kind_label }} {{ r.key }} 제외"{% if r.excluded %} checked{% endif %}{% if not release.can_submit %} disabled{% endif %}></td><td>{{ r.kind_label }}</td><td>{{ r.key }}</td><td>{{ r.state_label }}{% if r.failed %} <span class="badge REJECTED">실패</span>{% endif %}</td>
+<td><details><summary>{{ r.changes|length }}{% if r.more %}+{{ r.more }}{% endif %}개 항목</summary><table><thead><tr><th>항목</th><th>현재 값</th><th>패키지 값</th></tr></thead><tbody>{% for d in r.changes %}<tr><td><code>{{ d.path }}</code></td><td>{{ d.before|truncatechars:600 }}</td><td>{{ d.after|truncatechars:600 }}</td></tr>{% endfor %}</tbody></table>{% if r.more %}<p class="muted">나머지 {{ r.more }}개 항목은 패키지 파일에서 확인하십시오.</p>{% endif %}</details></td></tr>{% empty %}<tr><td colspan="5">모든 구성 요소가 현재 구성과 같습니다.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if only_here %}<details><summary>이 환경에만 있는 구성 요소 {{ only_here|length }}개 (그대로 둡니다)</summary><p class="muted">{{ only_here|join:" · " }}</p></details>{% endif %}
+{% if release.can_submit and changed %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="{{ release.version }}">
+<div class="form-row"><label>요청 사유<input data-field="reason" required maxlength="500"></label></div><div class="form-footer"><button class="{% if release.can_apply or release.can_decide %}secondary{% else %}primary{% endif %}" type="submit">다시 비교하고 승인 요청</button></div>{% endif %}</section></form>
+{% if release.can_cancel %}<section class="panel form-panel"><h2>요청 취소</h2><form data-config-form data-url="/api/v1/metadata/package-releases/{{ release.id }}/cancel">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="{{ release.version }}">
+<div class="form-row"><label>사유<input data-field="reason" required maxlength="500"></label></div><div class="form-footer"><button class="secondary" type="submit">취소</button></div></form></section>{% endif %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

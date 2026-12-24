@@ -2190,6 +2190,38 @@ class PackageReview(Base):
         indexes = [models.Index(fields=['organization', 'digest'], name='package_review_digest')]
 
 
+PACKAGE_RELEASE_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'APPLIED', 'CANCELLED']
+
+
+class PackageRelease(Base):
+    """A configuration package brought to this environment: compare, approval by another person, apply (ADR-067).
+
+    before holds this environment's data of every component that differed at the last compare; target_digest is the
+    fingerprint of the selected components' current data, so an approval stops being valid once they change."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    title = models.CharField(max_length=200)
+    status = models.CharField(max_length=10, default='DRAFT')
+    manifest = models.JSONField()
+    excluded = models.JSONField(default=list)  # "kind:key" of components left as they are here
+    before = models.JSONField(default=dict)
+    target_digest = models.CharField(max_length=64, blank=True)
+    checks = models.JSONField(default=dict)  # last validation or apply: counts, failures, components only this environment has
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    submitted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    submitted_at = models.DateTimeField(null=True)
+    submit_reason = models.CharField(max_length=500, blank=True)
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    decision_reason = models.CharField(max_length=500, blank=True)
+    applied_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    applied_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=PACKAGE_RELEASE_STATUSES), name='package_release_status')]
+        indexes = [models.Index(fields=['organization', '-created_at'], name='package_release_recent')]
+
+
 # --- ITSM work handling: group assignment, reassignment, delegation, process transfer (ADR-018) ---
 ITSM_OBJECTS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'WORK_ORDER', 'KNOWLEDGE']
 

@@ -9,6 +9,11 @@ from .models import (CommonCodeGroup, CommonCodeItem, EntityDefinition, EntitySc
 from . import packages, metadata
 
 
+def allow_direct_import(organization, person):
+    """These tests import without a release; the approval flow is tested in test_package_releases."""
+    SystemProperty.objects.create(organization=organization, key='package.approval_required', value='false', updated_by=person)
+
+
 @override_settings(SECURE_SSL_REDIRECT=False)
 class PackageTests(NoCodeHelpers, Fixtures, TestCase):
     @classmethod
@@ -16,6 +21,7 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         cls.build_fixtures()
         from .models import RoleGrant
         RoleGrant.objects.create(organization=cls.org, person=cls.peer, role='SOLUTION_OPERATOR')
+        allow_direct_import(cls.other_org, cls.foreign)
 
     def config(self, path, actor=None, expected=200, **data):
         data.setdefault('expected_version', 0); data.setdefault('reason', '구성')
@@ -53,7 +59,7 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.admin.user)
         manifest = self.client.get('/api/v1/metadata/packages').json()
         kinds = {c['kind'] for c in manifest['components']}
-        self.assertEqual(kinds, {'code_group', 'entity', 'attribute', 'condition', 'action', 'escalation', 'restriction', 'transition', 'app', 'property'})
+        self.assertEqual(kinds - set(packages.business.KINDS), {'code_group', 'entity', 'attribute', 'condition', 'action', 'escalation', 'restriction', 'transition', 'app', 'property'})
         entity = next(c for c in manifest['components'] if c['kind'] == 'entity')
         self.assertEqual(entity['data']['fields'][1]['code_group_id'], '@code:TEAM')  # symbolic, not the source id
         download = self.client.get('/api/v1/metadata/packages?package=ITSM&download=1')
