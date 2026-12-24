@@ -1,7 +1,7 @@
 # 구현 현황
 
 기준일: 2026-12-20, 구현 기준 main `10a5c00` (PR #56까지). 이전 기준 2026-12-16. 상태: 실제 실행 가능한 MVP. 운영 출시 또는 Maximo IT 동등성 검증 완료가 아닙니다.
-기능 ID별 상태는 [기능 대응표의 구현 상태 요약](../maximo-feature-matrix.md#구현-상태-요약-2026-12-20), 남은 과제는 [로드맵의 최종 완성 계획](../roadmap.md#최종-완성-계획-klm고객-확정no-2026-12-20)을 봅니다. [구성 개선 진행 기록](../configuration-upgrade-status.md)과 [산출물 목록](../deliverables/README.md)은 2026-11-16 시점 기록입니다.
+기능 ID별 상태는 [기능 대응표의 구현 상태 요약](../maximo-feature-matrix.md#구현-상태-요약-2026-12-20), 남은 과제는 [로드맵의 최종 완성 계획](../roadmap.md#최종-완성-계획-klm고객-확정no-2026-12-20)을 봅니다. [구성 개선 진행 기록](../configuration-upgrade-status.md)은 2026-11-16 시점 기록이고, [산출물 목록](../deliverables/README.md)은 2026-12-25 기준입니다.
 
 | 영역 | 구현 |
 |---|---|
