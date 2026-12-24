@@ -53,7 +53,7 @@ def web():
 
 
 def health():
-    with urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3) as response:
+    with urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3) as response:  # nosec B310 - fixed loopback URL
         if response.status != 200:
             raise SystemExit(1)
 
