@@ -3,6 +3,7 @@ import uuid
 from django.test import TestCase, override_settings
 from .tests import Fixtures
 from .test_objects import NoCodeHelpers
+from .test_packages import allow_direct_import
 from .models import EntityRecord, MetaObject, MetaStatusTransition
 from . import packages
 
@@ -16,6 +17,7 @@ class CustomStateMachineTests(NoCodeHelpers, Fixtures, TestCase):
         cls.build_fixtures()
         from .models import RoleGrant
         RoleGrant.objects.create(organization=cls.org, person=cls.peer, role='SOLUTION_OPERATOR')  # workflow reviewer
+        allow_direct_import(cls.other_org, cls.foreign)
 
     def setUp(self):
         self.ok(self.post(self.admin, '/api/v1/metadata/standard-packages/install', dict(code='ACCESS_REQUEST_APP', expected_version=0, reason='설치')))

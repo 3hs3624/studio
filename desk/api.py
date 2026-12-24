@@ -794,10 +794,7 @@ def metadata_packages(request):
     params=query(request,['package','download'])
     selected=[p for p in params.get('package','').split(',') if p] or None
     manifest=packages.export(request.actor.organization,selected)
-    if params.get('download')=='1':
-        response=HttpResponse(packages.dumps(manifest),content_type='application/json; charset=utf-8')
-        response['Content-Disposition']='attachment; filename="studio-package-%s.json"'%('-'.join(manifest['packages']).lower())
-        return response
+    if params.get('download')=='1':return _package_file(manifest,'-'.join(manifest['packages']).lower())
     return manifest
 
 
@@ -821,6 +818,44 @@ def metadata_package_import(request):
 def metadata_package_review(request):
     _package_body(request,'workflow.review')
     return command(request,'pkg_review')
+
+
+def _package_file(manifest,name):
+    from . import packages
+    response=HttpResponse(packages.dumps(manifest),content_type='application/json; charset=utf-8')
+    response['Content-Disposition']='attachment; filename="studio-package-%s.json"'%name
+    return response
+
+
+@endpoint(['GET','POST'])
+def package_releases(request):
+    """Releases of a configuration package into this environment (ADR-067)."""
+    from . import package_releases as releases
+    if request.method=='POST':
+        _package_body(request,'config.manage')
+        return command(request,'pkg_release_create')
+    releases.require_reader(request.actor);query(request,[])
+    return {'items':releases.listing(request.actor.organization)}
+
+
+@endpoint(['GET'])
+def package_release(request,id):
+    from . import package_releases as releases
+    releases.require_reader(request.actor);query(request,[])
+    return releases.detail(request.actor,releases.get(request.actor,id))
+
+
+@endpoint(['GET'])
+def package_release_previous(request,id):
+    from . import package_releases as releases
+    from .permissions import require
+    require(request.actor,'config.manage');query(request,[])
+    return _package_file(releases.previous(releases.get(request.actor,id)),'previous')
+
+
+@endpoint(['POST'])
+def package_release_action(request,id,action):
+    return command(request,'pkg_release_'+action,str(id))
 
 
 @endpoint(['GET'])

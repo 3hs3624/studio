@@ -83,6 +83,8 @@ PROPERTIES = {
                                  description='변경 요청 한 건에 지정할 수 있는 승인자 수.'),
     'report.max_rows': dict(label='보고서 최대 행 수', category='보고서', type='integer', default=2000, minimum=10, maximum=2000,
                             description='보고서 실행 결과로 보관하는 최대 행 수.'),
+    'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
+                                      description='true이면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 false로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),
 }
 
 DEPLOYMENT_SETTINGS = [  # read-only, set by environment variables at deployment (never secrets)

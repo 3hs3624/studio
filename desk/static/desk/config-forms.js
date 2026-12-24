@@ -8,6 +8,7 @@
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
 // input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
+// input[type=checkbox][data-list=name] -> list of the checked values,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -46,6 +47,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
         payload[name]=payload[name]||[];payload[name][r]=payload[name][r]||[];payload[name][r][c]=Number(el.value);});
       form.querySelectorAll('[data-json]').forEach(el=>{payload[el.dataset.json]=el.value.trim()?JSON.parse(el.value):{};});
       form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
+      form.querySelectorAll('[data-list]').forEach(el=>{const name=el.dataset.list;payload[name]=payload[name]||[];if(el.checked)payload[name].push(el.value);});
       const inputs=form.querySelectorAll('[data-value]');
       if(inputs.length){payload.values={};inputs.forEach(el=>{payload.values[el.dataset.value]=typed(el);});}
     }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}

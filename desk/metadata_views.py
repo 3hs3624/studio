@@ -1,5 +1,6 @@
 """Console pages for the metadata catalog: Database Configuration objects, Domains and System Properties (ADR-011)."""
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -8,11 +9,15 @@ from . import services as s, metadata
 from .views import context
 
 
-def _render(request, template, build):
+def _config_manager(actor):
+    from .permissions import require
+    require(actor, 'config.manage')
+
+
+def _render(request, template, build, access=_config_manager):
     try:
         c = context(request)
-        from .permissions import require
-        require(c['actor'], 'config.manage')
+        access(c['actor'])
         result = build(c, c['actor'])
         return result if isinstance(result, HttpResponse) else render(request, 'desk/' + template, c)
     except s.BusinessError as exc:
@@ -158,10 +163,28 @@ def packages_console(request):
         for kind, _, obj, _ in rows:
             counts.setdefault(packages._package_of(obj), {}).setdefault(kind, 0)
             counts[packages._package_of(obj)][kind] += 1
-        from . import standard_packages
-        c.update(package_rows=[dict(code=code, name=name, counts=sorted(counts.get(code, {}).items())) for code, name in PACKAGES.items()],
+        from . import package_releases, standard_packages
+        for release in (releases := package_releases.listing(p.organization)):
+            for name in ('created_at', 'applied_at'): release[name] = parse_datetime(release[name]) if release[name] else None
+        c.update(releases=releases, approval_required=metadata.prop(p.organization, 'package.approval_required'), package_rows=[dict(code=code, name=name, counts=sorted(counts.get(code, {}).items())) for code, name in PACKAGES.items()],
                  component_total=len(rows), standard_rows=standard_packages.overview(p.organization))
     return _render(request, 'packages.html', build)
+
+
+@login_required
+def package_release_console(request, id):
+    """Compare, approval and apply of one configuration release (ADR-067)."""
+    from . import package_releases
+    def build(c, p):
+        view = package_releases.detail(p, package_releases.get(p, id))
+        for name in ('created_at', 'submitted_at', 'decided_at', 'applied_at'): view[name] = parse_datetime(view[name]) if view[name] else None
+        failed = {f['ref'] for f in view['failed']}
+        for row in view['rows']: row['failed'] = row['ref'] in failed
+        kinds = package_releases.KIND_LABELS
+        for f in view['failed']: f['label'] = kinds[f['ref'].partition(':')[0]] + ' ' + f['ref'].partition(':')[2]
+        c.update(release=view, changed=[r for r in view['rows'] if r['state'] != 'SAME'],
+                 only_here=[kinds[name.partition(':')[0]] + ' ' + name.partition(':')[2] for name in view['only_here']])
+    return _render(request, 'package-release.html', build, package_releases.require_reader)
 
 
 STANDARD_STATUS = dict(NEW='신규', SAME='동일', UPGRADE='업그레이드', CUSTOMIZED='로컬 변경', CONFLICT='충돌', REMOVED='제공 중단')
