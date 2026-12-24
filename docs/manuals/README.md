@@ -2,12 +2,14 @@
 
 2026-11-18 통합본 기준. 만족도 프로세스에 개발 분기·독립 검토 게시·서비스 기준값을 합친 최종 구성은 로컬 검증 완료, 운영 DB 초기 적재는 main 병합·배포 후 신규 초기 비밀번호를 Render 비밀 환경변수로 전달해 실행합니다.
 
+- [프레임워크 개발 매뉴얼](framework-manual.md)(2026-12-24): 메타데이터 엔진, 폼 디자이너, 워크플로우, 담당자·프로세스 이관, 규칙, 연계, 구성 이관, 설치와 확장 방법.
 - [운영자 매뉴얼](operator-manual.md): 접속, 구현 순서, 역할별 구성, 메뉴별 기능 및 활용 예, 개별 UI 항목 색인.
 - [사용자 매뉴얼](user-manual.md): 등록부터 만족도·자동 종료까지, 역할별 처리, 모든 업무 메뉴 및 활용 예.
 - [구성·초기 적재 명세](../service-request-satisfaction.md).
 
 ## Google Docs(최종 통합본)
 
+- [프레임워크 개발 매뉴얼](https://docs.google.com/document/d/1S4Pua8wRVIMTtmVsOZ4W3Tz1fR_y6a_Zy_VzK8MBhkA/edit) (`framework-manual.md`에서 변환, 2026-12-24)
 - [운영자 매뉴얼 — 최종 통합본](https://docs.google.com/document/d/1UY9TAhEw128EnmgNXfa1eE_ekmzVBTsQuNe495ZyHfs/edit)
 - [사용자 매뉴얼 — 최종 통합본](https://docs.google.com/document/d/1adeCznNi2kdR29D_TePzv0t4TqFHOyYcvq5km6uMtzA/edit)
 
