@@ -1,6 +1,6 @@
 # ITSM 프로세스 사용자·운영 매뉴얼
 
-2026-12-24 작성. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1UlDthtO-vQc5ysCxV8q1Ye9c-ATYEqlj/view) (드라이브 Claude > Studio > 06_매뉴얼).
+2026-12-24 작성. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1nw8ijdOEcqNYfNGN1VTuA2ywI4KUQVrw/view) (드라이브 Claude > Studio > 06_매뉴얼).
 
 ## 1. 적용 기준
 

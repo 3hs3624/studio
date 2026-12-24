@@ -6,17 +6,17 @@
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.0 | [docx](https://drive.google.com/file/d/1sFlbrEVdHczVzEKS_QuSzRrTUih_I9E6/view) | 기능 87개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
-| 화면설계서 2.0 | [pptx](https://drive.google.com/file/d/187mLHGK0XLEEeqaaUoczQT3690fUo_ta/view) | 화면 114개의 배치, 구성, 처리 규칙과 항목 1,429개. 293쪽 | [screen-list.md](screen-list.md) |
-| 테이블정의서 2.0 | [xlsx](https://drive.google.com/file/d/18BDKmotaohtK4IDrakquBOqq2UrwkbTg/view) | 테이블 214개, 필드 2,234개, 제약·인덱스 359개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
-| 코드정의서 2.0 | [xlsx](https://drive.google.com/file/d/1R6VnFrE4mkBO27w3B1w3Tus6tPQ21KUk/view) | 코드 그룹 137개, 코드 669개 | `export_metadata.py`, `data_glossary.py` |
+| 기능명세서 2.0 | [docx](https://drive.google.com/file/d/1SuBNuKo-JIPaZ0LZgUtEaX4CLM8I99Tw/view) | 기능 87개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 화면설계서 2.0 | [pptx](https://drive.google.com/file/d/1T6THna7fh_jAeyzD-Rynd-rrtSmltmtd/view) | 화면 114개의 배치, 구성, 처리 규칙과 항목 1,429개. 293쪽 | [screen-list.md](screen-list.md) |
+| 테이블정의서 2.0 | [xlsx](https://drive.google.com/file/d/1enBSVyGb2-nOrecUCaKwndvq947-FWyT/view) | 테이블 214개, 필드 2,234개, 제약·인덱스 359개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
+| 코드정의서 2.0 | [xlsx](https://drive.google.com/file/d/1w24nFbq3L6ZBRS5xvQ3vmzhTKtlXdy9a/view) | 코드 그룹 137개, 코드 669개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계
 
 - 테이블과 코드는 Django 모델과 소스에서 읽었다. 운영 DB를 직접 실사한 자료가 아니다. 자료형은 PostgreSQL 기준이다.
 - 화면은 로컬 설치본에 예시 데이터를 넣고 역할별로 로그인해 캡처했다. 항목은 그때의 화면에서 읽었으므로 역할이나 처리 단계에 따라 나타나는 항목이 더 있을 수 있다.
 - 고객사 시스템 연결과 실운영 환경은 확인하지 않았다.
-- 문서번호와 검토자, 승인자는 비어 있다.
+- 문서번호는 [document-numbers.md](../document-numbers.md)를 따른다. 검토자와 승인자는 비어 있다.
 
 ## 다시 만들기
 

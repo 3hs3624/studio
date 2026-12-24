@@ -5,14 +5,14 @@
 - [프레임워크 개발 매뉴얼](framework-manual.md)(2026-12-24): 메타데이터 엔진, 폼 디자이너, 워크플로우, 담당자·프로세스 이관, 규칙, 연계, 구성 이관, 설치와 확장 방법.
 - [운영자 매뉴얼](operator-manual.md): 접속, 구현 순서, 역할별 구성, 메뉴별 기능 및 활용 예, 개별 UI 항목 색인.
 - [사용자 매뉴얼](user-manual.md): 등록부터 만족도·자동 종료까지, 역할별 처리, 모든 업무 메뉴 및 활용 예.
-- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경의 단계별 이관·변경유형·작업지시 비교표, 진행 상세, 적용 정책, 기준정보. 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Word 문서](https://drive.google.com/file/d/1UlDthtO-vQc5ysCxV8q1Ye9c-ATYEqlj/view)
+- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경의 단계별 이관·변경유형·작업지시 비교표, 진행 상세, 적용 정책, 기준정보. 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Word 문서](https://drive.google.com/file/d/1nw8ijdOEcqNYfNGN1VTuA2ywI4KUQVrw/view)
 - [구성·초기 적재 명세](../service-request-satisfaction.md).
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1pPOOMPcOK0EJ80qPzfld-Upot3W_RO5D/view) (`framework-manual.md`에서 변환, 2026-12-24)
-- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1CTnyGLOU6OvNbof3XAADwUSnX-eM2aRD/view)
-- [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/15-u7aaD6lxXd3UkG_rJcdTf6ICJTV5ON/view)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1LAX9fhlivNOMbIEnC7P7mWRgRlLXljhF/view) (`framework-manual.md`에서 변환, 2026-12-24)
+- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1WfpeRuJa9u6tRT6dYvWGQcLA0mMXYt6O/view)
+- [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1lCkrpM_W0ImLopkzf8YW9CEN_DBpaNZW/view)
 
 이 저장소의 operator-manual.md·user-manual.md에서 변환한 문서이며, 끝부분에 최종 구성의 화면 예시가 들어 있습니다. 이전에 만든 Google 문서(만족도 7단계판, 개발·운영판)는 이 통합본으로 대체됩니다. 비밀번호는 이 저장소에 포함하지 않습니다.
 
