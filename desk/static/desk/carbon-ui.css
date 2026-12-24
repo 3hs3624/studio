@@ -270,6 +270,10 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .app-editor-section{border:1px solid #c6c6c6;margin:0 0 12px;padding:8px 12px}
 .app-editor-section-head{display:flex;gap:4px;align-items:center}.app-editor-section-head input{margin:0;flex:1}
 .app-editor-actions{display:flex;flex-wrap:wrap;gap:8px}
+.app-editor-section[hidden]{display:none}.app-editor-section.app-editor-drop{border-color:#0f62fe;box-shadow:inset 0 3px 0 0 #0f62fe}
+.app-editor-section-head input.app-editor-order{flex:0 0 64px;width:64px}.app-editor-grip{cursor:grab;padding:4px 6px;color:#525252;user-select:none}
+.app-editor-fold{margin:6px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-editor-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.app-editor-tools input{flex:1 1 200px;margin:0}
 .app-editor-dialog{border-top:1px solid #e0e0e0;padding:8px 0}.app-editor-dialog summary{cursor:pointer;font-weight:600}
 .app-editor-dialog tr[draggable]{cursor:grab}
 .app-editor-preview-section{border-left:3px solid #0f62fe;padding:4px 8px;margin:8px 0;background:#f4f4f4}.app-editor-preview-section p{margin:4px 0 0}

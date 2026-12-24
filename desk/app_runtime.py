@@ -1535,6 +1535,7 @@ def _sla_contract():
         list_columns=['name', 'degree', 'customer', 'starts_on', 'ends_on', 'status'], link_sub='number',
         value_labels={'status': lambda v, d: slm.STATUS_LABELS.get(v, v), 'degree': lambda v, d: f'{v}차'},
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
+        detail_labels={'description': '설명'},
         sections=[dict(title='계약 정보', attributes=['code', 'degree', 'customer', 'provider', 'starts_on', 'ends_on', 'description']),
                   dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='실시간 현황', related='live'), dict(title='종합점수', related='scores'),
                   dict(title='월별 실적', related='results'), dict(title='차수 이력', related='degrees')],
@@ -1806,6 +1807,14 @@ def related_keys(key):
     return list(screen(key)['tabs']()) if generated(key) else []
 
 
+def screen_fields(key):
+    """Fields a generated screen ships beside the catalog attributes: computed list columns and serializer values shown in
+    a detail section. The designer may place them, otherwise the screen's own defaults could not be saved (ADR-068)."""
+    if not generated(key): return {}, {}
+    sc = screen(key)
+    return {k: value[0] for k, value in sc.get('computed', {}).items()}, dict(sc.get('detail_labels', {}))
+
+
 # ---- application definition (designer) ----
 
 def app_for(person, key):
@@ -2055,7 +2064,7 @@ def detail_page(person, key, ident, params, mode=None):
     from .objects import fields
     meta = {f['key']: f for f in fields(person.organization, key)}
     kinds = {k: meta[k]['type'] for k in meta}
-    names = labels(person, key)
+    names = {**screen_fields(key)[1], **labels(person, key)}
     status = status_labels(person.organization, key)
     head = sc['heading']
     tabs = sc['tabs']()

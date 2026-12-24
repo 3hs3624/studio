@@ -736,6 +736,35 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
         self.assert_clean()
 
+    def test_18b_application_designer_many_sections(self):
+        """The incident app ships more than ten sections: fold, find, reorder, add and save (ADR-068)."""
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps/INCIDENT'))
+        editor = self.page.locator('[data-app-editor]')
+        cards = editor.locator('[data-section]')
+        before = cards.count()
+        self.assertGreater(before, 10)
+        expect(editor.get_by_label('섹션 펼치기', exact=True)).to_have_count(before)  # many sections open folded
+        moved = cards.nth(before - 1).get_by_label('섹션 제목').input_value()
+        order = cards.nth(before - 1).get_by_label('섹션 순서')
+        order.fill('2'); order.press('Tab')
+        expect(cards.nth(1).get_by_label('섹션 제목')).to_have_value(moved)
+        editor.get_by_label('섹션 찾기').fill(moved)
+        expect(cards.nth(1)).to_be_visible()
+        expect(editor.locator('[data-section]:visible')).not_to_have_count(before)
+        editor.get_by_label('속성 섹션 추가').click()
+        expect(cards).to_have_count(before + 1)
+        added = cards.nth(before)
+        added.get_by_label('섹션 제목').fill('E2E 추가 섹션')
+        added.get_by_label('섹션에 속성 추가').first.select_option('number')
+        added.locator('button', has_text='+ 추가').click()
+        self.page.fill('[data-field=reason]', 'E2E 섹션 확장')
+        with self.page.expect_navigation():
+            self.page.click('form[data-url$="/apps/INCIDENT"] button.primary[type=submit]')
+        saved = self.page.request.get(self.url('/api/v1/metadata/apps/INCIDENT')).json()['sections']
+        self.assertEqual((len(saved), saved[1]['title'], saved[-1]), (before + 1, moved, {'title': 'E2E 추가 섹션', 'attributes': ['number']}))
+        self.assert_clean()
+
     def test_19_start_center_visual_editor_and_service_area(self):
         """Start center visual editor and system-area dashboards (D1/D4, ADR-060): build a service dashboard without JSON."""
         self.login('orgadmin')

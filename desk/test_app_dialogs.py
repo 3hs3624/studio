@@ -1,9 +1,11 @@
 """Dialogs of generated SYSTEM screens as application metadata (engine R2, ADR-055)."""
+import uuid
+
 from django.test import TestCase, override_settings
 from .tests import Fixtures
 from .test_objects import NoCodeHelpers
 from .models import MetaApp, RoleGrant
-from . import app_dialogs, app_runtime
+from . import app_dialogs, app_runtime, services as s
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -134,6 +136,31 @@ class AppDesignerEditorTests(NoCodeHelpers, Fixtures, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.build_fixtures()
+
+    def test_every_shipped_screen_can_be_saved_from_the_designer(self):
+        """The default sections of a generated screen must fit the designer's limits (ADR-068)."""
+        from .app_runtime import generated, screen
+        from .applications import MAX_SECTIONS, SYSTEM_APPS, _layout, save
+        from .app_runtime import columns_of, related_keys, screen_fields
+        from .metadata import ensure
+        from .models import MetaApp
+        ensure(self.org)
+        for key in filter(generated, SYSTEM_APPS):
+            app = MetaApp.objects.get(organization=self.org, code=key)
+            sections = screen(key)['sections']
+            with self.subTest(app=key):
+                self.assertLessEqual(len(sections), MAX_SECTIONS)
+                self.assertEqual(_layout(app.object, columns_of(app, screen(key)), sections, related_keys(key), actor=self.admin, extra=screen_fields(key))[1], sections)
+        app = MetaApp.objects.get(organization=self.org, code='INCIDENT')
+        sections = list(screen('INCIDENT')['sections'])
+        self.assertGreater(len(sections), 10)
+        sections.append(dict(title='추가 섹션', attributes=['number']))
+        data, _ = save(self.admin, 'INCIDENT', dict(title=app.title, list_columns=screen('INCIDENT')['list_columns'], sections=sections, expected_version=app.row_version, reason='섹션 추가'), uuid.uuid4())
+        self.assertEqual(data['sections'], sections)
+        over = [dict(title=f'섹션 {i}', attributes=[]) for i in range(MAX_SECTIONS + 1)]
+        with self.assertRaises(s.BusinessError) as caught:
+            save(self.admin, 'INCIDENT', dict(title=app.title, sections=over, expected_version=data['version'], reason='한도 초과'), uuid.uuid4())
+        self.assertEqual(caught.exception.code, 'INVALID_APP')
 
     def test_editor_data_and_save_history(self):
         from .metadata import ensure
