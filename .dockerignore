@@ -16,6 +16,8 @@ deploy/*
 !deploy/local_split/
 !deploy/local_split/Dockerfile
 !deploy/local_split/start.py
+!deploy/local_pc/
+!deploy/local_pc/start.py
 deploy/local_split/.env.*
 deploy/local_split/access/
 deploy/local_split/backups/

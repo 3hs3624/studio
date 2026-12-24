@@ -41,6 +41,7 @@ ORDER = ['code_group', 'entity', 'domain', 'attribute', 'relationship', 'conditi
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
 MAX_COMPONENTS = 2000
+MAX_BYTES = 8 * 1024 * 1024  # request size of an import or review
 
 
 # ---- symbolic references ----

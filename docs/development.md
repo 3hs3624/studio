@@ -18,6 +18,8 @@ http://127.0.0.1:8000/login/ 에 접속합니다. setup_demo는 비밀번호를 
 
 직원으로 장애 접수→manager로 장애 관리 > 장애 현황에서 작업그룹 배정→agent로 [접수]→[처리완료](바로 종료)→employee로 3일 안에 [재처리 요청]이 보이는지 순서로 확인합니다. 조직 관리자는 별도 역할이며 자동으로 다른 사람의 장애 처리 권한을 갖지 않습니다.
 
+Python 없이 Docker만으로 띄우는 방법은 [Windows PC Docker 실행](windows-docker.md)을 참조하십시오(macOS·Linux도 같음).
+
 ## 자동 검증
 
 ```bash

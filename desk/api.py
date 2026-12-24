@@ -801,13 +801,25 @@ def metadata_packages(request):
     return manifest
 
 
+def _package_body(request,permission):
+    """Packages outgrow DATA_UPLOAD_MAX_MEMORY_SIZE (64 KB): read them up to their own limit, after the permission check."""
+    from .packages import MAX_BYTES
+    from .permissions import require
+    require(request.actor,permission)
+    raw=request.read(MAX_BYTES+1)
+    if len(raw)>MAX_BYTES:raise RequestDataTooBig('package')
+    request._body=raw
+
+
 @endpoint(['POST'])
 def metadata_package_import(request):
+    _package_body(request,'config.manage')
     return command(request,'pkg_import')
 
 
 @endpoint(['POST'])
 def metadata_package_review(request):
+    _package_body(request,'workflow.review')
     return command(request,'pkg_review')
 
 

@@ -1,5 +1,6 @@
 """Configuration packages: export and import (engine P5, ADR-015)."""
 import uuid
+from unittest.mock import patch
 from django.test import TestCase, override_settings
 from .tests import Fixtures
 from .test_objects import NoCodeHelpers
@@ -75,6 +76,16 @@ class PackageTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertTrue(AuditEvent.objects.filter(organization=self.other_org, action='PACKAGE_IMPORTED').exists())
         again = self.importing(self.foreign, manifest=manifest, reason='재실행')
         self.assertEqual(again['counts']['UNCHANGED'], len(manifest['components']), again)
+
+    def test_packages_larger_than_the_default_request_limit(self):
+        self.build_source()
+        manifest = packages.export(self.org)
+        manifest['note'] = 'x' * 100_000  # DATA_UPLOAD_MAX_MEMORY_SIZE is 64 KB
+        self.assertTrue(self.importing(self.foreign, manifest=manifest, reason='이관')['applied'])
+        self.assertEqual(self.post(self.employee, '/api/v1/metadata/packages/import', dict(manifest=manifest, reason='x')).status_code, 403)
+        self.assertEqual(self.post(self.peer, '/api/v1/metadata/packages/review', dict(manifest=manifest, reason='검토')).status_code, 201)
+        with patch.object(packages, 'MAX_BYTES', 1000):
+            self.assertEqual(self.post(self.foreign, '/api/v1/metadata/packages/import', dict(manifest=manifest, reason='x')).status_code, 413)
 
     def test_failed_component_rolls_back_everything(self):
         self.build_source()

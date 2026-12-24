@@ -7,6 +7,7 @@
 // [data-method] HTTP method (default POST; DELETE sends no body, only ?expected_version= as the API reads it), select option [data-extra] JSON merged into the payload when chosen,
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
+// input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key].
 (()=>{'use strict';
 const typed=(el)=>{
@@ -19,6 +20,9 @@ const typed=(el)=>{
 };
 document.querySelectorAll('form[data-config-form]').forEach(form=>{
   if(form.dataset.bound)return;form.dataset.bound='1';
+  form.querySelectorAll('[data-json-file]').forEach(el=>el.addEventListener('change',async()=>{
+    if(el.files[0])form.querySelector(`[data-json="${el.dataset.jsonFile}"]`).value=await el.files[0].text();
+  }));
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     const error=form.querySelector('.form-error'),button=event.submitter||form.querySelector('button');

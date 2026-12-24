@@ -12,6 +12,8 @@ COPY config /app/config
 COPY desk /app/desk
 COPY manage.py /app/manage.py
 COPY deploy/local_split/start.py /app/deploy/local_split/start.py
+COPY deploy/local_pc/start.py /app/deploy/local_pc/start.py
+COPY deploy/run_services.py /app/deploy/run_services.py
 # Build sources may have host permissions 0600/0700. Runtime UID must read them.
 RUN chmod -R a+rX /app && DEBUG=1 SERVE_STATIC=1 python manage.py collectstatic --noinput
 USER ${APP_UID}:${APP_GID}
