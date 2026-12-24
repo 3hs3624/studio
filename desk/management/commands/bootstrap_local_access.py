@@ -39,7 +39,7 @@ class Command(BaseCommand):
         accounts=[]
         with transaction.atomic():
             org=Organization.objects.create(name='Studio 임시 접속 조직')
-            group=Group.objects.create(organization=org,name='IT 서비스 데스크',triage=True)
+            group=Group.objects.create(organization=org,code='IT_SERVICE_DESK',name='IT 서비스 데스크',triage=True)
             for username,name,roles in [
                 ('temp-admin','조직 관리자',['ORG_ADMIN']),
                 ('temp-manager','서비스 담당자',['SERVICE_MANAGER','AGENT','RESOURCE_READER']),

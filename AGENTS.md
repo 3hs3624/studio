@@ -32,7 +32,7 @@ python manage.py setup_demo
 python manage.py runserver 127.0.0.1:8000
 ```
 
-자세한 절차와 데모 계정은 `docs/development.md`.
+자세한 절차와 데모 계정은 `docs/development.md`. Docker로 한 번에 띄우려면 `docker compose up -d --build --wait` (`docs/windows-docker.md`).
 
 ## 3. 검증 (CI `.github/workflows/ci.yml`과 같음)
 

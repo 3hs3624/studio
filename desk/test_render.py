@@ -1,7 +1,10 @@
 import io
 import os, signal
 import secrets
+import subprocess
+import sys
 from unittest.mock import patch
+from django.conf import settings
 from django.test import TestCase, SimpleTestCase
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -30,6 +33,22 @@ class HostingConfigTests(SimpleTestCase):
         self.assertEqual(render_host('studio-abc.onrender.com'),'studio-abc.onrender.com')
         for value in ['*','https://evil.example','evil.example','a.onrender.com/evil']:
             with self.assertRaises(ImproperlyConfigured):render_host(value)
+
+class LocalHttpTests(SimpleTestCase):
+    """STUDIO_LOCAL_HTTP (docker-compose.yml, ADR-066) drops HTTPS only for loopback hosts."""
+    def settings_of(self,**env):
+        names=['SESSION_COOKIE_SECURE','CSRF_COOKIE_SECURE','SECURE_SSL_REDIRECT','SECURE_HSTS_SECONDS']
+        base={k:v for k,v in os.environ.items() if k in ('PATH','SYSTEMROOT','VIRTUAL_ENV','PYTHONPATH')}
+        base.update(SECRET_KEY='x'*50,DB_ENGINE='postgresql',DB_NAME='x',DB_USER='x',**env)
+        return subprocess.run([sys.executable,'-c','import config.settings as c;print([getattr(c,n) for n in %r])'%names],
+                              cwd=settings.BASE_DIR,env=base,capture_output=True,text=True)
+
+    def test_https_stays_the_default_and_only_loopback_may_drop_it(self):
+        self.assertEqual(self.settings_of(ALLOWED_HOSTS='itsm.example.com').stdout.strip(),'[True, True, True, 31536000]')
+        self.assertEqual(self.settings_of(ALLOWED_HOSTS='localhost,127.0.0.1',STUDIO_LOCAL_HTTP='1').stdout.strip(),'[False, False, False, 0]')
+        for hosts in ('localhost,itsm.example.com','*',''):
+            result=self.settings_of(ALLOWED_HOSTS=hosts,STUDIO_LOCAL_HTTP='1')
+            self.assertNotEqual(result.returncode,0);self.assertIn('STUDIO_LOCAL_HTTP',result.stderr)
 
 class HostedProvisionTests(TestCase):
     def values(self):

@@ -48,16 +48,21 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
+# Plain HTTP for the PC installation (docker-compose.yml, ADR-066). Accepted only while every allowed host is loopback.
+LOCAL_HTTP = os.environ.get('STUDIO_LOCAL_HTTP', '0') == '1'
+if LOCAL_HTTP and not {h.strip() for h in ALLOWED_HOSTS} <= {'localhost', '127.0.0.1', '[::1]'}:
+    raise ImproperlyConfigured('STUDIO_LOCAL_HTTP=1 allows only localhost, 127.0.0.1 or [::1] in ALLOWED_HOSTS.')
+HTTPS_ONLY = not DEBUG and not LOCAL_HTTP
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_SECURE = HTTPS_ONLY
+CSRF_COOKIE_SECURE = HTTPS_ONLY
 SESSION_COOKIE_SAMESITE = 'Lax'
-SECURE_SSL_REDIRECT = not DEBUG
+SECURE_SSL_REDIRECT = HTTPS_ONLY
 # Probes come from the load balancer or container runtime over plain HTTP inside the network (ADR-035).
 SECURE_REDIRECT_EXEMPT = [r'^healthz$', r'^readyz$', r'^metrics$']
-SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
-SECURE_HSTS_PRELOAD = not DEBUG
+SECURE_HSTS_SECONDS = 31536000 if HTTPS_ONLY else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS_ONLY
+SECURE_HSTS_PRELOAD = HTTPS_ONLY
 CSRF_TRUSTED_ORIGINS = [s for s in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if s]
 CSRF_FAILURE_VIEW = 'desk.api.csrf_failure'
 DATA_UPLOAD_MAX_MEMORY_SIZE = 65536
