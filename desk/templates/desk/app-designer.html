@@ -16,8 +16,8 @@
 {% if stale_dialogs %}<p class="error">코드에서 없어진 대화상자 항목이 저장돼 있어 적용되지 않습니다: {{ stale_dialogs|join:', ' }}. 편집기에서 저장하면 정리됩니다.</p>{% endif %}
 {% if app.kind == 'CUSTOM' or generated %}<details class="app-editor-advanced" data-advanced><summary>고급: JSON 직접 편집</summary>
 {% if generated %}<p class="muted">관련 표: {% for k in related_keys %}<code>{{ k }}</code>{% if not forloop.last %} · {% endif %}{% endfor %} · 섹션에 {"title": "제목", "related": "키"}로 배치합니다. JSON을 고치면 편집기에 다시 반영됩니다.</p>{% endif %}
-{% if app.kind == 'CUSTOM' or generated %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 12개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
-<label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}]{% if generated %} 또는 {"title": "제목", "related": "키"}{% endif %}, 최대 10개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
+{% if app.kind == 'CUSTOM' or generated %}<label>목록 컬럼 JSON <small>속성 키 목록, 최대 {{ max_columns }}개</small><textarea data-json="list_columns" rows="1">{{ app_json.list_columns }}</textarea></label>
+<label>상세 섹션 JSON <small>[{"title": "섹션", "attributes": ["키", ...]}]{% if generated %} 또는 {"title": "제목", "related": "키"}{% endif %}, 최대 {{ max_sections }}개</small><textarea data-json="sections" rows="4">{{ app_json.sections }}</textarea></label>{% endif %}
 {% if generated %}<h4>처리 대화상자 적용 상태</h4><p class="muted">처리 동작·명령·등록·수정 양식의 이름, 입력 순서·이름·도움말, 선택 입력의 필수·숨김을 바꿉니다. 업무 명령이 요구하는 입력은 필수로 남고, 동작을 숨겨도 실행 권한은 서명 옵션과 상태 전이 설정이 정합니다.</p>
 <div class="table-wrap"><table data-dialogs><thead><tr><th>구분</th><th>키</th><th>이름</th><th>입력 (순서대로, * 필수)</th><th>변경</th></tr></thead><tbody>
 {% for name, d in dialogs.actions.items %}<tr><td>처리 동작</td><td><code>{{ name }}</code></td><td>{{ d.label }}{% if d.hidden %} (숨김){% endif %}</td><td>{% for f in d.inputs %}<code>{{ f.key }}</code> {{ f.label }}{% if f.required %} *{% endif %}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td><td>{% if d.changed %}변경됨{% else %}기본{% endif %}</td></tr>{% endfor %}

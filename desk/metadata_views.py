@@ -74,6 +74,7 @@ def app_designer(request, code=None):
             from .relation_tables import relationship_options
             names = app_runtime.labels(p, app.object.key) if generated else {}
             tabs = app_runtime.screen(app.object.key)['tabs']() if generated else {}
+            list_only, detail_only = app_runtime.screen_fields(app.object.key) if generated else ({}, {})
             history = []
             for e in AuditEvent.objects.filter(organization=p.organization, entity_type='MetaApp', entity_id=app.id, action='APPLICATION_SAVED').select_related('actor').order_by('-created_at')[:20]:
                 after = e.after_data or {}
@@ -82,6 +83,7 @@ def app_designer(request, code=None):
                                     dialogs=after.get('dialogs') or {}))
             editor = dict(kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
                           attributes=[dict(key=a.key, label=names.get(a.key) or a.label_override or a.label) for a in applications.attributes(app)],
+                          list_fields=[dict(key=k, label=v) for k, v in list_only.items()], detail_fields=[dict(key=k, label=v) for k, v in detail_only.items()],
                           related=[dict(key=k, title=v[0]) for k, v in tabs.items()],
                           default_columns=list(app_runtime.screen(app.object.key)['list_columns']) if generated else [],
                           default_sections=list(app_runtime.screen(app.object.key)['sections']) if generated else [],
@@ -91,7 +93,7 @@ def app_designer(request, code=None):
                                                    dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,
                  dialogs=dialogs, stale_dialogs=stale,
                  dialog_forms=[(g, label, dialogs[g]) for g, label in (('create', '등록 양식'), ('edit', '수정 양식')) if dialogs and dialogs.get(g)],
-                 generated=generated, related_keys=app_runtime.related_keys(app.object.key) if generated else [],
+                 generated=generated, max_columns=applications.MAX_COLUMNS, max_sections=applications.MAX_SECTIONS, related_keys=app_runtime.related_keys(app.object.key) if generated else [],
                  app_attributes=applications.attributes(app) if app else [],
                  custom_objects=MetaObject.objects.filter(organization=p.organization, kind='CUSTOM', active=True).order_by('key'))
     return _render(request, 'app-designer.html', build)

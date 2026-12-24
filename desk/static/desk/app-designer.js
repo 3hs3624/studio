@@ -9,10 +9,12 @@
   const data = JSON.parse(source.textContent);
   const form = holder.closest('form');
   const area = name => form.querySelector(`[data-json="${name}"]`);
-  const labels = Object.fromEntries(data.attributes.map(a => [a.key, a.label]));
+  const labels = Object.fromEntries([...data.list_fields, ...data.detail_fields, ...data.attributes].map(a => [a.key, a.label]));
   const related = Object.fromEntries(data.related.map(r => [r.key, r.title]));
   const GROUPS = [['actions', '처리 동작'], ['commands', '명령'], ['create', '등록 양식'], ['edit', '수정 양식']];
-  let state = null, drag = null;
+  const FOLD_FROM = 7;  // an app with this many sections opens with its cards folded (ADR-068)
+  let state = null, drag = null, sectionFilter = '';
+  let opened = new WeakSet();  // section objects whose card is unfolded
 
   // ---- helpers ----
   function el(tag, attrs = {}, ...children) {
@@ -77,6 +79,7 @@
       else for (const name of Object.keys(defaults)) models.push(dialogModel(group, name, (dialogs[group] || {})[name]));
     }
     state = {cols: clone(cols), sections: clone(sections), dialogs: models};
+    opened = new WeakSet(state.sections.length < FOLD_FROM ? state.sections : []);
     return true;
   }
 
@@ -126,6 +129,29 @@
     const select = el('select', {'aria-label': label}, ...options.map(o => el('option', {value: o.key, text: `${o.label} (${o.key})`})));
     return el('span', {class: 'app-editor-adder'}, select, btn('+ 추가', label, () => onAdd(select.value), 'primary'));
   }
+  function sectionItems(section) {  // names shown inside a section: its search text and folded summary
+    if (section.relationship) {
+      const rel = (data.relationships || []).find(r => r.key === section.relationship);
+      const names = Object.fromEntries((rel ? rel.fields : []).map(f => [f.key, f.label]));
+      return section.columns.map(k => names[k] || k);
+    }
+    return section.related ? [related[section.related] || section.related] : section.attributes.map(k => labels[k] || k);
+  }
+  const sectionKind = section => section.relationship ? '관계 표' : section.related ? '관련 표' : '속성 섹션';
+  function addSection(section) { state.sections.push(section); opened.add(section); sectionFilter = ''; changed(); }
+  function applyFilter(box) {
+    const word = sectionFilter.trim().toLowerCase();
+    let shown = 0;
+    box.querySelectorAll('[data-section]').forEach(card => {
+      const section = state.sections[Number(card.dataset.section)];
+      const text = [section.title, section.related, section.relationship, ...(section.attributes || []), ...sectionItems(section)].join(' ').toLowerCase();
+      card.hidden = !!word && !text.includes(word);
+      if (!card.hidden) shown += 1;
+    });
+    box.dataset.shown = shown;
+    const empty = box.querySelector('[data-section-empty]');
+    if (empty) empty.hidden = !word || shown > 0;
+  }
   const usedInSections = () => new Set(state.sections.flatMap(s => s.attributes || []));
 
   // ---- rendering ----
@@ -133,7 +159,7 @@
     const list = el('ul', {class: 'app-editor-chips', 'data-columns': true});
     state.cols.forEach((k, i) => list.append(chip(labels[k] || k, k, state.cols, i, 'col')));
     dropZone(list, state.cols, 'col');
-    const free = data.attributes.filter(a => !state.cols.includes(a.key));
+    const free = [...data.attributes, ...data.list_fields].filter(a => !state.cols.includes(a.key));
     return el('section', {class: 'app-editor-block'}, el('h3', {text: `목록 컬럼 (${state.cols.length}/${data.max_columns})`}),
       el('p', {class: 'muted', text: '끌어 놓거나 ◀ ▶로 순서를 바꿉니다.'}), list,
       state.cols.length < data.max_columns ? adder(free, '목록 컬럼 추가', k => { state.cols.push(k); changed(); }) : null,
@@ -150,10 +176,31 @@
       const head = el('div', {class: 'app-editor-section-head'}, title,
         btn('▲', '섹션 위로', () => { move(state.sections, i, i - 1); changed(); }), btn('▼', '섹션 아래로', () => { move(state.sections, i, i + 1); changed(); }),
         btn('×', '섹션 삭제', () => { state.sections.splice(i, 1); changed(); }));
-      const card = el('fieldset', {class: 'app-editor-section', 'data-section': i}, el('legend', {text: section.related ? '관련 표' : '속성 섹션'}), head);
+      const open = opened.has(section);
+      const order = el('input', {type: 'number', min: 1, max: state.sections.length, value: i + 1, class: 'app-editor-order', 'aria-label': '섹션 순서'});
+      order.addEventListener('change', () => { move(state.sections, i, Math.min(state.sections.length, Math.max(1, Math.trunc(Number(order.value)) || i + 1)) - 1); changed(); });
+      order.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); order.blur(); } });
+      const grip = el('span', {class: 'app-editor-grip', draggable: 'true', title: '끌어서 섹션 순서 바꾸기', 'aria-hidden': 'true', text: '⠿'});
+      grip.addEventListener('dragstart', e => { drag = {list: state.sections, index: i, family: 'section'}; e.dataTransfer.setData('text/plain', section.title); e.dataTransfer.effectAllowed = 'move'; });
+      grip.addEventListener('dragend', () => { drag = null; });
+      head.prepend(btn(open ? '−' : '+', open ? '섹션 접기' : '섹션 펼치기', () => { if (open) opened.delete(section); else opened.add(section); render(); }), grip, order);
+      const card = el('fieldset', {class: 'app-editor-section', 'data-section': i}, el('legend', {text: sectionKind(section)}), head);
+      // a dragged section takes this place; a dragged attribute lands in this section even while it is folded
+      const accepts = () => drag && (drag.family === 'section' || (drag.family === 'attr' && section.attributes));
+      card.addEventListener('dragover', e => { if (accepts()) { e.preventDefault(); card.classList.add('app-editor-drop'); } });
+      card.addEventListener('dragleave', () => card.classList.remove('app-editor-drop'));
+      card.addEventListener('drop', e => {
+        if (!accepts() || e.defaultPrevented) return;
+        e.preventDefault();
+        if (drag.family === 'section') dropInto(state.sections, i); else dropInto(section.attributes, section.attributes.length);
+      });
+      if (!open) {
+        const items = sectionItems(section);
+        if (items.join() !== section.title) card.append(el('p', {class: 'muted app-editor-fold', text: items.slice(0, 6).join(' · ') + (items.length > 6 ? ` 외 ${items.length - 6}개` : '') || '속성 없음'}));
+        box.append(card); return;
+      }
       if (section.relationship) {
         const rel = (data.relationships || []).find(r => r.key === section.relationship);
-        card.querySelector('legend').textContent = '관계 표';
         if (!rel) { card.append(el('p', {class: 'error', text: `관계 ${section.relationship}가 없거나 사용 중지되었습니다. 섹션을 삭제하십시오.`})); box.append(card); return; }
         const tlabels = Object.fromEntries(rel.fields.map(f => [f.key, f.label]));
         const list = el('ul', {class: 'app-editor-chips', 'data-relationship-columns': section.relationship});
@@ -177,7 +224,7 @@
         const list = el('ul', {class: 'app-editor-chips'});
         section.attributes.forEach((k, j) => list.append(chip(labels[k] || k, k, section.attributes, j, 'attr')));
         dropZone(list, section.attributes, 'attr');
-        card.append(list, adder(data.attributes.filter(a => !used.has(a.key)), '섹션에 속성 추가', k => { section.attributes.push(k); changed(); }));
+        card.append(list, adder([...data.attributes, ...data.detail_fields].filter(a => !used.has(a.key)), '섹션에 속성 추가', k => { section.attributes.push(k); changed(); }));
       }
       box.append(card);
     });
@@ -185,15 +232,23 @@
     const freeRelated = data.related.filter(r => !usedRelated.has(r.key));
     const usedRelations = new Set(state.sections.filter(s => s.relationship).map(s => s.relationship));
     const freeRelations = (data.relationships || []).filter(r => !usedRelations.has(r.key) && r.fields.length);
+    const search = el('input', {type: 'search', value: sectionFilter, placeholder: '섹션 제목이나 속성 이름', 'aria-label': '섹션 찾기'});
+    search.addEventListener('input', () => { sectionFilter = search.value; applyFilter(box); });
+    search.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });  // not a form submit
+    box.append(el('p', {class: 'muted', 'data-section-empty': true, hidden: true, text: '찾는 섹션이 없습니다.'}));
+    applyFilter(box);
+    const tools = state.sections.length > 1 ? el('div', {class: 'app-editor-tools'}, search,
+      btn('모두 펼치기', '모든 섹션 펼치기', () => { state.sections.forEach(x => opened.add(x)); render(); }),
+      btn('모두 접기', '모든 섹션 접기', () => { opened = new WeakSet(); render(); })) : null;
     return el('section', {class: 'app-editor-block'}, el('h3', {text: `상세 섹션 (${state.sections.length}/${data.max_sections})`}),
-      el('p', {class: 'muted', text: '속성은 다른 섹션으로 끌어 옮길 수 있습니다. 한 속성은 한 번만 배치합니다.'}), box,
+      el('p', {class: 'muted', text: '섹션은 ⠿를 끌거나 순서 번호를 바꿔 옮깁니다. 속성은 접힌 섹션에도 끌어 놓을 수 있고 한 번만 배치합니다.'}), tools, box,
       el('div', {class: 'app-editor-actions'},
-        room ? btn('+ 섹션', '속성 섹션 추가', () => { state.sections.push({title: '새 섹션', attributes: []}); changed(); }, 'primary') : null,
-        room && freeRelated.length ? btn('+ 관련 표', '관련 표 추가', () => { state.sections.push({title: freeRelated[0].title, related: freeRelated[0].key}); changed(); }, 'primary') : null,
+        room ? btn('+ 섹션', '속성 섹션 추가', () => addSection({title: '새 섹션', attributes: []}), 'primary') : null,
+        room && freeRelated.length ? btn('+ 관련 표', '관련 표 추가', () => addSection({title: freeRelated[0].title, related: freeRelated[0].key}), 'primary') : null,
         room && freeRelations.length ? adder(freeRelations.map(r => ({key: r.key, label: r.name})), '관계 표 추가', k => {
           const r = freeRelations.find(x => x.key === k);
-          state.sections.push({title: r.name, relationship: r.key, columns: r.fields.slice(0, 3).map(f => f.key)}); changed(); }) : null,
-        data.generated ? btn('기본 섹션으로', '상세 섹션을 기본값으로', () => { state.sections = clone(data.default_sections); changed(); }) : null));
+          addSection({title: r.name, relationship: r.key, columns: r.fields.slice(0, 3).map(f => f.key)}); }) : null,
+        data.generated ? btn('기본 섹션으로', '상세 섹션을 기본값으로', () => { state.sections = clone(data.default_sections); opened = new WeakSet(); sectionFilter = ''; changed(); }) : null));
   }
 
   function renderDialog(m) {
@@ -284,6 +339,8 @@
   for (const name of ['list_columns', 'sections', 'dialogs']) {
     area(name)?.addEventListener('change', () => { if (load()) { sync(); } else state = null; render(); });
   }
+  // a field the browser refuses must be visible: a filtered-out section with an empty title would block saving silently
+  holder.addEventListener('invalid', () => holder.querySelectorAll('[data-section][hidden]').forEach(card => { card.hidden = false; }), true);
   if (load()) sync();
   render();
 })();

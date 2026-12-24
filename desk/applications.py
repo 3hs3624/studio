@@ -23,7 +23,7 @@ from .models import MetaApp, MetaAttribute, MetaObject, EntityDefinition
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 PAGE_SIZE = 25
 MAX_COLUMNS = 12
-MAX_SECTIONS = 10
+MAX_SECTIONS = 50  # a guard against runaway definitions, well above every screen the product ships (ADR-068)
 
 # system object -> native list screen
 SYSTEM_APPS = {
@@ -61,9 +61,10 @@ def default_layout(obj):
     return keys[:6], [dict(title='기본 정보', attributes=keys)]
 
 
-def _layout(obj, columns, sections, related=(), actor=None):
+def _layout(obj, columns, sections, related=(), actor=None, extra=((), ())):
+    """extra: (list columns, detail attributes) the generated screen provides beside the catalog (app_runtime.screen_fields)."""
     keys = {a.key for a in MetaAttribute.objects.filter(object=obj, active=True)}
-    if not isinstance(columns, list) or len(columns) > MAX_COLUMNS or any(c not in keys for c in columns) or len(set(columns)) != len(columns):
+    if not isinstance(columns, list) or len(columns) > MAX_COLUMNS or any(c not in keys and c not in extra[0] for c in columns) or len(set(columns)) != len(columns):
         s.fail('INVALID_APP', f'목록 컬럼은 객체의 사용 중인 속성 {MAX_COLUMNS}개 이하로 선택하십시오.')
     if not isinstance(sections, list) or len(sections) > MAX_SECTIONS:
         s.fail('INVALID_APP', f'상세 섹션은 {MAX_SECTIONS}개 이하입니다.')
@@ -80,7 +81,7 @@ def _layout(obj, columns, sections, related=(), actor=None):
             if 'attributes' in section or section['related'] not in related or section['related'] in used:
                 s.fail('INVALID_APP', '관련 표는 이 앱에서 제공하는 항목을 한 번씩만 배치합니다.')
             used.add(section['related']); result.append(dict(title=title.strip(), related=section['related'])); continue
-        if not isinstance(items, list) or any(k not in keys for k in items) or used & set(items) or len(set(items)) != len(items):
+        if not isinstance(items, list) or any(k not in keys and k not in extra[1] for k in items) or used & set(items) or len(set(items)) != len(items):
             s.fail('INVALID_APP', '섹션 속성은 객체의 사용 중인 속성이며 한 번씩만 배치합니다.')
         used |= set(items)
         result.append(dict(title=title.strip(), attributes=items))
@@ -113,11 +114,11 @@ def save(actor, code, data, request_id):
     if app.kind == 'CUSTOM' and ('list_columns' in data or 'sections' in data):
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections))
     elif app.kind == 'SYSTEM' and ('list_columns' in data or 'sections' in data):
-        from .app_runtime import generated, related_keys
+        from .app_runtime import generated, related_keys, screen_fields
         if not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 아직 생성 화면으로 전환되지 않았습니다.')
         # empty lists restore the default presentation of the generated screen
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections),
-                                                 related_keys(app.object.key), actor=actor)
+                                                 related_keys(app.object.key), actor=actor, extra=screen_fields(app.object.key))
     if 'dialogs' in data:  # R2 (ADR-055): presentation of the processing dialogs of a generated SYSTEM screen
         from .app_runtime import generated
         from .app_dialogs import validate
