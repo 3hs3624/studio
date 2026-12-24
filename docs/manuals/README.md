@@ -4,6 +4,7 @@
 
 - [운영자 매뉴얼](operator-manual.md): 접속, 구현 순서, 역할별 구성, 메뉴별 기능 및 활용 예, 개별 UI 항목 색인.
 - [사용자 매뉴얼](user-manual.md): 등록부터 만족도·자동 종료까지, 역할별 처리, 모든 업무 메뉴 및 활용 예.
+- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경의 단계별 이관·변경유형·작업지시 비교표, 진행 상세, 적용 정책, 기준정보. 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Google 문서](https://docs.google.com/document/d/1du4x7r4CxvVL0CZCwNscG4mJ2mkePpZBjVggWXQENuE/edit)
 - [구성·초기 적재 명세](../service-request-satisfaction.md).
 
 ## Google Docs(최종 통합본)
