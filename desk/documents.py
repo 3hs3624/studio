@@ -22,7 +22,10 @@ from django.db.models import Q
 from . import services as s
 from .models import DOCUMENT_LINK_KINDS, Document, DocumentFolder, DocumentLink, DocumentVersion, Group
 
-MAX_SIZE = 10 * 1024 * 1024
+# never stored, whatever the policy says: programs and scripts Windows, macOS and Linux start by a click
+PROGRAMS = {'exe', 'dll', 'com', 'scr', 'pif', 'msi', 'msp', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'jar', 'cpl', 'reg', 'lnk', 'sh', 'bash', 'app', 'apk', 'deb', 'rpm', 'dmg', 'pkg', 'run', 'elf'}
+MAGIC = (b'MZ', b'\x7fELF', b'\xca\xfe\xba\xbe', b'\xcf\xfa\xed\xfe', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa', b'#!')
+DOCUMENTS = {'pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'hwp', 'hwpx', 'odt', 'ods', 'odp', 'rtf', 'msg', 'zip', '7z', 'gz', 'tar', 'tgz'}
 TEXT_EXT = {'txt', 'log', 'csv', 'md', 'json', 'xml', 'yaml', 'yml', 'eml', 'conf', 'ini', 'sql'}
 OFFICE = {'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -201,6 +204,9 @@ def link(p, data, request_id, target):
     if remove:
         DocumentLink.objects.filter(document=d, kind=data['kind'], object_id=obj.id).delete()
     else:
+        from .policies import value
+        most, linked = value(p.organization, 'attachment', 'count'), DocumentLink.objects.filter(organization=p.organization, kind=data['kind'], object_id=obj.id)
+        if most and linked.count() >= most and not linked.filter(document=d).exists(): s.fail('TOO_MANY_FILES', f'한 건에는 문서를 {most}개까지 연결합니다.', 409)
         DocumentLink.objects.get_or_create(organization=p.organization, document=d, kind=data['kind'], object_id=obj.id, defaults={'created_by': p})
     s.record(p, d, 'DOCUMENT_UNLINKED' if remove else 'DOCUMENT_LINKED', request_id, after={'kind': data['kind'], 'object': _label(data['kind'], obj)})
     return document_data(p, d, True), 200
@@ -249,6 +255,13 @@ def detect(filename, head):
     return 'application/octet-stream'
 
 
+def check_type(name, head, kinds):
+    # 'photo.exe.' and 'photo.exe ' are saved by Windows as photo.exe
+    ext = name.rstrip('. ').rsplit('.', 1)[-1].lower() if '.' in name.rstrip('. ') else ''
+    if ext in PROGRAMS or head.startswith(MAGIC): s.fail('FILE_TYPE_REFUSED', '실행 파일은 올릴 수 없습니다.')
+    if kinds == 'DOCS' and ext not in DOCUMENTS | TEXT_EXT: s.fail('FILE_TYPE_REFUSED', '문서, 그림, 압축 파일만 올릴 수 있습니다.')
+
+
 def clean_name(name):
     name = re.sub(r'[\x00-\x1f\x7f/\\"]', '_', (name or '').strip())[-200:]
     return name or 'file'
@@ -265,12 +278,16 @@ def upload(p, ident, upload_file, note, key, request_id):
             if done.document_id != d.id: s.fail('IDEMPOTENCY_CONFLICT', '같은 키로 다른 문서에 올린 기록이 있습니다.', 409)
             return version_data(done), 200
         if upload_file is None: s.fail('FILE_REQUIRED', '파일을 선택하십시오.')
-        if upload_file.size > MAX_SIZE: s.fail('FILE_TOO_LARGE', f'파일은 {MAX_SIZE // 1048576}MB 이하입니다.', 413)
+        from .policies import values
+        given = values(p.organization, 'attachment')  # C-19
+        limit = given['size'] * 1024 * 1024
+        if upload_file.size > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
         if d.status != 'ACTIVE': s.fail('INVALID_STATE', '보관된 문서에는 올릴 수 없습니다. 먼저 사용으로 바꾸십시오.', 409)
-        content = upload_file.read(MAX_SIZE + 1)
+        content = upload_file.read(limit + 1)
         if not content: s.fail('FILE_REQUIRED', '빈 파일은 올릴 수 없습니다.')
-        if len(content) > MAX_SIZE: s.fail('FILE_TOO_LARGE', f'파일은 {MAX_SIZE // 1048576}MB 이하입니다.', 413)
+        if len(content) > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
         name = clean_name(upload_file.name)
+        check_type(name, content[:4096], given['types'])
         if note is not None and (not isinstance(note, str) or len(note) > 500): s.fail('INVALID_NOTE', '메모는 500자 이내입니다.')
         number = (d.versions.order_by('-number').values_list('number', flat=True).first() or 0) + 1
         v = DocumentVersion.objects.create(organization=p.organization, document=d, number=number, filename=name, content_type=detect(name, content[:4096]),

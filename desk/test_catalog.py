@@ -208,7 +208,7 @@ class CatalogTests(CatalogFixtures,TestCase):
         self.assertEqual(items[0]['kind'],'APPROVAL_REQUESTED')
         self.assertEqual(items[0]['ticket_url'],'/portal/requests/'+r['id'])
         self.client.force_login(self.employee.user)
-        self.assertEqual(self.client.get('/api/v1/notifications').json()['items'],[])
+        self.assertEqual([i['kind'] for i in self.client.get('/api/v1/notifications').json()['items']],['RECORD_NOTICE'])  # the registration, not the approval
 
     def test_incident_apis_never_expose_service_requests(self):
         r=self.submit();self.client.force_login(self.manager.user)

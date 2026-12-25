@@ -12,6 +12,8 @@ from urllib.parse import urlencode
 
 from django.db.models import Exists, OuterRef, Q
 
+from django.utils import timezone
+
 from . import services as s
 from .menu_access import path_allowed
 
@@ -61,13 +63,26 @@ def _record(p, key, base, step=None):
         name = 'name' if key in ('RELEASE', 'SLA_CONTRACT') else 'title'
         shown = [] if hidden & {'assignee', 'group', 'owner'} else [x for x in (group.name if group else None, owner.display_name if owner else None) if x]
         return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else getattr(obj, name), url=f'{base}/{obj.id}', status=obj.status,
-                    status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at)
+                    status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at, due=due_of(obj))
     return row
+
+
+DUE = {'Ticket': 'sla_instance__resolution_due_at', 'ChangeRequest': 'planned_end', 'ChangeWorkOrder': 'planned_end', 'Release': 'planned_end', 'ProcessTask': 'due_at'}
+
+
+def due_of(obj): return getattr(obj, 'due_value', None)
+
+
+def _by_due(qs):
+    """The nearest date first; records without one follow, the newest first (U-10)."""
+    from django.db.models import DateTimeField, F, Value
+    path = DUE.get(qs.model.__name__)
+    return qs.annotate(due_value=F(path) if path else Value(None, output_field=DateTimeField())).order_by(F('due_value').asc(nulls_last=True), '-created_at', '-id')
 
 
 def _task(task):
     return dict(type=LABELS['WORKFLOW'], number='', title=task.run.title, url=f'/processes/{task.run_id}', status='IN_PROGRESS',
-                status_label=task.label, owner='—', created_at=task.created_at)
+                status_label=task.label, owner='—', created_at=task.created_at, due=task.due_at)
 
 
 # ---- what each page contains: [(query, row builder)] -------------------------------------------------------
@@ -172,11 +187,13 @@ def page(p, name, params):
     raw = params.get('page', '1')
     number = min(max(int(raw), 1), pages) if raw.isascii() and raw.isdigit() and len(raw) < 7 else 1
     # Each source is sorted by the database; the newest number*PAGE of each are enough to build this page.
-    merged = [(obj.created_at, str(obj.id), obj, build) for qs, build in parts for obj in qs.order_by('-created_at', '-id')[:number * PAGE]]
+    dated = name in ('todo', 'approvals')  # work to do: by date; the lists of my requests and my work: the newest first
+    merged = [(obj.created_at, str(obj.id), obj, build) for qs, build in parts for obj in (_by_due(qs) if dated else qs.order_by('-created_at', '-id'))[:number * PAGE]]
     merged.sort(key=lambda x: x[:2], reverse=True)
+    if dated: merged.sort(key=lambda x: (due_of(x[2]) is None, due_of(x[2]).timestamp() if due_of(x[2]) else 0))
     rows = [build(obj) for _, _, obj, build in merged[(number - 1) * PAGE:number * PAGE]]
     link = lambda n: '?' + urlencode({'scope': scope, 'page': n} if scopes else {'page': n})
-    return dict(view_name=name, title=view['title'], description=view['description'], empty=view['empty'], rows=rows, total=total, page_number=number, pages=pages,
+    return dict(view_name=name, title=view['title'], description=view['description'], empty=view['empty'], rows=rows, dated=dated, now=timezone.now(), total=total, page_number=number, pages=pages,
                 previous=link(number - 1) if number > 1 else None, following=link(number + 1) if number < pages else None,
                 tabs=[dict(label=label, url='?' + urlencode({'scope': key}), active=key == scope) for key, label in view['scopes']],
                 links=[(url, label) for url, label in view['links'] if path_allowed(p, url.split('#')[0])])

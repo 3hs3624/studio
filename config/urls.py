@@ -264,6 +264,7 @@ urlpatterns = [
     path('api/v1/my/assets',api.my_assets),path('api/v1/my/asset-history',api.my_asset_history),
     path('api/v1/cis',api.cis),path('api/v1/cis/<uuid:id>',api.cis),
     path('api/v1/admin/persons/<uuid:id>/account',api.account_state),
+    path('api/v1/admin/persons/<uuid:id>/handover',api.hand_over),
     path('api/v1/admin/persons/<uuid:id>/revoke-sessions',api.revoke_sessions),
     path('api/v1/admin/security-events',api.security_events),
     path('api/v1/admin/access',api.access),path('api/v1/admin/groups',api.groups),

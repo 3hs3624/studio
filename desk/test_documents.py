@@ -51,7 +51,7 @@ class DocumentTests(Fixtures, TestCase):
         v2 = self.upload(self.agent, doc, 'page.html', b'<script>alert(1)</script>', key=key)
         self.assertEqual(v2['content_type'], 'application/octet-stream')  # client type and HTML never trusted
         self.assertEqual(self.upload(self.agent, doc, 'page.html', b'other', key=key, expected=200)['id'], v2['id'])  # idempotent
-        self.upload(self.agent, doc, 'big.pdf', b'%PDF' + b'0' * (docs.MAX_SIZE + 1), expected=413)
+        self.upload(self.agent, doc, 'big.pdf', b'%PDF' + b'0' * (10 * 1024 * 1024 + 1), expected=413)
         detail = self.call(self.agent, f'/api/v1/documents/{doc["id"]}', method='get')
         self.assertEqual([v['number'] for v in detail['versions']], [2, 1]); self.assertEqual(detail['current']['number'], 2)
         # content: PDF inline without sandbox, HTML download-only and sandboxed

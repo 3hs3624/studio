@@ -388,6 +388,10 @@ def account_state(request,id):
     return command(request,'admin_account',id)
 
 @endpoint(['POST'])
+def hand_over(request,id):
+    return command(request,'admin_handover',id)
+
+@endpoint(['POST'])
 def revoke_sessions(request,id):
     return command(request,'admin_revoke_sessions',id)
 

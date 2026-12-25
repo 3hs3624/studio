@@ -405,6 +405,9 @@ def without_requirements():
     finally: _free.reset(token)
 
 
+def requirements_off(): return _free.get()
+
+
 def leaving(key, obj, old):
     """Every status change: moving forward from a stage needs its required actions. Going back, pausing, cancelling
     and rejecting do not; service requests run by an executable workflow follow that workflow."""

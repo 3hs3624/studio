@@ -165,7 +165,7 @@ class SLATests(Fixtures,TestCase):
         evaluate_due(MONDAY+timedelta(minutes=62))
         self.assertEqual(SLAAlert.objects.filter(goal='RESPONSE',level='BREACH').count(),1)
         self.assertEqual(Notification.objects.filter(kind='SLA').count(),4)
-        self.assertEqual(visible_notifications(self.employee).count(),0)
+        self.assertEqual(visible_notifications(self.employee).filter(kind='SLA').count(),0)  # only the registration notice
         self.assertEqual(visible_notifications(self.foreign).count(),0)
         self.assertEqual(visible_notifications(self.agent).filter(kind='SLA').count(),2)
 

@@ -61,7 +61,7 @@ PROTECTED={'access','users','security','sso'}
 
 
 def match(path):
-    if path.startswith('/api/v1/admin/persons/') and path.endswith(('/account','/revoke-sessions')):return 'users'
+    if path.startswith('/api/v1/admin/persons/') and path.endswith(('/account','/revoke-sessions','/handover')):return 'users'
     matches=[]
     for key,(_,pages,apis,_) in MENUS.items():
         for prefix in pages+apis:

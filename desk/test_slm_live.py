@@ -80,7 +80,7 @@ class SlmLiveTests(Fixtures, TestCase):
         self.assertNotIn('실시간 계약', content['shared'])  # shared rooms get the contract code and link only
         self.assertIn('실시간 계약', content['personal'])
         self.client.force_login(self.manager.user)
-        self.assertEqual({n['label'] for n in self.client.get('/api/v1/notifications').json()['items']}, {'SLA KPI 경보'})
+        self.assertEqual({n['label'] for n in self.client.get('/api/v1/notifications').json()['items']}, {'SLA KPI 경보', '처리 안내'})  # the second is the notice of the new incident
         self.client.force_login(self.agent.user)
         self.assertNotIn('SLM_ALERT', {n['kind'] for n in self.client.get('/api/v1/notifications').json()['items']})
         self.assertEqual(c['status'], 'ACTIVE')

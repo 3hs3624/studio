@@ -246,6 +246,13 @@ def standard_package_console(request, code):
 def system_list(request, key, mode=None, open_only=False):
     from . import app_runtime
     def build(c, p):
+        if request.GET.get('export') == 'xlsx':
+            from urllib.parse import quote
+            title, content = app_runtime.list_export(p, key, request.GET.dict(), mode, open_only)
+            response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(title)}.xlsx"
+            response['Cache-Control'] = 'no-store, private'
+            return response
         c.update(app_runtime.list_page(p, key, request.GET.dict(), mode, open_only), _template='system-list.html')
     return _runtime(request, build)
 

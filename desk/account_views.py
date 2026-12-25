@@ -36,7 +36,11 @@ def account_security(request):
             with transaction.atomic():
                 Organization.objects.select_for_update().get(pk=person.organization_id)
                 credential=state(person)
-                if not person.user.check_password(request.POST.get('current_password','')):
+                if request.POST.get('action')=='notice_mail':
+                    from .models import UserProfile
+                    UserProfile.objects.filter(person=person).update(mail_off=request.POST.get('mail')!='on')
+                    notice='알림 메일 설정을 저장했습니다.'
+                elif not person.user.check_password(request.POST.get('current_password','')):
                     from .auth_backend import register_failure
                     register_failure(person,request)
                     error='현재 비밀번호를 확인하십시오.'
@@ -101,7 +105,7 @@ def account_security(request):
         if not request.session.get('pending_mfa_seed'):request.session['pending_mfa_seed']=mfa.encrypt(mfa.new_secret())
         secret=mfa.decrypt(request.session['pending_mfa_seed'])
     response=render(request,'desk/account-security.html',dict(actor=person,org=person.organization,
-        error=error,notice=notice,recovery_codes=codes,chat_code=chat_code,chat_links=chat_links(person),mfa_enabled=bool(credential.mfa_secret),mfa_secret=secret,
+        error=error,notice=notice,recovery_codes=codes,chat_code=chat_code,chat_links=chat_links(person),mfa_enabled=bool(credential.mfa_secret),mail_on=not person.profile.mail_off,mfa_secret=secret,
         provisioning_uri='otpauth://totp/IT-Operations:'+person.user.username+'?'+urlencode(dict(secret=secret,issuer='IT-Operations')) if secret else '',
         password_due=password_due(person),password_policy=policy(person.organization,'password')))
     response['Cache-Control']='no-store, private'

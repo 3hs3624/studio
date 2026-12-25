@@ -315,7 +315,7 @@ class Notification(Base):
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
                 Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET','POLICY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET','POLICY','SYSTEM'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -734,6 +734,7 @@ class UserProfile(Base):
     email = models.EmailField(max_length=254,blank=True)
     phone = models.CharField(max_length=40,blank=True)
     employee_id = models.CharField(max_length=80,blank=True)
+    mail_off = models.BooleanField(null=True)  # the person turned notice e-mails off; app notices and approval mails still come
 
 
 class PrivacyAccessEvent(Base):
@@ -3488,3 +3489,49 @@ class PolicyValue(Base):
                        models.CheckConstraint(condition=Q(status__in=POLICY_STATUSES), name='policy_value_status'),
                        models.CheckConstraint(condition=~Q(status__in=['APPLIED', 'PAST']) | Q(applied_at__isnull=False), name='policy_value_applied_at')]
         indexes = [models.Index(fields=['starts_at'], condition=Q(status='APPROVED'), name='policy_value_due')]
+
+
+# --- Common procedures of the process standard (ADR-072) ---
+
+class RecordDuplicate(Base):
+    """중복 종료: this ticket was closed because `original` already covers the same content; its requester hears the result of the original."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='duplicate')
+    original = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name='duplicates')
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    told_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(ticket=models.F('original')), name='record_duplicate_not_self')]
+
+
+class ReworkCause(Base):
+    """Why a ticket came back again (되풀이되는 재처리): written by the group manager for the n-th time."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name='rework_causes')
+    times = models.PositiveSmallIntegerField()
+    cause = models.TextField()
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['ticket', 'times'], name='rework_cause_once')]
+
+
+class RecordCorrection(Base):
+    """관리자 교정: a system administrator asks to correct a wrong step, closing kind or assignee, and another manager decides."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    item = models.CharField(max_length=10)
+    before = models.JSONField()
+    after = models.JSONField()
+    reason = models.TextField()
+    requested_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    status = models.CharField(max_length=10, default='REVIEW')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    decision_reason = models.TextField(blank=True, default='')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(item__in=['STAGE', 'CLOSE_KIND', 'ASSIGNEE']), name='record_correction_item'),
+                       models.CheckConstraint(condition=Q(status__in=['REVIEW', 'APPROVED', 'REJECTED']), name='record_correction_status'),
+                       models.CheckConstraint(condition=Q(decided_by__isnull=True) | ~Q(decided_by=models.F('requested_by')), name='record_correction_two_people'),
+                       models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(status='REVIEW'), name='record_correction_open_once')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id'], name='record_correction_object')]
