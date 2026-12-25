@@ -63,6 +63,11 @@ services:
       - caddy_config:/config
     depends_on:
       web: {condition: service_healthy}
+    healthcheck:  # up --wait returns once HTTPS accepts connections, not only once the container runs
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
 volumes:
   database:
     name: studio-access_database_secure
