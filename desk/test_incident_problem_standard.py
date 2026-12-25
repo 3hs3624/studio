@@ -10,6 +10,7 @@ from .models import (AuditEvent, BusinessCalendar, ChangeHistory, ConfigurationI
                      Problem, RoleGrant, SLAAlert, SLAInstance, SLAPolicy, Ticket)
 from .sla import evaluate_due
 from .test_objects import NoCodeHelpers
+from .test_policies import in_force
 from .tests import Fixtures
 
 
@@ -172,6 +173,9 @@ class IncidentStandardTests(Base):
         self.itsm(self.agent, 'incidents', parent, 'children', action='UNLINK', ticket_ids=[str(c.id)])
         self.client.force_login(self.agent.user)
         self.assertContains(self.client.get(f'/work/incidents/{parent.id}'), '자식1')
+        for given, code in ((dict(use='ON', children=2), 'TOO_MANY_CHILDREN'), (dict(use='OFF', children=200), 'POLICY_OFF')):  # the operating policy (INC-07)
+            in_force(self.org, self.agent, 'incident.family', **given)
+            self.itsm(self.agent, 'incidents', parent, 'children', 409, code, action='LINK', ticket_ids=[str(c.id)])
         self.act(self.agent, parent, 'RESOLVE', resolution='스위치 교체')
         for t in (a, b, c): t.refresh_from_db(); t.incident.refresh_from_db()
         self.assertEqual([t.status for t in (a, b, c)], ['CLOSED', 'CLOSED', 'ASSIGNED'])
@@ -263,6 +267,10 @@ class ProblemStandardTests(Base):
         self.itsm(self.agent, 'problems', pr, 'finish', 404, incident_ids=[str(other.id)])
         self.client.force_login(self.agent.user)
         self.assertIn('finish_incidents', [c['key'] for c in self.client.get(f'/work/problems/{pr.id}').context['commands']])
+        in_force(self.org, self.agent, 'problem.finish', use='OFF', incidents=500)  # the operating policy (PRB-11)
+        self.itsm(self.agent, 'problems', pr, 'finish', 409, 'POLICY_OFF', incident_ids=[str(a.id)])
+        in_force(self.org, self.agent, 'problem.finish', use='ON', incidents=1)
+        self.itsm(self.agent, 'problems', pr, 'finish', 422, 'INVALID_FIELD', incident_ids=[str(a.id), str(b.id)])
         self.itsm(self.agent, 'problems', pr, 'finish', incident_ids=[str(a.id)], resolution='우회 적용')
         a.refresh_from_db(); b.refresh_from_db()
         self.assertEqual((a.status, b.status, a.incident.resolution), ('CLOSED', 'ASSIGNED', '우회 적용'))
