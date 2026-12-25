@@ -279,7 +279,7 @@ class SLARaceTests(Fixtures,TransactionTestCase):
             results=list(pool.map(evaluate,range(2)))
         self.assertEqual(sum(results),1)
         self.assertEqual(SLAAlert.objects.count(),1)
-        self.assertEqual(Notification.objects.count(),1)
+        self.assertEqual(Notification.objects.filter(kind='SLA').count(),1)  # the registration notices are not alerts
 
     def test_concurrent_policy_publication_has_distinct_monotonic_versions(self):
         def publish(i):
