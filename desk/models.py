@@ -974,7 +974,7 @@ class ProcessTask(Base):
     represents = models.JSONField(default=dict)    # delegate person id -> represented required person ids
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
-        constraints=[models.CheckConstraint(condition=Q(status__in=['OPEN','COMPLETED','REJECTED','CANCELLED']),name='process_task_status'),models.CheckConstraint(condition=Q(kind__in=['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER','API']),name='process_task_kind'),models.CheckConstraint(condition=Q(mode__in=['ALL','ANY']),name='process_task_mode')]
+        constraints=[models.CheckConstraint(condition=Q(status__in=['OPEN','COMPLETED','REJECTED','CANCELLED']),name='process_task_status'),models.CheckConstraint(condition=Q(kind__in=['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER','API']),name='process_task_kind'),models.CheckConstraint(condition=Q(mode__in=['ALL','ANY','MAJORITY']),name='process_task_mode')]
 
 
 class ProcessVote(Base):
@@ -1523,7 +1523,8 @@ class ObjectImport(Base):
 # --- Change control: problem, change, release (roadmap phase B, ADR-006) ---------------------------
 PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
 CHANGE_TYPES = ['STANDARD','NORMAL','EMERGENCY']
-CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','REVIEW','CLOSED','REJECTED','CANCELLED']
+CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','POST_APPROVAL','REVIEW','CLOSED','REJECTED','CANCELLED']
+CHANGE_APPROVAL_PARTS = ['APPROVER','MANAGER','CAB','BOTH','OPERATION','FINAL']
 CHANGE_RISKS = ['LOW','MEDIUM','HIGH']
 CHANGE_OUTCOMES = ['SUCCESSFUL','FAILED','PARTIAL']
 RELEASE_STATUSES = ['PLANNING','BUILD','DEPLOYMENT','CLOSED','CANCELLED']
@@ -1609,6 +1610,13 @@ class ChangeRequest(Base):
     outcome_notes = models.TextField(blank=True)
     review_notes = models.TextField(blank=True)
     conflict_override = models.TextField(blank=True)
+    # standard process (ADR-070, change_rules)
+    pre_approved = models.ForeignKey('PreApprovedChange',null=True,on_delete=models.PROTECT,related_name='changes')
+    emergency_reason = models.TextField(blank=True,default='',db_default='')
+    start_report = models.TextField(blank=True,default='',db_default='')  # who was told that an emergency change starts, and when
+    freeze_override = models.JSONField(null=True)
+    first_completed_at = models.DateTimeField(null=True)  # kept when a refused 사후 결재 sends the change back
+    post_due_at = models.DateTimeField(null=True)
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
@@ -1623,6 +1631,23 @@ class ChangeRequest(Base):
                    models.Index(fields=['organization','planned_start','planned_end'])]
 
 
+class PreApprovedChange(Base):
+    """An entry of the list of 단순 changes: work that is approved in advance for a period (ADR-070)."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    implementation_plan = models.TextField(blank=True)
+    backout_plan = models.TextField(blank=True)
+    valid_from = models.DateField()
+    valid_until = models.DateField()
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(valid_until__gte=models.F('valid_from')),name='pre_approved_change_period')]
+
+
 class ChangeCI(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     change = models.ForeignKey(ChangeRequest,on_delete=models.PROTECT,related_name='ci_links')
@@ -1632,16 +1657,18 @@ class ChangeCI(Base):
 
 
 class ChangeApproval(Base):
-    """One designated approver per row; the change is approved when every row is APPROVED."""
+    """One approver per row; `part` says which votes a round needs (change_rules.result). APPROVER: every designated person."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     change = models.ForeignKey(ChangeRequest,on_delete=models.PROTECT,related_name='approvals')
     approver = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     round = models.PositiveSmallIntegerField(default=1)
+    part = models.CharField(max_length=10,default='APPROVER',db_default='APPROVER')
     decision = models.CharField(max_length=10,default='PENDING')
     reason = models.TextField(blank=True)
     decided_at = models.DateTimeField(null=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['change','round','approver'],name='change_approval_unique'),
+                       models.CheckConstraint(condition=Q(part__in=CHANGE_APPROVAL_PARTS),name='change_approval_part'),
                        models.CheckConstraint(condition=Q(decision__in=['PENDING','APPROVED','REJECTED']),name='change_approval_decision')]
 
 

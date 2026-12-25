@@ -2,9 +2,9 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.1.0",
+ "package_version": "1.2.0",
  "name": "ITSM 표준 프로세스",
- "description": "서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "description": "서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
   {
    "kind": "code_group",
@@ -435,6 +435,33 @@
       "value": "SERVICE"
      }
     }
+   }
+  },
+  {
+   "kind": "group",
+   "key": "CAB",
+   "object_key": "",
+   "data": {
+    "name": "변경자문위원회(CAB)",
+    "description": "위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록",
+    "active": true
+   }
+  },
+  {
+   "kind": "process_variant",
+   "key": "CHANGE.type.EMERGENCY",
+   "object_key": "CHANGE",
+   "data": {
+    "name": "긴급",
+    "description": "승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수",
+    "active": true,
+    "workflow": null,
+    "approval": false,
+    "full_plan": false,
+    "work_orders": true,
+    "expedite": true,
+    "review_required": true,
+    "ci_required": true
    }
   },
   {
@@ -1687,7 +1714,9 @@
        "stage_actions": {},
        "settings": {
         "button": "접수",
-        "assign": "BOTH"
+        "assign": "STRICT",
+        "type_at": "RECEIVE",
+        "allowed_list": "ON"
        },
        "fields": {
         "service": "READ",
@@ -1727,7 +1756,8 @@
         }
        },
        "settings": {
-        "button": "계획완료"
+        "button": "계획완료",
+        "freeze_exception": "MANAGER"
        },
        "fields": {
         "service": "READ",
@@ -1758,7 +1788,9 @@
        },
        "settings": {
         "button": "승인",
-        "approval": "OPTIONAL"
+        "approval": "OPTIONAL",
+        "approval_line": "RISK",
+        "self_approval": "BOTH"
        },
        "fields": {
         "service": "READ",
@@ -1812,7 +1844,7 @@
        "key": "implementing",
        "label": "처리 · 작업 중",
        "type": "STAGE",
-       "next": "review",
+       "next": "post_approval",
        "status": "IMPLEMENTING",
        "stage_actions": {
         "ASSIGN": {
@@ -1840,6 +1872,36 @@
        "settings": {}
       },
       {
+       "key": "post_approval",
+       "label": "사후 결재",
+       "type": "STAGE",
+       "next": "review",
+       "status": "POST_APPROVAL",
+       "stage_actions": {
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "post_approval": "EMERGENCY",
+        "post_days": 3
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
        "key": "review",
        "label": "사후검토",
        "type": "STAGE",
@@ -1855,10 +1917,21 @@
           "GROUP_MANAGER"
          ],
          "types": {}
+        },
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
         }
        },
        "settings": {
-        "button": "검토완료"
+        "button": "검토완료",
+        "reviewer": "OTHER"
        },
        "fields": {
         "service": "READ",

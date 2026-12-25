@@ -6,7 +6,7 @@ The screens themselves are generated from the PROBLEM, CHANGE and RELEASE specs 
 STATUS_LABELS = {
     'RETURNED': '반려됨',     'NEW': '접수', 'ANALYSIS': '원인 분석', 'KNOWN_ERROR': '해결', 'RESOLVED': '해결 · 재발 관찰', 'CLOSED': '종료', 'CANCELLED': '취소',
     'DRAFT': '접수', 'ASSESSMENT': '변경계획', 'APPROVAL': '변경 승인', 'SCHEDULED': '처리', 'IMPLEMENTING': '처리 · 작업 중',
-    'REVIEW': '사후검토', 'REJECTED': '반려', 'PLANNING': '계획', 'BUILD': '빌드', 'DEPLOYMENT': '배포',
+    'POST_APPROVAL': '사후 결재', 'REVIEW': '사후검토', 'REJECTED': '반려', 'PLANNING': '계획', 'BUILD': '빌드', 'DEPLOYMENT': '배포',
 }
 TYPE_LABELS = {'STANDARD': '단순', 'NORMAL': '일반', 'EMERGENCY': '긴급'}  # 단순 = ITIL standard (pre-authorised) change
 RISK_LABELS = {'LOW': '낮음', 'MEDIUM': '보통', 'HIGH': '높음'}

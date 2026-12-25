@@ -30,7 +30,8 @@ _unattended = ContextVar('workflow_step_without_a_person', default=False)
 _known = ContextVar('workflow_stage_model', default=None)
 AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
-UNUSED = {'PROBLEM': {'RESOLVED'}}  # 재발 관찰: a record run by a workflow is never in it (problem_rules)
+# 재발 관찰, 사후 결재: a record run by a workflow is never in them (problem_rules, change_rules)
+UNUSED = {'PROBLEM': {'RESOLVED'}, 'CHANGE': {'POST_APPROVAL'}}
 EDGES = ('next', 'true', 'false', 'reject', 'timeout')
 
 
@@ -108,7 +109,7 @@ def _stages(organization, key):
     from .metadata import ensure
     ensure(organization)
     return [dict(code=r.code, label=r.label, statuses=r.statuses, final=r.final)
-            for r in MetaStage.objects.filter(organization=organization, object__key=key, active=True)]
+            for r in MetaStage.objects.filter(organization=organization, object__key=key, active=True) if set(r.statuses) != UNUSED.get(key)]
 
 
 def endings(organization, key, rows):
@@ -260,7 +261,7 @@ def completion_inputs(run, node, edge='next'):
     from .work_groups import mode
     from .incident_rules import needed, unasked as off
     settled = run.object_key in RECEIVING
-    unasked = {*UNASKED[mode(run.organization, run.object_key)], *off(run.organization, run.object_key)} if settled else ()
+    unasked = {*UNASKED[mode(run.organization, run.object_key)], *off(run.organization, run.object_key)} - set(DESIGNATES) if settled else ()
     required = needed(run.organization, run.object_key) if settled else ()
     for following in ahead(nodes, node[edge]):
         if following['stage'] == node['stage']: continue
@@ -308,6 +309,9 @@ def task_inputs(run, node, decision_edges=('next', 'reject'), actor=None):
                 from .permissions import people_with
                 item['multiple'] = True
                 item['options'] = [dict(id=str(p.id), name=p.display_name) for p in people_with(run.organization, spec_of(run)['approve_permission']).exclude(id=run.started_by_id)]
+            elif field['key'] == 'pre_approved_id':
+                from .change_rules import valid_work
+                item['options'] = [dict(id=str(w.id), name=w.name) for w in valid_work(run.organization)]
             elif field['key'] in INPUT_CHOICES: item['options'] = [dict(id=v, name=n) for v, n in INPUT_CHOICES[field['key']]]
             else: item['type'] = INPUT_TYPES.get(field['key'], 'textarea')
     return list(out.values())
@@ -380,8 +384,8 @@ def engine_moves(key, ident):
 
 def ballot(actor, run):
     """The open approval step this person still has to decide, or None."""
-    from .process_engine import recipients
-    if not run or actor.id == run.started_by_id: return None
+    from .process_engine import barred, recipients
+    if not run or actor.id in barred(run): return None
     for task in run.tasks.filter(status='OPEN', kind='APPROVAL', assignments__person=actor).distinct():
         if actor.id in recipients(actor, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=actor).exists(): return task
     return None
@@ -772,7 +776,7 @@ def open_steps(p, key, obj):
         names = list(Person.objects.filter(id__in=task.person_ids).select_related('profile')) if task.kind in ('TASK', 'APPROVAL') else []
         step = dict(id=str(task.id), label=task.label, stage=node['stage'], kind=task.kind, run=str(run.id), version=run.row_version,
                     who=', '.join(x.display_name for x in names[:3]) + (f' 외 {len(names) - 3}명' if len(names) > 3 else ''))
-        mine = (task.kind in ('TASK', 'APPROVAL') and str(p.id) in task.person_ids and not (task.kind == 'APPROVAL' and run.started_by_id == p.id)
+        mine = (task.kind in ('TASK', 'APPROVAL') and str(p.id) in task.person_ids and not (task.kind == 'APPROVAL' and p.id in engine.barred(run))
                 and p.id in engine.recipients(p, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=p).exists())
         if mine and not button:
             fields = engine.task_fields(p, run, node, task, True) if task.kind == 'TASK' else []

@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api
+from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -193,6 +193,7 @@ urlpatterns = [
     path('api/v1/cmdb/type-attributes',cmdb_api.type_attributes),path('api/v1/cmdb/type-attributes/<uuid:id>',cmdb_api.type_attribute),
     path('api/v1/cmdb/baselines',cmdb_api.baselines),path('api/v1/cmdb/baselines/<uuid:id>/compare',cmdb_api.baseline_compare),
     path('work/problems',metadata_views.system_list,{'key':'PROBLEM'}),path('work/problems/new',metadata_views.system_new,{'key':'PROBLEM'}),path('work/problems/<uuid:id>',metadata_views.system_record,{'key':'PROBLEM'}),
+    path('work/changes/calendar',change_calendar.page),
     path('work/changes',metadata_views.system_list,{'key':'CHANGE'}),path('work/changes/new',metadata_views.system_new,{'key':'CHANGE'}),path('work/changes/<uuid:id>',metadata_views.system_record,{'key':'CHANGE'}),
     path('work/change-tasks',metadata_views.system_list,{'key':'WORK_ORDER'}),path('work/change-tasks/<uuid:id>',metadata_views.system_record,{'key':'WORK_ORDER'}),
     path('work/releases',metadata_views.system_list,{'key':'RELEASE'}),path('work/releases/new',metadata_views.system_new,{'key':'RELEASE'}),path('work/releases/<uuid:id>',metadata_views.system_record,{'key':'RELEASE'}),
@@ -204,6 +205,7 @@ urlpatterns = [
     path('api/v1/work-orders',change_api.work_orders),path('api/v1/work-orders/<uuid:id>',change_api.work_order),
     path('api/v1/work-orders/<uuid:id>/<str:action>',change_api.work_order_command),
     path('api/v1/process-variants',change_api.process_variants),path('api/v1/process-variants/<uuid:id>',change_api.process_variants),
+    path('api/v1/pre-approved-changes',change_api.pre_approved),path('api/v1/pre-approved-changes/<uuid:id>',change_api.pre_approved),
     path('api/v1/change-freezes',change_api.freezes),path('api/v1/change-freezes/<uuid:id>',change_api.freezes),
     path('api/v1/releases',change_api.releases),path('api/v1/releases/<uuid:id>',change_api.release),
     path('api/v1/releases/<uuid:id>/<str:action>',change_api.release_command),

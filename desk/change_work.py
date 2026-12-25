@@ -357,7 +357,7 @@ def plan_ci(p, data, request_id, target):
     """Add or replace a planned CI update, or withdraw one (`remove`)."""
     s.check_fields(data, ['ci_id', 'attribute', 'value', 'remove', 'expected_version'], ['ci_id', 'attribute', 'expected_version'])
     c = _cc().get_change(p, target, True); s.version(c, data)
-    if c.status in ('CLOSED', 'CANCELLED', 'REJECTED', 'REVIEW'): s.fail('INVALID_STATE', '종료·사후 검토 단계의 변경은 구성정보 변경을 바꿀 수 없습니다.', 409)
+    if c.status in ('CLOSED', 'CANCELLED', 'REJECTED', 'POST_APPROVAL', 'REVIEW'): s.fail('INVALID_STATE', '종료·사후 검토 단계의 변경은 구성정보 변경을 바꿀 수 없습니다.', 409)
     if not _cc().can_work(p, c): s.fail('FORBIDDEN', '구성정보 변경 권한이 없습니다.', 403)
     ci = s.resources_query(p, ConfigurationItem).filter(id=s.identifier(data['ci_id'])).first()
     if not ci: s.fail('NOT_FOUND', '구성항목을 찾을 수 없습니다.', 404)

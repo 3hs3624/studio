@@ -25,12 +25,12 @@ from .models import (Comment, Delegation, Group, Incident, Membership, Person, P
 
 LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경'}
 API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROBLEM', 'changes': 'CHANGE'}
-ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE']}
+ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE'], 'CHANGE': ['INCIDENT']}
 # statuses in which the owner may change at all; the stages of reassignment and transfers are operator settings
 # (stage_actions, ADR-063)
 ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS', 'PENDING'],
               'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR'],
-              'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']}
+              'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW']}
 # statuses of the receiving stage: its button ([접수]) settles the assignee
 RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], 'PROBLEM': ['NEW'], 'CHANGE': ['DRAFT']}
 # inputs of [접수] that an assignment mode does not ask (work_groups.MODES, ADR-069)
@@ -278,6 +278,7 @@ def _sr_text(t):
 def _source_text(key, obj):
     if key == 'SERVICE_REQUEST': body = _sr_text(obj)
     elif key == 'INCIDENT': body = obj.description + (f'\n\n처리 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
+    elif key == 'CHANGE': body = f'변경이 실패했습니다.\n결과 설명: {obj.outcome_notes}\n복구 수행: {"예" if obj.backout_performed else "아니오"}\n\n변경 내용: {obj.description}'
     else: body = obj.description + ''.join(f'\n\n{label}: {v}' for label, v in (('근본 원인', obj.root_cause), ('임시 해결책', obj.workaround)) if v)
     return f'{body}\n\n[{LABELS[key]} {obj.number}에서 이관]'.strip()
 
@@ -287,6 +288,7 @@ def _cis(key, obj):
         return [str(x) for x in TicketResource.objects.filter(ticket=obj, ci__isnull=False).values_list('ci_id', flat=True)]
     if key == 'PROBLEM':
         return [str(x) for x in TicketResource.objects.filter(ticket__problem_links__problem=obj, ci__isnull=False).values_list('ci_id', flat=True).distinct()]
+    if key == 'CHANGE': return [str(x) for x in obj.ci_links.values_list('ci_id', flat=True)]
     return []
 
 
@@ -307,8 +309,11 @@ def _new_incident(p, src_key, src, data, request_id):
                               description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
     from .itsm_rules import priority
     Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))
-    for r in TicketResource.objects.filter(ticket=src):
-        TicketResource.objects.create(organization=p.organization, ticket=t, asset_id=r.asset_id, ci_id=r.ci_id)
+    if src_key == 'CHANGE':
+        for ci in _cis(src_key, src): TicketResource.objects.create(organization=p.organization, ticket=t, ci_id=ci)
+    else:
+        for r in TicketResource.objects.filter(ticket=src):
+            TicketResource.objects.create(organization=p.organization, ticket=t, asset_id=r.asset_id, ci_id=r.ci_id)
     s.history(p, t, '', f'{LABELS[src_key]} {src.number}에서 이관')
     s.record(p, t, 'INCIDENT_CREATED', request_id, after={'status': t.status, 'version': 1, 'transferred_from': src.number})
     from .sla import apply_to_new_ticket
@@ -549,9 +554,11 @@ def screen_commands(key):
                        dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
         else:
             fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
-        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label=f'{LABELS[to]} 이관', title=f'{LABELS[to]} 이관', url=f'{base}/transfer', version=True,
+        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else f'{LABELS[to]} 이관'
+        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label='장애 만들기' if key == 'CHANGE' else name, title=name, url=f'{base}/transfer', version=True,
                              choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
                              note='장애가 이 요청을 이어받습니다. 요청은 이관으로 종료되고 요청자에게 알림이 갑니다.' if key == 'SERVICE_REQUEST' and to == 'INCIDENT'
+                             else '변경 내용과 결과 설명, 대상 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다. 재작업은 새 변경으로 진행하십시오.' if key == 'CHANGE'
                              else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
                              constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
     return commands

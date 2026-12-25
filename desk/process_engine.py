@@ -12,6 +12,7 @@ from .security_policy import require_recent
 from .access_graph import role_rows,effective_groups,chain
 
 KINDS={'START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','ACTION','END','TRANSFER','API','STAGE'}
+MODES=('ALL','ANY','MAJORITY')
 OPS={'eq','ne','gt','gte','lt','lte','in','empty'}
 
 
@@ -80,6 +81,16 @@ def recipients(actor,spec,run=None):
     return result+[d for d in dict.fromkeys(extra) if d not in result]
 
 
+def barred(run):
+    """People who may not approve in this run: the starter, and the assignee of a change whose approval stage says so (ADR-070)."""
+    out={run.started_by_id}
+    if run.object_key=='CHANGE' and run.object_id:
+        from .change_rules import setting
+        from .models import ChangeRequest
+        if setting(run.organization,'self_approval')=='BOTH':out|=set(ChangeRequest.objects.filter(id=run.object_id,assignee__isnull=False).values_list('assignee_id',flat=True))
+    return out
+
+
 def assignment(actor,spec,run,kind):
     """(person_ids, required_ids, represents) for a new task.
 
@@ -88,10 +99,11 @@ def assignment(actor,spec,run,kind):
     vote fills. The starter is never an approver, and neither is anyone acting for them.
     """
     if kind=='WAIT':return [],[],{}
-    required=[str(i) for i in _selector_people(actor,spec,run) if kind!='APPROVAL' or i!=run.started_by_id]
+    out=barred(run) if kind=='APPROVAL' else ()
+    required=[str(i) for i in _selector_people(actor,spec,run) if i not in out]
     represents={}
     for person,delegate in _delegations(actor,required):
-        if kind=='APPROVAL' and delegate==run.started_by_id:continue
+        if delegate in out:continue
         represents.setdefault(str(delegate),[]).append(str(person))
     return required+[d for d in represents if d not in required],required,represents
 
@@ -100,6 +112,24 @@ def _covered(task,voters):
     """Required slots already filled by the given voter ids (own vote or a delegate's vote)."""
     required=set(task.required_ids or task.person_ids);voters={str(v) for v in voters}
     return (required&voters)|{p for v in voters for p in (task.represents or {}).get(v,[])}&required
+
+
+def _wanted(task):
+    """How many slots have to agree: everybody, more than half, or one."""
+    slots=len(set(task.required_ids or task.person_ids))
+    return 1 if task.mode=='ANY' else slots//2+1 if task.mode=='MAJORITY' else slots
+
+
+def _voters(task,decision=None):
+    votes=ProcessVote.objects.filter(task=task)
+    return (votes.filter(decision=decision) if decision else votes).values_list('actor_id',flat=True)
+
+
+def _still_open(task):
+    """After a refusal in a majority step: the others can still reach the majority."""
+    if task.mode!='MAJORITY':return False
+    slots=set(task.required_ids or task.person_ids)
+    return len(slots)-len(_covered(task,_voters(task,'REJECT')))>=_wanted(task)
 
 
 def _slots(task,actor_id):
@@ -194,7 +224,7 @@ def validate(actor,kind,raw):
             if not isinstance(stage,dict):s.fail('INVALID_GRAPH','결재 단계를 확인하십시오.')
             s.check_fields(stage,['key','label','selector','mode'],['key','label','selector','mode'])
             key=s.text(stage,'key',40)
-            if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in ('ALL','ANY'):s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
+            if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in MODES:s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
             result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
         return {'stages':result}
     s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key','stage_only','staged'],['nodes','start'])
@@ -274,7 +304,7 @@ def validate(actor,kind,raw):
             node['selector']=selector(actor,value.get('selector'),object_key)
             if node['selector']['kind']=='FIELD_USER' and not any(f['key']==node['selector']['ids'][0] and f['type']=='person' for f in fields):s.fail('INVALID_SELECTOR','선언된 담당자 유형 필드를 연결하십시오.')
             node['mode']=value.get('mode','ANY')
-            if node['mode'] not in ('ALL','ANY'):s.fail('INVALID_NODE','처리 방식을 확인하십시오.')
+            if node['mode'] not in ('ALL','ANY'):s.fail('INVALID_NODE','처리 방식을 확인하십시오. 과반은 결재에서만 쓸 수 있습니다.')
             keys=value.get('field_keys',[])
             if not isinstance(keys,list) or any(not isinstance(k,str) for k in keys) or not set(keys)<={f['key'] for f in fields}:s.fail('INVALID_FIELDS','선언된 입력 항목만 업무에 연결하십시오.')
             node['field_keys']=keys
@@ -324,7 +354,7 @@ def validate(actor,kind,raw):
         if type_=='APPROVAL' and staged and not value.get('version_id'):
             # approvers named in the node itself, without a separate approval line
             node.update(selector=selector(actor,value.get('selector'),object_key),mode=value.get('mode','ALL'))
-            if node['mode'] not in ('ALL','ANY'):s.fail('INVALID_NODE','처리 방식을 확인하십시오.')
+            if node['mode'] not in MODES:s.fail('INVALID_NODE','처리 방식을 확인하십시오.')
             if node['selector']['kind']=='FIELD_USER' and not any(f['key']==node['selector']['ids'][0] and f['type']=='person' for f in fields):s.fail('INVALID_SELECTOR','선언된 담당자 유형 필드를 연결하십시오.')
         elif type_ in ('APPROVAL','SUBPROCESS','TRANSFER'):
             ref=version(actor,value.get('version_id'),'APPROVAL' if type_=='APPROVAL' else 'WORKFLOW',True);node['version_id']=str(ref.id)
@@ -685,19 +715,19 @@ def _mutate(actor,operation,data,request_id,target):
     if operation=='flow_reassign':
         ids=data.get('person_ids');spec=selector(actor,{'kind':'USER','ids':ids})
         if task.kind not in ('TASK','APPROVAL'):s.fail('INVALID_TASK','대기 노드는 재할당할 수 없습니다.')
-        if task.kind=='APPROVAL' and str(run.started_by_id) in ids:s.fail('SELF_APPROVAL','시작자를 결재자로 지정할 수 없습니다.')
+        if task.kind=='APPROVAL' and {str(i) for i in barred(run)}&set(ids):s.fail('SELF_APPROVAL','시작자나 변경 담당자를 결재자로 지정할 수 없습니다.')
         if ProcessVote.objects.filter(task=task).exists():s.fail('VOTED_TASK','결정 이력이 있는 업무는 재할당할 수 없습니다.',409)
         previous=task.person_ids;task.selector=spec;task.person_ids=ids;task.required_ids=ids;task.represents={};task.row_version+=1;task.save();ProcessAssignment.objects.filter(task=task).exclude(person_id__in=ids).delete()
         for person_id in ids:ProcessAssignment.objects.get_or_create(organization=actor.organization,task=task,person_id=person_id)
         run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save();event(actor,run,'REASSIGNED',task.node_key,{'before':previous,'after':ids,'reason':s.text(data,'reason',2000)});settle_parent(actor,run)
     else:
         if task.kind not in ('TASK','APPROVAL') or str(actor.id) not in task.person_ids or actor.id not in recipients(actor,task.selector,run):s.fail('NOT_ASSIGNED','현재 유효한 담당자만 처리할 수 있습니다.',403)
-        if task.kind=='APPROVAL' and actor.id==run.started_by_id:s.fail('SELF_APPROVAL','본인 결재는 허용되지 않습니다.',403)
+        if task.kind=='APPROVAL' and actor.id in barred(run):s.fail('SELF_APPROVAL','본인 결재는 허용되지 않습니다.',403)
         decision=data.get('decision')
         if decision not in (('APPROVE','REJECT') if task.kind=='APPROVAL' else ('COMPLETE',)):s.fail('INVALID_DECISION','허용된 처리 동작을 선택하십시오.')
         if ProcessVote.objects.filter(task=task,actor=actor).exists():s.fail('ALREADY_DECIDED','이미 결정했습니다.',409)
         mine=_slots(task,actor.id)
-        if task.mode=='ALL' and mine and mine<=_covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True)):s.fail('ALREADY_DECIDED','본인 또는 대리자가 이미 결정했습니다.',409)
+        if task.mode!='ANY' and mine and mine<=_covered(task,_voters(task)):s.fail('ALREADY_DECIDED','본인 또는 대리자가 이미 결정했습니다.',409)
         if decision=='REJECT':reason=s.text(data,'reason',2000)
         ProcessVote.objects.create(organization=actor.organization,task=task,actor=actor,decision=decision,reason=reason)
         node=next(n for n in run.graph['nodes'] if n['key']==task.node_key)
@@ -711,11 +741,12 @@ def _mutate(actor,operation,data,request_id,target):
             from .stages import voted
             voted(actor,run,decision,reason)
         run.row_version+=1
-        if decision=='REJECT':
+        if decision=='REJECT' and _still_open(task):run.save(update_fields=['data','inputs','row_version'])
+        elif decision=='REJECT':
             task.status='REJECTED';task.save(update_fields=['status'])
             if node.get('reject'):advance(actor,run,[(node['reject'],task.frames)])
             else:run.status='REJECTED';run.save();run.tasks.filter(status='OPEN').update(status='CANCELLED');event(actor,run,'REJECTED');cancel_descendants(actor,run);sync_ticket(actor,run);settle_parent(actor,run)
-        elif task.mode=='ANY' or _covered(task,ProcessVote.objects.filter(task=task).values_list('actor_id',flat=True))>=set(task.required_ids or task.person_ids):
+        elif task.mode=='ANY' or len(_covered(task,_voters(task,decision)))>=_wanted(task):
             if task.kind=='TASK':
                 all_fields=node.get('screen',run.graph.get('screen',{})).get('fields',run.graph.get('fields',[]))
                 from .conditions import visible_flags

@@ -685,7 +685,8 @@ def _change():
     from datetime import timedelta
     from django.utils import timezone
     from . import change_control as cc
-    from .models import ChangeFreeze, ConfigurationItem, Group, Person, CHANGE_TYPES
+    from .change_rules import PARTS, at_receipt, listed, screen_data, valid_work, work_data
+    from .models import ChangeFreeze, ConfigurationItem, Group, Person, PreApprovedChange, CHANGE_TYPES
     from .templatetags.desk_tags import change_label, local_time
 
     def local(value):
@@ -703,6 +704,7 @@ def _change():
         d['planned_start_local'], d['planned_end_local'] = local(d['planned_start']), local(d['planned_end'])
         now = timezone.now()
         d['actual_start_local'] = local((o.actual_start or min(o.planned_start or now, now)).isoformat())
+        screen_data(p, o, d)
         o._screen_data = d
         return d
 
@@ -726,6 +728,11 @@ def _change():
             if d.get('outcome'):
                 pairs.append(('결과', ' · '.join(x for x in [change_label(d['outcome']), '복구 수행' if d.get('backout_performed') else '', d.get('outcome_notes') or ''] if x)))
             if d.get('review_notes'): pairs.append(('사후 검토', d['review_notes']))
+            if d.get('pre_approved'): pairs.append(('허용된 작업', d['pre_approved']['name']))
+            if d.get('emergency_reason'): pairs += [('긴급 사유', d['emergency_reason']), ('착수 보고', d['start_report'])]
+            if d.get('first_completed_at') and d['approval_round'] and d.get('post_due_at'): pairs.append(('첫 처리완료', local_time(d['first_completed_at'])))
+            if d.get('post_due_at') and d['status'] == 'POST_APPROVAL': pairs.append(('사후 결재 기한', local_time(d['post_due_at'])))
+            if d.get('freeze_override'): pairs.append(('동결 기간 진행 승인', f"{', '.join(d['freeze_override']['names'])} · {d['freeze_override']['by']}: {d['freeze_override']['reason']}"))
             if d.get('conflict_override'): pairs.append(('일정 충돌 승인', d['conflict_override']))
             if d.get('freezes'): pairs.append(('동결 기간과 겹침', ', '.join(f"{f['name']} ({local_time(f['starts_at'])} ~ {local_time(f['ends_at'])})" for f in d['freezes'])))
             if d.get('conflicts'): pairs.append(('같은 구성항목 일정 충돌', ', '.join(f"{x['number']} ({change_label(x['status'])})" for x in d['conflicts'])))
@@ -740,7 +747,7 @@ def _change():
             d = obj._screen_data
             if not d['approvals']: return None
             return dict(kind='timeline', empty='', note=f"{d['approval_round']}차 승인",
-                        items=[dict(title=f"{display(a['approver'])} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
+                        items=[dict(title=(f"{PARTS[a['part']]} · " if PARTS[a['part']] else '') + f"{display(a['approver'])} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
 
         def cis(p, obj, params):
             return dict(kind='timeline', empty='대상 구성항목이 없습니다.',
@@ -800,7 +807,9 @@ def _change():
         extension = [dict(value=f'attributes.{k}', label=f'속성 {k} (CMDB)') for k in sorted(keys)[:100]]
         groups = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
         workers = Person.objects.filter(organization=p.organization, membership__group__active=True, active=True, user__is_active=True).order_by('profile__full_name').distinct()
-        return {'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name')],
+        from .change_rules import refused_as_self
+        return {'allowed_work': [dict(value=str(w.id), label=f'{w.name} (~{w.valid_until:%Y-%m-%d})') for w in valid_work(p.organization)],
+                'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name') if not refused_as_self(x, obj)],
                 'wo_groups': groups, 'wo_people': [dict(value=str(x.id), label=x.display_name) for x in workers[:300]],
                 'ci_targets': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]],
                 'ci_attributes': [dict(value=k, label=v) for k, v in CI_FIELDS.items()] + extension,
@@ -831,6 +840,20 @@ def _change():
                                  inputs=[dict(key='name', label='이름', type='text', required=True), dict(key='starts_at', label='시작', type='datetime', required=True),
                                          dict(key='ends_at', label='종료', type='datetime', required=True), dict(key='reason', label='사유', type='text', required=True),
                                          dict(key='active', label='적용', type='checkbox', value=True)]))
+            works = list(PreApprovedChange.objects.filter(organization=p.organization).order_by('name')[:100])
+            if works or listed(p.organization):
+                sections.append(dict(title='단순 변경 허용 목록', related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
+                                                                             rows=[[w.name, w.description or '—', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지'] for w in works])))
+
+                def work_inputs(w=None):
+                    value = work_data(w) if w else dict(active=True)
+                    return [dict(f, value=value.get(f['key'])) for f in (
+                        dict(key='name', label='작업 이름', type='text', required=True), dict(key='description', label='설명', type='textarea'),
+                        dict(key='implementation_plan', label='작업 계획 · 접수하면 변경에 채워집니다', type='textarea'), dict(key='backout_plan', label='복구 계획 · 접수하면 변경에 채워집니다', type='textarea'),
+                        dict(key='valid_from', label='유효 시작일', type='date', required=True), dict(key='valid_until', label='유효 종료일', type='date', required=True),
+                        dict(key='active', label='사용', type='checkbox'), dict(key='reason', label='승인 근거 · 변경 사유', type='text', required=True))]
+                commands.append(dict(key='allowed_new', label='작업 등록', title='단순 변경 허용 목록 등록', url='/api/v1/pre-approved-changes', constants=json.dumps({'expected_version': 0}), inputs=work_inputs()))
+                commands += [dict(key=f'allowed_{str(w.id)[:8]}', label='저장', title=f'허용된 작업 · {w.name}', url=f'/api/v1/pre-approved-changes/{w.id}', constants=json.dumps({'expected_version': w.row_version}), inputs=work_inputs(w)) for w in works]
             from . import change_work as cw
             from .models import ProcessVariant
             cw.ensure(p.organization)
@@ -849,18 +872,24 @@ def _change():
         return dict(sections=sections, commands=commands)
     levels = [dict(value='1', label='낮음'), dict(value='2', label='보통'), dict(value='3', label='높음')]
     schedule = [dict(key='planned_start', label='작업 시작', type='datetime', default='planned_start_local'), dict(key='planned_end', label='작업 종료', type='datetime', default='planned_end_local'),
-                dict(key='override_reason', label='일정 충돌 시 진행 사유 (변경 관리자)', type='text')]
+                dict(key='override_reason', label='일정 충돌 시 진행 사유 (변경 관리자)', type='text', when='freeze_by_type'),
+                dict(key='override_reason', label='일정 충돌·동결 기간에 진행하는 사유 (변경 관리자)', type='text', when='freeze_by_manager')]
     plans = [dict(key='implementation_plan', label='작업 계획 (필수)', type='textarea', default='implementation_plan'), dict(key='backout_plan', label='복구 계획 (필수)', type='textarea', default='backout_plan'),
              dict(key='test_plan', label='시험 계획 (일반·긴급 변경은 필수)', type='textarea', default='test_plan')]
     reason = dict(key='reason', label='사유', type='text')
+    type_options = [dict(value=t, label=change_label(t)) for t in ('NORMAL', 'EMERGENCY', 'STANDARD')]
+    type_details = [dict(key='pre_approved_id', label='허용된 작업 (단순 변경은 필수)', type='select', choices='allowed_work', when='ask_listed', default='pre_approved_id', source='pre_approved_id', show_for='type:STANDARD'),
+                    dict(key='emergency_reason', label='긴급 사유 (긴급 변경은 필수)', type='textarea', when='ask_start', default='emergency_reason', show_for='type:EMERGENCY'),
+                    dict(key='start_report', label='착수 보고 · 누구에게, 언제 (긴급 변경은 필수)', type='textarea', when='ask_start', default='start_report', show_for='type:EMERGENCY')]
+    settle = [dict(key='type', label='변경 유형', type='select', options=type_options, when='ask_type', default='type', required=True, no_blank=True), *type_details]
     return dict(
         object='CHANGE', base='/work/changes', eyebrow='CHANGE MANAGEMENT', title='변경 관리 목록',
         description='변경 요청의 위험 평가, 승인, 작업 일정, 결과와 사후 검토를 관리합니다. 배포는 작업지시에서 등록된 Jenkins·GitHub 파이프라인으로 실행할 수 있습니다.',
-        links=[('/work/releases', '릴리스 →')], list_extras=list_extras,
+        links=[('/work/changes/calendar', '변경 달력 →'), ('/work/releases', '릴리스 →')], list_extras=list_extras,
         list_title='변경 목록', empty='등록된 변경 요청이 없습니다.', page_scope='change_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.change_data(p, o), get=get,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED', 'CANCELLED'],
+        filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.', labels=change_label),
                  dict(param='type', label='유형', values=list(CHANGE_TYPES), field='type', error='유형을 확인하십시오.', labels=change_label),
                  dict(param='risk', label='위험도', values=['LOW', 'MEDIUM', 'HIGH'], field='risk', error='위험도를 확인하십시오.', labels=change_label)],
@@ -876,9 +905,9 @@ def _change():
                      decision=dict(url='/api/v1/changes/{id}/decision', allowed='can_decide'), blocked={'COMPLETE': 'complete_blocked'},
                      labels={'SUBMIT': '접수', 'REQUEST_APPROVAL': '계획완료', 'SCHEDULE': '계획완료', 'APPROVE': '승인', 'REJECT': '반려', 'RESCHEDULE': '일정 변경',
                              'COMPLETE': '처리완료', 'CLOSE': '검토완료', 'CANCEL': '변경 취소'},
-                     notes={'REQUEST_APPROVAL': lambda d: '계획을 마치고 승인자에게 승인을 요청합니다.', 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.'},
-                     inputs={'SUBMIT': [], 'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
-                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True), *schedule, reason],
+                     notes={'REQUEST_APPROVAL': lambda d: '계획을 마치고 승인자에게 승인을 요청합니다.' if d['name_approvers'] else '위험도에 따라 변경 관리자와 CAB에 승인을 요청합니다. 하: 변경 관리자, 중: 변경 관리자와 CAB 과반, 상: 변경 관리자와 CAB 전원.', 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.'},
+                     inputs={'SUBMIT': [*settle, dict(reason, label='접수 의견')], 'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
+                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True, when='name_approvers'), *schedule, reason],
                              'SCHEDULE': [*plans, *schedule, reason], 'RESCHEDULE': [*schedule, dict(reason, label='사유 (필수)', required=True)],
                              'COMPLETE': [dict(key='outcome', label='결과', type='select', options=[dict(value='SUCCESSFUL', label='성공'), dict(value='PARTIAL', label='부분 성공'), dict(value='FAILED', label='실패')], required=True, no_blank=True),
                                           dict(key='actual_start', label='실제 작업 시작 (작업지시가 있으면 가장 이른 작업 시작)', type='datetime', default='actual_start_local'),
@@ -893,7 +922,8 @@ def _change():
                           dict(key='implementation_plan', label='작업 계획', type='textarea'), dict(key='backout_plan', label='복구 계획', type='textarea'),
                           dict(key='test_plan', label='시험 계획', type='textarea'),
                           dict(key='planned_start', label='작업 시작 예정', type='datetime', source='planned_start_local'),
-                          dict(key='planned_end', label='작업 종료 예정', type='datetime', source='planned_end_local')]),
+                          dict(key='planned_end', label='작업 종료 예정', type='datetime', source='planned_end_local'),
+                          *type_details, dict(key='reason', label='유형을 바꾸는 사유', type='text')]),
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/changes/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
                  fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', null_empty=True)]),
@@ -923,7 +953,7 @@ def _change():
         create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/changes', title='변경 요청 등록', eyebrow='CHANGE MANAGEMENT', button='초안 저장', link='+ 변경 요청',
                     description='초안으로 저장한 뒤 상세 화면에서 평가 요청(제출)합니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='변경 내용 · 사유', type='textarea', required=True),
-                            dict(key='type', label='유형', type='select', no_blank=True, required=True,
+                            dict(key='type', label='유형', type='select', no_blank=True, required=True, asked=lambda p: not at_receipt(p.organization),
                                  options=[dict(value='NORMAL', label='일반 · 승인 · 작업지시'), dict(value='STANDARD', label='단순 · 사전 승인'), dict(value='EMERGENCY', label='긴급 · 신속 승인 · 사후 검토')]),
                             dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
                             dict(key='likelihood', label='발생 가능성', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
@@ -1229,7 +1259,8 @@ def _with_itsm(key, build):
                 return {**choices(p, obj), 'itsm_receive_groups': groups, 'itsm_receivers': people}
             sc['choices'] = with_receivers
             person = dict(key='assignee_id', label='담당자', type='select', choices='itsm_receivers', default='itsm_receiver')
-            sc['actions']['inputs'] = {**sc['actions']['inputs'], receive: [
+            asked = sc['actions']['inputs'].get(receive, []) if key == 'CHANGE' else []  # the type is settled by [접수]
+            sc['actions']['inputs'] = {**sc['actions']['inputs'], receive: asked + [
                 dict(key='group_id', label='처리그룹', type='select', choices='itsm_receive_groups', when='itsm_ask_group', default='itsm_group', required=True, no_blank=True),
                 dict(person, when='itsm_ask_person', filter='group_id', blank='그룹 작업함으로 보냄'), dict(person, when='itsm_need_person', required=True),
                 dict(person, when='itsm_need_both', filter='group_id', required=True)]}

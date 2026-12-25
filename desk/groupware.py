@@ -117,7 +117,7 @@ def _discover(org):
     for a in pending.exclude(Exists(mirrored)).select_related('ticket')[:200]:
         GroupwareApproval.objects.get_or_create(organization=org, kind='REQUEST', ticket=a.ticket, round=a.turn, approver_id=a.approver_id)
     mirrored = GroupwareApproval.objects.filter(kind='CHANGE', change_id=OuterRef('change_id'), round=OuterRef('round'), approver_id=OuterRef('approver_id'))
-    rows = ChangeApproval.objects.filter(organization=org, decision='PENDING', change__status='APPROVAL').exclude(Exists(mirrored)).select_related('change')[:200]
+    rows = ChangeApproval.objects.filter(organization=org, decision='PENDING', change__status__in=['APPROVAL', 'POST_APPROVAL']).exclude(Exists(mirrored)).select_related('change')[:200]
     for a in rows:
         if a.round == current_round(a.change):
             GroupwareApproval.objects.get_or_create(organization=org, kind='CHANGE', change=a.change, round=a.round, approver_id=a.approver_id)
@@ -141,7 +141,7 @@ def _still_pending(a):
     if a.kind == 'REQUEST':
         found = RequestApproval.objects.filter(ticket=a.ticket, approver=a.approver, status='PENDING').first()
         return found is not None and found.decisions.count() + 1 == a.round
-    return ChangeApproval.objects.filter(change=a.change, round=a.round, approver=a.approver, decision='PENDING', change__status='APPROVAL').exists()
+    return ChangeApproval.objects.filter(change=a.change, round=a.round, approver=a.approver, decision='PENDING', change__status__in=['APPROVAL', 'POST_APPROVAL']).exists()
 
 
 def send_one(a):

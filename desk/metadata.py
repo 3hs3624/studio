@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 14  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 15  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
@@ -81,6 +81,8 @@ PROPERTIES = {
                             description='업무 객체 CSV 가져오기 한 번에 처리하는 최대 행 수.'),
     'change.max_approvers': dict(label='변경 승인자 최대 인원', category='변경 관리', type='integer', default=5, minimum=1, maximum=10,
                                  description='변경 요청 한 건에 지정할 수 있는 승인자 수.'),
+    'change.cab_group': dict(label='CAB 작업그룹 코드', category='변경 관리', type='text', default='CAB',
+                             description='위험도별 승인선이 변경자문위원회(CAB)로 쓰는 작업그룹의 코드. 구성원이 승인 요청을 받습니다.'),
     'report.max_rows': dict(label='보고서 최대 행 수', category='보고서', type='integer', default=2000, minimum=10, maximum=2000,
                             description='보고서 실행 결과로 보관하는 최대 행 수.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
