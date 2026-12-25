@@ -1,6 +1,6 @@
 # ITSM 프로세스 사용자·운영 매뉴얼
 
-문서번호 3HS-STU_ES802, 버전 2.2, 2026-12-25. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1u-K_zJwdpGkqsGtjM3b9AWPwS-bDp9Gm/view) (드라이브 Claude > Studio > 06_매뉴얼).
+문서번호 3HS-STU_ES802, 버전 2.2, 2026-12-25. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/19CGbYN7UUVHcTQ0V97X_GLNayv6n825E/view) (드라이브 Claude > Studio > 06_매뉴얼).
 
 | 버전 | 일자 | 변경 내용 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 이 매뉴얼은 서비스요청, 장애, 문제, 변경을 **일하는 순서대로** 설명합니다. 사용자는 2장에서 전체 흐름을 보고 자기 업무의 장(3\~6장)을 차례로 따라가면 됩니다. 운영자는 8장과 9장을 봅니다.
 
-내용은 **제품 기본값** 기준이며, 기준 소스는 GitHub `3hs3624/studio` main의 2026-12-25 버전(3d3f439)입니다.
+내용은 **제품 기본값** 기준이며, 기준 소스는 GitHub `3hs3624/studio` main의 2026-12-25 버전(PR 96 병합본)입니다.
 
 | 표기 | 뜻 |
 | --- | --- |

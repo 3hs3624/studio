@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.0)
+# 화면 목록 (화면설계서 2.1)
 
-기준: main 62931a4, 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다.
+기준: main 3d3f439, 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -26,6 +26,7 @@
 | SVC-08-1 | IT서비스 관리 | 장애 담당자 이관 | `/work/incidents/{id}의 담당자 이관` | 담당자, 그룹 매니저 | ITSM-08 |
 | SVC-08-2 | IT서비스 관리 | 장애 처리완료 | `/work/incidents/{id}의 처리완료` | 담당자 | ITSM-03, ITSM-13 |
 | SVC-08-3 | IT서비스 관리 | 지식 검색 | `/work/incidents/{id}의 지식 검색` | service.work | ITSM-13, ITSM-15 |
+| SVC-08-4 | IT서비스 관리 | 장애 접수 | `/work/incidents/{id}의 접수` | 접수 담당, 처리 담당자, 그룹 매니저 | ITSM-03, ITSM-08 |
 | SVC-09 | IT서비스 관리 | 문제 관리 | `/work/problems` | service.work | ITSM-04 |
 | SVC-10 | IT서비스 관리 | 문제 상세 | `/work/problems/{id}` | service.work | ITSM-04, ITSM-09 |
 | SVC-11 | IT서비스 관리 | 변경 관리 | `/work/changes` | service.work | ITSM-05 |
@@ -79,7 +80,10 @@
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |
 | CON-05 | 운영 콘솔: 조직·보안 | 조직·권한: 메뉴와 데이터 범위 | `/console/access?tab=menus` | 콘솔 접근, iam.manage | IAM-05 |
 | CON-06 | 운영 콘솔: 조직·보안 | 역할 관리 | `/console/roles` | 콘솔 접근, iam.manage | IAM-04 |
-| CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups/{id}` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07-1 | 운영 콘솔: 조직·보안 | 그룹 상세 | `/console/groups/{id}` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07-2 | 운영 콘솔: 조직·보안 | 그룹 추가 | `/console/groups/new` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07-3 | 운영 콘솔: 조직·보안 | 그룹 삭제 | `/console/groups/{id}의 삭제` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-08 | 운영 콘솔: 조직·보안 | 보안 정책 | `/console/security` | 콘솔 접근, security.manage | SEC-01 |
 | CON-08-1 | 운영 콘솔: 조직·보안 | 보안 정책 상세 | `/console/security/{category}` | 콘솔 접근, security.manage | SEC-01 |
 | CON-09 | 운영 콘솔: 조직·보안 | 개인정보 접속기록 | `/console/privacy-access` | 콘솔 접근, security.manage | SEC-05 |

@@ -30,6 +30,7 @@ from desk.object_security import KINDS as RESTRICTIONS
 from desk.objects import OBJECTS
 from desk.permissions import BUILTIN, PERMISSIONS
 from desk.process_engine import KINDS
+from desk.work_groups import MODES as ASSIGN_MODES, MODE_HELP
 from desk.scheduler import JOBS
 from desk.stage_actions import LABELS as ACTIONS, SPEC
 from desk.statemachine import TRANSITIONS
@@ -132,6 +133,7 @@ for key, item in TRANSITIONS.items():
     for action, (sources, target, label) in item.items(): add('상태 전이', OBJECTS[key]['label'], key, action, label, f"{', '.join(sources)} → {target}", 'desk/statemachine.py')
 for key, actions in SPEC.items():
     for action in actions: add('단계별 액션', OBJECTS[key]['label'], key, action, ACTIONS[action], '', 'desk/stage_actions.py')
+for key, label in ASSIGN_MODES.items(): add('단계별 액션', '접수 배정 방식', 'MODES', key, label, MODE_HELP[key], 'desk/work_groups.py')
 for key, item in OBJECTS.items(): add('업무 객체', '시스템 객체', 'OBJECTS', key, item['label'], item['model'].__name__, 'desk/objects.py')
 for key, label in PACKAGES.items(): add('업무 객체', '업무 패키지', 'PACKAGES', key, label, '', 'desk/metadata.py')
 for key, (label, scope) in PERMISSIONS.items(): add('권한', '기능 권한', 'PERMISSIONS', key, label, f'범위: {scope}', 'desk/permissions.py')
