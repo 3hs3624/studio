@@ -136,6 +136,11 @@ document.querySelectorAll('.api-form').forEach(form => {
       payload.catalog_version_id=form.dataset.catalogVersion;
       payload.values={};
       if(form.dataset.resubmission)payload.resubmission_of=form.dataset.resubmission;
+      if(form.elements.requested_for_id?.value)payload.requested_for_id=form.elements.requested_for_id.value;
+      form.querySelectorAll('[data-bag="fields"]').forEach(input=>{ // attributes the workflow asks for at registration
+        const type=input.dataset.type,raw=input.value;payload.fields=payload.fields||{};
+        payload.fields[input.dataset.value]=raw===''?null:['integer','number'].includes(type)?Number(raw):type==='boolean'?raw==='true':raw;
+      });
       form.querySelectorAll('[data-answer]').forEach(input=>{
         if(input.value==='')return;
         const type=input.dataset.answerType;

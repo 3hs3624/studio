@@ -6,18 +6,23 @@ invariant, permission check, history row and audit event of that command still a
 """
 import uuid
 from . import services as s
+from .process_marks import HOLD_REASONS
 
 # object key -> action -> (operation, how the action is passed, inputs the command accepts, required inputs)
 # 'field' names the payload key that carries the action ('action' or 'decision'); None = operation only.
 _PLAN = ('implementation_plan', 'backout_plan', 'test_plan', 'planned_start', 'planned_end', 'override_reason')
 STATUS_ACTIONS = {
     'INCIDENT': {
-        'START': ('transition', 'action', ('group_id', 'assignee_id'), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
+        'START': ('transition', 'action', ('group_id', 'assignee_id'), ()), 'WAIT': ('transition', 'action', ('hold_reason', 'resume_on', 'reason'), ('hold_reason', 'resume_on')),
+        'RETURN': ('transition', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('transition', 'action', ('title', 'description', 'reason'), ()),
+        'CANCEL': ('transition', 'action', ('reason',), ('reason',)),
         'RESUME': ('transition', 'action', ('reason',), ()), 'RESOLVE': ('transition', 'action', ('resolution', 'reason'), ('resolution',)),
         'CLOSE': ('transition', 'action', ('reason',), ()), 'REOPEN': ('transition', 'action', ('reason',), ('reason',)),
     },
     'SERVICE_REQUEST': {
-        'START': ('req_action', 'action', ('group_id', 'assignee_id', 'reason'), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
+        'START': ('req_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
+        'WAIT': ('req_action', 'action', ('hold_reason', 'resume_on', 'reason'), ('hold_reason', 'resume_on')), 'RESUME': ('req_action', 'action', ('reason',), ()),
+        'RETURN': ('req_action', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('req_action', 'action', ('reason',), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
         'CLOSE': ('req_action', 'action', ('satisfaction', 'comment'), ('satisfaction',)), 'EXPIRE': ('req_action', 'action', ('reason',), ('reason',)),
         'REOPEN': ('req_action', 'action', ('reason',), ('reason',)), 'CANCEL': ('req_action', 'action', ('reason',), ('reason',)),
         'APPROVE': ('req_decision', 'decision', ('reason',), ()), 'REJECT': ('req_decision', 'decision', ('reason',), ('reason',)),
@@ -37,6 +42,7 @@ STATUS_ACTIONS = {
     },
     'PROBLEM': {
         'START': ('prb_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
+        'RETURN': ('prb_action', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('prb_action', 'action', ('title', 'description', 'reason'), ()),
         'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'reason'), ('root_cause', 'workaround')),
         'RESOLVE': ('prb_action', 'action', ('resolution', 'reason'), ('resolution',)),
         'REOPEN': ('prb_action', 'action', ('reason',), ('reason',)),
@@ -44,6 +50,7 @@ STATUS_ACTIONS = {
     },
     'CHANGE': {
         'SUBMIT': ('chg_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
+        'RETURN': ('chg_action', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('chg_action', 'action', ('title', 'description', 'reason'), ()),
         'REQUEST_APPROVAL': ('chg_action', 'action', ('approver_ids', *_PLAN, 'reason'), ('approver_ids',)),
         'SCHEDULE': ('chg_action', 'action', (*_PLAN, 'reason'), ()),
         'COMPLETE': ('chg_action', 'action', ('outcome', 'outcome_notes', 'actual_start', 'reason'), ('outcome',)),
@@ -60,11 +67,12 @@ INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '
                 'workaround': '임시 해결책', 'review_notes': '사후 검토 의견', 'group_id': '처리그룹', 'assignee_id': '담당자',
                 'approver_ids': '승인자(쉼표로 구분)', 'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획',
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
-                'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견'}
+                'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
+                'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용'}
 
-INPUT_CHOICES = {'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
+INPUT_CHOICES = {'hold_reason': list(HOLD_REASONS.items()), 'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
                  'satisfaction': [('5', '5 · 매우 만족'), ('4', '4 · 만족'), ('3', '3 · 보통'), ('2', '2 · 불만족'), ('1', '1 · 매우 불만족')]}
-INPUT_TYPES = {'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'actual_start': 'datetime-local'}
+INPUT_TYPES = {'resume_on': 'date', 'title': 'text', 'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'actual_start': 'datetime-local'}
 
 # operation -> (object key, payload key that names the action); used to apply signature options to the
 # existing buttons and APIs, not only to no-code actions.

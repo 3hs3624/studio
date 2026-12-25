@@ -638,7 +638,7 @@ def _incident():
     impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
     urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
     reason = dict(key='reason', label='사유', type='textarea')
-    editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED')
+    editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED', 'CANCELLED')
     return dict(
         object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 접수하고 처리 상황을 확인하십시오.',
         modes=modes, list_title='요청 목록', empty='표시할 장애가 없습니다.', page_scope='incidents',
@@ -857,7 +857,7 @@ def _change():
         list_title='변경 목록', empty='등록된 변경 요청이 없습니다.', page_scope='change_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.change_data(p, o), get=get,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED', 'REJECTED', 'CANCELLED'],
+        filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.', labels=change_label),
                  dict(param='type', label='유형', values=list(CHANGE_TYPES), field='type', error='유형을 확인하십시오.', labels=change_label),
                  dict(param='risk', label='위험도', values=['LOW', 'MEDIUM', 'HIGH'], field='risk', error='위험도를 확인하십시오.', labels=change_label)],
@@ -979,7 +979,7 @@ def _problem():
 
     def choices(p, obj):
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
-        incidents = s.ticket_query(p, True).exclude(status='CLOSED').exclude(problem_links__problem=obj).order_by('-created_at')[:100]
+        incidents = s.ticket_query(p, True).exclude(status__in=['CLOSED', 'CANCELLED']).exclude(problem_links__problem=obj).order_by('-created_at')[:100]
         return {'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
                 'incidents': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in incidents]}
 
@@ -1165,6 +1165,34 @@ def _work_order():
                        note='요청은 대기열에 쌓이고 플랫폼 작업자가 Jenkins·GitHub에 전달합니다. 변경·작업지시 번호와 실행 번호가 파라미터로 전달됩니다.',
                        fields=[dict(key='pipeline_id', label='파이프라인', type='select', choices='pipelines', required=True, no_blank=True)])],
     )
+
+
+def _with_marks(key, build):
+    """Returns, holds and cancelling (ADR-070): the buttons of 접수 반려, 다시 등록, 보류, 보류 해제 and 취소, and the
+    statuses they lead to in the list filter. The reasons of a hold say whether the target clock stops."""
+    def wrapped():
+        from .process_marks import HOLD_REASONS
+        sc = build()
+        spec = dict(sc['actions'])
+        reason = dict(key='reason', label='사유', type='textarea')
+        required = lambda label: [dict(reason, label=label, required=True)]
+        correct = [] if key == 'SERVICE_REQUEST' else [dict(key='title', label='제목', type='text', required=True, default='title'),
+                                                       dict(key='description', label='상세 내용', type='textarea', required=True, default='description')]
+        more = {'RETURN': required('접수 반려 사유'), 'RESUBMIT': correct, 'CANCEL': required('취소 사유')}
+        if key in ('INCIDENT', 'SERVICE_REQUEST'):
+            more.update(WAIT=[dict(key='hold_reason', label='보류 사유', type='select', required=True, options=[dict(value=k, label=v) for k, v in HOLD_REASONS.items()]),
+                              dict(key='resume_on', label='재개 예정일', type='date', required=True), dict(reason, label='보류 내용 · 기타는 필수')], RESUME=[reason])
+        spec['inputs'] = {**spec['inputs'], **more}
+        spec['labels'] = {**(spec.get('labels') or {}), 'RETURN': '접수 반려', 'RESUBMIT': '다시 등록', 'CANCEL': '취소', 'WAIT': '보류', 'RESUME': '보류 해제', 'REJECT': '승인 반려'}
+        spec['notes'] = {**(spec.get('notes') or {}), 'RETURN': lambda d: '등록한 사람에게 돌려보냅니다. 건은 끝나지 않으며, 등록자가 고쳐 [다시 등록]하거나 취소합니다.',
+                         'RESUBMIT': lambda d: '같은 번호로 다시 등록합니다. 승인 단계가 있으면 승인부터 다시 진행합니다.',
+                         'WAIT': lambda d: '요청자 답변·합의한 작업 시각·연결 변경을 기다리는 동안은 처리 목표 시간이 멈춥니다(워크플로우 설정). 요청자에게 알림이 갑니다.',
+                         'REJECT': lambda d: '바로 앞 단계로 돌려보냅니다. 건은 끝나지 않습니다.'}
+        sc['actions'] = spec
+        for f in sc.get('filters') or [sc['filter']]:
+            if f['param'] == 'status': f['values'] = list(dict.fromkeys(['RETURNED', *f['values'], *(['CANCELLED'] if key == 'INCIDENT' else [])]))
+        return sc
+    return wrapped
 
 
 def _with_itsm(key, build):
@@ -1795,10 +1823,10 @@ def _with_documents(key, build):
 
 
 SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _service_request))))),
-           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _incident))))),
-           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _change))),
-           'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _problem)))),
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request)))))),
+           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident)))))),
+           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change)))),
+           'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem))))),
            'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
@@ -2000,7 +2028,8 @@ def _links(person, sc, data):
 # Main-column layout: what the record shows and the inputs that act on it are grouped by the stage they belong to,
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
-SIDE_ACTIONS = {'WAIT', 'RESUME', 'CANCEL', 'REOPEN', 'REJECT', 'RESCHEDULE', 'EXPIRE'}  # buttons that do not complete the current stage
+BACK_ACTIONS = ('RETURN', 'REJECT', 'CANCEL')  # sending back and cancelling stand at the right end
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', *BACK_ACTIONS}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'documents', 'links:record'},
@@ -2105,6 +2134,7 @@ def detail_page(person, key, ident, params, mode=None):
         decisions = ['APPROVE', 'REJECT'] if decision and data.get(decision['allowed']) else []
         for action in [*decisions, *(data.get(spec['allowed']) or [])]:
             inputs = [f for f in spec['inputs'].get(action, []) if not f.get('when') or data.get(f['when'])]
+            if key in SPEC: inputs = inputs + _stage_inputs(person, key, obj, action, data)
             if any(f.get('choices') for f in inputs) and choices is None: choices = sc['choices'](person, obj)
             over = app_dialogs.entry(app, 'actions', action)
             if over.get('hidden'): continue  # presentation only: the command still decides who may run it
@@ -2115,6 +2145,7 @@ def detail_page(person, key, ident, params, mode=None):
                                         help='비우면 세부 상태 없이 진행합니다.')]
             rendered = []
             for f in inputs:
+                if f.get('ext'): rendered.append(f); continue  # an attribute of the stage: value and choices are already there
                 item = dict(f, value=data.get(f['default']) if f.get('default') else None)
                 if f.get('choices'): item['options'] = choices[f['choices']]
                 rendered.append(item)
@@ -2156,7 +2187,7 @@ def detail_page(person, key, ident, params, mode=None):
         edit = dict(sc['edit'], fields=app_dialogs.merge_fields(_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), over),
                     url=sc['edit']['url'].format(id=obj.id), title=over.get('title') or sc['edit'].get('title'))
     from .objects import panel
-    notice = (sc.get('notices') or {}).get(data.get('status'))
+    notice = _notice(sc, key, data)
     return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
                 heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
@@ -2165,8 +2196,33 @@ def detail_page(person, key, ident, params, mode=None):
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
-                decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=sorted(actions, key=lambda a: not a['main']) if buttons else [], record_buttons=[c for c in commands if c.get('dialog') and not c.get('in_section')], record_links=_links(person, sc, data),
+                decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=sorted(actions, key=lambda a: (not a['main'], a['action'] in BACK_ACTIONS, a['action'] == 'CANCEL')) if buttons else [], record_buttons=[c for c in commands if c.get('dialog') and not c.get('in_section')], record_links=_links(person, sc, data),
                 object_panel=panel(person, key, obj))
+
+
+def _stage_inputs(person, key, obj, action, data):
+    """What a button asks besides its own inputs: the answers of a returned request and the attributes of the stage."""
+    from . import stage_fields
+    out = []
+    if key == 'SERVICE_REQUEST' and action == 'RESUBMIT':
+        kinds = {'boolean': 'boolean', 'integer': 'integer', 'date': 'date', 'textarea': 'textarea'}
+        for f in data.get('fields') or []:
+            value = data['values'].get(f['key'])
+            out.append(dict(key=f['key'], label=f['label'], type=kinds.get(f['type'], 'text'), required=f['required'], value='' if value is None else value, ext=True, bag='values',
+                            choices=[dict(code=o, label=o) for o in f.get('options') or []] if f['type'] == 'choice' else None))
+    if stage_fields.asks(key, action): out += stage_fields.inputs(person, key, stage_fields.stage_code(key, obj.status), obj)
+    return out
+
+
+def _notice(sc, key, data):
+    """A line above the record: why it was sent back or is on hold."""
+    if data.get('returned'):
+        r = data['returned']
+        return ('접수 반려되었습니다.' if r['kind'] == 'RECEIVE' else '승인 반려되었습니다.', f"{r['actor']} · 사유: {r['reason']}")
+    if data.get('hold'):
+        h = data['hold']
+        return ('보류 중입니다.', f"{h['label']} · 재개 예정일 {h['resume_on']} · 처리 목표 시간은 " + ('멈춰 있습니다.' if h['stops_clock'] else '계속 갑니다.'))
+    return (sc.get('notices') or {}).get(data.get('status'))
 
 
 def create_page(person, key):
@@ -2178,6 +2234,9 @@ def create_page(person, key):
     def fill(fields):
         return [dict(f, options=choices[f['choices']]) if f.get('choices') else f for f in _form_fields(fields, None)]
     over = app_dialogs.entry(app, 'create')
-    return dict(sc=sc, app=app, create=dict(create, fields=app_dialogs.merge_fields(fill(create['fields']), over), title=over.get('title') or create.get('title'),
+    from . import stage_fields
+    from .stage_actions import SPEC
+    asked = stage_fields.inputs(person, key, stage_fields.REGISTER) if key in SPEC else []  # attributes of the 등록 stage (ADR-070)
+    return dict(sc=sc, app=app, create=dict(create, fields=app_dialogs.merge_fields(fill(create['fields']), over) + asked, title=over.get('title') or create.get('title'),
                                              description=over['note'] if 'note' in over else create.get('description')),
                 extra_forms=[dict(f, fields=fill(f['fields'])) for f in create.get('extra', []) if f['allowed'](person)])

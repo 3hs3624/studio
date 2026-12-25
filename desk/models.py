@@ -6,8 +6,8 @@ from django.utils import timezone
 
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
-STATUSES = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED']
-REQUEST_STATUSES = ['TRANSFERRED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED','REJECTED','CANCELLED']
+STATUSES = ['RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
+REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
 
 class Base(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -307,9 +307,9 @@ class Notification(Base):
                 Q(kind__in=['APPROVAL_REQUESTED','APPROVAL_DECIDED','REQUEST_READY','REQUEST_FULFILLED','REQUEST_CANCELLED'],alert__isnull=True,event__isnull=False,ticket__isnull=False)|
                 Q(kind='TEMPLATE',alert__isnull=True,event__isnull=True,template__isnull=False)|
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
-                Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
+                Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind='WORK_ASSIGNED',object_key__in=['PROBLEM','CHANGE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -363,7 +363,7 @@ class RequestApproval(Base):
 
 class ApprovalDecision(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
-    approval = models.OneToOneField(RequestApproval, on_delete=models.PROTECT, related_name='decision')
+    approval = models.ForeignKey(RequestApproval, on_delete=models.PROTECT, related_name='decisions')  # one per round: a returned request asks again
     actor = models.ForeignKey(Person, on_delete=models.PROTECT)
     decision = models.CharField(max_length=10)
     reason = models.TextField(blank=True)
@@ -1521,9 +1521,9 @@ class ObjectImport(Base):
 
 
 # --- Change control: problem, change, release (roadmap phase B, ADR-006) ---------------------------
-PROBLEM_STATUSES = ['NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
+PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
 CHANGE_TYPES = ['STANDARD','NORMAL','EMERGENCY']
-CHANGE_STATUSES = ['DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','REVIEW','CLOSED','REJECTED','CANCELLED']
+CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','REVIEW','CLOSED','REJECTED','CANCELLED']
 CHANGE_RISKS = ['LOW','MEDIUM','HIGH']
 CHANGE_OUTCOMES = ['SUCCESSFUL','FAILED','PARTIAL']
 RELEASE_STATUSES = ['PLANNING','BUILD','DEPLOYMENT','CLOSED','CANCELLED']
@@ -1611,7 +1611,7 @@ class ChangeRequest(Base):
                        models.CheckConstraint(condition=Q(impact__range=(1,3))&Q(likelihood__range=(1,3)),name='change_risk_inputs'),
                        models.CheckConstraint(condition=Q(outcome='')|Q(outcome__in=CHANGE_OUTCOMES),name='change_outcome'),
                        models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='change_window'),
-                       models.CheckConstraint(condition=Q(status__in=['DRAFT','ASSESSMENT','APPROVAL','REJECTED','CANCELLED'])|(Q(planned_start__isnull=False)&Q(planned_end__isnull=False)),name='change_scheduled_window')]
+                       models.CheckConstraint(condition=Q(status__in=['RETURNED','DRAFT','ASSESSMENT','APPROVAL','REJECTED','CANCELLED'])|(Q(planned_start__isnull=False)&Q(planned_end__isnull=False)),name='change_scheduled_window')]
         indexes = [models.Index(fields=['organization','status','-created_at']),
                    models.Index(fields=['organization','planned_start','planned_end'])]
 
@@ -2674,7 +2674,7 @@ class GroupwareApproval(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(kind='REQUEST', ticket__isnull=False, change__isnull=True) | Q(kind='CHANGE', change__isnull=False, ticket__isnull=True), name='groupware_approval_target'),
                        models.CheckConstraint(condition=Q(status__in=GROUPWARE_STATUSES), name='groupware_approval_status'),
-                       models.UniqueConstraint(fields=['ticket', 'approver'], condition=Q(kind='REQUEST'), name='groupware_request_once'),
+                       models.UniqueConstraint(fields=['ticket', 'round', 'approver'], condition=Q(kind='REQUEST'), name='groupware_request_round_once'),
                        models.UniqueConstraint(fields=['change', 'round', 'approver'], condition=Q(kind='CHANGE'), name='groupware_change_once')]
         indexes = [models.Index(fields=['organization', 'status', 'next_attempt_at'])]
 
@@ -2845,6 +2845,47 @@ class RecordDecision(Base):
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['object_key', 'object_id', 'action'], name='record_decision_once')]
+
+
+class ProxyRegistration(Base):
+    """A service request an agent registered for somebody else (대리 등록, ADR-070); the requester is on the ticket."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='proxy_registration')
+    registered_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+
+
+class RecordReturn(Base):
+    """A record sent back to an earlier stage (승인 반려·접수 반려, ADR-070). It stays open while the record waits in that stage."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    kind = models.CharField(max_length=10)
+    from_status = models.CharField(max_length=30)
+    to_status = models.CharField(max_length=30)
+    reason = models.TextField()
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    replaced = models.JSONField(default=dict)  # registered values that [다시 등록] corrected
+    ended_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=['APPROVAL', 'RECEIVE']), name='record_return_kind'),
+                       models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(ended_at__isnull=True), name='record_return_open_once')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id'], name='record_return_object')]
+
+
+class RecordHold(Base):
+    """A pause of the processing stage (보류, ADR-070): coded reason, planned resume date and whether the target clock stops."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    reason_code = models.CharField(max_length=20)
+    note = models.TextField(blank=True)
+    resume_on = models.DateField()
+    stops_clock = models.BooleanField()
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    ended_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(ended_at__isnull=True), name='record_hold_open_once')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id'], name='record_hold_object')]
 
 
 class KnowledgeLink(Base):

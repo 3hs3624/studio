@@ -13,7 +13,7 @@ from .slm_live import WARN_HOURS  # one meaning of "SLA due soon" across the pro
 PRIORITY = {'INCIDENT': 'incident__priority', 'SERVICE_REQUEST': 'request_priority__priority', 'PROBLEM': 'priority'}
 # Open target clocks: incident SLA (paused clocks do not run) and the request's timeliness target.
 SLA = {'INCIDENT': (Q(sla_instance__resolved_at__isnull=True, sla_instance__paused_at__isnull=True), 'sla_instance__resolution_due_at'),
-       'SERVICE_REQUEST': (Q(timelinesstarget__completed_at__isnull=True), 'timelinesstarget__due_at')}
+       'SERVICE_REQUEST': (Q(timelinesstarget__completed_at__isnull=True) & ~Q(status='RETURNED'), 'timelinesstarget__due_at')}
 SLA_LABELS = {'SOON': f'SLA 임박 ({WARN_HOURS}시간 이내)', 'OVER': 'SLA 초과'}
 PERIODS = {'3M': ('최근 3개월', 92), '6M': ('최근 6개월', 183), '1Y': ('최근 1년', 365), 'ALL': ('전체 기간', None)}
 
@@ -32,6 +32,9 @@ def _by_sla(key):
     def apply(p, qs, chosen):
         now = timezone.now()
         qs = qs.filter(running)
+        if key == 'SERVICE_REQUEST':
+            from .process_marks import stopped_tickets
+            qs = qs.exclude(id__in=stopped_tickets(p.organization))
         if chosen == 'OVER': return qs.filter(**{due + '__lte': now})
         return qs.filter(**{due + '__gt': now, due + '__lte': now + timedelta(hours=WARN_HOURS)})
     return apply

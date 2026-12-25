@@ -192,7 +192,9 @@ def _usable(person):
 def _create(c, actor, external_id, title, description, impact, urgency, request_id, resources=()):
     payload = dict(title=title[:200] or '(제목 없음)', description=description or title or '(내용 없음)', impact=impact, urgency=urgency)
     if resources: payload['resources'] = list(resources)
-    result, _ = s.execute(actor, 'create', payload, _key(c, external_id, 'create'), request_id)
+    from .stage_fields import unattended
+    with unattended():  # a mail or an event cannot answer the questions of the 등록 stage
+        result, _ = s.execute(actor, 'create', payload, _key(c, external_id, 'create'), request_id)
     return Ticket.objects.get(id=s.identifier(result['id']))
 
 
@@ -214,7 +216,7 @@ def _email(c, data, request_id):
     found = NUMBER.search(subject)
     if found and person:
         t = Ticket.objects.filter(organization=c.organization, type='INCIDENT', number=found.group(0)).first()
-        if t and t.status != 'CLOSED':
+        if t and t.status not in ('CLOSED', 'CANCELLED'):
             try:
                 _comment(c, person, t, external_id, f'[메일 회신] {subject[:200]}\n\n{body}'.strip(), request_id)
                 return _log(c, external_id, 'COMMENTED', t, '보낸 사람의 기존 장애에 댓글로 추가', **log), 201
@@ -241,7 +243,7 @@ def _event(c, data, request_id):
     if previous: return {**message_data(previous), 'duplicate': True}, 200
     log = dict(alert_key=alert_key, severity=severity, subject=summary)
     open_ = (IntakeMessage.objects.filter(channel=c, alert_key=alert_key, outcome='CREATED', ticket__isnull=False)
-             .exclude(ticket__status__in=['RESOLVED', 'CLOSED']).select_related('ticket').order_by('-created_at').first())
+             .exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED']).select_related('ticket').order_by('-created_at').first())
     actor = c.run_as
     if open_:
         t = Ticket.objects.get(id=open_.ticket_id)

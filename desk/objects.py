@@ -519,6 +519,9 @@ def values(organization, key, obj, relations=False):
     return result
 
 
+STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE')  # objects with a standard workflow (stage_actions.SPEC)
+
+
 def hidden_keys(person, key, obj=None, data=None):
     """Attributes this person may not read even when the object itself is visible: the business rule of the
     object (e.g. prices for non-buyers) plus HIDDEN data restrictions whose condition holds for `obj`."""
@@ -530,6 +533,9 @@ def hidden_keys(person, key, obj=None, data=None):
     if person is not None and obj is not None:
         from .object_security import restricted_attributes
         result |= restricted_attributes(person, key, obj, data)[0]
+    if obj is not None and key in STAGED:
+        from .stage_fields import hidden
+        result |= hidden(key, obj)  # hidden in the present stage by the workflow (ADR-070)
     return result
 
 
@@ -930,6 +936,9 @@ def writable_keys(actor, key, obj, current=None):
     current = current if current is not None else values(actor.organization, key, obj)
     hidden, locked = restricted_attributes(actor, key, obj, current)
     screen = screen_for(actor.organization, key)
+    if key in STAGED:
+        from .stage_fields import locked as stage_locked
+        locked = set(locked) | stage_locked(key, obj)
     extension_keys = {a.key for a in attributes(actor.organization, key)} - hidden - locked
     if not screen: return extension_keys
     flags = screen_flags(actor.organization, key, current)

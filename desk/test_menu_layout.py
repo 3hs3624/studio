@@ -109,7 +109,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
             SLAInstance.objects.filter(ticket=t).update(resolution_due_at=now + timedelta(hours=due), resolved_at=now if status == 'CLOSED' else None)
         self.incident('다른 그룹', group=self.other_group)
         board = self.board(self.agent, '/work/incidents/open')
-        self.assertEqual({k: v['value'] for k, v in board['상태별'].items() if v['value']}, {'처리': 2, '대기': 1})
+        self.assertEqual({k: v['value'] for k, v in board['상태별'].items() if v['value']}, {'처리': 2, '보류': 1})
         self.assertEqual(sum(v['value'] for v in board['우선순위별'].values()), 3)
         self.assertEqual([(m['value'], m['state']) for m in board['SLA'].values()], [(1, 'WARN'), (1, 'ALARM')])
         for cards in board.values():

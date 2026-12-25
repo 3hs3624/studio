@@ -28,7 +28,7 @@ API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROB
 ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE']}
 # statuses in which the owner may change at all; the stages of reassignment and transfers are operator settings
 # (stage_actions, ADR-063)
-ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS'],
+ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS', 'PENDING'],
               'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR'],
               'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']}
 # statuses of the receiving stage: its button ([접수]) settles the assignee
@@ -37,7 +37,7 @@ RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], '
 UNASKED = {'BOTH': (), 'GROUP': ('assignee_id',), 'PERSON': ('group_id',)}
 RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for the others
 # a transferred record is finished in these statuses (its outcome is written back to the source)
-FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
+FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
 
 
 def url(key, ident):
@@ -355,12 +355,22 @@ def transfer(p, key, data, request_id, target):
     reason = s.text(data, 'reason', 2000)
     from . import change_control as cc
     if to in ('CHANGE', 'PROBLEM') and not cc.staff(p): s.fail('FORBIDDEN', '문제·변경 관리 권한이 필요합니다.', 403)
+    closing = key == 'SERVICE_REQUEST' and to == 'INCIDENT'  # the incident takes over, the request is finished as 이관
+    if closing and open_transfers(key, src).exists(): s.fail('TRANSFER_OPEN', '이관한 건이 끝나지 않은 요청은 장애로 이관할 수 없습니다.', 409)
     confirm(p, key, src, to, request_id)
     new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem}[to](p, key, src, data, request_id)
+    from .stage_fields import carry
+    carry(p, key, src, to, new, request_id)
     rep = represented(p, src.assignee_id)
     link = ProcessLink.objects.create(organization=p.organization, source_key=key, source_id=src.id, source_number=src.number, target_key=to,
                                       target_id=new.id, target_number=new.number, reason=reason, actor=p, on_behalf_of_id=rep)
+    if closing:
+        old, src.status = src.status, 'TRANSFERRED'
     s.bump(src)
+    if closing:
+        s.history(p, src, old, note(p, src, f'장애 {new.number}(으)로 이관. {reason}'))
+        from .process_marks import tell
+        tell(key, src, [src.requested_by], '장애 이관', f'장애 {new.number}(으)로 옮겨 처리합니다. 요청은 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
     s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
     if key in ('INCIDENT', 'SERVICE_REQUEST'):
         Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
@@ -388,8 +398,18 @@ def status_changed(p, key, obj):
             link.finished_at, link.outcome = timezone.now(), outcome[:20]
             link.save(update_fields=['finished_at', 'outcome'])
             _write_back(p, link, obj)
+            _resume_source(p, link)
     else:
         links.filter(finished_at__isnull=False).update(finished_at=None, outcome='')
+
+
+def _resume_source(p, link):
+    """The work a source was on hold for is finished: it goes on by itself."""
+    source = Ticket.objects.filter(id=link.source_id).first() if link.source_key in ('INCIDENT', 'SERVICE_REQUEST') else None
+    if source and link.target_key == 'CHANGE' and not open_transfers(link.source_key, source).filter(target_key='CHANGE').exists():
+        from .process_marks import resume
+        from .stages import follow
+        if resume(p, source, ['LINKED_CHANGE'], f'연결 변경 {link.target_number}이(가) 끝나 보류 해제'): follow(p, link.source_key, source.id)
 
 
 def _write_back(p, link, obj):
@@ -525,7 +545,8 @@ def screen_commands(key):
             fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
         commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label=f'{LABELS[to]} 이관', title=f'{LABELS[to]} 이관', url=f'{base}/transfer', version=True,
                              choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
-                             note=f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
+                             note='장애가 이 요청을 이어받습니다. 요청은 이관으로 종료되고 요청자에게 알림이 갑니다.' if key == 'SERVICE_REQUEST' and to == 'INCIDENT'
+                             else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
                              constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
     return commands
 

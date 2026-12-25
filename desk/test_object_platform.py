@@ -64,7 +64,7 @@ class ObjectPlatformTests(NoCodeHelpers, Fixtures, TestCase):
         refused = self.post(self.agent, f'/api/v1/incidents/{ticket.id}/transitions', dict(action='RESOLVE', resolution='done', expected_version=ticket.row_version))
         self.assertEqual(refused.status_code, 403)
         self.assertEqual(refused.json()['error']['code'], 'SIGNATURE_REQUIRED')
-        self.ok(self.post(self.agent, f'/api/v1/incidents/{ticket.id}/transitions', dict(action='WAIT', reason='부품 대기', expected_version=ticket.row_version)))  # other actions unaffected
+        self.ok(self.post(self.agent, f'/api/v1/incidents/{ticket.id}/transitions', dict(action='WAIT', reason='부품 대기', hold_reason='PARTS', resume_on='2099-12-31', expected_version=ticket.row_version)))  # other actions unaffected
         ticket.refresh_from_db()
         self.ok(self.post(self.manager, f'/api/v1/incidents/{ticket.id}/transitions', dict(action='RESUME', expected_version=ticket.row_version)))
         ticket.refresh_from_db()

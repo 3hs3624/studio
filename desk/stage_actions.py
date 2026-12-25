@@ -24,6 +24,7 @@ SPEC is what the code supports; closed and cancelled records never offer a trans
 from . import services as s
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
+from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
 from .models import (ChangeWorkOrder, IncidentBroadcast, KnowledgeLink, ProcessDefinition, ProcessLink, ProcessRetirement,
                      RecordDecision, TransferRoute)
 
@@ -46,11 +47,11 @@ SPEC = {
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
     },
     'SERVICE_REQUEST': {
-        'ASSIGN': (['IN_PROGRESS'], ['IN_PROGRESS']),
-        'INCIDENT': (['APPROVED', 'IN_PROGRESS'], ['APPROVED', 'IN_PROGRESS']),
-        'CHANGE': (['APPROVED', 'IN_PROGRESS'], ['IN_PROGRESS']),
-        'KB_SEARCH': (['APPROVED', 'IN_PROGRESS', 'FULFILLED', 'CLOSED'], ['APPROVED', 'IN_PROGRESS']),
-        'KB_REGISTER': (['IN_PROGRESS', 'FULFILLED', 'CLOSED'], ['FULFILLED', 'CLOSED']),
+        'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'INCIDENT': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
+        'CHANGE': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'KB_SEARCH': (['APPROVED', 'IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
+        'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['FULFILLED', 'CLOSED']),
     },
     'PROBLEM': {
         'ASSIGN': (['ANALYSIS', 'KNOWN_ERROR'], ['ANALYSIS', 'KNOWN_ERROR']),
@@ -68,20 +69,39 @@ SPEC = {
 # process -> status -> what the workflow can set on that stage besides its name: the button that completes the stage
 # (action or actions, standard label), whether the approval stage is used, and periods in days (standard value)
 SETTINGS = {
-    'INCIDENT': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')}, 'CLOSED': {'reopen_days': 3}},
+    'INCIDENT': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')},
+                 'PENDING': dict(HOLD_SETTINGS), 'CLOSED': {'reopen_days': 3}},
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
-                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 3}},
+                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'PENDING': dict(HOLD_SETTINGS),
+                        'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
     'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료')},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'CLOSED': {'reopen_days': 3}},
     'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH'}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
                'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'SCHEDULED': {'button': ('COMPLETE', '처리완료')},
                'REVIEW': {'button': ('CLOSE', '검토완료')}},
 }
-PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함'}
+ADDED = {'PENDING'}  # statuses that joined a process later (보류 of service requests, ADR-070)
+PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
+
+
+def options_of(key, name):
+    """Label and choices of a stage setting that is picked from a list, else None."""
+    if name == 'approval': return APPROVAL_LABEL[key], MODES
+    if name == 'assign': return ASSIGN_LABEL, ASSIGN_MODES
+    if name in HOLD_SETTINGS: return f'보류 사유 "{HOLD_REASONS[name[5:].upper()]}" · 목표 시간', CLOCK
+    return None
+
+
+def _setting(key, name, value):
+    """One setting as the designer draws it."""
+    if name == 'button': return dict(key=name, value=value, label='완료 버튼 이름')
+    found = options_of(key, name)
+    if found: return dict(key=name, value=value, label=found[0], options=[dict(id=i, name=n) for i, n in found[1].items()])
+    return dict(key=name, value=value, label=PERIODS[name], number=True)
 
 
 def standard_settings(key, status):
@@ -131,7 +151,10 @@ def rules(organization, key):
     """status -> action -> rule of one process."""
     if key not in SPEC: return {}
     version = workflow(organization, key)
-    if version and not untouched(version): return {n['status']: n['stage_actions'] for n in version.graph['nodes'] if n['type'] == 'STAGE'}
+    if version and not untouched(version): 
+        saved = {n['status']: n['stage_actions'] for n in version.graph['nodes'] if n['type'] == 'STAGE'}
+        # a status the product gained after that version was published keeps the built-in rules
+        return {**{st: found for st, found in _built_in(organization, key).items() if st not in saved and st in ADDED}, **saved}
     return _built_in(organization, key)
 
 
@@ -286,8 +309,13 @@ def leaving(key, obj, old):
     if key not in SPEC or not old or old == obj.status: return
     from .itsm_flow import workflow_managed
     from .service_desk import stage_index
+    from .process_marks import moved
+    moved(key, obj, old)
     here, there = stage_index(key, old), stage_index(key, obj.status)
+    from . import stage_fields
+    if old == 'RETURNED' and there is not None: stage_fields.check(key, obj, stage_fields.REGISTER)
     if here is None or there is None or there <= here or workflow_managed(key, obj): return
+    stage_fields.check(key, obj, stage_fields.stage_code(key, old))
     # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
     from .service_desk import STAGES
     left = STAGES[key][here][2] if key == 'CHANGE' else [old]
@@ -297,15 +325,16 @@ def leaving(key, obj, old):
 
 # ---- workflow designer ----
 
-def designer(key):
-    """What the workflow designer offers for the STAGE nodes of this process."""
+def designer(key, organization=None):
+    """What the workflow designer offers for the START and STAGE nodes of this process."""
     from .change_work import DEFAULTS
     from .service_desk import STAGES, _label
     main = {statuses[0] for _, _, statuses in STAGES[key] if statuses}
-    settings = {st: [dict(key=k, value=v, **({'label': '완료 버튼 이름'} if k == 'button' else {'label': APPROVAL_LABEL[key], 'options': [dict(id=i, name=n) for i, n in MODES.items()]}
-                                    if k == 'approval' else {'label': ASSIGN_LABEL, 'options': [dict(id=i, name=n) for i, n in ASSIGN_MODES.items()]} if k == 'assign' else {'label': PERIODS[k], 'number': True})) for k, v in standard_settings(key, st).items()]
-                for st in statuses(key)}
-    return dict(settings=settings, unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
+    from .objects import attributes
+    from .stage_fields import RULES
+    settings = {st: [_setting(key, k, v) for k, v in standard_settings(key, st).items()] for st in statuses(key)}
+    fields = [dict(key=a.key, label=a.label, calculated='formula' in a.options) for a in attributes(organization, key)] if organization else []
+    return dict(settings=settings, fields=fields, field_rules=[dict(id=k, name=v) for k, v in RULES.items()], unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
                 actions=[dict(key=a, label=LABELS[a], possible=possible, requirable=a != 'ASSIGN', standard=standard(a),
                               types=[dict(id=t['value'], name=t['name']) for t in DEFAULTS['CHANGE']] if a == 'WORK_ORDER' else [])
@@ -345,10 +374,9 @@ def validate_settings(key, status, raw):
         if name == 'button':
             if not isinstance(value, str) or not 1 <= len(value.strip()) <= 40: s.fail('INVALID_STAGE_SETTING', '완료 버튼 이름은 1~40자입니다.')
             out[name] = value.strip()
-        elif name == 'approval':
-            if not isinstance(value, str) or value not in MODES: s.fail('INVALID_STAGE_SETTING', '승인 단계 사용 여부를 선택하십시오.')
-        elif name == 'assign':
-            if not isinstance(value, str) or value not in ASSIGN_MODES: s.fail('INVALID_STAGE_SETTING', '배정 방식을 선택하십시오.')
+        elif options_of(key, name):
+            title, allowed = options_of(key, name)
+            if not isinstance(value, str) or value not in allowed: s.fail('INVALID_STAGE_SETTING', f'{title.split(" · ")[0]}: 목록에서 선택하십시오.')
         elif type(value) is not int or not 0 <= value <= MAX_DAYS: s.fail('INVALID_STAGE_SETTING', f'기간은 0~{MAX_DAYS}일입니다.')
     return out
 
@@ -407,6 +435,13 @@ def current_draft(definition):
         if n.get('next'): n['next'] = follow(n['next'])
         if n['type'] == 'STAGE': n['stage_actions'] = {a: r for a, r in n['stage_actions'].items() if a in SPEC[key] and n['status'] in SPEC[key][a][0]}
         nodes.append(n)
+    present = {n.get('status') for n in nodes}
+    for at, st in enumerate(known):  # statuses the process gained since: after the one they belong to
+        before = next((n for n in nodes if at and n.get('status') == known[at - 1]), None)
+        if st not in ADDED or st in present or not before or any(n['key'] == st.lower() for n in nodes): continue
+        nodes.insert(nodes.index(before) + 1, dict(key=st.lower(), **_node_defaults(key, st), type='STAGE', status=st,
+                                                   stage_actions=_built_in(definition.organization, key)[st], next=before['next']))
+        before['next'] = st.lower()
     return dict(draft, nodes=nodes, positions=_positions(draft, nodes))
 
 

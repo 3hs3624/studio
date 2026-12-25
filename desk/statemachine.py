@@ -29,15 +29,19 @@ from .models import MetaObject, MetaStatusTransition
 # assets, procurement and change_control; `to` equal to a from status means the status does not change.
 TRANSITIONS = {
     'INCIDENT': {
-        'START': (['NEW', 'ASSIGNED'], 'IN_PROGRESS', '접수'), 'WAIT': (['IN_PROGRESS'], 'PENDING', '대기'),
-        'RESUME': (['PENDING'], 'IN_PROGRESS', '처리 재개'), 'RESOLVE': (['IN_PROGRESS'], 'CLOSED', '처리완료'),
+        'START': (['NEW', 'ASSIGNED'], 'IN_PROGRESS', '접수'), 'WAIT': (['IN_PROGRESS'], 'PENDING', '보류'),
+        'RESUME': (['PENDING'], 'IN_PROGRESS', '보류 해제'), 'RESOLVE': (['IN_PROGRESS'], 'CLOSED', '처리완료'),
         'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'REOPEN': (['CLOSED'], 'IN_PROGRESS', '재처리 요청'),
+        'RETURN': (['NEW', 'ASSIGNED'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'NEW', '다시 등록'),
+        'CANCEL': (['NEW', 'ASSIGNED', 'RETURNED'], 'CANCELLED', '취소'),
     },
     'SERVICE_REQUEST': {
-        'APPROVE': (['PENDING_APPROVAL'], 'APPROVED', '승인'), 'REJECT': (['PENDING_APPROVAL'], 'REJECTED', '반려'),
+        'APPROVE': (['PENDING_APPROVAL'], 'APPROVED', '승인'), 'REJECT': (['PENDING_APPROVAL'], 'RETURNED', '승인 반려'),
+        'RETURN': (['APPROVED'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'PENDING_APPROVAL', '다시 등록'),
+        'WAIT': (['IN_PROGRESS'], 'PENDING', '보류'), 'RESUME': (['PENDING'], 'IN_PROGRESS', '보류 해제'),
         'START': (['APPROVED'], 'IN_PROGRESS', '접수'), 'FULFILL': (['IN_PROGRESS'], 'FULFILLED', '처리완료'),
         'CLOSE': (['FULFILLED'], 'CLOSED', '만족도조사완료'), 'EXPIRE': (['FULFILLED'], 'CLOSED', '응답 없이 종료'),
-        'REOPEN': (['FULFILLED'], 'IN_PROGRESS', '재처리 요청'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED'], 'CANCELLED', '취소'),
+        'REOPEN': (['FULFILLED'], 'IN_PROGRESS', '재처리 요청'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'PENDING', 'RETURNED'], 'CANCELLED', '취소'),
     },
     'ASSET': {
         'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE'], 'STOCK', '반납'),
@@ -53,14 +57,16 @@ TRANSITIONS = {
     'PROBLEM': {
         'START': (['NEW'], 'ANALYSIS', '접수'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '원인분석완료'),
         'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '해결'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '재분석'),
-        'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'CANCEL': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], 'CANCELLED', '취소'),
+        'CLOSE': (['RESOLVED'], 'CLOSED', '종료'), 'CANCEL': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RETURNED'], 'CANCELLED', '취소'),
+        'RETURN': (['NEW'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'NEW', '다시 등록'),
     },
     'CHANGE': {
         'SUBMIT': (['DRAFT'], 'ASSESSMENT', '접수'), 'REQUEST_APPROVAL': (['ASSESSMENT'], 'APPROVAL', '계획완료'),
         'SCHEDULE': (['ASSESSMENT'], 'SCHEDULED', '계획완료(승인 없음)'), 'APPROVE': (['APPROVAL'], 'SCHEDULED', '승인'),
-        'REJECT': (['APPROVAL'], 'REJECTED', '반려'),
+        'REJECT': (['APPROVAL'], 'ASSESSMENT', '승인 반려'),
+        'RETURN': (['DRAFT'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'DRAFT', '다시 등록'),
         'COMPLETE': (['SCHEDULED', 'IMPLEMENTING'], 'REVIEW', '처리완료'), 'CLOSE': (['REVIEW'], 'CLOSED', '검토완료'),
-        'CANCEL': (['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '변경 취소'),
+        'CANCEL': (['RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '취소'),
     },
     'RELEASE': {
         'BUILD': (['PLANNING'], 'BUILD', '빌드 단계로'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '배포 단계로'),

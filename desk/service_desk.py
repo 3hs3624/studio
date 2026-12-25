@@ -27,14 +27,14 @@ STAGES = {
     'INCIDENT': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW', 'ASSIGNED']), ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']),
                  ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
     'SERVICE_REQUEST': [('REGISTER', '등록', []), ('APPROVE', '요청승인', ['PENDING_APPROVAL']), ('RECEIVE', '접수', ['APPROVED']),
-                        ('PROCESS', '처리', ['IN_PROGRESS']), ('CONFIRM', '요청자 확인', ['FULFILLED']), ('CLOSE', '종료', ['CLOSED'])],
+                        ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']), ('CONFIRM', '요청자 확인', ['FULFILLED']), ('CLOSE', '종료', ['CLOSED'])],
     'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR']),
                 ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
 }
 RETIRED = {'RESOLVED'}
-WAIT_LABEL = '대기'
+WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
 
 
@@ -66,15 +66,16 @@ def status_order(key):
     return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED]
 
 
-def steps(key, status, approval=True, names=None):
-    """Stages with their state: done, current or todo. A stopped record keeps its stages open and adds how it ended."""
+def steps(key, status, approval=True, names=None, mark=''):
+    """Stages with their state: done, current or todo. `mark` (반려됨, 보류) stands on the current stage; a record sent back
+    to its requester is at 등록 again. A stopped record ends at the closing stage, with how it ended (종료 구분)."""
     at, out = stage_index(key, status), []
     for i, (code, label, _) in enumerate(STAGES[key]):
         if code == 'APPROVE' and not approval: continue
-        state = 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
+        state = 'current' if i == 0 and status == 'RETURNED' else 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
         out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
-        if state == 'current' and status == 'PENDING': out[-1]['hold'] = WAIT_LABEL
-    if status in STOPPED: out.append(dict(code=status, label=_label(key, status), state='stopped'))
+        if state == 'current' and (mark or status in ('PENDING', 'RETURNED')): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
+    if status in STOPPED: out[-1].update(state='stopped', hold=_label(key, status))
     return out
 
 
@@ -97,7 +98,8 @@ def approval_used(key, obj, line):
 def steps_section(key):
     def provider(p, obj, params):
         line = moves(key, obj)
-        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key))
+        from .process_marks import mark
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj))
         stage_people(key, obj, out, line)
         from .stages import open_steps
         return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
@@ -117,8 +119,10 @@ def stage_people(key, obj, out, line):
         last = i
     done = {**left, 'REGISTER': line[0][1:]}
     if 'CLOSE' in entered: done['CLOSE'] = entered['CLOSE']
+    stopped = line[-1] if obj.status in STOPPED else None
     for step in out:
-        if step['state'] == 'current': step['who'] = f'진행 중 · {_handler(key, obj)}'
+        if step['state'] == 'stopped' and stopped: step.update(who=f'{stopped[1].display_name}', at=stopped[2].isoformat())
+        elif step['state'] == 'current': step['who'] = f'진행 중 · {_handler(key, obj)}'
         elif step['state'] == 'done':
             if step['code'] not in done: step.update(state='skip', who='생략')
             else:
@@ -143,6 +147,9 @@ def _handler(key, obj):
         names = [a.approver.display_name for a in waiting]
         if names: return ', '.join(names) + ' (승인자)'
     if obj.status == 'FULFILLED': return f'{obj.requested_by.display_name} (요청자)'
+    if obj.status == 'RETURNED':
+        from .process_marks import owner
+        return f'{owner(key, obj).display_name} (등록자)'
     return obj.assignee.display_name if obj.assignee_id else f'{obj.group.name} (담당자 미배정)'
 
 
@@ -159,7 +166,7 @@ def reopen_days(organization, key):
 
 
 def reopenable(key, obj, now=None):
-    """Closed within the period the workflow sets on the closing stage (standard: 3 days)."""
+    """Closed within the period the workflow sets on the closing stage (standard: 7 days for incidents)."""
     if obj.status != 'CLOSED': return False
     limit = (now or timezone.now()) - timedelta(days=reopen_days(obj.organization, key))
     if obj.updated_at < limit: return False  # nothing happened since then, so it was closed earlier still

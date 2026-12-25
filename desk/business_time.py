@@ -16,6 +16,7 @@ def validate_calendar(data):
             raise ValueError()
         for key in ('starts_at','ends_at'):
             value=data[key]
+            if key=='ends_at' and value=='24:00':continue  # the end of the day: with 00:00 a round-the-clock calendar
             if not isinstance(value,str) or len(value)!=5 or time.fromisoformat(value).strftime('%H:%M')!=value:
                 raise ValueError()
         if data['starts_at']>=data['ends_at']:
@@ -28,6 +29,7 @@ def validate_calendar(data):
 
 def local_boundary(day, value, zone):
     # Ambiguous times use the first occurrence. Nonexistent times advance to the first valid minute.
+    if value=='24:00':day,value=day+timedelta(days=1),'00:00'
     naive=datetime.combine(day,time.fromisoformat(value))
     for _ in range(181):
         local=naive.replace(tzinfo=zone,fold=0)

@@ -103,9 +103,13 @@ class CatalogTests(CatalogFixtures,TestCase):
         with self.assertRaises(s.BusinessError):
             self.call(self.peer,'req_decision',{'decision':'REJECT','expected_version':1},uuid.UUID(r['id']))
         r=self.decision(r,'REJECT')
+        self.assertEqual((r['status'],r['mark'],r['close_kind']),('RETURNED','반려됨',''))  # not ended: the requester corrects it (ADR-070)
+        with self.assertRaises(s.BusinessError):
+            self.submit(resubmission_of=r['id'])
+        r=self.action(r,'CANCEL',self.employee)
         newer=self.submit(resubmission_of=r['id'],values={**VALUES,'reason':'수정된 사유'})
         self.assertEqual(newer['resubmission_of'],r['id'])
-        self.assertEqual(Ticket.objects.get(id=r['id']).status,'REJECTED')
+        self.assertEqual(Ticket.objects.get(id=r['id']).status,'CANCELLED')
         self.assertEqual(ServiceRequest.objects.get(ticket_id=r['id']).values['reason'],VALUES['reason'])
         self.assertEqual(ApprovalDecision.objects.count(),1)
 
@@ -233,7 +237,7 @@ class CatalogTests(CatalogFixtures,TestCase):
 
     def test_html_pages_and_resubmission_prefill(self):
         RoleGrant.objects.create(organization=self.org,person=self.manager,role='SOLUTION_OPERATOR')
-        r=self.decision(self.submit(),'REJECT')
+        r=self.action(self.decision(self.submit(),'REJECT'),'CANCEL',self.employee)
         for actor,paths in [(self.employee,['/catalog','/catalog/items/'+self.item_id,'/portal/requests','/portal/requests/'+r['id'],
                  '/catalog/items/'+self.item_id+'?resubmission_of='+r['id']]),
                  (self.peer,['/approvals','/portal/requests/'+r['id']]),(self.manager,['/work/catalog','/work/requests'])]:

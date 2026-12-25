@@ -77,7 +77,7 @@ class WorkflowTests(Fixtures,TestCase):
         self.assertEqual(t['priority'],'P4')
         t=self.assign(t)
         t=self.transition(self.agent,t,'START')
-        t=self.transition(self.agent,t,'WAIT',reason='내부 대기 사유')
+        t=self.transition(self.agent,t,'WAIT',hold_reason='PARTS',resume_on='2099-12-31',reason='내부 대기 사유')
         t=self.transition(self.agent,t,'RESUME')
         t=self.transition(self.agent,t,'RESOLVE',resolution='설정 복구')
         self.assertEqual(t['status'],'CLOSED')  # the stage button of 처리 completes 종료 as well (ADR-064)
@@ -107,7 +107,7 @@ class WorkflowTests(Fixtures,TestCase):
         c=self.write(self.agent,f'/api/v1/incidents/{t["id"]}/comments',
                      {'body':'INTERNAL-SECRET','visibility':'INTERNAL','expected_version':t['version']},expected=201)
         t['version']=c['ticket_version']
-        t=self.transition(self.agent,t,'WAIT',reason='WAIT-SECRET')
+        t=self.transition(self.agent,t,'WAIT',hold_reason='PARTS',resume_on='2099-12-31',reason='WAIT-SECRET')
         self.login(self.employee)
         for url in (f'/api/v1/incidents/{t["id"]}',f'/api/v1/incidents/{t["id"]}/comments',
                     f'/api/v1/incidents/{t["id"]}/activity',f'/portal/incidents/{t["id"]}'):

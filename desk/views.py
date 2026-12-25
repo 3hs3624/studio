@@ -186,6 +186,9 @@ def catalog_detail(request,id):
                 s.fail('NOT_FOUND','재신청할 요청을 찾을 수 없습니다.',404)
         values=previous.service_request.values if previous else {}
         fields=[{**f,'value':values.get(f['key'],'')} for f in v.fields]
+        from .stage_fields import REGISTER,inputs
+        c['stage_fields']=inputs(c['actor'],'SERVICE_REQUEST',REGISTER)
+        if catalog.proxy(c['actor']):c['requesters']=[dict(id=str(x.id),name=x.display_name) for x in Person.objects.filter(organization=c['org'],active=True,user__is_active=True).exclude(id=c['actor'].id).select_related('profile','department')]
         c.update(offering=catalog.catalog_data(v),form_fields=fields,resubmission_of=str(previous.id) if previous else '')
         if v.workflow_version_id:
             from .screen_layout import visible_groups
@@ -253,7 +256,7 @@ def system_home(request,system):
     c['metrics']=[metric for metric in c['metrics'] if path_allowed(p,metric['url'])]
     c['recent_items']=[item for item in c['recent_items'] if path_allowed(p,item['url'])]
     if not path_allowed(p,c['primary_url']):c.update(primary_url='/',primary_label='통합 홈')
-    labels={'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'대기','RESOLVED':'해결','CLOSED':'종료','UNVERIFIED':'미검증','STOCK':'보관','IN_USE':'사용 중','RETIRED':'폐기','ACTIVE':'운영 중','INACTIVE':'비활성'}
+    labels={'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'보류','RETURNED':'반려됨','CANCELLED':'취소','RESOLVED':'해결','CLOSED':'종료','UNVERIFIED':'미검증','STOCK':'보관','IN_USE':'사용 중','RETIRED':'폐기','ACTIVE':'운영 중','INACTIVE':'비활성'}
     for item in c['recent_items']: item['status_label']=labels.get(item['status'],item['status'])
     return render(request,'desk/system-home.html',c)
 

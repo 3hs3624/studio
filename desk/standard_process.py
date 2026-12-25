@@ -1,0 +1,134 @@
+"""Contents of the standard package ITSM_PROCESS_STD (ADR-070): what the agreed standard process sets up in the form
+designer and the workflow designer.
+
+The package ships as desk/package_library/ITSM_PROCESS_STD.json like every other standard package (ADR-042): the console
+compares it with the organization's own settings (that comparison is the gap list), another person reviews the workflow
+definitions, and the install applies them. Nothing here runs by itself. The JSON file is generated from this module, so
+the stage nodes always match the stages the product has:
+
+    python manage.py build_standard_process          # after a change here; a test compares both
+"""
+import json
+
+from .service_desk import STAGES
+from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
+
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.0.0'
+NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우'}
+
+# common code groups: code -> (name, [(code, label)])
+CODES_OF = {
+    'STD_INC_CATEGORY': ('장애 분류', [('OUTAGE', '기능 불가'), ('ERROR', '단순 오류'), ('SLOW', '성능 저하'), ('DEFECT', '결함')]),
+    'STD_INC_TARGET': ('장애 대상 구분', [('HARDWARE', '하드웨어'), ('SOFTWARE', '소프트웨어'), ('NETWORK', '네트워크'), ('DATABASE', '데이터베이스'), ('EXTERNAL', '외부 서비스')]),
+    'STD_RESOLUTION_CODE': ('해결 코드', [('GUIDE', '안내·사용법'), ('CONFIG', '설정 변경'), ('PATCH', '소프트웨어 수정·패치'), ('REPAIR', '수리·교체'),
+                                      ('RESTART', '재기동'), ('WORKAROUND', '임시 조치'), ('NO_FAULT', '이상 없음')]),
+    'STD_FIX_KIND': ('임시·영구 구분', [('TEMPORARY', '임시'), ('PERMANENT', '영구')]),
+    'STD_INTAKE_PATH': ('접수 경로', [('SCREEN', '화면'), ('PHONE', '전화'), ('MAIL', '메일')]),
+    'STD_PROBLEM_CATEGORY': ('문제 범주', [('MAJOR', '원인을 모르는 중요 장애'), ('REPEATED', '반복 장애'), ('SERVICE', '서비스 개선'), ('PROCESS', '프로세스 개선')]),
+    'STD_CAUSE_CLASS': ('원인 분류', [('SOFTWARE', '소프트웨어 결함'), ('HARDWARE', '하드웨어 고장'), ('CONFIG', '설정 오류'), ('CAPACITY', '용량 부족'), ('CHANGE', '변경 영향'),
+                                  ('EXTERNAL', '외부 서비스'), ('USER', '사용자 실수'), ('PROCEDURE', '절차 미비'), ('OTHER', '기타')]),
+    'STD_CHANGE_CLASS': ('변경 요청분류', [('INSTALL', '설치·폐기'), ('CONFIG', '설정 변경'), ('DEPLOY', '배포'), ('START_STOP', '기동·중지'), ('INQUIRY', '문의')]),
+    'STD_REVIEW_RESULT': ('사후검토 결과', [('GOOD', '적합'), ('FOLLOW_UP', '후속 조치 필요'), ('BAD', '부적합')]),
+}
+# "대상 서비스": the configuration items of the type SERVICE that the person may see
+SERVICE = 'STD_SERVICE'
+
+# process -> [(attribute, label, type, code group or domain, {stage code: rule})]. A stage without a rule shows the
+# attribute read-only once it is behind the stage that asks for it, and hides it before (see _spread).
+R, I = 'REQUIRED', 'INPUT'
+FIELDS = {
+    'INCIDENT': [
+        ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
+        ('occurred_at', '발생 일시', 'datetime', None, {'REGISTER': I, 'RECEIVE': I}),
+        ('category', '분류', 'text', 'STD_INC_CATEGORY', {'REGISTER': I, 'RECEIVE': R, 'PROCESS': I}),
+        ('target_kind', '대상 구분', 'text', 'STD_INC_TARGET', {'RECEIVE': I, 'PROCESS': I}),
+        ('resolution_code', '해결 코드', 'text', 'STD_RESOLUTION_CODE', {'PROCESS': R}),
+        ('fix_kind', '임시·영구 구분', 'text', 'STD_FIX_KIND', {'PROCESS': R}),
+        ('cause', '원인', 'textarea', None, {'PROCESS': I}),
+        ('prevention', '재발 방지', 'textarea', None, {'PROCESS': I}),
+    ],
+    'SERVICE_REQUEST': [
+        ('intake_path', '접수 경로', 'text', 'STD_INTAKE_PATH', {'REGISTER': I}),
+        ('desired_date', '희망 완료일', 'date', None, {'REGISTER': I}),
+    ],
+    'PROBLEM': [
+        ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
+        ('category', '문제 범주', 'text', 'STD_PROBLEM_CATEGORY', {'REGISTER': I, 'RECEIVE': I}),
+        ('target_date', '목표일', 'date', None, {'RECEIVE': R}),
+        ('cause_class', '원인 분류', 'text', 'STD_CAUSE_CLASS', {'ANALYSE': R}),
+    ],
+    'CHANGE': [
+        ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
+        ('desired_date', '희망 일정', 'date', None, {'REGISTER': R}),
+        ('request_class', '요청분류', 'text', 'STD_CHANGE_CLASS', {'REGISTER': I, 'RECEIVE': I}),
+        ('outage', '서비스 중단 여부', 'boolean', None, {'PLAN': I}),
+        ('review_result', '검토 결과', 'text', 'STD_REVIEW_RESULT', {'REVIEW': R}),
+    ],
+}
+# process -> status -> settings that differ from the product's own standard (stage_actions.SETTINGS)
+SETTINGS = {'INCIDENT': {'CLOSED': {'reopen_days': 7}}, 'PROBLEM': {'CLOSED': {'reopen_days': 0}}}
+MATRIX = [[1, 2, 3], [2, 3, 4], [3, 4, 4]]  # impact x urgency, P1 to P4
+OFFICE = dict(name='표준 업무시간', timezone='Asia/Seoul', weekdays=[0, 1, 2, 3, 4], starts_at='09:00', ends_at='18:00', holidays=[])
+ALWAYS = dict(OFFICE, name='24시간 365일', weekdays=[0, 1, 2, 3, 4, 5, 6], starts_at='00:00', ends_at='24:00')
+TARGETS = {1: (15, 240, ALWAYS), 2: (30, 480, OFFICE), 3: (240, 1080, OFFICE), 4: (480, 2700, OFFICE)}  # minutes: response, resolution
+
+
+def _spread(key, given):
+    """The rule of every stage: hidden before the first stage that asks for the attribute, read-only after it."""
+    out, asked = {}, False
+    for code, _, _ in STAGES[key]:
+        asked = asked or code in given
+        out[code] = given.get(code) or ('READ' if asked else 'HIDDEN')
+    return out
+
+
+def workflow(key):
+    """Stage graph of a process: the product's stages and actions with the standard's fields and settings."""
+    asked = {name: _spread(key, given) for name, _, _, _, given in FIELDS[key]}
+    code_of = {st[0]: code for code, _, st in STAGES[key] if st}
+    path = statuses(key)
+
+    def fields(code): return {name: rules[code] for name, rules in asked.items()}
+    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), fields=fields('REGISTER'))]
+    for i, status in enumerate(path):
+        base = _node_defaults(key, status)
+        node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
+                    stage_actions={a: standard(a) for a, (_, used) in SPEC[key].items() if status in used},
+                    settings={**base['settings'], **SETTINGS.get(key, {}).get(status, {})})
+        if status in code_of: node['fields'] = fields(code_of[status])
+        nodes.append(node)
+    # the last four keys are what saving a workflow adds: with them an untouched installation compares as equal
+    return dict(object_key=key, stage_only=True, start='start', fields=[], catalog_only=False, close_on_complete=False, ticket_assignee_field='', positions={},
+                nodes=[*nodes, dict(key='end', label='끝', type='END')])
+
+
+def components():
+    out = []
+    for code, (name, items) in CODES_OF.items():
+        out.append(('code_group', code, '', dict(code=code, name=name, description='표준 프로세스', active=True, items=[
+            dict(code=c, label=label, description='', sort_order=n * 10, active=True) for n, (c, label) in enumerate(items, 1)])))
+    out.append(('domain', SERVICE, 'CI', dict(name='대상 서비스', type='TABLE', active=True, definition=dict(
+        object='CI', value_attribute='name', label_attribute='name', condition=dict(field='type', op='eq', value='SERVICE')))))
+    for key, rows in FIELDS.items():
+        for n, (name, label, kind, source, _) in enumerate(rows, 1):
+            data = dict(key=name, label=label, type=kind, required=False, active=True, options={}, position=n * 10)
+            if source == SERVICE: data['options'] = dict(domain=SERVICE)
+            elif source: data['code_group_id'] = '@code:' + source
+            out.append(('attribute', f'{key}.{name}', key, data))
+    for priority, (response, resolution, calendar) in TARGETS.items():
+        out.append(('sla_policy', f'P{priority}', 'INCIDENT', dict(name=f'장애 P{priority} 표준 목표', response_minutes=response, resolution_minutes=resolution,
+                                                                   warning_percent=80, pause_on_pending=True, calendar=calendar)))
+    out.append(('timeliness_policy', 'SERVICE_REQUEST', 'SERVICE_REQUEST', dict(name='서비스 요청 표준 목표', basis='RECEIPT', target_minutes=540, calendar=OFFICE)))
+    out += [('priority_matrix', key, key, dict(matrix=MATRIX)) for key in ('INCIDENT', 'SERVICE_REQUEST')]
+    out += [('process', CODES[key], key, dict(kind='WORKFLOW', name=NAMES[key], active=True, graph=workflow(key))) for key in FIELDS]
+    return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
+
+
+def manifest():
+    return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
+                description='서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                            '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
+                components=components())
+
+
+def text(): return json.dumps(manifest(), ensure_ascii=False, indent=1) + '\n'

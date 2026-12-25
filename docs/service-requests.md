@@ -8,9 +8,13 @@
 2. 직원은 /catalog에서 본인에게 공개된 최신 서비스를 선택해 신청합니다.
 3. 승인 단계는 워크플로우에서 사용 안 함·선택·필수로 정하고, 선택이면 서비스 항목의 승인 설정을 따릅니다([ADR-064](adr/064-process-stages.md)). 승인 필요 서비스는 지정 승인자 1명에게 배정되고 /approvals와 알림함에 표시됩니다. 승인 생략 서비스는 바로 처리 대기로 접수됩니다.
 4. 승인 후 처리 그룹에서 [접수]로 담당자를 정하고 [처리완료]에 처리 내용을 기록합니다.
-5. 요청자가 만족도를 남기고 [만족도조사완료]를 누르면 종료됩니다. 해결되지 않았으면 [재처리 요청]을 합니다. 3일(워크플로우 설정) 동안 응답이 없으면 자동 종료됩니다. 서비스 관리자는 사유를 남기고 [응답 없이 종료]할 수 있습니다.
+5. 요청자가 만족도를 남기고 [만족도조사완료]를 누르면 종료됩니다. 해결되지 않았으면 [재처리 요청]을 합니다. 7일(워크플로우 설정) 동안 응답이 없으면 자동 종료되고, 종료 2일 전에 요청자에게 알립니다. 서비스 관리자는 사유를 남기고 [응답 없이 종료]할 수 있습니다.
 
-신청자는 요청승인·접수 단계에서 사유를 입력하고 취소할 수 있습니다. 접수 후에는 이 버전에서 취소할 수 없습니다. 반려·취소 건은 원본을 수정하지 않고 최신 양식으로 새 요청을 만들며 이전 요청 ID를 연결합니다.
+신청자는 요청승인·접수 단계와 반려된 동안 사유를 입력하고 취소할 수 있습니다. 처리 중에는 담당자나 서비스 관리자가 취소합니다. 취소 건은 최신 양식으로 새 요청을 만들며 이전 요청 ID를 연결합니다.
+
+승인 반려와 접수 반려는 요청을 끝내지 않고 등록 단계로 돌려보냅니다([ADR-070](adr/070-standard-process.md)). 신청자가 내용을 고쳐 [다시 등록]하면 같은 번호로 승인부터 다시 시작하고 반려 횟수가 표시됩니다. 이관으로 들어온 요청은 접수 반려할 수 없습니다. 처리 중에는 사유와 재개 예정일을 정해 [보류]할 수 있습니다.
+
+담당자와 서비스 관리자는 전화·메일로 받은 요청을 다른 사람의 이름으로 대리 등록할 수 있습니다. 승인·확인·만족도의 기준은 요청자이고, 등록자는 따로 남습니다.
 
 계정 발급을 외부 시스템에서 자동 실행하지는 않습니다. 자산 지급·반납은 [자산 수명주기](assets.md)에서 요청과 연결해 기록할 수 있으며 물리적 인수인계는 담당자가 수행합니다.
 
@@ -22,20 +26,24 @@
 - 최신 버전만 신규 신청에 사용하며 과거 버전 제출은 409로 거부합니다. 공개 범위가 없거나 신청 중단 상태이면 404입니다. 이전에 접수한 본인 요청은 이후 공개 범위가 바뀌어도 조회할 수 있습니다.
 - 필드는 최대 20개이며 key(소문자 영문으로 시작하는 영문·숫자·밑줄, 최대 40자), label(100자), type, required와 선택지로 구성합니다. 종류는 text(2000자), textarea(4000자), integer(±10억), choice(최대 30개 선택지·각 100자), date(YYYY-MM-DD), boolean입니다.
 - 서버에서 필수·자료형·선택지·알 수 없는 항목을 검증합니다. 정수에 boolean·실수는 허용하지 않으며 필수 boolean에는 false도 유효한 답입니다. 사용자 스크립트·임의 HTML·조건부 필드·파일 업로드는 없습니다.
-- 접수된 ServiceRequest의 입력값·양식·승인 기준은 DB에서 수정/삭제를 차단합니다. 새 카탈로그 버전이 기존 요청을 변경하지 않습니다.
+- 접수된 ServiceRequest의 입력값·양식·승인 기준은 DB에서 수정/삭제를 차단합니다. 입력값만 반려된 동안 고칠 수 있으며 고치기 전 값은 반려 기록에 남습니다. 새 카탈로그 버전이 기존 요청을 변경하지 않습니다.
 
 ## 상태·권한
 
 | 상태 | 다음 동작 | 권한·조건 |
 |---|---|---|
-| PENDING_APPROVAL | APPROVE→APPROVED 또는 REJECT→REJECTED | 접수 시 지정 승인자만, 반려 사유 필수 |
-| PENDING_APPROVAL/APPROVED | CANCEL→CANCELLED | 신청자만, 취소 사유 필수 |
+| PENDING_APPROVAL | APPROVE→APPROVED 또는 REJECT→RETURNED | 접수 시 지정 승인자만, 반려 사유 필수 |
+| PENDING_APPROVAL/APPROVED/RETURNED | CANCEL→CANCELLED | 신청자, 취소 사유 필수 |
+| APPROVED | RETURN→RETURNED (접수 반려) | 접수할 수 있는 사람, 사유 필수. 이관으로 들어온 건은 거부 |
+| RETURNED | RESUBMIT→PENDING_APPROVAL 또는 APPROVED | 신청자. `values`로 신청 값을 고칠 수 있음. 승인 항목이면 승인부터 다시 |
 | APPROVED | START→IN_PROGRESS (담당자 확정) | 그룹의 활성 AGENT, 그룹 매니저, 서비스 관리자. `group_id`·`assignee_id`로 처리그룹과 담당자를 정함([배정 방식](itsm-process-handling.md)) |
+| IN_PROGRESS | WAIT→PENDING, PENDING에서 RESUME→IN_PROGRESS | 담당자·서비스 관리자, `hold_reason`·`resume_on` 필수 |
+| IN_PROGRESS/PENDING | CANCEL→CANCELLED | 담당자·서비스 관리자, 사유 필수 |
 | IN_PROGRESS | FULFILL→FULFILLED | 배정된 본인 담당자 또는 서비스 관리자, 처리 내용 필수 |
 | FULFILLED | CLOSE→CLOSED | 신청자, `satisfaction`(1~5) 필수, `comment` 선택 |
 | FULFILLED | REOPEN→IN_PROGRESS | 신청자, 사유 필수 |
 | FULFILLED | EXPIRE→CLOSED | 서비스 관리자, 사유 필수. 기간이 지나면 예약 작업이 자동 종료 |
-| REJECTED/CANCELLED | 새 요청으로 재신청 | 같은 서비스·본인 원본만, 원본 상태 유지 |
+| CANCELLED(이전 버전의 REJECTED 포함) | 새 요청으로 재신청 | 같은 서비스·본인 원본만, 원본 상태 유지 |
 
 처리 담당자는 승인 완료 이후에만 요청을 조회·처리합니다. 서비스 관리자는 조직 내 감독 조회가 가능하지만 지정 승인자가 아니면 승인·반려할 수 없습니다. 조직 관리자 역할은 업무 조회·승인 권한을 자동으로 주지 않습니다. 지정 승인자는 본인에게 배정된 요청과 과거 결정을 조회할 수 있으나 별도 처리 권한 없이 내부 댓글을 볼 수 없습니다.
 
@@ -47,7 +55,7 @@
 
 Ticket 공통 원장을 INCIDENT와 SERVICE_REQUEST로 구분하고 DB에서 유형별 허용 상태를 검증합니다. 장애 API는 INCIDENT만, 서비스 요청 API는 SERVICE_REQUEST만 조회·변경합니다. 두 유형의 상세 모델을 혼용하지 않습니다. 서비스 요청에는 아직 장애용 SLA 정책을 적용하지 않습니다.
 
-CatalogItem·CatalogVersion·CatalogAudience·ServiceRequest·ApprovalDecision은 append-only입니다. RequestApproval은 대기·승인·반려·취소 상태를 가지며 ApprovalDecision은 승인 건당 최대 1개입니다. 모든 조직 참조는 DB 트리거로 검증합니다.
+CatalogItem·CatalogVersion·CatalogAudience·ServiceRequest·ApprovalDecision은 append-only입니다. RequestApproval은 대기·승인·반려·취소 상태를 가지며 ApprovalDecision은 승인할 때마다 한 줄씩 쌓입니다(다시 등록하면 새 결정). 모든 조직 참조는 DB 트리거로 검증합니다.
 
 조직→사용자→티켓 순서의 기존 잠금과 row_version·멱등키를 재사용합니다. 결정·취소·처리·이력·감사·알림·outbox를 한 트랜잭션에 기록합니다. 같은 키 재시도는 중복 신청·결정을 만들지 않습니다. 서로 다른 키의 동시 승인/반려·승인/취소는 같은 버전에서 1건만 성공합니다. 재생 응답도 현재 조회·처리 권한을 검증합니다.
 

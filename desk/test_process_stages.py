@@ -68,7 +68,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         t = self.itsm(self.manager, 'itsm_assign', 'INCIDENT', self.incident(), group_id=str(self.group.id), assignee_id=str(self.agent.id))
         steps = self.steps(self.agent, t['id'])
         self.assertEqual([(x['label'], x['state']) for x in steps], [('등록', 'done'), ('접수', 'current'), ('처리', 'todo'), ('종료', 'todo')])
-        self.assertEqual(self.buttons(self.agent, t['id']), {'START': '접수'})
+        self.assertEqual(self.buttons(self.agent, t['id']), {'START': '접수', 'RETURN': '접수 반려', 'CANCEL': '취소'})
         self.assertEqual(self.buttons(self.other_agent, t['id']), {})  # assigned to a colleague
         self.start(self.other_agent, t, 'FORBIDDEN')
         self.assertEqual(self.start(self.agent, t)['status'], 'IN_PROGRESS')
@@ -79,15 +79,15 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         t = self.queued()
         self.itsm(self.agent, 'itsm_assign', 'INCIDENT', t, expected='FORBIDDEN', group_id=str(self.other_group.id))
         self.itsm(self.manager, 'itsm_assign', 'INCIDENT', t, group_id=str(self.other_group.id))
-        self.assertEqual(self.buttons(self.other_agent, t['id']), {'START': '접수'})
+        self.assertEqual(self.buttons(self.other_agent, t['id']), {'START': '접수', 'RETURN': '접수 반려', 'CANCEL': '취소'})
 
     # ---- finishing and reopening
 
     def test_buttons_complete_the_stage_and_name_who_did_it(self):
         t = self.started_incident()
-        self.assertEqual(self.buttons(self.agent, t['id']), {'WAIT': '대기', 'RESOLVE': '처리완료'})
-        t = self.call(self.agent, 'transition', {'action': 'WAIT', 'reason': '부품', 'expected_version': t['version']}, uuid.UUID(t['id']))
-        self.assertEqual(self.steps(self.agent, t['id'])[2]['hold'], '대기')
+        self.assertEqual(self.buttons(self.agent, t['id']), {'WAIT': '보류', 'RESOLVE': '처리완료'})
+        t = self.call(self.agent, 'transition', {'action': 'WAIT', 'reason': '부품', 'hold_reason': 'PARTS', 'resume_on': '2099-12-31', 'expected_version': t['version']}, uuid.UUID(t['id']))
+        self.assertEqual(self.steps(self.agent, t['id'])[2]['hold'], '보류')
         t = self.call(self.agent, 'transition', {'action': 'RESUME', 'expected_version': t['version']}, uuid.UUID(t['id']))
         t = self.call(self.agent, 'transition', {'action': 'RESOLVE', 'resolution': '교체', 'expected_version': t['version']}, uuid.UUID(t['id']))
         self.assertEqual({x['state'] for x in self.steps(self.agent, t['id'])}, {'done'})
@@ -101,7 +101,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
     def test_problem_goes_through_every_stage(self):
         pr = self.problem()
         act = lambda action, code=None, **x: self.call(self.agent, 'prb_action', {'action': action, 'expected_version': pr['version'], **x}, uuid.UUID(pr['id']), code)
-        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'START': '접수'})
+        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'START': '접수', 'RETURN': '접수 반려'})
         pr = act('START')
         self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'KNOWN_ERROR': '원인분석완료'})
         act('RESOLVE', 'INVALID_TRANSITION', resolution='x')
@@ -151,7 +151,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         d.draft = old
         shown = {n['key']: n for n in sa.current_draft(d)['nodes']}
         self.assertEqual((list(shown), shown['in_progress']['next'], shown['in_progress']['label'], shown['closed']['settings']),
-                         (['start', 'in_progress', 'closed', 'end'], 'closed', '처리', {'reopen_days': 3}))
+                         (['start', 'in_progress', 'pending', 'closed', 'end'], 'pending', '처리', {'reopen_days': 3}))
         self.assertEqual(sa.current_draft(d)['positions'], {})
         # an untouched copy keeps following the built-in standard
         d.refresh_from_db()

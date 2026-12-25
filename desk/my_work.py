@@ -16,7 +16,7 @@ from . import services as s
 from .menu_access import path_allowed
 
 FINAL = {
-    'INCIDENT': ('CLOSED',),
+    'INCIDENT': ('CLOSED', 'CANCELLED'),
     'SERVICE_REQUEST': ('CLOSED', 'REJECTED', 'CANCELLED', 'TRANSFERRED'),
     'PROBLEM': ('CLOSED', 'CANCELLED'),
     'CHANGE': ('CLOSED', 'REJECTED', 'CANCELLED'),

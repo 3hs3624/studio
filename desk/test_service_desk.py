@@ -43,7 +43,7 @@ class ServiceDeskTests(CatalogFixtures, TestCase):
         obj = Ticket.objects.get(id=t['id'])
         self.assertEqual([x['state'] for x in sd.steps('INCIDENT', 'IN_PROGRESS')], ['done', 'done', 'current', 'todo'])
         self.assertEqual(sd.steps('SERVICE_REQUEST', 'REJECTED')[-1]['state'], 'stopped')
-        self.assertEqual({k: sd.steps('INCIDENT', 'PENDING')[2][k] for k in ('label', 'state', 'hold')}, {'label': '처리', 'state': 'current', 'hold': '대기'})
+        self.assertEqual({k: sd.steps('INCIDENT', 'PENDING')[2][k] for k in ('label', 'state', 'hold')}, {'label': '처리', 'state': 'current', 'hold': '보류'})
         self.assertEqual([x['label'] for x in sd.steps('SERVICE_REQUEST', 'APPROVED', approval=False)], ['등록', '접수', '처리', '요청자 확인', '종료'])
         b = sd.handling_time(obj)
         self.assertFalse(b['finished']); self.assertGreaterEqual(b['elapsed'], b['working'])

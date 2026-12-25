@@ -45,14 +45,14 @@ class RequestChangeStageTests(CatalogFixtures, TestCase):
     def test_request_buttons_complete_each_stage(self):
         r = self.request()
         self.assertEqual(self.states(self.employee, r['id'])[:3], [('등록', 'done'), ('요청승인', 'current'), ('접수', 'todo')])
-        self.assertEqual(self.labels(self.peer, r['id']), {'APPROVE': '승인', 'REJECT': '반려'})
-        self.assertEqual(self.labels(self.employee, r['id']), {'CANCEL': '신청 취소'})
+        self.assertEqual(self.labels(self.peer, r['id']), {'APPROVE': '승인', 'REJECT': '승인 반려'})
+        self.assertEqual(self.labels(self.employee, r['id']), {'CANCEL': '취소'})
         r = self.decide(self.peer, r)
-        self.assertEqual(self.labels(self.agent, r['id']), {'START': '접수'})
+        self.assertEqual(self.labels(self.agent, r['id']), {'START': '접수', 'RETURN': '접수 반려'})
         r = self.act(self.agent, r, 'START')  # nobody was assigned: whoever receives it handles it
         self.assertEqual((r['status'], r['assignee']['id']), ('IN_PROGRESS', str(self.agent.id)))
         self.assertEqual(WorkAssignment.objects.get(object_id=r['id']).kind, 'TAKE')
-        self.assertEqual(self.labels(self.agent, r['id']), {'FULFILL': '처리완료'})
+        self.assertEqual(self.labels(self.agent, r['id']), {'FULFILL': '처리완료', 'WAIT': '보류', 'CANCEL': '취소'})
         r = self.act(self.agent, r, 'FULFILL', reason='설치 완료')
         self.assertEqual(self.labels(self.employee, r['id']), {'CLOSE': '만족도조사완료', 'REOPEN': '재처리 요청'})
         self.assertEqual(self.labels(self.agent, r['id']), {})
@@ -83,15 +83,15 @@ class RequestChangeStageTests(CatalogFixtures, TestCase):
     def test_unanswered_survey_closes_after_the_period(self):
         r = self.fulfilled()
         now = timezone.now()
-        self.assertEqual(catalog.close_unanswered(now + timedelta(days=2, hours=23)), 0)
+        self.assertEqual(catalog.close_unanswered(now + timedelta(days=6, hours=23)), 0)
         self.assertIn('REQUEST_SURVEYS', scheduler.JOBS)
-        self.assertEqual(catalog.close_unanswered(now + timedelta(days=3, minutes=1)), 1)
-        self.assertEqual(catalog.close_unanswered(now + timedelta(days=9)), 0)
+        self.assertEqual(catalog.close_unanswered(now + timedelta(days=7, minutes=1)), 1)
+        self.assertEqual(catalog.close_unanswered(now + timedelta(days=15)), 0)
         t = Ticket.objects.get(id=r['id'])
         self.assertEqual(t.status, 'CLOSED')
         row = RequestSurvey.objects.get(ticket=t)
         self.assertEqual((row.rating, row.automatic), (None, True))
-        self.assertIn('미응답 3일', StatusHistory.objects.get(ticket=t, to_status='CLOSED').reason)
+        self.assertIn('미응답 7일', StatusHistory.objects.get(ticket=t, to_status='CLOSED').reason)
         self.assertEqual([x['who'] for x in self.steps(self.employee, t.id, 'SERVICE_REQUEST')[-2:]], ['완료 · 미응답 자동 종료'] * 2)
 
     def test_survey_period_and_button_follow_the_workflow(self):

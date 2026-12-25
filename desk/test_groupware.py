@@ -59,9 +59,23 @@ class GroupwareRequestTests(Bridge, CatalogFixtures, TestCase):
         out = self.callback(c, {**ref, 'approver': {'email': 'PEER@example.com'}, 'reason': '승인합니다'})
         self.assertEqual(out['status'], 'DECIDED')
         self.assertEqual(Ticket.objects.get(id=t['id']).status, 'APPROVED')
-        self.assertEqual(RequestApproval.objects.get(ticket_id=t['id']).decision.actor, self.peer)
+        self.assertEqual(RequestApproval.objects.get(ticket_id=t['id']).decisions.get().actor, self.peer)
         self.assertTrue(self.callback(c, {**ref, 'approver': {'employee_id': 'E100'}})['duplicate'])
         self.callback(c, {**ref, 'decision': 'REJECT', 'approver': {'employee_id': 'E100'}}, expected=409)
+
+    def test_request_registered_again_asks_the_groupware_again(self):
+        c = self.connector()
+        t, _ = s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())
+        self.send_all()
+        first = GroupwareApproval.objects.get(kind='REQUEST')
+        self.callback(c, {'ref': str(first.id), 'decision': 'REJECT', 'reason': '사유 부족', 'approver': {'employee_id': 'E100'}})
+        row = Ticket.objects.get(id=t['id']); self.assertEqual(row.status, 'RETURNED')
+        s.execute(self.employee, 'req_action', dict(action='RESUBMIT', values=VALUES, expected_version=row.row_version), uuid.uuid4().hex, uuid.uuid4(), row.id)
+        self.send_all()
+        second = GroupwareApproval.objects.get(kind='REQUEST', round=2)
+        self.assertEqual(second.status, 'SENT')
+        self.callback(c, {'ref': str(second.id), 'decision': 'APPROVE', 'approver': {'employee_id': 'E100'}})
+        row.refresh_from_db(); self.assertEqual(row.status, 'APPROVED')
 
     def test_decided_in_studio_first_is_closed_and_connector_is_admin_only(self):
         c = self.connector()

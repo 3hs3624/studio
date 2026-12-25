@@ -242,24 +242,31 @@ def _enabled(p, key, actions):
 
 def problem_actions(p, pr):
     from .stages import blocked, engine_moves
-    if engine_moves('PROBLEM', pr.id): return _enabled(p, 'PROBLEM', ['START', 'KNOWN_ERROR', 'RESOLVE', 'REOPEN', 'CLOSE', 'CANCEL'])  # transitions fix the source
+    if engine_moves('PROBLEM', pr.id): return _enabled(p, 'PROBLEM', ['START', 'RETURN', 'RESUBMIT', 'KNOWN_ERROR', 'RESOLVE', 'REOPEN', 'CLOSE', 'CANCEL'])  # transitions fix the source
     if not staff(p): return []
     held = blocked(p, 'PROBLEM', pr)
     from .itsm_flow import can_receive
+    from .process_marks import can_resubmit, can_return
     from .service_desk import reopenable
     worker, manager = can_work(p, pr), change_manager(p)
     # CLOSE only finishes a problem an earlier version left in RESOLVED (ADR-064)
-    rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
+    rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'RETURN': can_return(p, 'PROBLEM', pr),
+             'RESUBMIT': can_resubmit(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
              'RESOLVE': pr.status == 'KNOWN_ERROR' and worker, 'REOPEN': worker and reopenable('PROBLEM', pr),
-             'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') and manager}
+             'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RETURNED') and manager or can_resubmit(p, 'PROBLEM', pr)}
     return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok and a not in held])
+
+
+def _marks(key, obj):
+    from .process_marks import data
+    return data(key, obj)
 
 
 def problem_data(p, pr, detail=False):
     data = {'id': str(pr.id), 'number': pr.number, 'title': pr.title, 'status': pr.status, 'priority': pr.priority,
             'group': {'id': str(pr.group_id), 'name': pr.group.name}, 'assignee': _person_data(pr.assignee),
             'created_by': _person_data(pr.created_by), 'created_at': _iso(pr.created_at), 'version': pr.row_version,
-            'allowed_actions': problem_actions(p, pr)}
+            'allowed_actions': problem_actions(p, pr), **_marks('PROBLEM', pr)}
     if detail:
         data.update(description=pr.description, root_cause=pr.root_cause, workaround=pr.workaround, resolution=pr.resolution,
                     # Linked incidents are filtered by the reader's own incident visibility (group/data policies).
@@ -291,20 +298,22 @@ def record_vote(p, c, decision, reason):
 def change_actions(p, c):
     from .stages import blocked, engine_moves
     if engine_moves('CHANGE', c.id):  # the workflow says who; what the change type asks for still holds
-        return _enabled(p, 'CHANGE', ['SUBMIT', 'REQUEST_APPROVAL', 'COMPLETE', 'CLOSE', 'CANCEL'] + ([] if _flags(c)['approval'] else ['SCHEDULE']))
+        return _enabled(p, 'CHANGE', ['SUBMIT', 'RETURN', 'RESUBMIT', 'REQUEST_APPROVAL', 'COMPLETE', 'CLOSE', 'CANCEL'] + ([] if _flags(c)['approval'] else ['SCHEDULE']))
     if not staff(p): return []
     owner = c.requested_by_id == p.id
     manager, worker = change_manager(p), can_work(p, c)
     from .itsm_flow import acts_for, can_receive
+    from .process_marks import can_resubmit, can_return
     rules = {
         'SUBMIT': can_receive(p, 'CHANGE', c),  # [접수]
+        'RETURN': can_return(p, 'CHANGE', c), 'RESUBMIT': can_resubmit(p, 'CHANGE', c),
         'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and _flags(c)['approval'] and worker,
         'SCHEDULE': c.status == 'ASSESSMENT' and not _flags(c)['approval'] and worker,
         # APPROVAL: a freeze registered while approval was pending blocks the final decision; move the window.
         'RESCHEDULE': c.status in ('SCHEDULED', 'APPROVAL') and manager,
         'COMPLETE': c.status in ('SCHEDULED', 'IMPLEMENTING') and worker and c.assignee_id is not None,
         'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c.assignee_id)),
-        'CANCEL': c.status in ('DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
+        'CANCEL': c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
     }
     held = blocked(p, 'CHANGE', c)
     return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok and a not in held])
@@ -312,7 +321,7 @@ def change_actions(p, c):
 
 def can_edit(p, c):
     """The requester and change managers until the plan is complete; whoever works the change writes its plan."""
-    return c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or c.status == 'ASSESSMENT' and can_work(p, c))
+    return c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or c.status == 'ASSESSMENT' and can_work(p, c))
 
 
 def _may_decide(p, c):
@@ -337,7 +346,7 @@ def change_data(p, c, detail=False):
             'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end), 'outcome': c.outcome,
             'problem': {'id': str(c.problem_id), 'number': c.problem.number} if c.problem_id else None,
             'release': {'id': str(c.release_id), 'number': c.release.number} if c.release_id else None,
-            'created_at': _iso(c.created_at), 'version': c.row_version, 'allowed_actions': change_actions(p, c)}
+            'created_at': _iso(c.created_at), 'version': c.row_version, 'allowed_actions': change_actions(p, c), **_marks('CHANGE', c)}
     if detail:
         rnd = current_round(c)
         approvals = list(ChangeApproval.objects.filter(change=c, round=rnd).select_related('approver').order_by('created_at')) if rnd else []
@@ -485,7 +494,7 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'title', 'description', 'expected_version'], ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
     if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
@@ -494,8 +503,14 @@ def problem_action(p, data, request_id, target):
         from_record(p, 'PROBLEM', get_problem(p, target), request_id)
         return result
     action = data['action']
+    from . import process_marks as marks
+    if action == 'RETURN': marks.check_return('PROBLEM', pr)
     if action not in problem_actions(p, pr): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
-    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL'))
+    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL', 'RETURN'))
+    if action in ('RETURN', 'RESUBMIT'):
+        if action == 'RESUBMIT': marks.edit_registration('PROBLEM', pr, data)
+        _send_back(p, 'PROBLEM', pr, action, request_id, reason)
+        return problem_data(p, pr, True), 200
     if action == 'START':
         from .itsm_flow import receive
         receive(p, 'PROBLEM', pr, data, request_id)
@@ -518,6 +533,17 @@ def problem_action(p, data, request_id, target):
     if action == 'CLOSE':
         return _problem_move(p, pr, 'CLOSED', request_id, reason)
     return _problem_move(p, pr, 'CANCELLED', request_id, reason)
+
+
+def _send_back(p, key, obj, action, request_id, reason):
+    """접수 반려 and 다시 등록 of a problem or a change."""
+    from . import process_marks as marks
+    old = obj.status
+    move(p, key, obj, marks.RETURNED if action == 'RETURN' else marks.resubmitted_status(key, obj), request_id, reason, f'{key}_STATUS_CHANGED')
+    marks.after(p, key, obj, action, old, reason)
+    if action == 'RESUBMIT':
+        marks.restart_flow(p, key, obj)
+        obj.refresh_from_db()
 
 
 def _problem_move(p, pr, status, request_id, reason):
@@ -635,12 +661,18 @@ def _approvers(p, c, raw):
 
 def change_action(p, data, request_id, target):
     fields = ['action', 'reason', 'approver_ids', 'planned_start', 'planned_end', 'override_reason', 'outcome',
-              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'group_id', 'assignee_id', *CHANGE_TEXT, 'expected_version']
+              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'group_id', 'assignee_id', 'title', 'description', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['action', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     action = data['action']
+    from . import process_marks as marks
+    if action == 'RETURN': marks.check_return('CHANGE', c)
     if action not in change_actions(p, c): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
-    reason = s.text(data, 'reason', 10000, action in ('CANCEL', 'RESCHEDULE'))
+    reason = s.text(data, 'reason', 10000, action in ('CANCEL', 'RESCHEDULE', 'RETURN'))
+    if action in ('RETURN', 'RESUBMIT'):
+        if action == 'RESUBMIT': marks.edit_registration('CHANGE', c, data)
+        _send_back(p, 'CHANGE', c, action, request_id, reason)
+        return change_data(p, c, True), 200
     if action == 'SUBMIT':
         from .itsm_flow import receive
         receive(p, 'CHANGE', c, data, request_id)
@@ -711,6 +743,15 @@ def _complete_plan(c, data):
     if _flags(c)['ci_required'] and not c.ci_links.exists(): s.fail('CI_REQUIRED', '대상 구성항목(CI)을 1개 이상 지정하십시오.')
 
 
+def _reject(p, c, request_id, reason):
+    """승인 반려 goes to the stage directly before the approval: the plan is changed and submitted again (ADR-070)."""
+    from .process_marks import owner, record_return, tell
+    result = _change_move(p, c, 'ASSESSMENT', request_id, reason)
+    record_return(p, 'CHANGE', c, 'APPROVAL', 'APPROVAL', reason)
+    tell('CHANGE', c, [c.assignee, owner('CHANGE', c)], '승인 반려', f'{p.display_name}님이 반려했습니다. 변경계획을 고쳐 다시 승인을 요청하십시오.\n사유: {reason}', skip=p.id)
+    return change_data(p, c, True), 200
+
+
 def _change_move(p, c, status, request_id, reason, after=None):
     move(p, 'CHANGE', c, status, request_id, reason, 'CHANGE_STATUS_CHANGED', after)
     return change_data(p, c, True), 200
@@ -737,7 +778,7 @@ def decide_change(p, data, request_id, target):
     s.record(p, c, 'CHANGE_APPROVAL_DECIDED', request_id, after={'decision': row.decision, 'round': row.round})
     if row.decision == 'REJECTED':
         ChangeApproval.objects.filter(change=c, round=row.round, decision='PENDING').update(decision='REJECTED', reason='다른 승인자 반려로 종료', decided_at=timezone.now())
-        return _change_move(p, c, 'REJECTED', request_id, reason)
+        return _reject(p, c, request_id, reason)
     if not ChangeApproval.objects.filter(change=c, round=row.round).exclude(decision='APPROVED').exists():
         _check_freeze(p, c)
         return _change_move(p, c, 'SCHEDULED', request_id, '모든 승인자 승인')
@@ -757,7 +798,7 @@ def _workflow_decision(p, c, data, request_id):
     reason = s.text(data, 'reason', 10000, False)
     if data['decision'] == 'REJECT':
         rows.filter(decision='PENDING').update(decision='REJECTED', reason='다른 승인자 반려로 종료', decided_at=timezone.now())
-        return _change_move(p, c, 'REJECTED', request_id, reason)
+        return _reject(p, c, request_id, reason)
     approved = rows.filter(decision='APPROVED').count()
     if not approved: s.fail('APPROVAL_REQUIRED', '승인 단계의 결정이 없습니다. 변경 승인 단계에 결재 노드를 두십시오.', 409)
     if c.risk == 'HIGH' and not _flags(c)['expedite'] and approved < 2:

@@ -107,10 +107,15 @@ def _discover(org):
     from .change_control import current_round
     # Workflow-managed requests are approved in the workflow inbox, not through req_decision: not mirrored.
     pending = RequestApproval.objects.filter(organization=org, status='PENDING', ticket__status='PENDING_APPROVAL').filter(without_own_flow('ticket__service_request__catalog_version__'))
-    from django.db.models import Exists, OuterRef
-    mirrored = GroupwareApproval.objects.filter(kind='REQUEST', ticket_id=OuterRef('ticket_id'), approver_id=OuterRef('approver_id'))
+    from django.db.models import Count, Exists, OuterRef, Subquery
+    from django.db.models.functions import Coalesce
+    from .models import ApprovalDecision
+    # a returned and registered again request (ADR-070) is asked once more: every decision ends a round
+    decided = ApprovalDecision.objects.filter(approval=OuterRef('pk')).order_by().values('approval').annotate(n=Count('id')).values('n')
+    pending = pending.annotate(turn=Coalesce(Subquery(decided), 0) + 1)
+    mirrored = GroupwareApproval.objects.filter(kind='REQUEST', ticket_id=OuterRef('ticket_id'), approver_id=OuterRef('approver_id'), round=OuterRef('turn'))
     for a in pending.exclude(Exists(mirrored)).select_related('ticket')[:200]:
-        GroupwareApproval.objects.get_or_create(organization=org, kind='REQUEST', ticket=a.ticket, approver_id=a.approver_id)
+        GroupwareApproval.objects.get_or_create(organization=org, kind='REQUEST', ticket=a.ticket, round=a.turn, approver_id=a.approver_id)
     mirrored = GroupwareApproval.objects.filter(kind='CHANGE', change_id=OuterRef('change_id'), round=OuterRef('round'), approver_id=OuterRef('approver_id'))
     rows = ChangeApproval.objects.filter(organization=org, decision='PENDING', change__status='APPROVAL').exclude(Exists(mirrored)).select_related('change')[:200]
     for a in rows:
@@ -134,7 +139,8 @@ def _document(a):
 
 def _still_pending(a):
     if a.kind == 'REQUEST':
-        return RequestApproval.objects.filter(ticket=a.ticket, approver=a.approver, status='PENDING').exists()
+        found = RequestApproval.objects.filter(ticket=a.ticket, approver=a.approver, status='PENDING').first()
+        return found is not None and found.decisions.count() + 1 == a.round
     return ChangeApproval.objects.filter(change=a.change, round=a.round, approver=a.approver, decision='PENDING', change__status='APPROVAL').exists()
 
 

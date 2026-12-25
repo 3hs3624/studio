@@ -37,7 +37,7 @@ def _risk(contract, groups, now):
     """(at risk, breached) open incident clocks in the given work groups ({None} = whole organization),
     each clock counted once however many scopes contain it."""
     qs = SLAInstance.objects.filter(organization=contract.organization, resolved_at__isnull=True, paused_at__isnull=True, ticket__type='INCIDENT')
-    qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED'])
+    qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED'])
     if None not in groups: qs = qs.filter(ticket__group_id__in=groups)
     # the process status board counts the same way (process_status.py)
     breached = qs.filter(resolution_due_at__lte=now).count()
