@@ -45,6 +45,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+      start_period: 600s  # the first start applies every migration before the web service answers
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped

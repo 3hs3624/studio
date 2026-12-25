@@ -90,7 +90,7 @@ jobs:
       - run: python deploy/configure.py
       - name: Validate the HA reference layout (ADR-048)
         run: docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml config --quiet
-      - run: docker compose -f deploy/compose.yaml up -d --build --wait --wait-timeout 180
+      - run: docker compose -f deploy/compose.yaml up -d --build --wait --wait-timeout 600
       - run: docker compose -f deploy/compose.yaml cp proxy:/data/caddy/pki/authorities/local/root.crt /tmp/studio-root.crt
       - run: python deploy/check_access.py --ca /tmp/studio-root.crt
       - name: Verify web image runs the platform worker
