@@ -33,6 +33,8 @@ STAGES = {
                 ('CLOSE', '종료', ['CLOSED'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('POST_APPROVE', '사후 결재', ['POST_APPROVAL']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
+    'RELEASE': [('REGISTER', '등록', []), ('PLAN', '계획', ['PLANNING']), ('BUILD', '빌드', ['BUILD']), ('TEST', '시험', ['TESTING']), ('APPROVE', '배포 승인', ['DEPLOY_APPROVAL']),
+                ('DEPLOY', '배포', ['DEPLOYMENT']), ('REVIEW', '배포 검토', ['DEPLOY_REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
 }
 RETIRED = {'INCIDENT': {'RESOLVED'}}
 WAIT_LABEL = '보류'
@@ -67,12 +69,12 @@ def status_order(key):
     return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED.get(key, ())]
 
 
-def steps(key, status, approval=True, names=None, mark='', post=False):
+def steps(key, status, approval=True, names=None, mark='', post=False, without=()):
     """Stages with their state: done, current or todo. `mark` (반려됨, 보류) stands on the current stage; a record sent back
     to its requester is at 등록 again. A stopped record ends at the closing stage, with how it ended (종료 구분)."""
     at, out = stage_index(key, status), []
-    for i, (code, label, _) in enumerate(STAGES[key]):
-        if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post: continue
+    for i, (code, label, behind) in enumerate(STAGES[key]):
+        if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post or set(behind) & set(without): continue
         state = 'current' if i == 0 and status == 'RETURNED' else 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
         out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
         if state == 'current' and (mark or status in ('PENDING', 'RETURNED')): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
@@ -91,6 +93,7 @@ def approval_used(key, obj, line):
     """The approval stage is shown only on records that need it."""
     codes = {code: statuses for code, _, statuses in STAGES[key]}
     if 'APPROVE' not in codes or obj.status in codes['APPROVE'] or any(st in codes['APPROVE'] for st, _, _ in line): return True
+    if key == 'RELEASE': return True  # release_rules.left_out decides
     if key != 'CHANGE' or stage_index(key, obj.status) is None or stage_index(key, obj.status) > [c for c, _, _ in STAGES[key]].index('APPROVE'): return False
     from .change_work import flags
     return bool(flags(obj)['approval'])  # still ahead: the workflow and the change type decide
@@ -101,7 +104,8 @@ def steps_section(key):
         line = moves(key, obj)
         from .process_marks import mark
         from .change_rules import post_used
-        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line))
+        from .release_rules import left_out
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(obj, line) if key == 'RELEASE' else ())
         stage_people(key, obj, out, line)
         from .stages import open_steps
         return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))

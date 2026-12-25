@@ -28,16 +28,18 @@ from . import services as s
 from .change_rules import ALLOWED_LIST, FREEZE, LINE, NO_SELF, POST, REVIEWER, TYPE_AT
 from .incident_rules import LEVELS_AT, SWITCH
 from .problem_rules import ASK
+from .change_work import SCHEDULE
+from .release_rules import USED, WINDOW
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
-from .models import (ChangeWorkOrder, IncidentBroadcast, KnowledgeLink, ProcessDefinition, ProcessLink, ProcessRetirement,
+from .models import (IncidentBroadcast, KnowledgeLink, ProcessDefinition, ProcessLink, ProcessRetirement,
                      RecordDecision, TransferRoute)
 
 LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM')
-CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE'}
+CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE'}
 ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
 MODES = {'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '필수'}
 ANSWERS = ('', 'Y', 'N')
@@ -56,6 +58,7 @@ SPEC = {
         'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'INCIDENT': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
         'CHANGE': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'WORK_ORDER': (['IN_PROGRESS'], []),  # 하위 작업: off until the workflow turns it on (ADR-070)
         'KB_SEARCH': (['APPROVED', 'IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['FULFILLED', 'CLOSED']),
     },
@@ -70,6 +73,10 @@ SPEC = {
         'WORK_ORDER': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING'], ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
         'INCIDENT': (['POST_APPROVAL', 'REVIEW', 'CLOSED'], ['POST_APPROVAL', 'REVIEW']),  # offered when the change failed
     },
+    'RELEASE': {
+        'WORK_ORDER': (['BUILD', 'TESTING', 'DEPLOYMENT'], []),
+        'INCIDENT': (['DEPLOY_REVIEW', 'CLOSED'], ['DEPLOY_REVIEW']),  # offered when the deployment failed
+    },
 }
 
 
@@ -80,15 +87,18 @@ SETTINGS = {
                  'IN_PROGRESS': {'button': ('RESOLVE', '처리완료'), 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0},
                  'PENDING': dict(HOLD_SETTINGS), 'CLOSED': {'reopen_days': 3}},
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
-                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'PENDING': dict(HOLD_SETTINGS),
+                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL'}, 'PENDING': dict(HOLD_SETTINGS),
                         'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
     'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0}, 'CLOSED': {'reopen_days': 3}},
     'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'allowed_list': 'OFF'},
-               'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY'},
+               'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY', 'work_schedule': 'OPTIONAL'},
                'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'self_approval': 'REQUESTER'},
                'SCHEDULED': {'button': ('COMPLETE', '처리완료')}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
                'REVIEW': {'button': ('CLOSE', '검토완료'), 'reviewer': 'ANY'}},
+    'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL'},
+                'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF'},
+                'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료')}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
 }
 ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
 PERIODS = {'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
@@ -100,7 +110,9 @@ MAX_DAYS = 90
 LIMITS = {'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
 PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
-         'approval_line': ('승인선', LINE), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER)}
+         'approval_line': ('승인선', LINE), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
+         'work_schedule': ('작업지시의 시작·종료 예정 일시', SCHEDULE), 'release_window': ('배포 시작·종료 예정 일시', WINDOW), 'test_stage': ('시험 단계', USED),
+         'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
@@ -217,8 +229,8 @@ def configured(organization, key):
 def rule(key, obj, action, status=None):
     """The rule of an action for this record in its current (or the given) stage, or None when it is not offered."""
     found = rules(obj.organization, key).get(status or obj.status, {}).get(action)
-    if key == 'CHANGE' and action == 'INCIDENT' and obj.outcome != 'FAILED': return None
-    if found is None or action != 'WORK_ORDER': return found
+    if key in ('CHANGE', 'RELEASE') and action == 'INCIDENT' and obj.outcome != 'FAILED': return None
+    if found is None or action != 'WORK_ORDER' or key != 'CHANGE': return found
     mode = found['types'].get(obj.type)
     if mode is None:  # not set for this type in the workflow: the control of the change type decides (ADR-019)
         from .change_work import flags
@@ -289,7 +301,7 @@ def check_answer(key, obj, action, value):
     if found['required']: s.fail('ACTION_REQUIRED', f'이 단계에서 "{LABELS[action]}"은(는) 필수입니다.', 409)
     if action == 'BROADCAST' and done(key, obj, action):
         s.fail('BROADCAST_SENT', '이미 전파한 장애입니다. N으로 바꿀 수 없습니다. 정정 내용을 다시 전파하십시오.', 409)
-    if action == 'WORK_ORDER' and ChangeWorkOrder.objects.filter(change=obj, status__in=['OPEN', 'IN_PROGRESS']).exists():
+    if action == 'WORK_ORDER' and obj.work_orders.filter(status__in=['OPEN', 'IN_PROGRESS']).exists():
         s.fail('WORK_ORDERS_OPEN', '진행 중인 작업지시가 있습니다. 완료하거나 취소한 뒤 N으로 바꾸십시오.', 409)
 
 
@@ -319,7 +331,7 @@ def done(key, obj, action):
     if action == 'KB_REGISTER':
         from .knowledge import registered
         return registered(key, obj) is not None
-    if action == 'WORK_ORDER': return ChangeWorkOrder.objects.filter(change=obj).exclude(status='CANCELLED').exists()
+    if action == 'WORK_ORDER': return obj.work_orders.exclude(status='CANCELLED').exists()
     return True
 
 
@@ -370,7 +382,7 @@ def designer(key, organization=None):
     return dict(settings=settings, fields=fields, field_rules=[dict(id=k, name=v) for k, v in RULES.items()], unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
                 actions=[dict(key=a, label=LABELS[a], possible=possible, requirable=a != 'ASSIGN', standard=standard(a),
-                              types=[dict(id=t['value'], name=t['name']) for t in DEFAULTS['CHANGE']] if a == 'WORK_ORDER' else [])
+                              types=[dict(id=t['value'], name=t['name']) for t in DEFAULTS['CHANGE']] if a == 'WORK_ORDER' and key == 'CHANGE' else [])
                          for a, (possible, _) in SPEC[key].items()])
 
 
@@ -389,7 +401,7 @@ def validate_node(key, status, raw):
             s.fail('INVALID_STAGE_ACTION', f'{name}: 여부 선택·기본값·필수 설정을 확인하십시오.')
         if not isinstance(roles, list) or not roles or any(not isinstance(r, str) or r not in ROLES for r in roles) or len(set(roles)) != len(roles):
             s.fail('INVALID_STAGE_ACTION', f'{name}: 실행할 수 있는 역할을 하나 이상 고르십시오.')
-        if not isinstance(types, dict) or types and action != 'WORK_ORDER' or any(m not in MODES for m in types.values()):
+        if not isinstance(types, dict) or types and (action != 'WORK_ORDER' or key != 'CHANGE') or any(m not in MODES for m in types.values()):
             s.fail('INVALID_STAGE_ACTION', f'{name}: 유형별 설정을 확인하십시오.')
         if value['required'] and action == 'ASSIGN': s.fail('INVALID_STAGE_ACTION', '담당자 이관은 필수로 지정할 수 없습니다.')
         if value['required'] and value['default'] == 'N': s.fail('INVALID_STAGE_ACTION', f'{name}: 필수인 액션의 기본값은 N일 수 없습니다.')

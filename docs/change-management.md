@@ -12,13 +12,13 @@
 | `/work/changes/calendar` | 변경 달력(월·주): 작업 예정, 동결 기간, 같은 구성항목의 일정 충돌 | 같음 |
 | `/work/changes/<id>` | 계획·일정 수정, CI 추가·제외, 접수·계획완료·승인·반려·일정 변경·처리완료·검토완료·취소, 충돌·동결 경고 | 같음 |
 | `/work/change-tasks/open`, `/work/change-tasks`, `/work/change-tasks/<id>` | 작업 현황(끝나지 않은 작업지시)·작업 목록(상태·담당 범위 필터)·상세, 내가 맡기·작업 시작·작업 완료(결과 필수)·취소 | `service.work`(작업그룹 구성원·작업자·대결자) |
-| `/work/releases`, `/work/releases/<id>` | 릴리스 등록, 변경 포함·제외, 빌드·배포·종료·취소 | 등록·처리는 변경 관리자 |
+| `/work/releases`, `/work/releases/<id>` | 릴리스 등록·계획 수정·책임자 변경, 변경 포함·제외, 단계 완료·승인 반려·취소, 작업지시, 실패 뒤 장애 만들기 | 등록·처리는 변경 관리자 |
 
 ## 상태
 
 - 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [해결]을 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 재분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
 - 변경: 접수(DRAFT) → 변경계획(ASSESSMENT) → 변경 승인(APPROVAL, 선택) → 처리(SCHEDULED, 첫 작업지시를 시작하면 IMPLEMENTING) → 사후검토(REVIEW) → 종료(CLOSED). 취소(CANCELLED). 승인 반려는 변경계획으로, 접수 반려는 등록(RETURNED)으로 돌아갑니다([ADR-070](adr/070-standard-process.md)). REJECTED는 이전 버전에서 반려로 끝난 건입니다. 승인 단계가 없는 변경은 [계획완료] 뒤 바로 처리 단계입니다([ADR-064](adr/064-process-stages.md)).
-- 릴리스: 계획(PLANNING) → 빌드(BUILD) → 배포(DEPLOYMENT) → 종료(CLOSED), 취소.
+- 릴리스: 계획(PLANNING) → 빌드(BUILD) → 시험(TESTING, 선택) → 배포 승인(DEPLOY_APPROVAL, 선택) → 배포(DEPLOYMENT) → 배포 검토(DEPLOY_REVIEW, 선택) → 종료(CLOSED), 취소. 선택 단계의 기본값은 사용 안 함입니다.
 
 규칙 세부(위험도, 승인자 수, 동결·충돌, 작업 시작 시각, 사후 검토, 해결·배포 게이트)는 ADR-006 결정 4~9를 따르되, 시작 시각은 착수 대신 [처리완료]에서 검사합니다.
 
@@ -31,6 +31,25 @@
 ## 표준 프로세스 설정 (2026-12-25, [ADR-070](adr/070-standard-process.md))
 
 접수에서 유형 확정, 단순 변경 허용 목록, 위험도별 승인선(CAB), 긴급 변경의 사후 결재와 기한, 담당자가 아닌 사람의 사후검토, 동결 기간 예외는 모두 워크플로우의 단계 설정이고 기본값은 이전 동작입니다. 표준 값은 패키지 `ITSM_PROCESS_STD`가 설정합니다. 설치한 뒤 작업그룹 `CAB`에 구성원을 2명 이상 등록해야 위험도 중·상 변경의 승인을 요청할 수 있습니다. 규칙은 `desk/change_rules.py`에 있습니다.
+
+
+## 릴리스 단계 · 작업지시 확장 (2026-12-25, [ADR-070](adr/070-standard-process.md) 결정 25~32)
+
+- 릴리스 규칙은 `desk/release_rules.py`에 있습니다. 시험 불합격은 빌드로, 배포 승인 반려는 시험으로 돌아갑니다. 배포 승인은 책임자가 아닌 변경 관리자가 하고, 포함 변경이 모두 승인되고 동결 기간과 겹치지 않아야 합니다(긴급 릴리스는 동결·예정 시각 예외).
+- 배포완료에는 결과가 필요하고, 부분 성공·실패는 설명도 필요합니다. 실제 시작·종료를 비우면 완료된 작업지시의 시각을 씁니다. 배포 예정 시작 전에는 배포 작업을 시작하거나 완료할 수 없고, 예정 시각이 지나거나 작업을 시작하면 취소할 수 없습니다.
+- 작업지시는 변경·릴리스·서비스요청 중 한 건에 속합니다. 릴리스와 서비스요청은 표준 워크플로우에서 "작업 지시"를 켜야 씁니다. 한 건에 100건, 선행 작업은 20건, 순서는 1~999입니다.
+- [그룹에 되돌리기]는 사유를 적고 담당자를 비웁니다. 시작한 작업지시는 바로 취소할 수 없습니다.
+- 작업 묶음은 `desk/work_bundles.py`입니다. 변경·릴리스는 변경 관리자가, 서비스요청은 서비스 관리자가 저장합니다.
+
+| API | 용도 |
+|---|---|
+| `POST /api/v1/releases/<id>/update` | 릴리스 계획·책임자 수정 |
+| `POST /api/v1/releases/<id>/work-orders`, `POST /api/v1/requests/<id>/work-orders` | 작업지시 추가 |
+| `POST /api/v1/{changes,releases,requests}/<id>/work-templates` | 작업 묶음 추가 |
+| `POST /api/v1/work-orders/<id>/arrange` | 순서·선행 작업·일정 변경 |
+| `GET/POST /api/v1/work-templates[/<id>]` | 작업 묶음 조회·저장. `items`나 `from_id`(원본 건)로 작업을 정함 |
+
+작업지시 응답의 `change`는 변경의 작업지시에만 값이 있고, 원 건은 `parent`에 있습니다. 배포 파이프라인 파라미터 `studio_change`에는 원 건의 번호(변경·릴리스·요청)가 갑니다. 검증은 `desk/test_release_standard.py`입니다.
 
 ## API
 

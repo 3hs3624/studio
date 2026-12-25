@@ -44,7 +44,7 @@ def change(request, id):
 @endpoint(['POST'])
 def change_command(request, id, action):
     ops = {'update': 'chg_update', 'cis': 'chg_ci', 'assign': 'chg_assign', 'actions': 'chg_action', 'decision': 'chg_decide',
-           'work-orders': 'wo_create', 'ci-updates': 'wo_ci'}
+           'work-orders': 'wo_create', 'work-templates': 'wo_apply_change', 'ci-updates': 'wo_ci'}
     if action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, ops[action], id)
 
@@ -81,7 +81,7 @@ def release(request, id):
 
 @endpoint(['POST'])
 def release_command(request, id, action):
-    ops = {'changes': 'rel_change', 'actions': 'rel_action'}
+    ops = {'update': 'rel_update', 'changes': 'rel_change', 'actions': 'rel_action', 'work-orders': 'wo_release', 'work-templates': 'wo_apply_release'}
     if action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, ops[action], id)
 
@@ -104,8 +104,25 @@ def work_order(request, id):
 @endpoint(['POST'])
 def work_order_command(request, id, action):
     if action == 'pipeline-runs': return command(request, 'pl_run', id)  # ADR-027
+    if action == 'arrange': return command(request, 'wo_arrange', id)
     if action != 'actions': s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, 'wo_action', id)
+
+
+@endpoint(['POST'])
+def request_work(request, id, action):
+    """하위 작업 of a service request (ADR-070)."""
+    return command(request, {'work-orders': 'wo_request', 'work-templates': 'wo_apply_request'}[action], id)
+
+
+@endpoint(['GET', 'POST'])
+def work_templates(request, id=None):
+    """작업 묶음: work orders that are added together (ADR-070)."""
+    if request.method == 'POST': return command(request, 'wo_template', id)
+    from . import work_bundles as wb
+    if not (cc.staff(request.actor) or s.has_permission(request.actor, 'service.work') or wb.can_edit(request.actor)): s.fail('FORBIDDEN', '작업 묶음을 볼 권한이 없습니다.', 403)
+    from .models import WorkTemplate
+    return {'items': [wb.data(t) for t in WorkTemplate.objects.filter(organization=request.actor.organization).select_related('catalog_item').order_by('name')[:300]]}
 
 
 @endpoint(['GET', 'POST'])

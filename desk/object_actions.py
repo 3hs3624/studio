@@ -59,15 +59,18 @@ STATUS_ACTIONS = {
         'APPROVE': ('chg_decide', 'decision', ('reason',), ()), 'REJECT': ('chg_decide', 'decision', ('reason',), ('reason',)),
     },
     'RELEASE': {
-        'BUILD': ('rel_action', 'action', ('reason',), ()), 'DEPLOY': ('rel_action', 'action', ('reason',), ()),
-        'CLOSE': ('rel_action', 'action', ('reason',), ()), 'CANCEL': ('rel_action', 'action', ('reason',), ('reason',)),
+        **{a: ('rel_action', 'action', ('reason',), ()) for a in ('BUILD', 'BUILT', 'DEPLOY', 'APPROVE', 'CLOSE')},
+        **{a: ('rel_action', 'action', ('reason',), ('reason',)) for a in ('REJECT', 'CANCEL')},
+        'TESTED': ('rel_action', 'action', ('test_result', 'test_notes', 'reason'), ('test_result', 'test_notes')),
+        'DEPLOYED': ('rel_action', 'action', ('outcome', 'outcome_notes', 'actual_start', 'actual_end', 'reason'), ('outcome',)),
+        'FINISH': ('rel_action', 'action', ('review_notes', 'reason'), ('review_notes',)),
     },
 }
 INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치', 'root_cause': '근본 원인',
                 'workaround': '임시 해결책', 'review_notes': '사후 검토 의견', 'group_id': '처리그룹', 'assignee_id': '담당자',
                 'approver_ids': '승인자(쉼표로 구분)', 'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획',
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
-                'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
+                'outcome_notes': '결과 설명', 'test_result': '시험 결과(PASS·FAIL)', 'test_notes': '시험 내용', 'actual_end': '실제 작업 종료', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
                 'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용', 'impact': '영향도', 'urgency': '긴급도',
                 'broadcast': '전파 여부', 'broadcast_message': '전파 내용', 'broadcast_reason': '전파하지 않는 사유', 'known_error': '알려진 오류 여부', 'resolution_kind': '해결 구분',
                 'type': '변경 유형', 'pre_approved_id': '허용된 작업(단순 변경)', 'emergency_reason': '긴급 사유(긴급 변경)', 'start_report': '착수 보고 · 누구에게, 언제(긴급 변경)'}

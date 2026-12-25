@@ -2,9 +2,9 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.2.0",
+ "package_version": "1.3.0",
  "name": "ITSM 표준 프로세스",
- "description": "서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "description": "서비스 요청·장애·문제·변경·릴리스의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
   {
    "kind": "code_group",
@@ -418,6 +418,40 @@
    }
   },
   {
+   "kind": "code_group",
+   "key": "STD_RELEASE_ENV",
+   "object_key": "",
+   "data": {
+    "code": "STD_RELEASE_ENV",
+    "name": "배포 환경",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "PRODUCTION",
+      "label": "운영",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "STAGING",
+      "label": "검증(스테이징)",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "RECOVERY",
+      "label": "재해복구",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
    "kind": "domain",
    "key": "STD_SERVICE",
    "object_key": "CI",
@@ -743,6 +777,77 @@
     "options": {},
     "position": 50,
     "code_group_id": "@code:STD_REVIEW_RESULT"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "RELEASE.environment",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "environment",
+    "label": "배포 환경",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 10,
+    "code_group_id": "@code:STD_RELEASE_ENV"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "RELEASE.build_version",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "build_version",
+    "label": "배포본 버전",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "RELEASE.build_location",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "build_location",
+    "label": "배포본 보관 위치",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "RELEASE.build_notes",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "build_notes",
+    "label": "빌드 기록",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 40
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "RELEASE.improvement",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "improvement",
+    "label": "개선 사항",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50
    }
   },
   {
@@ -1335,6 +1440,17 @@
          ],
          "types": {}
         },
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
         "KB_SEARCH": {
          "ask": false,
          "default": "",
@@ -1347,7 +1463,8 @@
         }
        },
        "settings": {
-        "button": "처리완료"
+        "button": "처리완료",
+        "work_schedule": "REQUIRED"
        },
        "fields": {
         "intake_path": "READ",
@@ -1752,12 +1869,17 @@
           "GROUP_MANAGER",
           "GROUP_MEMBER"
          ],
-         "types": {}
+         "types": {
+          "NORMAL": "OPTIONAL",
+          "EMERGENCY": "OPTIONAL",
+          "STANDARD": "OPTIONAL"
+         }
         }
        },
        "settings": {
         "button": "계획완료",
-        "freeze_exception": "MANAGER"
+        "freeze_exception": "MANAGER",
+        "work_schedule": "REQUIRED"
        },
        "fields": {
         "service": "READ",
@@ -1783,7 +1905,11 @@
           "GROUP_MANAGER",
           "GROUP_MEMBER"
          ],
-         "types": {}
+         "types": {
+          "NORMAL": "OPTIONAL",
+          "EMERGENCY": "OPTIONAL",
+          "STANDARD": "OPTIONAL"
+         }
         }
        },
        "settings": {
@@ -1826,7 +1952,11 @@
           "GROUP_MANAGER",
           "GROUP_MEMBER"
          ],
-         "types": {}
+         "types": {
+          "NORMAL": "REQUIRED",
+          "EMERGENCY": "REQUIRED",
+          "STANDARD": "OPTIONAL"
+         }
         }
        },
        "settings": {
@@ -1866,7 +1996,11 @@
           "GROUP_MANAGER",
           "GROUP_MEMBER"
          ],
-         "types": {}
+         "types": {
+          "NORMAL": "REQUIRED",
+          "EMERGENCY": "REQUIRED",
+          "STANDARD": "OPTIONAL"
+         }
         }
        },
        "settings": {}
@@ -1955,6 +2089,222 @@
         "request_class": "READ",
         "outage": "READ",
         "review_result": "READ"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_RELEASE",
+   "object_key": "RELEASE",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "릴리스 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "RELEASE",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "planning",
+       "fields": {
+        "environment": "HIDDEN",
+        "build_version": "HIDDEN",
+        "build_location": "HIDDEN",
+        "build_notes": "HIDDEN",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "planning",
+       "label": "계획",
+       "type": "STAGE",
+       "next": "build",
+       "status": "PLANNING",
+       "stage_actions": {},
+       "settings": {
+        "button": "계획완료",
+        "release_window": "REQUIRED"
+       },
+       "fields": {
+        "environment": "REQUIRED",
+        "build_version": "HIDDEN",
+        "build_location": "HIDDEN",
+        "build_notes": "HIDDEN",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "build",
+       "label": "빌드",
+       "type": "STAGE",
+       "next": "testing",
+       "status": "BUILD",
+       "stage_actions": {
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "빌드완료",
+        "work_schedule": "REQUIRED"
+       },
+       "fields": {
+        "environment": "READ",
+        "build_version": "REQUIRED",
+        "build_location": "REQUIRED",
+        "build_notes": "INPUT",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "testing",
+       "label": "시험",
+       "type": "STAGE",
+       "next": "deploy_approval",
+       "status": "TESTING",
+       "stage_actions": {
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "시험완료",
+        "test_stage": "ON"
+       },
+       "fields": {
+        "environment": "READ",
+        "build_version": "READ",
+        "build_location": "READ",
+        "build_notes": "READ",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "deploy_approval",
+       "label": "배포 승인",
+       "type": "STAGE",
+       "next": "deployment",
+       "status": "DEPLOY_APPROVAL",
+       "stage_actions": {},
+       "settings": {
+        "button": "승인",
+        "release_approval": "ON"
+       },
+       "fields": {
+        "environment": "READ",
+        "build_version": "READ",
+        "build_location": "READ",
+        "build_notes": "READ",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "deployment",
+       "label": "배포",
+       "type": "STAGE",
+       "next": "deploy_review",
+       "status": "DEPLOYMENT",
+       "stage_actions": {
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": true,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "배포완료"
+       },
+       "fields": {
+        "environment": "READ",
+        "build_version": "READ",
+        "build_location": "READ",
+        "build_notes": "READ",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "deploy_review",
+       "label": "배포 검토",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "DEPLOY_REVIEW",
+       "stage_actions": {
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "검토완료",
+        "review_stage": "ON"
+       },
+       "fields": {
+        "environment": "READ",
+        "build_version": "READ",
+        "build_location": "READ",
+        "build_notes": "READ",
+        "improvement": "INPUT"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {},
+       "settings": {},
+       "fields": {
+        "environment": "READ",
+        "build_version": "READ",
+        "build_location": "READ",
+        "build_notes": "READ",
+        "improvement": "READ"
        }
       },
       {

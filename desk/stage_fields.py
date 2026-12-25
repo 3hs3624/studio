@@ -16,7 +16,7 @@ from .access_cache import read_cached
 
 RULES = {'REQUIRED': '필수', 'INPUT': '입력', 'READ': '읽기 전용', 'HIDDEN': '숨김'}
 REGISTER = 'REGISTER'
-CREATES = {'create': 'INCIDENT', 'req_create': 'SERVICE_REQUEST', 'prb_create': 'PROBLEM', 'chg_create': 'CHANGE'}
+CREATES = {'create': 'INCIDENT', 'req_create': 'SERVICE_REQUEST', 'prb_create': 'PROBLEM', 'chg_create': 'CHANGE', 'rel_create': 'RELEASE'}
 
 
 _unattended = ContextVar('registration_without_a_person', default=False)

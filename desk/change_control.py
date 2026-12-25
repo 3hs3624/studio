@@ -20,12 +20,13 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from . import services as s
+from . import release_rules, services as s
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
 
 MAX_APPROVERS = 5  # default of system property change.max_approvers
 MAX_LINKS = 50
+RELEASE_EDITABLE = ['PLANNING', 'BUILD', 'TESTING']
 OPEN_CHANGE = ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW']
 APPROVED_CHANGE = ['SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW', 'CLOSED']
 BUSY_CHANGE = ['APPROVAL', 'SCHEDULED', 'IMPLEMENTING']
@@ -393,21 +394,26 @@ def _process_data(p, c):
 
 
 def release_actions(p, r):
-    if not change_manager(p): return []
-    rules = {'BUILD': r.status == 'PLANNING', 'DEPLOY': r.status == 'BUILD', 'CLOSE': r.status == 'DEPLOYMENT',
-             'CANCEL': r.status in ('PLANNING', 'BUILD')}
-    return _enabled(p, 'RELEASE', [a for a, ok in rules.items() if ok])
+    return _enabled(p, 'RELEASE', release_rules.actions(p, r))
+
+
+def _returned(r):
+    from .process_marks import open_return
+    found = open_return('RELEASE', r)
+    return dict(kind=found.kind, reason=found.reason, actor=found.actor.display_name, at=_iso(found.created_at)) if found else None
 
 
 def release_data(p, r, detail=False):
-    data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'status': r.status, 'owner': _person_data(r.owner),
+    data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'type': r.type, 'status': r.status, 'test_result': r.test_result, 'outcome': r.outcome, 'owner': _person_data(r.owner),
             'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'created_at': _iso(r.created_at),
             'version': r.row_version, 'change_count': r.changes.count(), 'allowed_actions': release_actions(p, r)}
     if detail:
         data.update(description=r.description,
                     changes=[{'id': str(c.id), 'number': c.number, 'title': c.title, 'status': c.status, 'risk': c.risk,
                               'planned_start': _iso(c.planned_start)} for c in r.changes.order_by('planned_start', 'created_at')],
-                    can_edit=r.status in ('PLANNING', 'BUILD') and change_manager(p))
+                    can_edit=r.status in ('PLANNING', 'BUILD') and change_manager(p), can_update=r.status in RELEASE_EDITABLE and change_manager(p),
+                    returned=_returned(r), test_notes=r.test_notes, approved_by=_person_data(r.approved_by) if r.approved_by_id else None, approved_at=_iso(r.approved_at),
+                    outcome_notes=r.outcome_notes, backout_performed=r.backout_performed, actual_start=_iso(r.actual_start), actual_end=_iso(r.actual_end), review_notes=r.review_notes)
     return data
 
 
@@ -420,10 +426,10 @@ def freeze_data(f):
 
 def authorize(p, op, target):
     require_staff(p)
-    if op in ('rel_create', 'rel_change', 'rel_action', 'chg_freeze', 'chg_allowed'): require_manager(p)
+    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action', 'chg_freeze', 'chg_allowed'): require_manager(p)
     if op in ('prb_assign', 'prb_link', 'prb_action'): get_problem(p, target, lock=True)
     if op in ('chg_update', 'chg_ci', 'chg_assign', 'chg_action', 'chg_decide'): get_change(p, target, lock=True)
-    if op in ('rel_change', 'rel_action'): get_release(p, target, lock=True)
+    if op in ('rel_update', 'rel_change', 'rel_action'): get_release(p, target, lock=True)
 
 
 def replay(p, op, data, result, target):
@@ -439,7 +445,7 @@ def mutate(p, op, data, request_id, target):
     handlers = {'prb_create': create_problem, 'prb_assign': assign_problem, 'prb_link': link_incident, 'prb_action': problem_action,
                 'chg_create': create_change, 'chg_update': update_change, 'chg_ci': change_ci, 'chg_assign': assign_change,
                 'chg_action': change_action, 'chg_decide': decide_change, 'chg_freeze': save_freeze, 'chg_allowed': save_work,
-                'rel_create': create_release, 'rel_change': release_change, 'rel_action': release_action}
+                'rel_create': create_release, 'rel_update': update_release, 'rel_change': release_change, 'rel_action': release_action}
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 변경 관리 동작입니다.', 400)
     return handlers[op](p, data, request_id, target)
 
@@ -908,11 +914,10 @@ def save_freeze(p, data, request_id, target):
 # ---------------------------------------------------------------- releases
 
 def create_release(p, data, request_id, target):
-    s.check_fields(data, ['name', 'description', 'planned_start', 'planned_end'], ['name'])
-    start, end = moment(data.get('planned_start'), 'planned_start'), moment(data.get('planned_end'), 'planned_end')
-    if start and end and end <= start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
-    r = Release.objects.create(organization=p.organization, number=number('REL'), name=s.text(data, 'name', 200),
-                               description=s.text(data, 'description', 10000, False), planned_start=start, planned_end=end, owner=p)
+    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end'], ['name'])
+    r = Release(organization=p.organization, number=number('REL'), owner=p)
+    release_rules.edit(r, data)
+    r.save()
     history(p, 'RELEASE', r, '')
     s.record(p, r, 'RELEASE_CREATED', request_id, after={'number': r.number})
     from .objects import created
@@ -938,30 +943,34 @@ def release_change(p, data, request_id, target):
     return release_data(p, r, True), 200
 
 
+def update_release(p, data, request_id, target):
+    """The plan of a release that is not approved for deployment yet, and who runs it."""
+    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end', 'owner_id', 'expected_version'], ['expected_version'])
+    r = get_release(p, target, True); s.version(r, data)
+    if r.status not in RELEASE_EDITABLE: s.fail('INVALID_STATE', '계획·빌드·시험 단계의 릴리스만 고칠 수 있습니다.', 409)
+    before = {'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id)}
+    release_rules.edit(r, data)
+    if 'owner_id' in data:
+        r.owner = _person(p, data['owner_id'], '책임자')
+        if not change_manager(r.owner): s.fail('INVALID_PERSON', '책임자는 변경 관리자 중에서 고르십시오.')
+    s.bump(r)
+    s.record(p, r, 'RELEASE_UPDATED', request_id, before=before, after={'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id)})
+    if before['owner'] != str(r.owner_id):
+        from .process_marks import tell
+        tell('RELEASE', r, [r.owner], '릴리스 책임자 지정', f'{r.name} 릴리스의 책임자로 지정되었습니다.', skip=p.id)
+    return release_data(p, r, True), 200
+
+
 def release_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'test_result', 'test_notes', 'outcome', 'outcome_notes', 'backout_performed', 'actual_start', 'actual_end', 'review_notes', 'expected_version'],
+                   ['action', 'expected_version'])
     r = get_release(p, target, True); s.version(r, data)
     action = data['action']
     if action not in release_actions(p, r): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작입니다.', 409)
-    reason = s.text(data, 'reason', 10000, action == 'CANCEL')
-    changes = r.changes.all()
-    if action == 'BUILD':
-        if not changes.exists(): s.fail('RELEASE_EMPTY', '변경을 1건 이상 포함해야 합니다.', 409)
-        status = 'BUILD'
-    elif action == 'DEPLOY':
-        pending = changes.exclude(status__in=APPROVED_CHANGE + ['CANCELLED', 'REJECTED'])
-        if pending.exists():
-            s.fail('CHANGES_NOT_APPROVED', '승인·일정 확정되지 않은 변경이 있습니다: ' + ', '.join(pending.values_list('number', flat=True)[:5]), 409)
-        if not changes.filter(status__in=APPROVED_CHANGE).exists(): s.fail('RELEASE_EMPTY', '배포할 승인 변경이 없습니다.', 409)
-        status = 'DEPLOYMENT'
-    elif action == 'CLOSE':
-        open_ = changes.exclude(status__in=['CLOSED', 'CANCELLED', 'REJECTED'])
-        if open_.exists():
-            s.fail('CHANGES_OPEN', '종료되지 않은 변경이 있습니다: ' + ', '.join(open_.values_list('number', flat=True)[:5]), 409)
-        status = 'CLOSED'
-    else:
-        status = 'CANCELLED'
+    reason, old = s.text(data, 'reason', 10000, action in ('CANCEL', 'REJECT')), r.status
+    status = release_rules.act(p, r, action, data)
     move(p, 'RELEASE', r, status, request_id, reason, 'RELEASE_STATUS_CHANGED')
+    release_rules.after(p, r, action, old, reason, request_id)
     return release_data(p, r, True), 200
 
 

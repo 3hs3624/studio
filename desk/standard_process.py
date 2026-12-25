@@ -13,8 +13,8 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.2.0'
-NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우'}
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.3.0'
+NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
 CODES_OF = {
@@ -29,6 +29,7 @@ CODES_OF = {
                                   ('EXTERNAL', '외부 서비스'), ('USER', '사용자 실수'), ('PROCEDURE', '절차 미비'), ('OTHER', '기타')]),
     'STD_CHANGE_CLASS': ('변경 요청분류', [('INSTALL', '설치·폐기'), ('CONFIG', '설정 변경'), ('DEPLOY', '배포'), ('START_STOP', '기동·중지'), ('INQUIRY', '문의')]),
     'STD_REVIEW_RESULT': ('사후검토 결과', [('GOOD', '적합'), ('FOLLOW_UP', '후속 조치 필요'), ('BAD', '부적합')]),
+    'STD_RELEASE_ENV': ('배포 환경', [('PRODUCTION', '운영'), ('STAGING', '검증(스테이징)'), ('RECOVERY', '재해복구')]),
 }
 # "대상 서비스": the configuration items of the type SERVICE that the person may see
 SERVICE = 'STD_SERVICE'
@@ -64,21 +65,34 @@ FIELDS = {
         ('outage', '서비스 중단 여부', 'boolean', None, {'PLAN': I}),
         ('review_result', '검토 결과', 'text', 'STD_REVIEW_RESULT', {'REVIEW': R}),
     ],
+    'RELEASE': [
+        ('environment', '배포 환경', 'text', 'STD_RELEASE_ENV', {'PLAN': R}),
+        ('build_version', '배포본 버전', 'text', None, {'BUILD': R}),
+        ('build_location', '배포본 보관 위치', 'text', None, {'BUILD': R}),
+        ('build_notes', '빌드 기록', 'textarea', None, {'BUILD': I}),
+        ('improvement', '개선 사항', 'textarea', None, {'REVIEW': I}),
+    ],
 }
 # process -> status -> settings that differ from the product's own standard (stage_actions.SETTINGS)
 SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
                  'CLOSED': {'reopen_days': 7}},
     'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
-    'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER'},
+    'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
                'APPROVAL': {'approval_line': 'RISK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
+    'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}},
+    'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED'}, 'TESTING': {'test_stage': 'ON'},
+                'DEPLOY_APPROVAL': {'release_approval': 'ON'}, 'DEPLOYMENT': {'button': '배포완료'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
 }
 # steps of the emergency change: no approval before the work, 사후 결재 and 사후검토 after it
 EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수', active=True, workflow=None,
                  approval=False, full_plan=False, work_orders=True, expedite=True, review_required=True, ci_required=True)
 CAB = dict(name='변경자문위원회(CAB)', description='위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록', active=True)
 # process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
-OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED']}}
+OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED']}, 'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
+# work orders: needed before a normal or emergency change is completed and before a deployment is, free elsewhere
+WORK = {('CHANGE', st): dict(types={'NORMAL': mode, 'EMERGENCY': mode, 'STANDARD': 'OPTIONAL'}) for st, mode in
+        (('ASSESSMENT', 'OPTIONAL'), ('APPROVAL', 'OPTIONAL'), ('SCHEDULED', 'REQUIRED'), ('IMPLEMENTING', 'REQUIRED'))} | {('RELEASE', 'DEPLOYMENT'): dict(required=True)}
 MATRIX = [[1, 2, 3], [2, 3, 4], [3, 4, 4]]  # impact x urgency, P1 to P4
 OFFICE = dict(name='표준 업무시간', timezone='Asia/Seoul', weekdays=[0, 1, 2, 3, 4], starts_at='09:00', ends_at='18:00', holidays=[])
 ALWAYS = dict(OFFICE, name='24시간 365일', weekdays=[0, 1, 2, 3, 4, 5, 6], starts_at='00:00', ends_at='24:00')
@@ -105,7 +119,7 @@ def workflow(key):
     for i, status in enumerate(path):
         base = _node_defaults(key, status)
         node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
-                    stage_actions={a: standard(a) for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
+                    stage_actions={a: {**standard(a), **(WORK.get((key, status), {}) if a == 'WORK_ORDER' else {})} for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
                     settings={**base['settings'], **SETTINGS.get(key, {}).get(status, {})})
         if status in code_of: node['fields'] = fields(code_of[status])
         nodes.append(node)
@@ -140,7 +154,7 @@ def components():
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                description='서비스 요청·장애·문제·변경·릴리스의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
                             '변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())

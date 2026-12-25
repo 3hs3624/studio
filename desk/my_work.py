@@ -26,7 +26,7 @@ FINAL = {
 AWAITING = {'SERVICE_REQUEST': 'FULFILLED'}
 OPEN_TITLES = {'INCIDENT': '장애 현황', 'SERVICE_REQUEST': '서비스요청 현황', 'PROBLEM': '문제 현황', 'CHANGE': '변경 현황',
                'WORK_ORDER': '작업 현황'}
-LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '변경 작업지시',
+LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '작업지시',
           'WORKFLOW': '워크플로우'}
 PAGE = 25
 
@@ -104,6 +104,9 @@ def approvals(p):
     if path_allowed(p, '/work/changes'):
         pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
         parts.append((cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL']).filter(Exists(pending)).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+    if path_allowed(p, '/work/releases'):
+        from .release_rules import waiting
+        parts.append((waiting(p), _record(p, 'RELEASE', '/work/releases', '승인 대기')))
     return parts
 
 
@@ -135,7 +138,7 @@ VIEWS = {
     'todo': dict(title='내 할 일', description='나에게 할당된 업무와, 내 작업그룹에 할당되어 담당자를 기다리는 업무입니다. 결재 대기는 결재함에 있습니다.',
                  build=todo, scopes=[('', '전체'), ('MINE', '내 담당'), ('GROUP', '그룹 대기')], empty='처리할 업무가 없습니다.',
                  links=[('/processes#delegation', '부재 · 대결 설정')]),
-    'approvals': dict(title='결재함', description='서비스요청 승인, 워크플로우 결재, 변경 승인 가운데 내 결정을 기다리는 건입니다.',
+    'approvals': dict(title='결재함', description='서비스요청 승인, 워크플로우 결재, 변경 승인, 배포 승인 가운데 내 결정을 기다리는 건입니다.',
                       build=lambda p, scope: approvals(p), scopes=[], empty='결재할 건이 없습니다.', links=[('/processes', '워크플로우 시작 · 실행 목록')]),
     'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 접수한 장애의 진행 상황입니다.',
                      build=requests, scopes=[('OPEN', '진행 중'), ('ALL', '전체')], empty='표시할 요청이 없습니다.',

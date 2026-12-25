@@ -410,6 +410,9 @@ def mutate(p,op,data,request_id,target):
         if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
             numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
             s.fail('TRANSFER_OPEN',f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.',409)
+        if action=='FULFILL':
+            from .change_work import no_open_work
+            no_open_work(t)
         if action=='START':receive(p,'SERVICE_REQUEST',t,data,request_id)
         if action=='CLOSE':
             score=rating(data.get('satisfaction'))
@@ -438,7 +441,12 @@ def mutate(p,op,data,request_id,target):
     s.bump(t)
     s.history(p,t,old,reason)
     event=s.record(p,t,action,request_id,{'status':old},{'status':t.status,'version':t.row_version})
-    if op=='req_action':marks.after(p,'SERVICE_REQUEST',t,data['action'],old,reason)
+    if op=='req_action':
+        marks.after(p,'SERVICE_REQUEST',t,data['action'],old,reason)
+        from .change_work import cancel_open_work
+        from .work_bundles import on_receipt
+        if data['action']=='START':on_receipt(p,t,request_id)
+        if data['action']=='CANCEL':cancel_open_work(p,t,request_id,'요청 취소')
     if action=='APPROVAL_DECIDED':
         if t.status==marks.RETURNED:marks.record_return(p,'SERVICE_REQUEST',t,'APPROVAL',old,reason)
         notify(p,t,event,'APPROVAL_DECIDED',[t.requested_by_id])

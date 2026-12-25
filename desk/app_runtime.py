@@ -681,6 +681,18 @@ def _incident():
     )
 
 
+WORK_COLUMNS = ['작업지시', '순서', '작업그룹', '작업자', '상태', '시작 예정', '선행 작업']
+
+
+def _work_rows(orders):
+    """Table rows of the work orders of a record, in their order."""
+    from .change_work import LABELS
+    from .templatetags.desk_tags import local_time
+    return [[dict(text=f"{w['number']} · {w['title']}", url=f"/work/change-tasks/{w['id']}"), str(w['position']), w['group']['name'],
+             display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']), local_time(w['planned_start']) or '—',
+             ', '.join(f"{x['number']} ({LABELS[x['status']]})" for x in w['before']) or '—'] for w in orders]
+
+
 def _change():
     from datetime import timedelta
     from django.utils import timezone
@@ -766,20 +778,16 @@ def _change():
             for x in d.get('conflicts') or []: items.append(dict(title=f"충돌 변경 {x['number']}", link=dict(url=f"/work/changes/{x['id']}", label='변경 보기 →')))
             return dict(kind='timeline', empty='', items=items) if items else None
         def process(p, obj, params):
-            from .change_work import LABELS
             d = obj._screen_data.get('process')
             if not d: return None
             f = d['flags']
             rules = [x for x, on in (('승인', f['approval']), ('작업·복구·시험 계획 필수', f['full_plan']), ('작업지시 필수' if d['work_order_mode'] == 'REQUIRED' else '작업지시 사용', d['uses_work_orders']),
                                       ('신속 처리', f['expedite']), ('사후 검토 필수', f['review_required']), ('대상 CI 필수', f['ci_required'])) if on]
-            rows = [[dict(text=f"{w['number']} · {w['title']}", url=f"/work/change-tasks/{w['id']}"), w['group']['name'],
-                     display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']), local_time(w['planned_start']) or '—']
-                    for w in d['work_orders']]
             note = f"{d['type_name']} 변경 프로세스 · " + (', '.join(rules) or '추가 통제 없음')
             if d['uses_work_orders'] or d['work_orders']:
                 done = sum(1 for w in d['work_orders'] if w['status'] in ('DONE', 'CANCELLED'))
                 note += f" · 작업지시 {done}/{len(d['work_orders'])} 완료 (모두 완료·취소되어야 변경을 완료할 수 있습니다)"
-            return dict(kind='table', note=note, columns=['작업지시', '작업그룹', '작업자', '상태', '시작 예정'], rows=rows,
+            return dict(kind='table', note=note, columns=WORK_COLUMNS, rows=_work_rows(d['work_orders']),
                         empty='작업지시가 없습니다.' if d['uses_work_orders'] else '이 유형은 작업지시를 사용하지 않습니다.')
 
         def ci_updates(p, obj, params):
@@ -805,12 +813,9 @@ def _change():
             keys.update(k for k in (attrs or {}) if isinstance(k, str))
         # CMDB attributes (ci.attributes, the "속성" table of the CI); no-code extension attributes are not change-planned
         extension = [dict(value=f'attributes.{k}', label=f'속성 {k} (CMDB)') for k in sorted(keys)[:100]]
-        groups = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
-        workers = Person.objects.filter(organization=p.organization, membership__group__active=True, active=True, user__is_active=True).order_by('profile__full_name').distinct()
         from .change_rules import refused_as_self
         return {'allowed_work': [dict(value=str(w.id), label=f'{w.name} (~{w.valid_until:%Y-%m-%d})') for w in valid_work(p.organization)],
                 'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name') if not refused_as_self(x, obj)],
-                'wo_groups': groups, 'wo_people': [dict(value=str(x.id), label=x.display_name) for x in workers[:300]],
                 'ci_targets': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]],
                 'ci_attributes': [dict(value=k, label=v) for k, v in CI_FIELDS.items()] + extension,
                 'ci_planned': [dict(value=f"{u['ci']['id']}|{u['attribute']}", label=f"{u['ci']['ci_no']} · {u['label']} → {u['proposed']}",
@@ -932,13 +937,6 @@ def _change():
             dict(key='remove_ci', label='제외', title='구성항목 제외', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit') and d.get('cis'), version=True,
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='ci_id', label='구성항목', type='select', choices='linked_cis', required=True)]),
-            dict(key='wo_create', label='작업 지시 추가', title='작업 지시', decision='WORK_ORDER', url='/api/v1/changes/{id}/work-orders', version=True, choices=choices,
-                 when=lambda p, d: (d.get('process') or {}).get('can_order'),
-                 note='작업자를 여러 명 고르면 사람마다 작업지시가 1건씩 만들어집니다. 비우면 작업그룹 큐로 1건을 보냅니다.',
-                 fields=[dict(key='title', label='작업 제목', type='text', required=True), dict(key='instructions', label='작업 지시 내용', type='textarea', required=True),
-                         dict(key='group_id', label='작업그룹', type='select', choices='wo_groups', required=True, no_blank=True),
-                         dict(key='assignee_ids', label='작업자 (복수 선택, 해당 작업그룹 구성원)', type='multiselect', choices='wo_people'),
-                         dict(key='planned_start', label='시작 예정', type='datetime', null_empty=True), dict(key='planned_end', label='종료 예정', type='datetime', null_empty=True)]),
             dict(key='wo_ci', label='변경 값 저장', title='구성정보 변경 등록', url='/api/v1/changes/{id}/ci-updates', version=True, choices=choices,
                  when=lambda p, d: (d.get('process') or {}).get('can_plan_ci'),
                  note='현재 값과 변경 값을 비교해 임시 저장합니다. 변경이 성공으로 종료될 때 구성항목에 반영됩니다. 상태 값은 ACTIVE·INACTIVE·RETIRED 중 하나입니다.',
@@ -1063,13 +1061,24 @@ def _problem():
     )
 
 
+def _local_input(value):
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+    return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%dT%H:%M') if value else ''
+
+
 def _release():
     from . import change_control as cc
+    from .models import RELEASE_STATUSES
+    from .release_rules import OUTCOMES, RESULTS, TYPES
     from .templatetags.desk_tags import change_label, local_time
 
     def serialize(o, p):
         d = cc.release_data(p, o, True)
+        d['heading_line'] = f"{d['number']} · {TYPES[d['type']]} 릴리스"
         d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"
+        for name in ('planned_start', 'planned_end', 'actual_start'): d[f'{name}_local'] = _local_input(d.get(name))
+        d['owner_id'] = d['owner']['id']
         o._screen_data = d
         return d
 
@@ -1099,32 +1108,60 @@ def _release():
         def links(p, obj, params):
             items = [dict(title=f"{c['number']} · {c['title']}", link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →')) for c in obj._screen_data['changes']]
             return dict(kind='timeline', empty='', items=items) if items else None
-        return {'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
+        def results(p, obj, params):
+            d = obj._screen_data
+            pairs = []
+            if d['test_result']: pairs += [('시험 결과', RESULTS[d['test_result']]), ('시험 내용', d['test_notes'])]
+            if d['approved_by']: pairs.append(('배포 승인', f"{display(d['approved_by'])} · {local_time(d['approved_at'])}"))
+            if d['actual_start']: pairs.append(('실제 배포', f"{local_time(d['actual_start'])} ~ {local_time(d['actual_end'])}"))
+            if d['outcome']: pairs.append(('배포 결과', ' · '.join(x for x in [OUTCOMES[d['outcome']], '되돌림 수행' if d['backout_performed'] else '', d['outcome_notes']] if x)))
+            if d['review_notes']: pairs.append(('배포 검토', d['review_notes']))
+            return dict(kind='pairs', pairs=pairs) if pairs else None
+        return {'results': ('시험 · 배포 결과', results), 'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
 
     def choices(p, obj):
+        from .permissions import people_with
         candidates = cc.change_query(p).filter(release__isnull=True, status__in=cc.OPEN_CHANGE).order_by('-created_at')[:100]
         return {'candidates': [dict(value=str(c.id), label=f'{c.number} · {c.title} ({change_label(c.status)})') for c in candidates],
-                'included': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data['changes']]}
+                'included': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data['changes']],
+                'owners': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').order_by('profile__full_name')]}
+    picked = lambda names: [dict(value=k, label=v) for k, v in names.items()]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
         object='RELEASE', base='/work/releases', eyebrow='RELEASE MANAGEMENT', title='릴리스 관리',
-        description='여러 변경을 하나의 배포 묶음으로 계획하고, 모든 변경이 승인된 뒤에만 배포 단계로 넘깁니다.',
+        description='여러 변경을 하나의 배포 묶음으로 계획합니다. 포함된 변경이 모두 승인된 뒤에만 배포할 수 있습니다. 시험·배포 승인·배포 검토 단계는 워크플로우 설정에서 켭니다.',
         links=[('/work/changes', '변경 관리 →')], list_title='릴리스 목록', empty='등록된 릴리스가 없습니다.', page_scope='release_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.release_data(p, o), get=get,
         search=lambda q: Q(name__icontains=q) | Q(number__icontains=q), search_label='번호 · 이름',
-        filters=[dict(param='status', label='상태', values=['PLANNING', 'BUILD', 'DEPLOYMENT', 'CLOSED', 'CANCELLED'],
-                      field='status', error='상태를 확인하십시오.', labels=change_label)],
-        list_columns=['name', 'status', 'change_count', 'planned_start', 'owner'], link_sub='number',
+        filters=[dict(param='status', label='상태', values=RELEASE_STATUSES, field='status', error='상태를 확인하십시오.', labels=change_label),
+                 dict(param='type', label='유형', values=list(TYPES), field='type', error='유형을 확인하십시오.', labels=TYPES.get)],
+        list_columns=['name', 'type', 'status', 'change_count', 'planned_start', 'owner'], link_sub='number',
         computed={'change_count': ('포함 변경', lambda d: d['change_count'])},
-        value_labels={'status': lambda v, d: change_label(v), 'planned_start': lambda v, d: local_time(v)},
-        heading=dict(eyebrow='number', title='name', subtitle='subtitle', badge='status'),
-        sections=[dict(title='설명', related='description'), dict(title='포함 변경', related='changes'),
+        value_labels={'status': lambda v, d: change_label(v), 'type': lambda v, d: TYPES.get(v, v), 'planned_start': lambda v, d: local_time(v)},
+        heading=dict(eyebrow='heading_line', title='name', subtitle='subtitle', badge='status'),
+        sections=[dict(title='시험 · 배포 결과', related='results'), dict(title='설명', related='description'), dict(title='포함 변경', related='changes'),
                   dict(title='관련 기록', related='links'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/releases/{id}/actions', field='action', allowed='allowed_actions', label='릴리스 처리',
-                     labels={'BUILD': '빌드 단계로', 'DEPLOY': '배포 단계로', 'CLOSE': '릴리스 종료', 'CANCEL': '릴리스 취소'},
-                     inputs={'BUILD': [reason], 'DEPLOY': [reason], 'CLOSE': [reason], 'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
+                     labels={'BUILD': '빌드 단계로', 'BUILT': '빌드완료', 'DEPLOY': '배포 단계로', 'TESTED': '시험완료', 'APPROVE': '승인', 'REJECT': '승인 반려', 'DEPLOYED': '배포완료',
+                             'CLOSE': '릴리스 종료', 'FINISH': '검토완료', 'CANCEL': '릴리스 취소'},
+                     notes={'TESTED': lambda d: '합격이면 다음 단계로, 불합격이면 빌드 단계로 돌아갑니다.', 'APPROVE': lambda d: '포함된 변경이 모두 승인되었고 배포 일정이 동결 기간과 겹치지 않아야 합니다.',
+                            'REJECT': lambda d: '바로 앞 단계로 돌려보냅니다. 릴리스는 끝나지 않습니다.', 'FINISH': lambda d: '포함된 변경과 작업지시가 모두 끝나야 종료할 수 있습니다.'},
+                     inputs={**{a: [reason] for a in ('BUILD', 'BUILT', 'DEPLOY', 'APPROVE', 'CLOSE')},
+                             **{a: [dict(reason, label='사유 (필수)', required=True)] for a in ('REJECT', 'CANCEL')},
+                             'TESTED': [dict(key='test_result', label='시험 결과', type='select', options=picked(RESULTS), required=True), dict(key='test_notes', label='시험 내용', type='textarea', required=True)],
+                             'DEPLOYED': [dict(key='outcome', label='배포 결과', type='select', options=picked(OUTCOMES), required=True), dict(key='backout_performed', label='되돌림(백아웃) 수행', type='checkbox'),
+                                          dict(key='outcome_notes', label='결과 설명 (실패·부분 성공은 필수)', type='textarea'),
+                                          dict(key='actual_start', label='실제 배포 시작 (비우면 가장 이른 작업 시작)', type='datetime'), dict(key='actual_end', label='실제 배포 종료 (비우면 가장 늦은 작업 종료)', type='datetime')],
+                             'FINISH': [dict(key='review_notes', label='검토 의견', type='textarea', required=True)]}),
+        edit=dict(when='can_update', method='POST', url='/api/v1/releases/{id}/update', title='릴리스 계획 수정', button='수정 저장',
+                  fields=[dict(key='name', label='이름', type='text', required=True), dict(key='type', label='유형', type='select', options=picked(TYPES), required=True, no_blank=True),
+                          dict(key='description', label='설명', type='textarea'),
+                          dict(key='planned_start', label='배포 시작 예정', type='datetime', source='planned_start_local', null_empty=True),
+                          dict(key='planned_end', label='배포 종료 예정', type='datetime', source='planned_end_local', null_empty=True)]),
         commands=[
+            dict(key='rel_owner', label='책임자 변경', title='책임자 변경', dialog=True, url='/api/v1/releases/{id}/update', when=lambda p, d: d.get('can_update'), version=True, choices=choices,
+                 fields=[dict(key='owner_id', label='책임자', type='select', choices='owners', default='owner_id', required=True, no_blank=True)]),
             dict(key='add_change', label='추가', title='변경 추가', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
                  fields=[dict(key='change_id', label='변경', type='select', choices='candidates', required=True)]),
             dict(key='remove_change', label='제외', title='변경 제외', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit') and d.get('changes'), version=True,
@@ -1133,27 +1170,52 @@ def _release():
         ],
         create=dict(allowed=lambda p: cc.change_manager(p), url='/api/v1/releases', title='릴리스 등록', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
                     description='등록 후 상세 화면에서 포함할 변경을 추가합니다.',
-                    fields=[dict(key='name', label='이름', type='text', required=True), dict(key='description', label='설명', type='textarea'),
-                            dict(key='planned_start', label='배포 시작 예정', type='datetime', null_empty=True),
+                    fields=[dict(key='name', label='이름', type='text', required=True), dict(key='type', label='유형', type='select', options=picked(TYPES), value='REGULAR', required=True, no_blank=True),
+                            dict(key='description', label='설명', type='textarea'), dict(key='planned_start', label='배포 시작 예정', type='datetime', null_empty=True),
                             dict(key='planned_end', label='배포 종료 예정', type='datetime', null_empty=True)]),
     )
 
 def _work_order():
     from . import change_work as cw, change_control as cc
     from .itsm_flow import scope_filter
-    from .templatetags.desk_tags import change_label, local_time
+    from .templatetags.desk_tags import change_label, local_time, state_label
 
     def serialize(o, p):
         from . import pipelines as pl
         d = cw.work_data(p, o, True)
-        d['subtitle'] = ' · '.join([f"변경 {d['change']['number']}", d['group']['name'], f"작업자 {display(d['assignee'])}" if d['assignee'] else '그룹 큐'])
+        d['subtitle'] = ' · '.join([f"{d['parent']['label']} {d['parent']['number']}", d['group']['name'], f"작업자 {display(d['assignee'])}" if d['assignee'] else '그룹 큐'])
+        d['before_ids'] = [x['id'] for x in d['before']]
+        for name in ('planned_start', 'planned_end'): d[f'{name}_local'] = _local_input(d[name])
         d['can_run_pipeline'] = pl.can_run(p, o) and pl.pipelines_for(p).exists()
         o._screen_data = d
         return d
 
     def choices(p, obj):
         from . import pipelines as pl
-        return {'pipelines': [dict(value=str(c.id), label=f'{c.name} · {pl.KIND_LABELS[c.kind]}') for c in pl.pipelines_for(p)]}
+        return {'pipelines': [dict(value=str(c.id), label=f'{c.name} · {pl.KIND_LABELS[c.kind]}') for c in pl.pipelines_for(p)],
+                'before': [dict(value=str(w.id), label=f'{w.position}. {w.number} · {w.title}') for w in obj.parent.work_orders.exclude(id=obj.id).exclude(status='CANCELLED').order_by('position', 'created_at')]}
+
+    def bundles(p):
+        """작업 묶음: the templates people may add to a record, and their settings."""
+        from . import work_bundles as wb
+        from .models import CatalogItem, WorkTemplate
+        if not wb.can_edit(p): return dict(sections=[], commands=[])
+        rows = list(WorkTemplate.objects.filter(organization=p.organization).select_related('catalog_item').order_by('name')[:100])
+        if not rows: return dict(sections=[], commands=[])
+        items = [dict(value=str(i.id), label=wb._item_name(i)) for i in CatalogItem.objects.filter(organization=p.organization).order_by('code')[:300]]
+
+        def inputs(t):
+            found = [dict(key='name', label='묶음 이름', type='text', required=True, value=t.name), dict(key='description', label='설명', type='textarea', value=t.description)]
+            if t.object_key == 'SERVICE_REQUEST':
+                found.append(dict(key='catalog_item_id', label='접수하면 자동으로 추가할 서비스 항목', type='select', options=items, null_empty=True, value=str(t.catalog_item_id or '')))
+            return found + [dict(key='active', label='사용', type='checkbox', value=t.active)]
+        table = dict(kind='table', columns=['묶음', '업무', '작업', '자동으로 추가할 서비스 항목', '사용'], empty='',
+                     note='변경·릴리스·서비스요청 화면의 [작업 묶음으로 저장]으로 만듭니다. 작업 내용을 바꾸려면 묶음을 추가한 건에서 고친 뒤 새 이름으로 저장하십시오.',
+                     rows=[[t.name, wb.OBJECTS[t.object_key], ', '.join(f"{i}. {x['title']}" for i, x in enumerate(t.items, 1)), wb._item_name(t.catalog_item) if t.catalog_item_id else '—',
+                            '사용' if t.active else '중지'] for t in rows])
+        return dict(sections=[dict(title='작업 묶음', related=table)],
+                    commands=[dict(key=f'bundle_{str(t.id)[:8]}', label='저장', title=f'작업 묶음 · {t.name}', url=f'/api/v1/work-templates/{t.id}',
+                                   constants=json.dumps({'expected_version': t.row_version}), inputs=inputs(t)) for t in rows])
 
     def tabs():
         def body(p, obj, params):
@@ -1164,15 +1226,23 @@ def _work_order():
 
         def schedule(p, obj, params):
             d = obj._screen_data
-            pairs = [('작업 예정', f"{local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}")]
+            pairs = [('작업 예정', f"{local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"), ('순서', str(d['position']))]
+            if d['before']: pairs.append(('선행 작업', ', '.join(f"{x['number']} ({cw.LABELS[x['status']]})" for x in d['before'])))
+            if d['waiting_for']: pairs.append(('시작 대기', f"{', '.join(d['waiting_for'])} 완료 뒤 시작할 수 있습니다."))
             if d.get('actual_start'): pairs.append(('실제 작업', f"{local_time(d['actual_start'])} ~ {local_time(d['actual_end']) or '진행 중'}"))
             return dict(kind='pairs', pairs=pairs)
 
         def change(p, obj, params):
-            c = obj._screen_data['change']
-            if not cc.staff(p): return dict(kind='pairs', pairs=[('변경', f"{c['number']} · {c['title']} ({change_label(c['status'])})")])
+            c = obj._screen_data['parent']
+            if c['object'] == 'SERVICE_REQUEST':
+                from .catalog import request_query
+                name = f"{c['label']} {c['number']} · {c['title']} ({state_label(c['status'])})"
+                if not request_query(p).filter(id=obj.ticket_id).exists(): return dict(kind='pairs', pairs=[('원 건', name)])
+                return dict(kind='timeline', empty='', items=[dict(title=name, link=dict(url=c['url'], label='요청 보기 →'))])
+            if not cc.staff(p): return dict(kind='pairs', pairs=[(c['label'], f"{c['number']} · {c['title']} ({change_label(c['status'])})")])
             return dict(kind='timeline', empty='', items=[dict(title=f"{c['number']} · {c['title']} ({change_label(c['status'])})",
-                                                               link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →'))])
+                                                               link=dict(url=c['url'], label=f"{c['label']} 보기 →"))])
+
         def runs(p, obj, params):
             from . import pipelines as pl
             rows = obj.pipeline_runs.select_related('connector', 'requested_by').order_by('-created_at')[:20]
@@ -1181,27 +1251,35 @@ def _work_order():
                         rows=[[r.connector.name, pl.LABELS[r.status] + (f' ({r.last_error})' if r.last_error else ''), r.requested_by.display_name,
                                local_time(r.created_at.isoformat()), local_time(r.finished_at.isoformat()) if r.finished_at else '—',
                                dict(url=r.external_url, text='열기 →') if r.external_url else '—'] for r in rows])
-        return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('관련 변경', change), 'pipelines': ('배포 실행', runs)}
+        return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('원 건', change), 'pipelines': ('배포 실행', runs)}
     reason = dict(key='reason', label='메모', type='text')
     return dict(
         object='WORK_ORDER', base='/work/change-tasks', eyebrow='CHANGE MANAGEMENT', title='작업 목록',
-        description='변경 처리를 위해 작업그룹·작업자에게 내린 작업지시입니다. 모든 작업지시가 완료(또는 취소)되어야 변경을 완료할 수 있습니다.',
+        description='변경·릴리스·서비스요청을 처리하기 위해 작업그룹·작업자에게 내린 작업지시입니다. 모든 작업지시가 완료(또는 취소)되어야 원 건을 완료할 수 있습니다.',
         links=[('/work/changes', '변경 관리 →')], list_title='작업지시 목록', empty='표시할 작업지시가 없습니다.', page_scope='work_orders',
         query=cw.work_query, serialize=serialize, list_serialize=lambda o, p: cw.work_data(p, o), get=cw.get_work,
-        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q) | Q(change__number__icontains=q), search_label='번호 · 제목 · 변경 번호',
+        search=lambda q: Q(title__icontains=q) | Q(number__icontains=q) | Q(change__number__icontains=q) | Q(release__number__icontains=q) | Q(ticket__number__icontains=q), search_label='번호 · 제목 · 원 건 번호',
         filters=[dict(param='status', label='상태', values=list(cw.LABELS), field='status', error='상태를 확인하십시오.', labels=change_label), scope_filter()],
-        list_columns=['title', 'change', 'status', 'group', 'assignee', 'planned_start'], link_sub='number',
+        list_columns=['title', 'parent', 'status', 'group', 'assignee', 'planned_start'], link_sub='number',
         value_labels={'status': lambda v, d: change_label(v), 'planned_start': lambda v, d: local_time(v),
-                      'change': lambda v, d: d['change']['number'] if isinstance(d.get('change'), dict) else v},
+                      'change': lambda v, d: d['parent']['number']},
+        computed={'parent': ('원 건', lambda d: f"{d['parent']['label']} {d['parent']['number']}")}, list_extras=bundles,
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
-        sections=[dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='관련 변경', related='change'),
+        sections=[dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='원 건', related='change'),
                   dict(title='배포 실행', related='pipelines')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/work-orders/{id}/actions', field='action', allowed='allowed_actions', label='작업 처리',
-                     labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'CANCEL': '작업지시 취소'},
+                     labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'GIVE_BACK': '그룹에 되돌리기', 'CANCEL': '작업지시 취소'},
+                     notes={'GIVE_BACK': lambda d: '담당자를 비우고 작업그룹 큐로 돌려보냅니다. 시작한 작업은 대기로 돌아갑니다.'},
                      inputs={'TAKE': [reason], 'START': [reason], 'DONE': [dict(key='result', label='작업 결과 (필수)', type='textarea', required=True)],
-                             'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
-        commands=[dict(key='pl_run', label='실행 요청', title='배포 파이프라인 실행', url='/api/v1/work-orders/{id}/pipeline-runs', version=True, choices=choices,
+                             'GIVE_BACK': [dict(reason, label='사유 (필수)', required=True)], 'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
+        commands=[dict(key='wo_arrange', label='순서 · 일정 변경', title='순서 · 선행 작업 · 일정 변경', dialog=True, url='/api/v1/work-orders/{id}/arrange', version=True, choices=choices,
+                       when=lambda p, d: d.get('can_arrange'), note='시작하기 전까지 바꿀 수 있습니다. 선행 작업이 모두 끝나야 이 작업을 시작할 수 있습니다.',
+                       fields=[dict(key='position', label='순서 (1~999)', type='integer', default='position', required=True),
+                               dict(key='before_ids', label='선행 작업 (복수 선택)', type='multiselect', choices='before', default='before_ids'),
+                               dict(key='planned_start', label='시작 예정', type='datetime', default='planned_start_local', null_empty=True),
+                               dict(key='planned_end', label='종료 예정', type='datetime', default='planned_end_local', null_empty=True)]),
+                  dict(key='pl_run', label='실행 요청', title='배포 파이프라인 실행', url='/api/v1/work-orders/{id}/pipeline-runs', version=True, choices=choices,
                        when=lambda p, d: d.get('can_run_pipeline'),
                        note='요청은 대기열에 쌓이고 플랫폼 작업자가 Jenkins·GitHub에 전달합니다. 변경·작업지시 번호와 실행 번호가 파라미터로 전달됩니다.',
                        fields=[dict(key='pipeline_id', label='파이프라인', type='select', choices='pipelines', required=True, no_blank=True)])],
@@ -1269,6 +1347,96 @@ def _with_itsm(key, build):
         sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
         sc.pop('filter', None)
         sc['links'] = list(sc.get('links') or []) + [('/processes#delegation', '부재 · 대결 설정')]
+        return sc
+    return wrapped
+
+
+def _with_work(key, build):
+    """Work orders on change, release and service request screens (ADR-063, ADR-070): [작업 지시], the templates
+    (작업 묶음) and, for releases and requests, the table of the work orders."""
+    def wrapped():
+        from . import change_work as cw, work_bundles as wb
+        from .models import CatalogItem, Group, Person
+        sc = build()
+        serialize, tabs, choices = sc['serialize'], sc['tabs'], sc['choices']
+        api = {'CHANGE': '/api/v1/changes', 'RELEASE': '/api/v1/releases', 'SERVICE_REQUEST': '/api/v1/requests'}[key]
+
+        def ser(o, p):
+            d = serialize(o, p)
+            d['can_order_work'] = cw.can_order(p, o, key)
+            d['wo_timed'] = cw.scheduled(o.organization, key)
+            d['wo_free'] = not d['wo_timed']
+            d['has_bundles'] = d['can_order_work'] and wb.usable(o, key).exists()
+            d['can_keep_bundle'] = wb.can_edit(p) and cw.can_manage(p, key, o) and o.work_orders.exclude(status='CANCELLED').exists()
+            return d
+        sc['serialize'] = ser
+
+        def works(p, obj, params):
+            if not cw.can_manage(p, key, obj): return None  # the requester sees the request, not how the work is split
+            rows = [cw.work_data(p, w) for w in obj.work_orders.select_related('group', 'assignee', 'change', 'release', 'ticket').prefetch_related('predecessors__before').order_by('position', 'created_at')]
+            if not rows and not cw.uses_orders(obj, key): return None
+            done = sum(1 for w in rows if w['status'] in ('DONE', 'CANCELLED'))
+            return dict(kind='table', columns=WORK_COLUMNS, rows=_work_rows(rows), empty='작업지시가 없습니다.',
+                        note=f"작업지시 {done}/{len(rows)} 완료 (모두 완료·취소되어야 {'배포를 완료' if key == 'RELEASE' else '요청을 처리 완료'}할 수 있습니다)" if rows else None)
+        if key != 'CHANGE':  # the change screen shows them with the controls of its type
+            sc['tabs'] = lambda: {**tabs(), 'works': ('작업지시', works)}
+            sections = list(sc['sections'])
+            sc['sections'] = sections[:-1] + [dict(title='작업지시', related='works')] + sections[-1:]
+
+        def with_work(p, obj):
+            found = choices(p, obj)
+            workers = Person.objects.filter(organization=p.organization, membership__group__active=True, active=True, user__is_active=True).order_by('profile__full_name').distinct()
+            found['wo_groups'] = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
+            found['wo_people'] = [dict(value=str(x.id), label=x.display_name) for x in workers[:300]]
+            found['wo_before'] = [dict(value=str(w.id), label=f'{w.position}. {w.number} · {w.title}') for w in obj.work_orders.exclude(status='CANCELLED').order_by('position', 'created_at')]
+            found['wo_bundles'] = [dict(value=str(t.id), label=f'{t.name} · 작업 {len(t.items)}건') for t in wb.usable(obj, key)]
+            if key == 'SERVICE_REQUEST':
+                found['wo_items'] = [dict(value=str(i.id), label=wb._item_name(i)) for i in CatalogItem.objects.filter(organization=p.organization).order_by('code')[:300]]
+            return found
+        window = [dict(key='planned_start', label='시작 예정', type='datetime'), dict(key='planned_end', label='종료 예정', type='datetime')]
+        order = dict(key='wo_create', label='작업 지시 추가', title='작업 지시', decision='WORK_ORDER', url=api + '/{id}/work-orders', version=True, choices=with_work,
+                     when=lambda p, d: d.get('can_order_work'),
+                     note='작업자를 여러 명 고르면 사람마다 작업지시가 1건씩 만들어집니다. 비우면 작업그룹 큐로 1건을 보냅니다. 선행 작업을 고르면 그 작업이 모두 끝난 뒤에 시작할 수 있습니다.',
+                     fields=[dict(key='title', label='작업 제목', type='text', required=True), dict(key='instructions', label='작업 지시 내용', type='textarea', required=True),
+                             dict(key='group_id', label='작업그룹', type='select', choices='wo_groups', required=True, no_blank=True),
+                             dict(key='assignee_ids', label='작업자 (복수 선택, 해당 작업그룹 구성원)', type='multiselect', choices='wo_people'),
+                             *[dict(f, required=True, when='wo_timed') for f in window], *[dict(f, null_empty=True, when='wo_free') for f in window],
+                             dict(key='position', label='순서 (1~999)', type='integer', value=1, required=True),
+                             dict(key='before_ids', label='선행 작업 (복수 선택)', type='multiselect', choices='wo_before')])
+        commands = list(sc.get('commands', []))
+        at = next((i for i, c in enumerate(commands) if c['key'] == 'wo_ci'), len(commands))
+        about = [dict(key='catalog_item_id', label='접수하면 자동으로 추가할 서비스 항목', type='select', choices='wo_items', null_empty=True)] if key == 'SERVICE_REQUEST' else []
+        commands[at:at] = [order,
+            dict(key='wo_bundle', label='작업 묶음 추가', title='작업 묶음 추가', dialog=True, url=api + '/{id}/work-templates', version=True, choices=with_work,
+                 when=lambda p, d: d.get('has_bundles'), note='미리 만들어 둔 작업지시 여러 건을 순서와 선행 관계까지 한 번에 추가합니다. 작업그룹 큐로 보냅니다.',
+                 fields=[dict(key='template_id', label='작업 묶음', type='select', choices='wo_bundles', required=True)]),
+            dict(key='wo_keep', label='작업 묶음으로 저장', title='작업 묶음으로 저장', dialog=True, url='/api/v1/work-templates', choices=with_work,
+                 when=lambda p, d: d.get('can_keep_bundle'), note='이 건의 작업지시를 이름을 붙여 저장합니다. 작업자는 저장하지 않습니다. 사용 여부는 작업 목록에서 바꿉니다.',
+                 constants=lambda p, d: {'object': key, 'from_id': d['id'], 'expected_version': 0},
+                 fields=[dict(key='name', label='묶음 이름', type='text', required=True), dict(key='description', label='설명', type='textarea'), *about])]
+        sc['commands'] = commands
+        return sc
+    return wrapped
+
+
+def _with_transfer(key, build):
+    """Only the transfers of the shared work handling: a release has an owner instead of a work group."""
+    def wrapped():
+        from . import itsm_flow as itsm
+        from .stage_actions import screen_rules
+        sc = build()
+        serialize, tabs = sc['serialize'], sc['tabs']
+
+        def ser(o, p):
+            d = serialize(o, p)
+            d['itsm_transfers'], d['stage_rules'] = itsm.transfer_targets(p, key, o), screen_rules(key, o)
+            return d
+        sc['serialize'] = ser
+        sc['tabs'] = lambda: {**tabs(), 'transfers': itsm.transfers_section(key)}
+        sections = list(sc['sections'])
+        sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers')] + sections[-1:]
+        sc['commands'] = list(sc.get('commands', [])) + [c for c in itsm.screen_commands(key) if c['key'].startswith('itsm_transfer_')]
+        sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])
         return sc
     return wrapped
 
@@ -1975,11 +2143,11 @@ def _with_documents(key, build):
 
 
 SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request)))))),
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_work('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request))))))),
            'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_standard('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident))))))),
-           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change)))),
+           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_work('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change))))),
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_standard('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem)))))),
-           'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
+           'RELEASE': _with_documents('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release)))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
 def screen(key):

@@ -4,7 +4,7 @@
   Change flags: approval (승인 단계), full_plan (시험 계획까지 필수), work_orders (작업지시 사용),
   expedite (동결 기간 예외·예정 전 착수·승인자 1명), review_required (사후 검토 필수), ci_required (구성항목 필수).
   Any object may bind a published workflow per type value (started on creation instead of the object binding).
-- Work orders (작업지시): 1..n units of work of a change for people or work groups; the change completes only
+- Work orders (작업지시): 1..n units of work of a change, a release or a service request (ADR-070) for people or work groups; the change completes only
   after all of them are done or cancelled, and takes its actual start/end from them.
 - Planned CI updates (구성정보 변경 예정): attribute values compared with the current CI, kept with the change and
   applied when the change closes with a successful or partial outcome; discarded otherwise.
@@ -17,6 +17,7 @@ from django.utils import timezone
 from . import services as s
 from .models import (ChangeCI, ChangeCIUpdate, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Group, Membership, Person,
                      ProcessVariant, WORK_ORDER_STATUSES)
+from .work_bundles import _allow, apply, before_of, can_edit, position, put_before, room, save, usable, waiting_for
 
 # ---------------------------------------------------------------- per-type processes
 
@@ -125,6 +126,9 @@ def save_variant(p, data, request_id, target):
 
 OPEN_WORK = ['OPEN', 'IN_PROGRESS']
 WORK_CHANGE_STATES = ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']
+PARENT = {'CHANGE': 'change', 'RELEASE': 'release', 'SERVICE_REQUEST': 'ticket'}
+RUNNING = {'CHANGE': ['SCHEDULED', 'IMPLEMENTING'], 'RELEASE': ['BUILD', 'TESTING', 'DEPLOYMENT'], 'SERVICE_REQUEST': ['IN_PROGRESS']}  # the work can start
+SCHEDULE = {'OPTIONAL': '선택', 'REQUIRED': '필수'}
 LABELS = {'OPEN': '대기', 'IN_PROGRESS': '작업 중', 'DONE': '완료', 'CANCELLED': '취소'}
 
 
@@ -134,12 +138,16 @@ def _cc():
 
 
 def work_query(p):
-    """Change staff see every work order; others see the work orders of their groups, their own and delegated ones."""
+    """Change staff see every work order of changes and releases, service managers those of requests; others see the work
+    orders of their groups, of the requests their groups handle, their own and delegated ones."""
     from .itsm_flow import delegators
     from .access_graph import group_ids
     from .object_security import row_filter
-    qs = ChangeWorkOrder.objects.filter(organization=p.organization).select_related('change', 'group', 'assignee', 'created_by')
-    if not _cc().staff(p): qs = qs.filter(Q(assignee=p) | Q(assignee_id__in=delegators(p)) | Q(group_id__in=group_ids(p)))
+    qs = ChangeWorkOrder.objects.filter(organization=p.organization).select_related('change', 'release', 'ticket', 'group', 'assignee', 'created_by').prefetch_related('predecessors__before')
+    mine = Q(assignee=p) | Q(assignee_id__in=delegators(p)) | Q(group_id__in=group_ids(p))
+    if _cc().staff(p): mine |= Q(ticket__isnull=True) | Q(ticket__group_id__in=group_ids(p))
+    if s.manager(p): mine |= Q(ticket__isnull=False)
+    qs = qs.filter(mine)
     return row_filter(p, 'WORK_ORDER', qs)  # ROW data restrictions configured for WORK_ORDER (ADR-007)
 
 
@@ -159,9 +167,22 @@ def can_do(p, w):
     return w.assignee_id is None and w.group_id in group_ids(p)
 
 
-def can_order(p, c):
+def can_manage(p, key, obj):
+    """May withdraw and arrange the work orders of the record."""
+    from .itsm_flow import _can_work
+    return _can_work(p, key, obj)
+
+
+def can_order(p, obj, key='CHANGE'):
+    from .itsm_flow import workflow_managed
     from .stage_actions import permitted
-    return permitted(p, 'CHANGE', c, 'WORK_ORDER')
+    return permitted(p, key, obj, 'WORK_ORDER') and not (key == 'SERVICE_REQUEST' and workflow_managed(key, obj))
+
+
+def scheduled(organization, key):
+    """Do the work orders of this process need a planned start and end (작업 일정, a setting of the workflow)?"""
+    from .stage_actions import profile
+    return profile(organization, key)['work_schedule'] == 'REQUIRED'
 
 
 def order_mode(c):
@@ -171,10 +192,16 @@ def order_mode(c):
     return 'OFF' if not found else 'REQUIRED' if found['required'] else 'OPTIONAL'
 
 
-def uses_orders(c):
-    """Does any stage of the workflow offer work orders for this change type?"""
-    from .stage_actions import rule
-    return any(rule('CHANGE', c, 'WORK_ORDER', st) for st in WORK_CHANGE_STATES)
+def uses_orders(obj, key='CHANGE'):
+    """Does any stage of the workflow offer work orders for this record (change type)?"""
+    from .stage_actions import SPEC, rule
+    return any(rule(key, obj, 'WORK_ORDER', st) for st in SPEC[key]['WORK_ORDER'][0])
+
+
+def startable(w):
+    """The record is in a stage where its work is done; the work of a deployment waits for the planned start."""
+    from .release_rules import started
+    return w.parent.status in RUNNING[w.parent_key] and (w.parent_key != 'RELEASE' or w.parent.status != 'DEPLOYMENT' or started(w.parent))
 
 
 def work_actions(p, w):
@@ -183,9 +210,10 @@ def work_actions(p, w):
     if can_do(p, w):
         if w.status == 'OPEN':
             if w.assignee_id is None: acts.append('TAKE')
-            if w.change.status in ('SCHEDULED', 'IMPLEMENTING'): acts.append('START')
+            if startable(w) and not waiting_for(w): acts.append('START')
         else: acts.append('DONE')
-    if _cc().can_work(p, w.change): acts.append('CANCEL')
+        if w.assignee_id: acts.append('GIVE_BACK')
+    if w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent): acts.append('CANCEL')
     from .statemachine import disabled
     off = disabled(p.organization, 'WORK_ORDER')
     return [a for a in acts if a not in off]
@@ -194,14 +222,22 @@ def work_actions(p, w):
 def _iso(v): return v.isoformat() if v else None
 
 
+def parent_data(w):
+    from .itsm_flow import LABELS as NAMES, url
+    obj = w.parent
+    return dict(object=w.parent_key, label=NAMES[w.parent_key], id=str(obj.id), number=obj.number, title=obj.title, status=obj.status, url=url(w.parent_key, obj.id))
+
+
 def work_data(p, w, detail=False):
     d = dict(id=str(w.id), number=w.number, title=w.title, status=w.status, group={'id': str(w.group_id), 'name': w.group.name},
              assignee=s.person_data(w.assignee) if w.assignee_id else None,
-             change={'id': str(w.change_id), 'number': w.change.number, 'title': w.change.title, 'status': w.change.status},
+             change={'id': str(w.change_id), 'number': w.change.number, 'title': w.change.title, 'status': w.change.status} if w.change_id else None,
+             parent=parent_data(w), position=w.position, before=[dict(id=str(x.before_id), number=x.before.number, status=x.before.status) for x in w.predecessors.all()], waiting_for=waiting_for(w),
              planned_start=_iso(w.planned_start), planned_end=_iso(w.planned_end), actual_start=_iso(w.actual_start), actual_end=_iso(w.actual_end),
              created_at=_iso(w.created_at), version=w.row_version, allowed_actions=work_actions(p, w))
     if detail:
-        d.update(instructions=w.instructions, result=w.result, created_by=s.person_data(w.created_by))
+        d.update(instructions=w.instructions, result=w.result, created_by=s.person_data(w.created_by),
+                 can_arrange=w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent))
     return d
 
 
@@ -209,14 +245,81 @@ def _moment(data, key):
     return _cc().moment(data.get(key), key) if data.get(key) else None
 
 
-def create_work(p, data, request_id, target):
+def add_work(p, key, obj, request_id, **values):
+    """One work order of a record, with its record of creation."""
+    w = ChangeWorkOrder.objects.create(organization=p.organization, number=f'WO-{uuid.uuid4().hex[:10].upper()}', created_by=p, **{PARENT[key]: obj}, **values)
+    s.record(p, w, 'WORK_ORDER_CREATED', request_id, after={key.lower(): obj.number, 'group': w.group.name, 'assignee': str(w.assignee_id) if w.assignee_id else None})
+    from .objects import created
+    created(p, 'WORK_ORDER', w)
+    return w
+
+
+def _noted(p, key, obj, text):
+    """The record's own history shows what happened to its work orders; requests keep it in the audit trail, because the
+    requester reads their status history."""
+    if key != 'SERVICE_REQUEST': _cc().history(p, key, obj, obj.status, text)
+
+
+def _for_new(p, key, data, target):
+    """The locked record that gets work orders."""
+    from .itsm_flow import _load, workflow_managed
+    from .stage_actions import require
+    obj = _cc().get_change(p, target, True) if key == 'CHANGE' else _load(p, key, target, True)
+    s.version(obj, data)
+    if not uses_orders(obj, key):
+        s.fail('WORK_ORDERS_DISABLED', '이 유형의 변경은 작업지시를 사용하지 않습니다(워크플로우·유형별 프로세스 설정).' if key == 'CHANGE' else '작업지시를 사용하지 않는 업무입니다(워크플로우의 단계별 액션 설정).', 409)
+    if key == 'SERVICE_REQUEST' and workflow_managed(key, obj): s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
+    require(p, key, obj, 'WORK_ORDER')
+    return obj
+
+
+def _ordered(p, key, obj, made):
+    s.bump(obj)
+    _noted(p, key, obj, f"작업지시 {len(made)}건: {', '.join(w.number for w in made)}")
+    return dict(id=str(obj.id), version=obj.row_version, work_orders=[work_data(p, w) for w in made]), 201
+
+
+def _window(organization, key, data):
+    start, end = _moment(data, 'planned_start'), _moment(data, 'planned_end')
+    if not (start and end) and scheduled(organization, key): s.fail('WINDOW_REQUIRED', '작업지시의 시작·종료 예정 일시를 입력하십시오.')
+    if start and end and end <= start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
+    return start, end
+
+
+def apply_bundle(p, key, data, request_id, target):
+    """Adds the work orders of a template (작업 묶음)."""
+    from .stage_actions import confirm
+    s.check_fields(data, ['template_id', 'expected_version'], ['template_id', 'expected_version'])
+    obj = _for_new(p, key, data, target)
+    template = usable(obj, key).filter(id=s.identifier(data['template_id'])).first()
+    if not template: s.fail('NOT_FOUND', '작업 묶음을 찾을 수 없습니다.', 404)
+    confirm(p, key, obj, 'WORK_ORDER', request_id)
+    return _ordered(p, key, obj, apply(p, key, obj, template, request_id))
+
+
+def arrange(p, data, request_id, target):
+    """Order, predecessors and schedule of a work order that has not started."""
+    s.check_fields(data, ['position', 'before_ids', 'planned_start', 'planned_end', 'expected_version'], ['expected_version'])
+    w = get_work(p, target, True); s.version(w, data)
+    if w.status != 'OPEN': s.fail('INVALID_STATE', '시작하지 않은 작업지시만 순서와 일정을 바꿀 수 있습니다.', 409)
+    if not can_manage(p, w.parent_key, w.parent): s.fail('FORBIDDEN', '작업지시를 고칠 권한이 없습니다.', 403)
+    if 'position' in data: w.position = position(data['position'])
+    if 'planned_start' in data or 'planned_end' in data:
+        w.planned_start, w.planned_end = _window(p.organization, w.parent_key, {'planned_start': _iso(w.planned_start), 'planned_end': _iso(w.planned_end), **data})
+    if 'before_ids' in data:
+        type(w.parent).objects.select_for_update(of=('self',)).get(id=w.parent.id)  # two edits at once could close a circle
+        put_before(w, before_of(w.parent, data['before_ids']))
+    s.bump(w)
+    s.record(p, w, 'WORK_ORDER_ARRANGED', request_id, after={'position': w.position, 'before': [x.before.number for x in w.predecessors.select_related('before')]})
+    return work_data(p, get_work(p, w.id), True), 200
+
+
+def create_work(p, key, data, request_id, target):
     """1..n work orders: one per selected assignee, or one for the work group queue when nobody is selected."""
-    s.check_fields(data, ['title', 'instructions', 'group_id', 'assignee_ids', 'planned_start', 'planned_end', 'expected_version'],
+    s.check_fields(data, ['title', 'instructions', 'group_id', 'assignee_ids', 'planned_start', 'planned_end', 'position', 'before_ids', 'expected_version'],
                    ['title', 'instructions', 'group_id', 'expected_version'])
-    c = _cc().get_change(p, target, True); s.version(c, data)
-    if not uses_orders(c): s.fail('WORK_ORDERS_DISABLED', '이 유형의 변경은 작업지시를 사용하지 않습니다(워크플로우·유형별 프로세스 설정).', 409)
-    from .stage_actions import confirm, require
-    require(p, 'CHANGE', c, 'WORK_ORDER')
+    c = _for_new(p, key, data, target)
+    from .stage_actions import confirm
     group = Group.objects.filter(organization=p.organization, id=s.identifier(data['group_id']), active=True).first()
     if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
     raw = data.get('assignee_ids') or []
@@ -226,21 +329,17 @@ def create_work(p, data, request_id, target):
         person = Person.objects.filter(organization=p.organization, id=s.identifier(value), active=True, user__is_active=True).first()
         if not person or not Membership.objects.filter(group=group, person=person).exists(): s.fail('INVALID_ASSIGNEE', '선택한 작업그룹의 활성 구성원을 지정하십시오.')
         people.append(person)
-    start, end = _moment(data, 'planned_start'), _moment(data, 'planned_end')
-    if start and end and end <= start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
-    confirm(p, 'CHANGE', c, 'WORK_ORDER', request_id)
+    start, end = _window(p.organization, key, data)
+    order, before = position(1 if data.get('position') is None else data['position']), before_of(c, data.get('before_ids'))
+    room(c, len(people) or 1)
+    confirm(p, key, c, 'WORK_ORDER', request_id)
     title, instructions = s.text(data, 'title', 200), s.text(data, 'instructions', 20000)
     created = []
     for person in people or [None]:
-        w = ChangeWorkOrder.objects.create(organization=p.organization, change=c, number=f'WO-{uuid.uuid4().hex[:10].upper()}', title=title,
-                                           instructions=instructions, group=group, assignee=person, planned_start=start, planned_end=end, created_by=p)
-        s.record(p, w, 'WORK_ORDER_CREATED', request_id, after={'change': c.number, 'group': group.name, 'assignee': str(person.id) if person else None})
-        from .objects import created as object_created
-        object_created(p, 'WORK_ORDER', w)
+        w = add_work(p, key, c, request_id, title=title, instructions=instructions, group=group, assignee=person, planned_start=start, planned_end=end, position=order)
+        if before: put_before(w, before)
         created.append(w)
-    s.bump(c)
-    _cc().history(p, 'CHANGE', c, c.status, f"작업지시 {len(created)}건: {', '.join(w.number for w in created)}")
-    return dict(id=str(c.id), version=c.row_version, work_orders=[work_data(p, w) for w in created]), 201
+    return _ordered(p, key, c, created)
 
 
 def work_action(p, data, request_id, target):
@@ -262,20 +361,34 @@ def work_action(p, data, request_id, target):
         w.result = note(p, w, s.text(data, 'result', 20000))
         w.status, w.actual_end = 'DONE', timezone.now()
         text = w.result
+    elif action == 'GIVE_BACK':
+        text = note(p, w, s.text(data, 'reason', 2000))
+        w.status, w.assignee, w.actual_start = 'OPEN', None, None
     else:
         text = s.text(data, 'reason', 2000)
         w.status = 'CANCELLED'
     s.bump(w)
     s.record(p, w, f'WORK_ORDER_{action}', request_id, before={'status': old}, after={'status': w.status, 'note': text[:500],
                                                                                      'on_behalf_of': str(represented(p, w.assignee_id) or '') or None})
-    c = w.change
-    if old != w.status:
-        _cc().history(p, 'CHANGE', c, c.status, f'작업지시 {w.number} {LABELS[w.status]}' + (f': {text}' if text else ''))
-    if action == 'START' and c.status == 'SCHEDULED' and window_open(c):  # the first work order starts the work of the change
+    key, c = w.parent_key, w.parent
+    if old != w.status or action == 'GIVE_BACK':
+        _noted(p, key, c, f"작업지시 {w.number} {'그룹에 되돌림' if action == 'GIVE_BACK' else LABELS[w.status]}" + (f': {text}' if text else ''))
+    if action == 'DONE': _tell_followers(p, w)
+    if key == 'CHANGE' and action == 'START' and c.status == 'SCHEDULED' and window_open(c):  # the first work order starts the work of the change
         c = _cc().get_locked(c)
         c.actual_start = c.actual_start or w.actual_start
         _cc().move(p, 'CHANGE', c, 'IMPLEMENTING', request_id, f'작업지시 {w.number} 시작')
     return work_data(p, w, True), 200
+
+
+def _tell_followers(p, w):
+    """The people of the work orders that can start now, because `w` was the last one they waited for."""
+    from .process_marks import tell
+    for link in w.followers.select_related('work_order__assignee', 'work_order__group').prefetch_related('work_order__predecessors__before'):
+        x = link.work_order
+        if x.status != 'OPEN' or waiting_for(x): continue
+        people = [x.assignee] if x.assignee_id else [m.person for m in Membership.objects.filter(group=x.group, person__active=True).select_related('person')]
+        tell('WORK_ORDER', x, people, '선행 작업 완료', f'{w.number} {w.title} 작업이 끝나 시작할 수 있습니다.', skip=p.id)
 
 
 def window_open(c, now=None):
@@ -291,14 +404,18 @@ def complete_blocked(c):
     return None
 
 
-def open_work(c):
-    return ChangeWorkOrder.objects.filter(change=c, status__in=OPEN_WORK)
+def open_work(obj):
+    return obj.work_orders.filter(status__in=OPEN_WORK)
+
+
+def no_open_work(obj):
+    pending = list(open_work(obj).values_list('number', flat=True)[:5])
+    if pending: s.fail('WORK_ORDERS_OPEN', '완료되지 않은 작업지시가 있습니다: ' + ', '.join(pending), 409)
 
 
 def before_complete(c):
     """Gate and actual times for COMPLETE: every work order is done or cancelled; times come from the work orders."""
-    pending = list(open_work(c).values_list('number', flat=True)[:5])
-    if pending: s.fail('WORK_ORDERS_OPEN', '완료되지 않은 작업지시가 있습니다: ' + ', '.join(pending), 409)
+    no_open_work(c)
     from .stage_actions import decisions, done as ordered, rule
     if decisions('CHANGE', c).get('WORK_ORDER') and rule('CHANGE', c, 'WORK_ORDER') and not ordered('CHANGE', c, 'WORK_ORDER'):
         s.fail('WORK_ORDER_MISSING', '작업 지시 여부가 Y인데 작업지시가 없습니다. 작업지시를 추가하거나 N으로 바꾸십시오.', 409)
@@ -471,9 +588,16 @@ def pending_for_ci(p, ci):
 
 def authorize(p, op, target):
     if op == 'vrt_save': return
-    if op in ('wo_create', 'wo_ci'):
+    if op in ('wo_create', 'wo_ci', 'wo_release', 'wo_apply_change', 'wo_apply_release'):
         _cc().require_staff(p); return
-    if op == 'wo_action': get_work(p, target); return
+    if op in ('wo_request', 'wo_apply_request'):
+        from .itsm_flow import _load
+        if not can_manage(p, 'SERVICE_REQUEST', _load(p, 'SERVICE_REQUEST', target)): s.fail('FORBIDDEN', '요청 처리 권한이 없습니다.', 403)
+        return
+    if op in ('wo_action', 'wo_arrange'): get_work(p, target); return
+    if op == 'wo_template':
+        if not can_edit(p): s.fail('FORBIDDEN', '작업 묶음 관리 권한이 없습니다.', 403)
+        return
     s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
 
 
@@ -483,16 +607,25 @@ def replay(p, op, data, result, target):
         from .permissions import require
         row = ProcessVariant.objects.filter(organization=p.organization, id=result.get('id')).first()
         require(p, 'change.manage' if (row and row.object_key == 'CHANGE') else 'config.manage')
-    elif op == 'wo_action':
+    elif op in ('wo_action', 'wo_arrange'):
         w = get_work(p, target)
-        if not (can_do(p, w) or _cc().can_work(p, w.change)): s.fail('FORBIDDEN', '작업지시 처리 권한이 없습니다.', 403)
+        if not (can_do(p, w) or can_manage(p, w.parent_key, w.parent)): s.fail('FORBIDDEN', '작업지시 처리 권한이 없습니다.', 403)
+    elif op == 'wo_template': _allow(p, result['object'])
+    elif op in ORDERING and ORDERING[op] != 'CHANGE':
+        from .itsm_flow import _load
+        if not can_manage(p, ORDERING[op], _load(p, ORDERING[op], target)): s.fail('FORBIDDEN', '작업지시 권한이 없습니다.', 403)
     else:
         c = _cc().get_change(p, target)
         if not _cc().can_work(p, c): s.fail('FORBIDDEN', '변경 처리 권한이 없습니다.', 403)
     return result
 
 
+ORDERING = {'wo_create': 'CHANGE', 'wo_release': 'RELEASE', 'wo_request': 'SERVICE_REQUEST',
+            'wo_apply_change': 'CHANGE', 'wo_apply_release': 'RELEASE', 'wo_apply_request': 'SERVICE_REQUEST'}
+
+
 def mutate(p, op, data, request_id, target):
-    handlers = {'vrt_save': save_variant, 'wo_create': create_work, 'wo_action': work_action, 'wo_ci': plan_ci}
+    if op in ORDERING: return (apply_bundle if '_apply_' in op else create_work)(p, ORDERING[op], data, request_id, target)
+    handlers = {'vrt_save': save_variant, 'wo_action': work_action, 'wo_arrange': arrange, 'wo_template': save, 'wo_ci': plan_ci}
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
     return handlers[op](p, data, request_id, target)
