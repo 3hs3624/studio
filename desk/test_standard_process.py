@@ -57,6 +57,17 @@ class StandardProcessTests(NoCodeHelpers, Fixtures, TestCase):
         definition = sa.workflow(self.org, 'INCIDENT').definition
         self.assertContains(self.client.get(f'/console/workflows/{definition.id}'), 'resolution_code')
 
+    def test_asset_registration_asks_for_the_type(self):
+        self.install()
+        RoleGrant.objects.get_or_create(organization=self.org, person=self.admin, role='ASSET_MANAGER')
+        body = dict(asset_no='PC-901', name='노트북', manufacturer='', serial_number='', model='', location='창고', portal_visible=False, reason='입고')
+        self.assertEqual(self.ok(self.post(self.admin, '/api/v1/assets', body), 422)['error']['code'], 'REQUIRED_FIELD')
+        a = self.ok(self.post(self.admin, '/api/v1/assets', dict(body, fields={'asset_type': 'LAPTOP'})), 201)
+        self.assertEqual(ObjectExtension.objects.get(object_id=a['id']).values['asset_type'], 'LAPTOP')
+        self.client.force_login(self.admin.user)
+        self.assertContains(self.client.get('/assets/new'), 'data-value="asset_type"')
+        self.assertContains(self.client.get(f"/assets/{a['id']}"), '노트북')
+
     def test_fields_of_each_stage_are_enforced(self):
         self.install()
         self.client.force_login(self.employee.user)

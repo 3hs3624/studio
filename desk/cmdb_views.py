@@ -3,12 +3,12 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import services as s, cmdb
+from . import cmdb, resource_rules, services as s
 from .models import CIBaseline, DiscoverySource, ReconciliationConflict, ReconciliationRun, CI_RELATION_TYPES
 from .views import context
 
 KIND_LABELS = {'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌', 'DUPLICATE': '중복 의심'}
-STATUS_LABELS = {'ACTIVE': '운영', 'INACTIVE': '미사용', 'RETIRED': '폐기', 'MERGED': '병합됨'}
+STATUS_LABELS = {'ACTIVE': '가동', 'INACTIVE': '중지', 'RETIRED': '폐기', 'MERGED': '병합됨'}
 
 
 def _render(request, template, build):
@@ -51,7 +51,7 @@ def home(request):
 def ci_detail(request, id):
     def build(c, p):
         item = cmdb.get_ci(p, id)
-        c.update(item=cmdb.ci_data(p, item, True), impacted=cmdb.impact(p, item, 'impacted', 4), dependencies=cmdb.impact(p, item, 'dependencies', 4),
+        c.update(change_only=resource_rules.change_only(p.organization), changes=resource_rules.running_changes(p, item), item=cmdb.ci_data(p, item, True), impacted=cmdb.impact(p, item, 'impacted', 4), dependencies=cmdb.impact(p, item, 'dependencies', 4),
                  others=[x for x in cmdb.ci_query(p).exclude(status='MERGED').exclude(id=item.id).order_by('ci_no')[:500]])
     return _render(request, 'cmdb-ci.html', build)
 

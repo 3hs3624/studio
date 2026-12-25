@@ -1,8 +1,8 @@
 """Asset ownership lifecycle; all commands run inside services.execute's transaction."""
 from django.db.models import Q
 from django.utils import timezone
-from . import services as s
-from .models import Asset, AssetCustody, AssetHistory, Person, TicketResource
+from . import resource_rules as rules, services as s
+from .models import Asset, AssetCustody, AssetHistory, Department, Person, TicketResource
 
 def manager(p):
     return 'ASSET_MANAGER' in s.roles(p)
@@ -15,11 +15,11 @@ def require_manager(p):
         s.fail('FORBIDDEN','자산 관리자 권한이 필요합니다.',403)
 
 def query(p):
-    qs=Asset.objects.filter(organization=p.organization).select_related('custodian','stock_record')
+    qs=Asset.objects.filter(organization=p.organization).select_related('custodian','department','stock_record')
     from .object_security import row_filter
     qs=row_filter(p,'ASSET',qs)
     from .data_access import restrict
-    return restrict(p,'assets',qs if full_reader(p) else qs.filter(Q(portal_visible=True)|Q(custodian=p)),'custodian')
+    return restrict(p,'assets',qs if full_reader(p) else qs.filter(Q(portal_visible=True)|Q(custodian=p)|Q(department_id=p.department_id,department__isnull=False)),'custodian')
 
 def get_asset(p,ident,lock=False):
     qs=Asset.objects.filter(organization=p.organization)
@@ -31,17 +31,16 @@ def get_asset(p,ident,lock=False):
     return obj
 
 def actions(a):
-    if a.status=='RETIRED':
-        return []
-    return {'UNVERIFIED':['VERIFY','MOVE'],'STOCK':['ISSUE','MOVE','RETIRE'],'IN_USE':['RETURN','MOVE']}[a.status]
+    return rules.asset_actions(a)
 
 def data(a,p=None):
-    detail=bool(p and (full_reader(p) or a.custodian_id==p.id))
+    detail=bool(p and (full_reader(p) or a.custodian_id==p.id or (a.department_id and a.department_id==p.department_id)))
     result={'id':str(a.id),'asset_no':a.asset_no,'name':a.name,'model':a.model,'location':a.location,
             'status':a.status,'version':a.row_version}
     if detail:
         result.update(manufacturer=a.manufacturer,serial_number=a.serial_number,
-            custodian=s.person_data(a.custodian) if a.custodian else None)
+            custodian=s.person_data(a.custodian) if a.custodian else None,
+            department={'id':str(a.department_id),'name':a.department.name} if a.department_id else None)
     if p and manager(p):
         from .statemachine import disabled
         off=disabled(a.organization,'ASSET')
@@ -60,7 +59,8 @@ def data(a,p=None):
 def snapshot(a):
     return {'id':str(a.id),'asset_no':a.asset_no,'name':a.name,'manufacturer':a.manufacturer,'model':a.model,
         'serial_number':a.serial_number,'location':a.location,'status':a.status,
-        'custodian':s.person_data(a.custodian) if a.custodian else None,'portal_visible':a.portal_visible,'version':a.row_version}
+        'custodian':s.person_data(a.custodian) if a.custodian else None,
+        'department':{'id':str(a.department_id),'name':a.department.name} if a.department_id else None,'portal_visible':a.portal_visible,'version':a.row_version}
 
 def history_query(p,ident=None,personal=False):
     qs=AssetHistory.objects.filter(organization=p.organization).select_related('asset','actor','custody','request')
@@ -97,20 +97,21 @@ def replay(p,op,payload,result):
         get_request(p,s.identifier(payload['service_request_id']))
     return result
 
-def related_request(p,raw,person,expected=None):
+def related_request(p,raw,custody,expected=None):
+    person,department=custody
     if not raw:
         return None
     from .catalog import get_request,request_staff
     t=get_request(p,s.identifier(raw),True)
     if not request_staff(p,t):
         s.fail('FORBIDDEN','연결할 서비스 요청의 처리 권한이 필요합니다.',403)
-    if t.status!='IN_PROGRESS' or t.requested_by_id!=person.id:
-        s.fail('INVALID_ASSET_REQUEST','처리 중인 서비스 요청과 자산 수령자가 일치해야 합니다.')
+    if t.status!='IN_PROGRESS' or not (person and t.requested_by_id==person.id or department and t.requested_by.department_id==department.id):
+        s.fail('INVALID_ASSET_REQUEST','처리 중인 서비스 요청의 신청자와 자산 수령자(또는 신청자의 부서)가 일치해야 합니다.')
     s.version(t,{'expected_version':expected})
     return t
 
-def log(p,a,kind,reason,request_id,before=None,custody=None,ticket=None):
-    after=snapshot(a)
+def log(p,a,kind,reason,request_id,before=None,custody=None,ticket=None,extra=None):
+    after={**snapshot(a),**(extra or {})}
     event=AssetHistory.objects.create(organization=p.organization,asset=a,actor=p,kind=kind,reason=reason,
         before_data=before or {},after_data=after,custody=custody,request=ticket)
     s.record(p,a,'ASSET_'+kind,request_id,before or {},after)
@@ -160,54 +161,60 @@ def mutate(p,op,payload,request_id,target):
         log(p,a,'UPDATE',s.text(payload,'reason'),request_id,before)
         return data(a,p),200
 
-    s.check_fields(payload,['action','person_id','location','reason','expected_version','service_request_id','expected_request_version','stockroom_id'],
+    s.check_fields(payload,['action','person_id','department_id','location','reason','expected_version','service_request_id','expected_request_version','stockroom_id','condition','vendor','cost'],
                    ['action','reason','expected_version'])
     s.version(a,payload)
     action=payload['action']
-    if not isinstance(action,str) or action not in ['VERIFY','ISSUE','RETURN','MOVE','RETIRE']:
+    if not isinstance(action,str) or action not in ['VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK']:
         s.fail('INVALID_ACTION','지원하지 않는 자산 동작입니다.')
     if action not in actions(a):
         s.fail('INVALID_STATE','현재 자산 상태에서 실행할 수 없습니다.',409)
-    extra={'ISSUE':['person_id','location','service_request_id','expected_request_version'],
+    extra={'ISSUE':['person_id','department_id','location','service_request_id','expected_request_version'],
            'RETURN':['location','service_request_id','expected_request_version','stockroom_id'],
-           'MOVE':['location'],'VERIFY':['location'],'RETIRE':[]}[action]
+           'MOVE':['location'],'VERIFY':['location'],'RETIRE':[],
+           'REPAIR':['vendor'],'REPAIRED':['vendor','cost'],'CHECK':['location','condition']}[action]
     s.check_fields(payload,['action','reason','expected_version']+extra)
     if payload.get('service_request_id') is not None:
         s.identifier(payload['service_request_id'])
     if 'expected_request_version' in payload and not payload.get('service_request_id'):
         s.fail('INVALID_INPUT','서비스 요청 없이 요청 버전을 지정할 수 없습니다.')
     active_custody=AssetCustody.objects.select_for_update().filter(asset=a,returned_at__isnull=True).first()
-    if ((a.status=='IN_USE' and (not active_custody or active_custody.person_id!=a.custodian_id))
-            or (a.status!='IN_USE' and active_custody)):
+    held=bool(a.custodian_id or a.department_id)
+    if held!=bool(active_custody) or active_custody and (active_custody.person_id,active_custody.department_id)!=(a.custodian_id,a.department_id):
         s.fail('INVALID_CUSTODY','자산 상태와 현재 지급 기록이 일치하지 않습니다.',409)
     reason=s.text(payload,'reason')
-    custody=None;ticket=None
+    old=a.status
+    custody=None;ticket=None;extra=None
     if action=='ISSUE':
-        person=Person.objects.filter(id=s.identifier(payload.get('person_id')),organization=p.organization,
+        person=department=None
+        if payload.get('department_id'):
+            if rules.setting(a.organization,'ASSET','issue_to')!='DEPARTMENT': s.fail('INVALID_RECIPIENT','부서 지급을 사용하지 않는 조직입니다. 수령자를 선택하십시오.')
+            if payload.get('person_id'): s.fail('INVALID_RECIPIENT','받는 사람과 부서 중 하나만 고르십시오.')
+            department=Department.objects.filter(id=s.identifier(payload['department_id']),organization=p.organization,active=True).first()
+            if not department: s.fail('INVALID_RECIPIENT','사용 중인 부서를 선택하십시오.')
+        else: person=Person.objects.filter(id=s.identifier(payload.get('person_id')),organization=p.organization,
                                      active=True,user__is_active=True).first()
-        if not person:
+        if not person and not department:
             s.fail('INVALID_RECIPIENT','같은 조직의 활성 수령자를 선택하십시오.')
         if active_custody:
             s.fail('ASSET_ALREADY_ISSUED','이미 지급된 자산입니다.',409)
-        ticket=related_request(p,payload.get('service_request_id'),person,payload.get('expected_request_version'))
+        ticket=related_request(p,payload.get('service_request_id'),(person,department),payload.get('expected_request_version'))
         a.location=s.text(payload,'location',200)
-        a.status='IN_USE';a.custodian=person
-        custody=AssetCustody.objects.create(organization=p.organization,asset=a,person=person,issued_by=p,
+        a.status='IN_USE';a.custodian=person;a.department=department
+        custody=AssetCustody.objects.create(organization=p.organization,asset=a,person=person,department=department,issued_by=p,
             issue_request=ticket,issue_location=a.location,issue_reason=reason)
         if ticket:
             TicketResource.objects.get_or_create(organization=p.organization,ticket=ticket,asset=a)
     elif action=='RETURN':
         custody=active_custody
-        if not custody or custody.person_id!=a.custodian_id:
-            s.fail('INVALID_CUSTODY','현재 지급 기록을 확인하십시오.',409)
-        ticket=related_request(p,payload.get('service_request_id'),custody.person,payload.get('expected_request_version')) if payload.get('service_request_id') else custody.issue_request
+        ticket=related_request(p,payload.get('service_request_id'),(custody.person,custody.department),payload.get('expected_request_version')) if payload.get('service_request_id') else custody.issue_request
         a.location=s.text(payload,'location',200)
         moment=timezone.now()
         if moment<custody.created_at:
             s.fail('INVALID_CUSTODY_TIME','반납 시각은 지급 시각보다 이전일 수 없습니다.',409)
         custody.returned_at=moment;custody.returned_by=p
         custody.return_location=a.location;custody.return_reason=reason
-        a.status='STOCK';a.custodian=None
+        a.status=rules.returned_status(a);a.custodian=None;a.department=None
     elif action in ('MOVE','VERIFY'):
         if payload.get('person_id') or payload.get('service_request_id'):
             s.fail('INVALID_INPUT','이 동작에는 수령자·서비스 요청을 지정할 수 없습니다.')
@@ -218,6 +225,20 @@ def mutate(p,op,payload,request_id,target):
         if payload.get('person_id') or payload.get('service_request_id'):
             s.fail('INVALID_INPUT','이 동작에는 수령자·서비스 요청을 지정할 수 없습니다.')
         a.status='RETIRED'
+    elif action=='REPAIR':
+        extra={'vendor':s.text(payload,'vendor',200,False)}  # the reason is the symptom
+        a.status='IN_REPAIR'
+    elif action=='REPAIRED':
+        extra={'vendor':s.text(payload,'vendor',200,False),'cost':cost(payload.get('cost'))}  # the reason is the result
+        a.status='IN_USE' if held else 'STOCK'
+    elif action=='CHECK':
+        if payload.get('condition') not in rules.CONDITIONS: s.fail('INVALID_FIELD','확인한 상태를 고르십시오.')
+        extra={'condition':payload['condition']}
+        if 'location' in payload and not hasattr(a,'stock_record'): a.location=s.text(payload,'location',200)
+        a.status='STOCK'
+        custody=a.custodies.filter(returned_at__isnull=False).order_by('-returned_at').first()
+    from .stage_actions import leaving
+    leaving('ASSET',a,old)
     from .procurement import synchronize_asset
     synchronize_asset(p,a,action,payload,ticket)
     if action=='RETURN':
@@ -230,8 +251,23 @@ def mutate(p,op,payload,request_id,target):
         s.bump(ticket)
         s.record(p,ticket,'ASSET_'+action+'_LINKED',request_id,{'version':previous_version},
                  {'version':ticket.row_version,'asset_id':str(a.id)})
-    log(p,a,action,reason,request_id,before,custody,ticket)
+    log(p,a,action,reason,request_id,before,custody,ticket,extra)
+    announce(p,a,action,custody,reason)
     return data(a,p),200
+
+def cost(raw):
+    if raw in (None,''): return None
+    from decimal import Decimal,InvalidOperation
+    try: value=Decimal(str(raw))
+    except InvalidOperation: value=Decimal(-1)
+    if not value.is_finite() or not 0<=value<10**12: s.fail('INVALID_FIELD','수리 비용은 0 이상의 금액입니다.')
+    return str(value)
+
+def announce(p,a,action,custody,reason):
+    """The holder learns that the repair ended or that the returned asset was checked."""
+    from .process_marks import tell
+    if action=='REPAIRED' and a.custodian_id: tell('ASSET',a,[a.custodian],'자산 수리 완료','수리 결과: '+reason,skip=p.id)
+    if action=='CHECK' and custody and custody.person_id: tell('ASSET',a,[custody.person],'자산 반납 확인','반납한 자산을 확인했습니다.',skip=p.id)
 
 def request_asset_events(p,t):
     events=AssetHistory.objects.filter(organization=p.organization,request=t,kind__in=['ISSUE','RETURN']).order_by('created_at')

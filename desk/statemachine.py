@@ -44,8 +44,9 @@ TRANSITIONS = {
         'REOPEN': (['FULFILLED'], 'IN_PROGRESS', '재처리 요청'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'PENDING', 'RETURNED'], 'CANCELLED', '취소'),
     },
     'ASSET': {
-        'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE'], 'STOCK', '반납'),
-        'RETIRE': (['STOCK'], 'RETIRED', '폐기'),
+        'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE', 'IN_REPAIR'], 'STOCK', '반납'),
+        'RETIRE': (['STOCK', 'IN_REPAIR', 'RETURNED'], 'RETIRED', '폐기'), 'REPAIR': (['STOCK', 'IN_USE'], 'IN_REPAIR', '수리 시작'),
+        'REPAIRED': (['IN_REPAIR'], 'STOCK', '수리 완료'), 'CHECK': (['RETURNED'], 'STOCK', '반납 확인'),
     },
     'PURCHASE_REQUISITION': {
         'APPROVE': (['PENDING'], 'APPROVED', '승인'), 'REJECT': (['PENDING'], 'REJECTED', '반려'),
@@ -80,8 +81,9 @@ TRANSITIONS = {
         'GIVE_BACK': (['OPEN', 'IN_PROGRESS'], 'OPEN', '그룹에 되돌리기'), 'CANCEL': (['OPEN'], 'CANCELLED', '작업지시 취소'),
     },
     'KNOWLEDGE': {
-        'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정(초안으로)'),
-        'RETIRE': (['PUBLISHED'], 'RETIRED', '폐기'),
+        'SUBMIT': (['DRAFT'], 'REVIEW', '검토 요청'), 'APPROVE': (['REVIEW'], 'PUBLISHED', '공개 승인'), 'REJECT': (['REVIEW'], 'DRAFT', '승인 반려'),
+        'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정'),
+        'CONFIRM': (['PUBLISHED'], 'PUBLISHED', '유효 확인'), 'RETIRE': (['DRAFT', 'PUBLISHED'], 'RETIRED', '폐기'),
     },
     'FEEDBACK': {
         'ACCEPT': (['NEW'], 'ACCEPTED', '검토 시작'), 'COMPLETE': (['ACCEPTED'], 'DONE', '반영 완료'), 'REJECT': (['NEW', 'ACCEPTED'], 'REJECTED', '반려'),

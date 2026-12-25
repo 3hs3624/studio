@@ -37,7 +37,7 @@ def catalog_data(v,management=False):
           'workflow_version_id':str(v.workflow_version_id) if v.workflow_version_id else None,'workflow_name':v.workflow_version.definition.name if v.workflow_version_id else None,'workflow_version':v.workflow_version.version if v.workflow_version_id else None,'description':v.description,'version':v.version,'fields':v.fields,'approval_required':v.approval_required}
     if management:
         data.update(fulfillment_group_id=str(v.fulfillment_group_id),approver_id=str(v.approver_id) if v.approver_id else None,
-            public_to_org=v.public_to_org,available=v.available,
+            public_to_org=v.public_to_org,asset_action=v.asset_action,available=v.available,
             audience_group_ids=[str(x) for x in v.audiences.values_list('group_id',flat=True)])
     return data
 
@@ -106,13 +106,16 @@ def publish(p,data,request_id):
     require_manager(p)
     names=['code','name','description','fulfillment_group_id','approval_required','approver_id',
            'public_to_org','audience_group_ids','available','fields','expected_version']
-    s.check_fields(data,names+['workflow_version_id'],names)
+    s.check_fields(data,names+['workflow_version_id','asset_action'],names)
     code=s.text(data,'code',40).upper()
     if not re.fullmatch(r'[A-Z][A-Z0-9_-]{0,39}',code):
         s.fail('INVALID_CODE','서비스 코드는 영문자로 시작하는 영문·숫자·밑줄·하이픈이어야 합니다.')
     for key in ['approval_required','public_to_org','available']:
         if type(data[key]) is not bool:
             s.fail('INVALID_CATALOG','공개·승인·신청 허용 여부를 확인하십시오.')
+    asset_action=data.get('asset_action') or 'NONE'
+    from .resource_rules import ASSET_ACTIONS
+    if asset_action not in ASSET_ACTIONS:s.fail('INVALID_CATALOG','자산 처리는 없음·지급·반납 중에서 고르십시오.')
     expected=data['expected_version']
     if type(expected) is not int or expected<0:
         s.fail('INVALID_VERSION','게시 기준 버전은 0 이상의 정수여야 합니다.')
@@ -162,7 +165,7 @@ def publish(p,data,request_id):
         item=CatalogItem.objects.create(organization=p.organization,code=code)
     version=CatalogVersion.objects.create(workflow_version=workflow,organization=p.organization,item=item,version=expected+1,
         name=s.text(data,'name',200),description=s.text(data,'description',10000),fulfillment_group=group,
-        approver=approver,approval_required=data['approval_required'],public_to_org=data['public_to_org'],available=data['available'],fields=fields)
+        approver=approver,approval_required=data['approval_required'],public_to_org=data['public_to_org'],available=data['available'],fields=fields,asset_action=asset_action)
     for audience in groups:
         CatalogAudience.objects.create(organization=p.organization,catalog_version=version,group=audience)
     s.record(p,version,'CATALOG_PUBLISHED',request_id,after={'item_id':str(item.id),'code':code,'version':version.version,'available':version.available})
@@ -275,6 +278,7 @@ def request_data(p,t,detail=True):
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
     result['survey']=survey_data(t)
     from .assets import request_asset_events
+    result['asset_action']=sr.catalog_version.asset_action
     result['asset_events']=request_asset_events(p,t)
     from .stages import may_decide
     if result['can_decide'] and not may_decide(p,'SERVICE_REQUEST',t):result['can_decide']=False
@@ -413,6 +417,8 @@ def mutate(p,op,data,request_id,target):
         if action=='FULFILL':
             from .change_work import no_open_work
             no_open_work(t)
+            from .resource_rules import need_asset
+            need_asset(t)
         if action=='START':receive(p,'SERVICE_REQUEST',t,data,request_id)
         if action=='CLOSE':
             score=rating(data.get('satisfaction'))
@@ -445,7 +451,10 @@ def mutate(p,op,data,request_id,target):
         marks.after(p,'SERVICE_REQUEST',t,data['action'],old,reason)
         from .change_work import cancel_open_work
         from .work_bundles import on_receipt
-        if data['action']=='START':on_receipt(p,t,request_id)
+        if data['action']=='START':
+            on_receipt(p,t,request_id)
+            from .resource_rules import asset_requested
+            asset_requested(p,t)
         if data['action']=='CANCEL':cancel_open_work(p,t,request_id,'요청 취소')
     if action=='APPROVAL_DECIDED':
         if t.status==marks.RETURNED:marks.record_return(p,'SERVICE_REQUEST',t,'APPROVAL',old,reason)

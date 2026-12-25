@@ -39,7 +39,7 @@ def status_labels(organization, key):
         from .service_desk import STAGES
         renamed = profile(organization, key)['renamed']
         for code, _, statuses in STAGES[key]:
-            if code in renamed: out.update({st: renamed[code] + (' · 배정됨' if st == 'ASSIGNED' else '') for st in statuses if st != 'PENDING'})
+            if code in renamed: out.update({st: renamed[code] + (' · 배정됨' if st == 'ASSIGNED' else '') for st in statuses if st not in ('PENDING', 'INACTIVE')})
     return out
 
 
@@ -56,7 +56,7 @@ def display(value, kind='text', labels=None):
 # ---- per-object registry ----
 
 def _asset_tabs():
-    from . import assets
+    from . import assets, resource_rules as rules
     from .models import StockAsset, AssetContractLink
 
     def history(p, obj, params):
@@ -66,7 +66,8 @@ def _asset_tabs():
         for h in rows['items']:
             after = h.get('after') or {}
             detail = ' · '.join(str(x) for x in [asset_label(after.get('status')) if after.get('status') else None, after.get('location'),
-                                                   display(after.get('custodian'))] if x)
+                                                   display(after.get('custodian')) or display(after.get('department')), rules.CONDITIONS.get(after.get('condition')),
+                                                   after.get('vendor'), f"비용 {after['cost']}" if after.get('cost') else None] if x)
             items.append(dict(title=asset_label(h['kind']), at=h['created_at'], actor=display(h.get('actor')), text=h.get('reason') or '', detail=detail,
                               link=dict(url=f"/portal/requests/{h['request']['id']}", label='관련 서비스 요청 →') if h.get('request') else None))
         return dict(kind='timeline', items=items, next_cursor=rows.get('next_cursor'), empty='조회 가능한 이력이 없습니다.')
@@ -97,10 +98,11 @@ def _asset_tabs():
 
 def _asset_choices(p, obj):
     from .asset_views import candidates
-    from .models import Person, Stockroom
+    from .models import Department, Person, Stockroom
     people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name')
     return {
         'people': [dict(value=str(x.id), label=x.display_name) for x in people],
+        'departments': [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')],
         'requests': [dict(value=str(t.id), label=f'{t.title} · {t.requested_by.display_name}', extra={'expected_request_version': t.row_version}) for t in candidates(p)],
         'stockrooms': [dict(value=str(r.id), label=r.name) for r in Stockroom.objects.filter(organization=p.organization)],
     }
@@ -108,7 +110,10 @@ def _asset_choices(p, obj):
 
 def _asset():
     from . import assets
+    from . import resource_rules as rules
     from .models import ASSET_STATUSES
+
+    def serialize(o, p): return dict(assets.data(o, p), to_department=rules.setting(p.organization, 'ASSET', 'issue_to') == 'DEPARTMENT', to_person=rules.setting(p.organization, 'ASSET', 'issue_to') == 'PERSON')
     reason = dict(key='reason', label='처리 사유', type='textarea', required=True)
     location = dict(key='location', label='처리 후 위치', type='text', default='location', required=True)
     request = dict(key='service_request_id', label='서비스 요청 연결 · 선택', type='select', choices='requests', null_empty=True,
@@ -116,22 +121,26 @@ def _asset():
     return dict(
         object='ASSET', base='/assets', eyebrow='IT ASSET MANAGEMENT', title='IT 자산', description='자산 현황과 지급·반납 이력을 확인하십시오.',
         list_title='자산 목록', empty='표시할 자산이 없습니다.', page_scope='Asset',
-        query=assets.query, serialize=lambda o, p: assets.data(o, p), get=lambda p, ident: assets.get_asset(p, ident),
+        query=assets.query, serialize=serialize, get=lambda p, ident: assets.get_asset(p, ident),
         search=lambda q: Q(name__icontains=q) | Q(asset_no__icontains=q), search_label='자산번호 · 이름',
         filter=dict(param='status', label='자산 상태', values=ASSET_STATUSES, field='status', error='자산 상태를 확인하십시오.'),
         list_columns=['name', 'status', 'model', 'location', 'custodian'], link_sub='asset_no', empty_values={'custodian': '미지급'},
         heading=dict(eyebrow='asset_no', title='name', subtitle='model', subtitle_empty='모델 미등록', badge='status'),
-        sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian']),
+        sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian', 'department']),
                   dict(title='창고 연동', related='stock'), dict(title='관련 계약', related='contracts'),
                   dict(title='자산 이력', related='history'), dict(title='취득 원가', related='cost')],
         notices={'UNVERIFIED': ('보유 상태 확인이 필요합니다.', '기존 조회 자료에서 가져온 자산입니다. 자산 관리자가 실제 보관 상태를 확인한 뒤 입고 확인을 진행하십시오.')},
         tabs=_asset_tabs, choices=_asset_choices,
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
-                     note='지급 중인 자산은 반납 후 다시 지급할 수 있습니다. 폐기 처리는 보관 중인 자산에만 가능합니다.',
+                     note='지급 중인 자산은 반납 후 다시 지급할 수 있습니다. 사용 중인 자산은 폐기 처리할 수 없습니다.',
                      inputs={'VERIFY': [location, reason],
-                             'ISSUE': [dict(key='person_id', label='수령자', type='select', choices='people', required=True), location, request, reason],
+                             'ISSUE': [dict(key='person_id', label='수령자', type='select', choices='people', required=True, when='to_person'),
+                                       dict(key='person_id', label='수령자 · 부서에 지급하면 비움', type='select', choices='people', when='to_department', null_empty=True),
+                                       dict(key='department_id', label='받는 부서 · 사람에게 지급하면 비움', type='select', choices='departments', when='to_department', null_empty=True), location, request, reason],
                              'RETURN': [location, request, dict(key='stockroom_id', label='반납 창고', type='select', choices='stockrooms', required=True, when='warehouse_managed'), reason],
-                             'MOVE': [location, reason], 'RETIRE': [reason]}),
+                             'MOVE': [location, reason], 'RETIRE': [reason], 'REPAIR': [dict(reason, label='증상'), dict(key='vendor', label='수리 업체', type='text')],
+                             'REPAIRED': [dict(reason, label='수리 결과'), dict(key='vendor', label='수리 업체', type='text'), dict(key='cost', label='비용', type='number')],
+                             'CHECK': [dict(key='condition', label='확인한 상태', type='select', required=True, options=[dict(value=k, label=v) for k, v in rules.CONDITIONS.items()]), location, dict(reason, label='확인 내용')]}),
         edit=dict(when='can_update', method='PUT', url='/api/v1/assets/{id}', title='기본 정보 수정', button='정보 수정',
                   fields=[dict(key='name', label='자산 이름', type='text', required=True), dict(key='model', label='모델', type='text'),
                           dict(key='manufacturer', label='제조사', type='text', readonly_when=('status', 'IN_USE')),
@@ -150,7 +159,8 @@ def _asset():
 
 
 def _ci():
-    from .models import ConfigurationItem
+    from . import cmdb, resource_rules as rules
+    from .models import ConfigurationItem, Group
 
     def query(p): return s.resources_query(p, ConfigurationItem)
 
@@ -158,14 +168,41 @@ def _ci():
         item = query(p).filter(id=ident).first()
         if not item: s.fail('NOT_FOUND', '대상을 찾을 수 없습니다.', 404)
         return item
+
+    def serialize(o, p):
+        d, manages = s.resource_data(o, p), cmdb.manager(p)
+        live = o.status not in ('RETIRED', 'MERGED')
+        d.update(owner_group=dict(id=str(o.owner_group_id), name=o.owner_group.name) if o.owner_group_id else None, group_id=str(o.owner_group_id or ''), version=o.row_version,
+                 location=o.attributes.get('location'), note=o.attributes.get('description'), subtitle='담당 그룹 ' + o.owner_group.name if o.owner_group_id else '',
+                 can_describe=live and (manages or rules.owns(p, o)), can_control=live and manages, manages=manages, change_only=rules.change_only(p.organization))
+        return d
+
+    def choices(p, obj):
+        return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'changes': [dict(value=ident, label=label) for ident, label in rules.running_changes(p, obj)]}
+    url, reason = '/api/v1/cmdb/cis/{id}', dict(key='reason', label='사유', type='text', required=True)
+    change = dict(key='change_id', label='처리 중인 변경', type='select', choices='changes', required=True, when='change_only')
+    commands = [
+        dict(key='ci_describe', label='정보 수정', title='이름 · 위치 · 설명 수정', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_describe'),
+             note='고친 앞뒤 값이 감사 기록에 남습니다.',
+             fields=[dict(key='name', label='이름', type='text', required=True, default='name'), dict(key='location', label='위치', type='text', default='location', bag='attributes'),
+                     dict(key='description', label='설명', type='textarea', default='note', bag='attributes'), reason]),
+        dict(key='ci_owner', label='담당 그룹 지정', title='담당 그룹 지정', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
+             fields=[dict(key='owner_group_id', label='담당 그룹', type='select', choices='groups', null_empty=True, default='group_id'), reason]),
+        dict(key='ci_switch', label='가동 · 중지', title='운영 구분 변경', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
+             fields=[dict(key='status', label='운영 구분', type='select', required=True, no_blank=True, default='status', options=[dict(value='ACTIVE', label='가동'), dict(value='INACTIVE', label='중지')]), change, reason]),
+        dict(key='ci_retire', label='폐기', title='구성항목 폐기', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
+             constants=lambda p, d: {'status': 'RETIRED'}, note='폐기한 구성항목은 장애와 변경에서 고를 수 없습니다. 대체 항목이 있으면 사유에 적으십시오.', fields=[change, dict(reason, label='폐기 사유', type='textarea')]),
+    ]
     return dict(
         object='CI', base='/cis', eyebrow='ASSET & CONFIGURATION', title='구성항목 · CI', description='조회 권한이 있는 항목을 확인할 수 있습니다.',
         list_title='등록 목록', empty='표시할 항목이 없습니다.', page_scope='ConfigurationItem',
-        query=query, serialize=lambda o, p: s.resource_data(o, p), get=get,
+        query=query, serialize=serialize, list_serialize=lambda o, p: s.resource_data(o, p), get=get,
         search=lambda q: Q(name__icontains=q), search_label='이름 검색',
         list_columns=['ci_no', 'name', 'type', 'status'],
-        heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle_empty='조회 전용'),
-        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
+        heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle='subtitle', subtitle_empty='조회 전용', badge='status'),
+        choices=choices, commands=commands,
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
                   dict(title='프로세스 이력', related='processes')],
         tabs=_ci_tabs, list_extras=_ci_attribute_panel,
     )
@@ -508,6 +545,8 @@ def _service_request():
         if 'STOCK_MANAGER' not in s.roles(p): stock = stock.filter(stock_record__isnull=True)
         return {'assignees': [dict(value=str(m.person.id), label=m.person.display_name) for m in members if 'AGENT' in s.roles(m.person)],
                 'visibility': [dict(value='PUBLIC', label='공개 · 요청자에게 표시')] + ([dict(value='INTERNAL', label='내부 · 처리 담당자만 표시')] if catalog.request_staff(p, obj) else []),
+                'held_assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}', extra={'expected_version': a.row_version}) for a in asset_query(p).filter(
+                    custodian_id=obj.requested_by_id, status='IN_USE', stock_record__isnull=True)] if _can_issue(p, obj) else [],
                 'stock_assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}', extra={'expected_version': a.row_version}) for a in stock] if _can_issue(p, obj) else []}
 
     def links(p, d):
@@ -549,6 +588,12 @@ def _service_request():
                  constants=lambda p, d: {'action': 'ISSUE', 'person_id': d['requested_by']['id'], 'service_request_id': d['id'], 'expected_request_version': d['version']},
                  fields=[dict(key='asset_id', label='지급할 자산', type='select', choices='stock_assets', required=True, url_param=True),
                          dict(key='location', label='지급 후 위치', type='text', required=True), dict(key='reason', label='지급 사유', type='textarea', required=True)]),
+            dict(key='take_back', label='요청에 연결해 반납', title='자산 반납', url='', url_template='/api/v1/assets/{id}/actions', choices=choices,
+                 when=lambda p, d: d.get('status') == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p) and d.get('asset_action') == 'RETURN',
+                 note=lambda p, d: f"{display(d['requested_by'])}님이 사용 중인 자산입니다. 창고 관리 자산은 자산 화면에서 반납 창고를 고르고 이 요청에 연결하십시오.",
+                 constants=lambda p, d: {'action': 'RETURN', 'service_request_id': d['id'], 'expected_request_version': d['version']},
+                 fields=[dict(key='asset_id', label='반납할 자산', type='select', choices='held_assets', required=True, url_param=True),
+                         dict(key='location', label='반납 후 위치', type='text', required=True), dict(key='reason', label='반납 사유', type='textarea', required=True)]),
             dict(key='comment', label='댓글 등록', title='댓글 작성', url='/api/v1/requests/{id}/comments', when=lambda p, d: True, version=True, choices=choices,
                  fields=[dict(key='body', label='댓글', type='textarea', required=True),
                          dict(key='visibility', label='공개 범위', type='select', choices='visibility', required=True, no_blank=True)]),
@@ -1691,12 +1736,15 @@ def _with_recommendations(key, build):
 
 
 def _knowledge():
-    from . import knowledge as kb
+    from . import knowledge as kb, knowledge_rules as rules
+    from .models import Group
     from .templatetags.desk_tags import local_time
 
     def serialize(o, p):
         d = kb.data(p, o, True)
-        d['subtitle'] = ' · '.join(x for x in [kb.KIND_LABELS[d['kind']], d['category'], '요청자 공개' if d['audience'] == 'PUBLIC' else '내부용',
+        d['group_ids'] = [g['id'] for g in d['groups']]
+        d['subtitle'] = ' · '.join(x for x in [kb.KIND_LABELS[d['kind']], f"{d['revision']}판" if d['revision'] > 1 else '', d['category'],
+                                               '지정 그룹: ' + ', '.join(g['name'] for g in d['groups']) if d['audience'] == 'GROUP' else rules.AUDIENCES[d['audience']].split(' · ')[0],
                                                f"출처 {d['source']['number']}" if d.get('source') else ''] if x)
         o._screen_data = d
         return d
@@ -1707,42 +1755,74 @@ def _knowledge():
             pairs = [(label, d[k]) for k, label in (('symptom', '증상 · 질문'), ('cause', '원인'), ('resolution', '해결 · 답변 · 우회 방법')) if d.get(k)]
             return dict(kind='pairs', pairs=pairs)
 
+        def compare(p, obj, params):
+            if not obj.revises_id or obj.status not in ('DRAFT', 'REVIEW'): return None
+            old = obj.revises
+            rows = [(label, getattr(old, k) or '—') for k, label in (('title', '제목'), ('symptom', '증상 · 질문'), ('cause', '원인'), ('resolution', '해결 · 답변 · 우회 방법')) if getattr(old, k) != getattr(obj, k)]
+            return dict(kind='pairs', pairs=rows, empty='공개 중인 판과 내용이 같습니다.', note=f'공개 중인 {old.revision}판({old.number})에서 달라진 항목의 이전 내용입니다. 승인하면 이 내용으로 바뀝니다.')
+
+        def versions(p, obj, params):
+            if not kb.writer(p): return None
+            top = obj.revises or obj
+            rows = [top, *top.revisions.exclude(status='RETIRED', published_at__isnull=True).order_by('-revision')]
+            if len(rows) < 2: return None
+            rows.sort(key=lambda a: (-a.revision, a.id != top.id))
+            return dict(kind='table', columns=['판', '번호', '상태', '공개', '승인'], rows=[[f'{a.revision}판', dict(text=a.number, url=f'/knowledge/{a.id}') if a.id != obj.id else a.number,
+                '공개 중' if a.status == 'PUBLISHED' else '이전 판' if a.status == 'RETIRED' and a.revises_id else kb.STATUS_LABELS[a.status],
+                local_time(a.published_at) if a.published_at else '—', a.published_by.display_name if a.published_by_id else '—'] for a in rows], empty='')
+
+        def rating(p, obj, params):
+            d = obj._screen_data
+            pairs = [('유효 확인 기한', d['valid_until'][:10])] if d['valid_until'] else []
+            if d['rating']:
+                r = d['rating']
+                pairs += [('도움됨', f"{r['helpful']}명"), ('도움 안 됨', f"{r['unhelpful']}명"), ('조회', f"{r['views']}회"), ('내 평가', {True: '도움됨', False: '도움 안 됨'}.get(r['mine'], '—'))]
+            return dict(kind='pairs', pairs=pairs) if pairs and obj.status == 'PUBLISHED' else None
+
         def source(p, obj, params):
             d = obj._screen_data
             if not d.get('source'): return None
             src = d['source']
             return dict(kind='timeline', empty='', items=[dict(title=f"{src['number']} 에서 등록", link=dict(url=src['url'], label='원 건 보기 →') if src.get('url') else None)])
-        return {'body': ('내용', body), 'source': ('출처', source)}
+        return {'body': ('내용', body), 'compare': ('이전 판과 비교', compare), 'versions': ('판 이력', versions), 'rating': ('유효 기간 · 평가', rating), 'source': ('출처', source)}
     kinds = [dict(value=k, label=v) for k, v in kb.KIND_LABELS.items()]
-    audience = [dict(value='INTERNAL', label='내부용 · 담당자만'), dict(value='PUBLIC', label='요청자 공개 · 게시 후 포털 검색')]
+    audience = [dict(value=k, label=v) for k, v in rules.AUDIENCES.items()]
+
+    def choices(p, obj=None): return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]}
+    def replaced(p, d): return d['status'] == 'RETIRED' and d.get('revises')
     fields = [dict(key='kind', label='유형', type='select', options=kinds, required=True, no_blank=True),
               dict(key='title', label='제목', type='text', required=True), dict(key='symptom', label='증상 · 질문', type='textarea'),
               dict(key='cause', label='원인', type='textarea'), dict(key='resolution', label='해결 · 답변 · 우회 방법', type='textarea', required=True),
-              dict(key='keywords', label='검색어 (쉼표 구분)', type='text'), dict(key='category', label='분류', type='text'),
-              dict(key='audience', label='공개 범위', type='select', options=audience, required=True, no_blank=True)]
+              dict(key='keywords', label='검색어 (쉼표 구분)', type='text'), dict(key='category', label='분류', type='text')]
+    scope = [dict(key='audience', label='공개 범위', type='select', options=audience, required=True, no_blank=True, default='audience'),
+             dict(key='group_ids', label='공개할 작업그룹 · 1~10개', type='multiselect', choices='groups', default='group_ids', show_for='audience:GROUP')]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
         object='KNOWLEDGE', base='/knowledge', eyebrow='KNOWLEDGE', title='지식 · FAQ',
-        description='FAQ, 알려진 오류(KEDB), 처리 가이드를 찾습니다. 담당자는 초안을 작성하고, 서비스·변경 관리자가 게시합니다.',
+        description='FAQ, 알려진 오류(KEDB), 처리 가이드를 찾습니다. 담당자가 작성하고, 서비스·변경 관리자가 게시하거나 검토해 공개를 승인합니다.',
         list_title='지식 목록', empty='찾는 지식이 없습니다.', page_scope='knowledge',
         modes={'kedb': dict(title=lambda p: '알려진 오류 (KEDB)', description='원인과 우회 방법이 확인된 알려진 오류입니다.', page_scope='knowledge:kedb',
-                            query=lambda p: kb.query(p).filter(kind='KEDB'))},
-        query=kb.query, serialize=serialize, list_serialize=lambda o, p: kb.data(p, o), get=kb.get,
+                            query=lambda p: rules.current_only(kb.query(p)).filter(kind='KEDB'))},
+        query=lambda p: rules.current_only(kb.query(p)), opened=rules.opened, serialize=serialize, list_serialize=lambda o, p: kb.data(p, o), get=kb.get,
         search=lambda q: Q(title__icontains=q) | Q(keywords__icontains=q) | Q(symptom__icontains=q) | Q(number__icontains=q), search_label='제목 · 검색어 · 증상',
         filters=[dict(param='kind', label='유형', values=list(kb.KIND_LABELS), field='kind', error='유형을 확인하십시오.', labels=kb.KIND_LABELS.get),
                  dict(param='status', label='상태', values=list(kb.STATUS_LABELS), field='status', error='상태를 확인하십시오.', labels=kb.STATUS_LABELS.get)],
         list_columns=['title', 'kind', 'category', 'status', 'updated_at'], link_sub='number',
         value_labels={'kind': lambda v, d: kb.KIND_LABELS.get(v, v), 'status': lambda v, d: kb.STATUS_LABELS.get(v, v), 'updated_at': lambda v, d: local_time(v)},
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
-        sections=[dict(title='내용', related='body'), dict(title='출처', related='source')],
-        tabs=tabs, choices=lambda p, obj: {},
+        sections=[dict(title='내용', related='body'), dict(title='이전 판과 비교', related='compare'), dict(title='유효 기간 · 평가', related='rating'), dict(title='판 이력', related='versions'), dict(title='출처', related='source')],
+        tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/knowledge/{d['revises']['id']}", '공개 중인 판 보기 →')] if replaced(p, d) or d.get('revises') else [],
         actions=dict(url='/api/v1/knowledge/{id}/actions', field='action', allowed='allowed_actions', label='지식 처리',
-                     labels={'PUBLISH': '게시', 'REVISE': '개정(초안으로)', 'RETIRE': '폐기'},
-                     inputs={'PUBLISH': [reason], 'REVISE': [reason], 'RETIRE': [dict(reason, label='사유 (필수)', required=True)]}),
+                     labels={'PUBLISH': '게시', 'REVISE': '개정', 'RETIRE': '폐기'},
+                     notes={'REVISE': lambda d: '설정에 따라 이 지식을 초안으로 돌리거나, 공개 중인 판을 그대로 두고 개정본을 만듭니다.', 'CONFIRM': lambda d: '내용이 지금도 맞으면 누르십시오. 유효 기간이 오늘부터 다시 시작합니다.'},
+                     inputs={'SUBMIT': [reason], 'APPROVE': [dict(reason, label='검토 의견')], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'CONFIRM': [reason], 'PUBLISH': [reason], 'REVISE': [reason], 'RETIRE': [dict(reason, label='사유 (필수)', required=True)]}),
         edit=dict(when='can_edit', method='POST', url='/api/v1/knowledge/{id}/update', title='지식 수정', button='수정 저장', fields=fields),
-        commands=[],
-        create=dict(allowed=lambda p: kb.writer(p), url='/api/v1/knowledge', title='지식 등록', eyebrow='KNOWLEDGE', button='초안 저장', link='+ 지식 등록',
-                    description='초안으로 저장한 뒤 관리자가 게시합니다.', fields=fields),
+        commands=[
+            dict(key='kb_scope', label='공개 범위 저장', title='공개 범위', url='/api/v1/knowledge/{id}/update', version=True, choices=choices, when=lambda p, d: d.get('can_edit'), fields=scope),
+            dict(key='kb_rate', label='평가 저장', title='도움이 되었습니까?', url='/api/v1/knowledge/{id}/ratings', when=lambda p, d: d.get('can_rate'),
+                 fields=[dict(key='helpful', label='평가', type='select', required=True, options=[dict(value='Y', label='도움됨'), dict(value='N', label='도움 안 됨')])])],
+        create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 등록', eyebrow='KNOWLEDGE', button='초안 저장', link='+ 지식 등록',
+                    description='초안으로 저장한 뒤 게시하거나 검토를 요청합니다.', fields=fields + scope),
     )
 
 
@@ -2142,12 +2222,12 @@ def _with_documents(key, build):
     return wrapped
 
 
-SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
+SCREENS = {'ASSET': _with_desk('ASSET', _asset), 'CI': _with_documents('CI', _with_desk('CI', _ci)), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
            'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_work('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request))))))),
            'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_standard('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident))))))),
            'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_work('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change))))),
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_standard('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem)))))),
-           'RELEASE': _with_documents('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release)))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
+           'RELEASE': _with_documents('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release)))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _with_desk('KNOWLEDGE', _knowledge), 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
 def screen(key):
@@ -2417,6 +2497,7 @@ def detail_page(person, key, ident, params, mode=None):
     if mode and sc['modes'][mode].get('base'): sc = dict(sc, base=sc['modes'][mode]['base'], list_title=sc['modes'][mode].get('list_title', sc['list_title']))
     app = app_for(person, key)
     obj = sc['get'](person, ident)
+    if sc.get('opened'): sc['opened'](person, obj)
     data, ext = values(person, key, obj, sc)
     from .objects import fields
     meta = {f['key']: f for f in fields(person.organization, key)}

@@ -40,6 +40,30 @@ SERVICE_MANAGER·AGENT·ORG_ADMIN 역할만으로 자산 변경 권한을 부여
 
 각 동작과 정보 수정에는 사유가 필수입니다. MOVE는 위치만 바꾸며 사용자를 변경하지 않습니다. 보관 상태에 열린 지급 기록이 존재하는 등 상태·기록 불일치를 발견하면 지급·이동·폐기 처리를 거부합니다.
 
+## 수리 · 반납 확인 · 부서 지급 (2026-12-25, [ADR-070](adr/070-standard-process.md) 결정 33~36)
+
+표준 워크플로우 `ITAM_ASSET`의 단계 설정으로 켭니다. 기본값에서는 위 표와 같이 동작합니다.
+
+| 설정 | 위치 | 기본값 | 표준 패키지 |
+|---|---|---|---|
+| 지급 대상 | 재고 단계 | 사람 | 사람 또는 부서 |
+| 수리 | 수리 단계 | 사용 안 함 | 사용 |
+| 반납 확인 | 반납 단계 | 사용 안 함 | 사용 |
+
+| 상태 | 허용 동작 | 결과 |
+|---|---|---|
+| STOCK, IN_USE | REPAIR 수리 시작(증상 필수, 업체 선택) | IN_REPAIR. 사용자는 유지 |
+| IN_REPAIR(수리 중) | REPAIRED 수리 완료(결과 필수, 업체·비용 선택) | 보유자가 있으면 IN_USE, 없으면 STOCK |
+| IN_REPAIR(수리 중) | RETIRE 폐기(보유자가 없을 때), RETURN 반납(보유자가 있을 때) | RETIRED, 반납 |
+| RETURNED(반납 확인 대기) | CHECK 반납 확인(상태 필수) | STOCK |
+| RETURNED(반납 확인 대기) | RETIRE 폐기 | RETIRED |
+
+- 부서에 지급한 자산은 그 부서 사람이 상세와 일련번호를 볼 수 있습니다. 내 지급 자산에는 사람에게 지급한 것만 나옵니다.
+- 수리 완료는 사용자에게, 반납 확인은 반납한 사람에게 알립니다.
+- 처리 단계 표시의 사람 이름은 자산 관리자, 전체 조회 권한자, 보유자에게만 보입니다.
+- 표준 패키지는 확장 속성 "자산 유형"(등록할 때 필수), "구입일", "보증 만료일"을 더합니다.
+- 규칙은 `desk/resource_rules.py`, 시험은 `desk/test_resource_knowledge_standard.py`입니다.
+
 ## 기록과 정합성
 
 Asset에는 상태·현재 사용자·row_version을 저장합니다. AssetCustody에는 지급 사용자·처리자·원 요청·지급 위치/사유와 반납 정보를 보존합니다. 자산별 열린 Custody는 DB의 부분 고유 제약으로 최대 1개입니다. 상태가 IN_USE일 때만 현재 사용자가 있어야 한다는 제약도 적용합니다.
@@ -54,6 +78,8 @@ AssetHistory는 등록·정정·확인·지급·반납·이동·폐기의 변경
 
 연결 시 expected_version(자산)과 expected_request_version(요청)을 각각 검사합니다. 지급 기록·TicketResource 연결·자산 버전·요청 버전을 함께 반영합니다. 지급 자체가 요청을 자동 완료하지는 않습니다. 여러 장비를 처리한 뒤 담당자가 요청 완료를 별도로 기록할 수 있습니다.
 
+카탈로그에서 서비스의 "자산 처리"를 지급이나 반납으로 정하면 접수할 때 자산 관리자에게 알리고, 요청에 연결해 처리하기 전에는 처리완료를 거부합니다(`ASSET_REQUIRED`). 부서에 지급할 때는 신청자의 부서여야 요청에 연결됩니다.
+
 반납은 별도 처리 중인 반납 요청에 연결할 수도 있습니다. 별도 요청을 지정하지 않으면 원 지급 요청을 이력에 참조하며 이미 종료된 원 요청의 상태·버전은 변경하지 않습니다. 원 요청 참조는 Custody에도 유지합니다. 요청 상세에는 당시 지급/반납의 자산번호·이름·시각만 표시하며 자산의 이후 사용자 정보를 표시하지 않습니다. 자산 상세 링크는 현재 조회 권한이 있을 때만 제공합니다.
 
 ## API
@@ -66,7 +92,7 @@ AssetHistory는 등록·정정·확인·지급·반납·이동·폐기의 변경
 | POST /api/v1/assets | asset_no,name,model,location,portal_visible,reason 필수; manufacturer,serial_number 선택 → 201, Location |
 | GET /api/v1/assets/{id} | 기본 정보·역할/본인 여부에 따른 상세 |
 | PUT /api/v1/assets/{id} | name,manufacturer,model,serial_number,portal_visible,reason,expected_version |
-| POST /api/v1/assets/{id}/actions | action,reason,expected_version. ISSUE는 person_id·location, RETURN/MOVE/VERIFY는 location. ISSUE/RETURN에 service_request_id·expected_request_version 선택 |
+| POST /api/v1/assets/{id}/actions | action,reason,expected_version. ISSUE는 person_id·location, 부서 지급은 person_id 대신 department_id, RETURN/MOVE/VERIFY는 location. REPAIR는 vendor, REPAIRED는 vendor·cost, CHECK는 condition(GOOD·DAMAGED·UNUSABLE)·location. ISSUE/RETURN에 service_request_id·expected_request_version 선택 |
 | GET /api/v1/assets/{id}/history | 전체 이력 읽기 권한 또는 본인 지급/반납 기록 범위, 페이지 규약 |
 | GET /api/v1/my/assets | 현재 본인에게 지급된 자산 |
 | GET /api/v1/my/asset-history | 본인 지급/반납 기록, 내부 변경값·사유는 제외 |
@@ -81,7 +107,7 @@ AssetHistory는 등록·정정·확인·지급·반납·이동·폐기의 변경
 
 검증은 등록·중복 번호/일련번호·확인·지급·반납·재지급·이동·폐기·역할·개인정보·이관 불일치·원자적 실패 복구를 포함합니다. PostgreSQL에서는 실제 별도 연결의 동시 지급 및 반납/이동 경합을 검증합니다. Chromium에서는 요청 연계 지급, 사용자 확인·반납·재지급 이후의 개인정보 가림과 모바일 화면을 확인했습니다.
 
-후속: 다중 창고·수량 재고·예약, 구매/계약·보증·비용, 자산 유형별 확장 속성, 직원 인수 확인·전자 서명, 폐기 승인·복구, 자동 수집·라이선스·CI 관계 고도화입니다.
+후속: 다중 창고·수량 재고·예약, 구매/계약·보증 만료 알림, 직원 인수 확인·전자 서명, 폐기 승인·복구, 자동 수집·라이선스·CI 관계 고도화입니다.
 
 ## 창고 관리 장비 연동
 

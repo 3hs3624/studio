@@ -17,6 +17,7 @@ from django.utils import timezone
 from . import services as s
 from .models import (ChangeCI, ChangeCIUpdate, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Group, Membership, Person,
                      ProcessVariant, WORK_ORDER_STATUSES)
+from .resource_rules import retirable
 from .work_bundles import _allow, apply, before_of, can_edit, position, put_before, room, save, usable, waiting_for
 
 # ---------------------------------------------------------------- per-type processes
@@ -488,6 +489,7 @@ def plan_ci(p, data, request_id, target):
         if 'value' not in data: s.fail('INVALID_FIELD', '변경 값을 입력하십시오.')
         value = _proposed(attribute, data['value'])
         if value == ci_value(ci, attribute): s.fail('NO_CHANGE', '현재 값과 같습니다.')
+        if attribute == 'status' and value == 'RETIRED': retirable(ci)
         if not ChangeCI.objects.filter(change=c, ci=ci).exists():
             _cc()._add_ci(p, c, str(ci.id)); _cc().refresh_risk(c)
         pending.update(status='DISCARDED', note='새 변경 값으로 대체')
@@ -509,7 +511,9 @@ def settle_ci_updates(p, c, request_id):
             ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
             before = ci_value(ci, u.attribute)
             drift = before != u.baseline
-            if u.attribute == 'status': ci.status = u.proposed
+            if u.attribute == 'status':
+                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': retirable(ci)
+                ci.status = u.proposed
             elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
             else:
                 # CMDB attribute namespace: never routed to a core field even when the key is e.g. "name"

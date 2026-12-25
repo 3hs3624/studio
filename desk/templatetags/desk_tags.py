@@ -21,7 +21,8 @@ def local_time(value):
 
 @register.filter
 def asset_label(value):
-    return {'UNVERIFIED':'미확인','STOCK':'보관 중','IN_USE':'사용 중','RETIRED':'폐기 처리',
+    return {'UNVERIFIED':'미확인','STOCK':'보관 중','IN_USE':'사용 중','IN_REPAIR':'수리 중','RETURNED':'반납 확인 대기','RETIRED':'폐기 처리',
+        'REPAIR':'수리 시작','REPAIRED':'수리 완료','CHECK':'반납 확인',
         'REGISTER':'등록','UPDATE':'정보 수정','VERIFY':'입고 확인','ISSUE':'지급','RETURN':'반납',
         'MOVE':'위치 이동','RETIRE':'폐기 처리'}.get(value,value)
 
@@ -52,7 +53,7 @@ def change_label(value):
 
 @register.filter
 def cmdb_label(value):
-    return {'ACTIVE': '운영', 'INACTIVE': '미사용', 'RETIRED': '폐기', 'MERGED': '병합됨', 'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌',
+    return {'ACTIVE': '가동', 'INACTIVE': '중지', 'RETIRED': '폐기', 'MERGED': '병합됨', 'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌',
             'DUPLICATE': '중복 의심', 'DEPENDS_ON': '의존', 'RUNS_ON': '실행 기반', 'USES': '사용', 'HOSTED_BY': '호스팅', 'CONNECTS_TO': '연결',
             'MANUAL': '수동 입력'}.get(value, value)
 

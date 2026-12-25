@@ -2,9 +2,9 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.3.0",
+ "package_version": "1.4.0",
  "name": "ITSM 표준 프로세스",
- "description": "서비스 요청·장애·문제·변경·릴리스의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
   {
    "kind": "code_group",
@@ -412,6 +412,68 @@
       "label": "부적합",
       "description": "",
       "sort_order": 30,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_ASSET_TYPE",
+   "object_key": "",
+   "data": {
+    "code": "STD_ASSET_TYPE",
+    "name": "자산 유형",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "PC",
+      "label": "PC",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "LAPTOP",
+      "label": "노트북",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "MONITOR",
+      "label": "모니터",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "SERVER",
+      "label": "서버",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "NETWORK",
+      "label": "네트워크 장비",
+      "description": "",
+      "sort_order": 50,
+      "active": true
+     },
+     {
+      "code": "MOBILE",
+      "label": "모바일 기기",
+      "description": "",
+      "sort_order": 60,
+      "active": true
+     },
+     {
+      "code": "PERIPHERAL",
+      "label": "주변기기",
+      "description": "",
+      "sort_order": 70,
       "active": true
      }
     ]
@@ -848,6 +910,49 @@
     "active": true,
     "options": {},
     "position": 50
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.asset_type",
+   "object_key": "ASSET",
+   "data": {
+    "key": "asset_type",
+    "label": "자산 유형",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 10,
+    "code_group_id": "@code:STD_ASSET_TYPE"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.purchased_on",
+   "object_key": "ASSET",
+   "data": {
+    "key": "purchased_on",
+    "label": "구입일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.warranty_until",
+   "object_key": "ASSET",
+   "data": {
+    "key": "warranty_until",
+    "label": "보증 만료일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30
    }
   },
   {
@@ -2306,6 +2411,254 @@
         "build_notes": "READ",
         "improvement": "READ"
        }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "CMDB_CI",
+   "object_key": "CI",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "구성항목 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "CI",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "active"
+      },
+      {
+       "key": "active",
+       "label": "운영",
+       "type": "STAGE",
+       "next": "inactive",
+       "status": "ACTIVE",
+       "stage_actions": {},
+       "settings": {
+        "ci_edit": "CHANGE_ONLY"
+       }
+      },
+      {
+       "key": "inactive",
+       "label": "중지",
+       "type": "STAGE",
+       "next": "retired",
+       "status": "INACTIVE",
+       "stage_actions": {},
+       "settings": {}
+      },
+      {
+       "key": "retired",
+       "label": "폐기",
+       "type": "STAGE",
+       "next": "end",
+       "status": "RETIRED",
+       "stage_actions": {},
+       "settings": {
+        "retire_check": "SERVICE"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITAM_ASSET",
+   "object_key": "ASSET",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "자산 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "ASSET",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "unverified",
+       "fields": {
+        "asset_type": "REQUIRED",
+        "purchased_on": "INPUT",
+        "warranty_until": "INPUT"
+       }
+      },
+      {
+       "key": "unverified",
+       "label": "입고",
+       "type": "STAGE",
+       "next": "stock",
+       "status": "UNVERIFIED",
+       "stage_actions": {},
+       "settings": {
+        "button": "입고 확인"
+       }
+      },
+      {
+       "key": "stock",
+       "label": "재고",
+       "type": "STAGE",
+       "next": "in_use",
+       "status": "STOCK",
+       "stage_actions": {},
+       "settings": {
+        "button": "지급",
+        "issue_to": "DEPARTMENT"
+       }
+      },
+      {
+       "key": "in_use",
+       "label": "사용",
+       "type": "STAGE",
+       "next": "in_repair",
+       "status": "IN_USE",
+       "stage_actions": {},
+       "settings": {
+        "button": "반납"
+       }
+      },
+      {
+       "key": "in_repair",
+       "label": "수리",
+       "type": "STAGE",
+       "next": "returned",
+       "status": "IN_REPAIR",
+       "stage_actions": {},
+       "settings": {
+        "button": "수리 완료",
+        "repair": "ON"
+       }
+      },
+      {
+       "key": "returned",
+       "label": "반납",
+       "type": "STAGE",
+       "next": "retired",
+       "status": "RETURNED",
+       "stage_actions": {},
+       "settings": {
+        "button": "반납 확인",
+        "return_check": "ON"
+       }
+      },
+      {
+       "key": "retired",
+       "label": "폐기",
+       "type": "STAGE",
+       "next": "end",
+       "status": "RETIRED",
+       "stage_actions": {},
+       "settings": {}
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_KNOWLEDGE",
+   "object_key": "KNOWLEDGE",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "지식 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "KNOWLEDGE",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "draft"
+      },
+      {
+       "key": "draft",
+       "label": "작성",
+       "type": "STAGE",
+       "next": "review",
+       "status": "DRAFT",
+       "stage_actions": {},
+       "settings": {
+        "button": "검토 요청",
+        "kb_symptom": "REQUIRED"
+       }
+      },
+      {
+       "key": "review",
+       "label": "검토",
+       "type": "STAGE",
+       "next": "published",
+       "status": "REVIEW",
+       "stage_actions": {},
+       "settings": {
+        "button": "공개 승인",
+        "kb_review": "ASK"
+       }
+      },
+      {
+       "key": "published",
+       "label": "공개",
+       "type": "STAGE",
+       "next": "retired",
+       "status": "PUBLISHED",
+       "stage_actions": {},
+       "settings": {
+        "kb_revision": "COPY",
+        "valid_months": 12,
+        "kb_rating": "ON"
+       }
+      },
+      {
+       "key": "retired",
+       "label": "폐기",
+       "type": "STAGE",
+       "next": "end",
+       "status": "RETIRED",
+       "stage_actions": {},
+       "settings": {}
       },
       {
        "key": "end",

@@ -30,6 +30,8 @@ from .incident_rules import LEVELS_AT, SWITCH
 from .problem_rules import ASK
 from .change_work import SCHEDULE
 from .release_rules import USED, WINDOW
+from .knowledge_rules import REVIEW, REVISION, SYMPTOM
+from .resource_rules import CI_EDIT, ISSUE_TO, RETIRE_CHECK
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
@@ -39,7 +41,8 @@ from .models import (IncidentBroadcast, KnowledgeLink, ProcessDefinition, Proces
 LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM')
-CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE'}
+CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI'}
+RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목'}  # processes without tickets
 ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
 MODES = {'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '필수'}
 ANSWERS = ('', 'Y', 'N')
@@ -77,6 +80,7 @@ SPEC = {
         'WORK_ORDER': (['BUILD', 'TESTING', 'DEPLOYMENT'], []),
         'INCIDENT': (['DEPLOY_REVIEW', 'CLOSED'], ['DEPLOY_REVIEW']),  # offered when the deployment failed
     },
+    'KNOWLEDGE': {}, 'ASSET': {}, 'CI': {},  # stages with settings and fields, without stage actions
 }
 
 
@@ -99,20 +103,28 @@ SETTINGS = {
     'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL'},
                 'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF'},
                 'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료')}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
+    'KNOWLEDGE': {'DRAFT': {'button': ('SUBMIT', '검토 요청'), 'kb_symptom': 'OPTIONAL'}, 'REVIEW': {'button': ('APPROVE', '공개 승인'), 'kb_review': 'OFF'},
+                  'PUBLISHED': {'kb_revision': 'DRAFT', 'valid_months': 0, 'kb_rating': 'OFF'}},
+    'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인')}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
+              'IN_REPAIR': {'button': ('REPAIRED', '수리 완료'), 'repair': 'OFF'}, 'RETURNED': {'button': ('CHECK', '반납 확인'), 'return_check': 'OFF'}},
+    'CI': {'ACTIVE': {'ci_edit': 'OPEN'}, 'RETIRED': {'retire_check': 'OFF'}},
 }
 ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
-PERIODS = {'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
+PERIODS = {'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
            'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
            'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
-LIMITS = {'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
+LIMITS = {'valid_months': 36, 'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
 PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
          'approval_line': ('승인선', LINE), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
          'work_schedule': ('작업지시의 시작·종료 예정 일시', SCHEDULE), 'release_window': ('배포 시작·종료 예정 일시', WINDOW), 'test_stage': ('시험 단계', USED),
-         'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED)}
+         'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED),
+         'kb_symptom': ('증상 입력', SYMPTOM), 'kb_review': ('검토 단계 · 작성자와 마지막 수정자가 아닌 관리자가 승인', REVIEW), 'kb_revision': ('공개한 지식을 고치는 방식', REVISION), 'kb_rating': ('평가와 조회수', USED),
+         'issue_to': ('지급 대상', ISSUE_TO), 'repair': ('수리 단계', USED), 'return_check': ('반납 확인 단계 · 상태를 확인한 뒤 재고로', USED),
+         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
@@ -499,7 +511,8 @@ def install(p, key, reason, request_id):
     """Creates the standard workflow of a process. Version 1 is what applies already, so it needs no review of its own;
     every later change goes through draft, independent review and publication."""
     from . import process_engine as engine
-    from .itsm_flow import LABELS as PROCESS
+    from .itsm_flow import LABELS as TICKETS
+    PROCESS = {**TICKETS, **RECORDS}
     if key not in SPEC: s.fail('INVALID_PROCESS', '업무 종류를 확인하십시오.')
     found = ProcessDefinition.objects.filter(organization=p.organization, code=CODES[key]).first()
     if found:
@@ -514,7 +527,8 @@ def install(p, key, reason, request_id):
 
 def overview(organization):
     """Standard workflows on the workflow list page."""
-    from .itsm_flow import LABELS as PROCESS
+    from .itsm_flow import LABELS as TICKETS
+    PROCESS = {**TICKETS, **RECORDS}
     found = {d.code: d for d in ProcessDefinition.objects.filter(organization=organization, code__in=CODES.values()).select_related('published')}
     return [dict(process=k, label=f'{PROCESS[k]} 표준 워크플로우', definition=found.get(code), applied=workflow(organization, k),
                  actions=' · '.join(LABELS[a] for a in SPEC[k])) for k, code in CODES.items()]

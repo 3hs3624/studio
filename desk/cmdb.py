@@ -24,8 +24,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
-from .models import (Asset, ChangeCI, CIBaseline, CIRelation, ConfigurationItem, DiscoverySource,
+from . import resource_rules as rules, services as s
+from .models import (Asset, Group, ChangeCI, CIBaseline, CIRelation, ConfigurationItem, DiscoverySource,
                      ReconciliationConflict, ReconciliationRun, TicketResource, CI_RELATION_TYPES)
 
 CI_STATUSES = ['ACTIVE', 'INACTIVE', 'RETIRED']
@@ -107,7 +107,7 @@ def _set(ci, attribute, value, owner):
 def ci_data(p, ci, detail=False):
     data = {'id': str(ci.id), 'ci_no': ci.ci_no, 'name': ci.name, 'type': ci.type, 'status': ci.status,
             'serial_number': ci.serial_number, 'source': ci.source, 'portal_visible': ci.portal_visible,
-            'asset_id': str(ci.asset_id) if ci.asset_id else None, 'version': ci.row_version,
+            'asset_id': str(ci.asset_id) if ci.asset_id else None, 'version': ci.row_version, 'owner_group': {'id': str(ci.owner_group_id), 'name': ci.owner_group.name} if ci.owner_group_id else None,
             'merged_into': str(ci.merged_into_id) if ci.merged_into_id else None}
     if detail:
         data['attributes'] = [{'key': k, 'value': v, 'source': ci.attribute_sources.get(k, '')} for k, v in sorted(ci.attributes.items())]
@@ -147,8 +147,9 @@ def baseline_data(b):
 # ---------------------------------------------------------------- command plumbing
 
 def authorize(p, op, target):
-    require_manager(p)
-    if op == 'cmdb_ci_update': get_ci(p, target, lock=True)
+    if op == 'cmdb_ci_update':
+        if not rules.owns(p, get_ci(p, target, lock=True)): require_manager(p)  # what the owner group may write is checked in update_ci
+    else: require_manager(p)
 
 
 def replay(p, op, data, result, target):
@@ -186,13 +187,20 @@ def _asset(p, raw):
     return asset
 
 
+def _group(p, raw):
+    if raw in (None, ''): return None
+    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw), active=True).first()
+    if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
+    return group
+
+
 def _status(raw):
     if raw not in CI_STATUSES: s.fail('INVALID_STATUS', 'CI 상태는 ACTIVE, INACTIVE, RETIRED 중 하나입니다.')
     return raw
 
 
 def create_ci(p, data, request_id, target):
-    s.check_fields(data, ['ci_no', 'name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'reason'], ['ci_no', 'name', 'type', 'reason'])
+    s.check_fields(data, ['ci_no', 'name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'reason'], ['ci_no', 'name', 'type', 'reason'])
     ci_no = s.text(data, 'ci_no', 80)
     if ConfigurationItem.objects.filter(organization=p.organization, ci_no=ci_no).exists(): s.fail('DUPLICATE_CI', '같은 CI 번호가 있습니다.', 409)
     visible = data.get('portal_visible', False)
@@ -202,7 +210,7 @@ def create_ci(p, data, request_id, target):
     check(p.organization, s.text(data, 'type', 80), attributes, True)
     ci = ConfigurationItem(organization=p.organization, ci_no=ci_no, name=s.text(data, 'name', 200), type=s.text(data, 'type', 80),
                            status=_status(data.get('status', 'ACTIVE')), serial_number=s.text(data, 'serial_number', 200, False),
-                           asset=_asset(p, data.get('asset_id')), portal_visible=visible, attributes=attributes, source=MANUAL)
+                           asset=_asset(p, data.get('asset_id')), portal_visible=visible, attributes=attributes, source=MANUAL, owner_group=_group(p, data.get('owner_group_id')))
     ci.attribute_sources = {k: MANUAL for k in [*CORE, *attributes]}
     ci.save()
     s.record(p, ci, 'CI_CREATED', request_id, after={'ci_no': ci.ci_no, 'reason': s.text(data, 'reason', 500)})
@@ -212,15 +220,20 @@ def create_ci(p, data, request_id, target):
 
 
 def update_ci(p, data, request_id, target):
-    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'reason', 'expected_version'], ['expected_version', 'reason'])
+    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'change_id', 'reason', 'expected_version'], ['expected_version', 'reason'])
     ci = get_ci(p, target, lock=True)
     s.version(ci, data)
     if ci.status == 'MERGED': s.fail('INVALID_STATE', '병합된 CI는 수정할 수 없습니다.', 409)
-    before = {'status': ci.status, **{k: _value(ci, k) for k in CORE}}
+    change = _allowed(p, ci, data)
+    before = {'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE},
+              **{k: ci.attributes.get(k) for k in (data.get('attributes') or {})}}
     for key, limit in (('name', 200), ('type', 80)):
         if key in data: _set(ci, key, s.text(data, key, limit), MANUAL)
     if 'serial_number' in data: _set(ci, 'serial_number', s.text(data, 'serial_number', 200, False), MANUAL)
-    if 'status' in data: ci.status = _status(data['status'])
+    if 'status' in data:
+        if _status(data['status']) == 'RETIRED' and ci.status != 'RETIRED': rules.retirable(ci)
+        ci.status = data['status']
+    if 'owner_group_id' in data: ci.owner_group = _group(p, data['owner_group_id'])
     if 'asset_id' in data: ci.asset = _asset(p, data['asset_id'])
     if 'portal_visible' in data:
         if type(data['portal_visible']) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
@@ -234,17 +247,33 @@ def update_ci(p, data, request_id, target):
             check(p.organization, ci.type, values, False, ci.attributes)
     for key, value in values.items(): _set(ci, key, value, MANUAL)
     s.bump(ci); ci.save()
-    s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={'status': ci.status, **{k: _value(ci, k) for k in CORE}, 'reason': s.text(data, 'reason', 500)})
+    s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={
+        'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE}, **{k: ci.attributes.get(k) for k in values},
+        'reason': s.text(data, 'reason', 500), **({'change': change.number} if change else {})})
     return ci_data(p, ci, True), 200
 
 
+def _allowed(p, ci, data):
+    """Who may write what: the owner group its own fields; everything else the configuration managers, and only under a
+    change in progress where the workflow says so. Returns that change."""
+    controlled = {k for k in ('type', 'status', 'serial_number') if k in data and data[k] != getattr(ci, k)}
+    given = data.get('attributes') if isinstance(data.get('attributes'), dict) else {}
+    controlled |= {k for k, v in given.items() if k not in rules.OWN and v != ci.attributes.get(k)}
+    if not manager(p) and (controlled or {'asset_id', 'portal_visible', 'owner_group_id'} & set(data)):
+        s.fail('FORBIDDEN', '담당 그룹은 이름·위치·설명만 고칠 수 있습니다.', 403)
+    if controlled and rules.change_only(p.organization) or data.get('change_id'): return rules.under_change(p, data.get('change_id'), [ci])
+    return None
+
+
 def save_relation(p, data, request_id, target):
-    s.check_fields(data, ['action', 'source_id', 'target_id', 'type', 'reason'], ['action', 'source_id', 'target_id', 'type', 'reason'])
+    s.check_fields(data, ['action', 'source_id', 'target_id', 'type', 'reason', 'change_id'], ['action', 'source_id', 'target_id', 'type', 'reason'])
     if data['type'] not in CI_RELATION_TYPES: s.fail('INVALID_RELATION', '관계 유형을 확인하십시오: ' + ', '.join(CI_RELATION_TYPES))
     source, dest = get_ci(p, data['source_id']), get_ci(p, data['target_id'])
     if source.id == dest.id: s.fail('INVALID_RELATION', '자기 자신과는 관계를 맺을 수 없습니다.')
     if 'MERGED' in (source.status, dest.status): s.fail('INVALID_STATE', '병합된 CI에는 관계를 둘 수 없습니다.', 409)
     reason = s.text(data, 'reason', 500)
+    if rules.change_only(p.organization) or data.get('change_id'):
+        reason = f"{reason} · 변경 {rules.under_change(p, data.get('change_id'), [source, dest]).number}"
     existing = CIRelation.objects.filter(source=source, target=dest, type=data['type']).first()
     if data['action'] == 'ADD':
         if existing: s.fail('DUPLICATE_RELATION', '이미 있는 관계입니다.', 409)

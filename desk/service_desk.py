@@ -17,7 +17,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
-from .models import (AssignmentRule, CatalogItem, ChangeHistory, Department, Feedback, Group, Incident, Membership, Notification, Person,
+from .release_rules import SWITCH_OF as RELEASE_SWITCHES
+from .models import (AssetHistory, AssignmentRule, CatalogItem, ChangeHistory, Department, Feedback, Group, Incident, Membership, Notification, Person,
                      RequestPriority, StatusHistory, Ticket, WorkAssignment, FEEDBACK_STATUSES)
 
 # Process stages (ADR-064). A stage is what people see ("진행 중" or "완료"); the statuses behind it are what the business
@@ -35,8 +36,14 @@ STAGES = {
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('POST_APPROVE', '사후 결재', ['POST_APPROVAL']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
     'RELEASE': [('REGISTER', '등록', []), ('PLAN', '계획', ['PLANNING']), ('BUILD', '빌드', ['BUILD']), ('TEST', '시험', ['TESTING']), ('APPROVE', '배포 승인', ['DEPLOY_APPROVAL']),
                 ('DEPLOY', '배포', ['DEPLOYMENT']), ('REVIEW', '배포 검토', ['DEPLOY_REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
+    'KNOWLEDGE': [('REGISTER', '등록', []), ('WRITE', '작성', ['DRAFT']), ('REVIEW', '검토', ['REVIEW']), ('PUBLISH', '공개', ['PUBLISHED']), ('RETIRE', '폐기', ['RETIRED'])],
+    'ASSET': [('REGISTER', '등록', []), ('RECEIVE', '입고', ['UNVERIFIED']), ('STOCK', '재고', ['STOCK']), ('USE', '사용', ['IN_USE']), ('REPAIR', '수리', ['IN_REPAIR']),
+              ('RETURN', '반납', ['RETURNED']), ('DISPOSE', '폐기', ['RETIRED'])],
+    'CI': [('REGISTER', '등록', []), ('OPERATE', '운영', ['ACTIVE', 'INACTIVE']), ('RETIRE', '폐기', ['RETIRED'])],
 }
-RETIRED = {'INCIDENT': {'RESOLVED'}}
+# stages a setting of the workflow switches on: process -> status -> setting (shown on a record that went through them)
+SWITCHED = {'RELEASE': RELEASE_SWITCHES, 'KNOWLEDGE': {'REVIEW': 'kb_review'}, 'ASSET': {'IN_REPAIR': 'repair', 'RETURNED': 'return_check'}}
+RETIRED = {'INCIDENT': {'RESOLVED'}}  # statuses no record enters any more
 WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
 
@@ -45,8 +52,11 @@ def _label(key, status):
     if key in ('INCIDENT', 'SERVICE_REQUEST'):
         from .templatetags.desk_tags import state_label
         return state_label(status)
-    from .templatetags.desk_tags import change_label
-    return change_label(status)
+    from .templatetags.desk_tags import asset_label, change_label, cmdb_label
+    if key == 'KNOWLEDGE':
+        from .knowledge import STATUS_LABELS
+        return STATUS_LABELS.get(status, status)
+    return {'ASSET': asset_label, 'CI': cmdb_label}.get(key, change_label)(status)
 
 
 def stage_index(key, status):
@@ -73,27 +83,42 @@ def steps(key, status, approval=True, names=None, mark='', post=False, without=(
     """Stages with their state: done, current or todo. `mark` (반려됨, 보류) stands on the current stage; a record sent back
     to its requester is at 등록 again. A stopped record ends at the closing stage, with how it ended (종료 구분)."""
     at, out = stage_index(key, status), []
+    sent_back = status == 'RETURNED' and key != 'ASSET'  # a returned asset waits in a stage of its own
     for i, (code, label, behind) in enumerate(STAGES[key]):
         if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post or set(behind) & set(without): continue
-        state = 'current' if i == 0 and status == 'RETURNED' else 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
+        state = 'current' if i == 0 and sent_back else 'done' if i == 0 or at is not None and (i < at or status in ('CLOSED', 'RETIRED')) else 'current' if i == at else 'todo'
         out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
-        if state == 'current' and (mark or status in ('PENDING', 'RETURNED')): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
+        if state == 'current' and (mark or status == 'PENDING' or sent_back): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
     if status in STOPPED: out[-1].update(state='stopped', hold=_label(key, status))
     return out
 
 
 def moves(key, obj):
     """[(status, actor, time)] in order; the first row is the registration."""
+    if key == 'CI': return []  # its changes are in the audit log and in the changes themselves
+    if key == 'ASSET':
+        out = []
+        for h in AssetHistory.objects.filter(asset=obj).select_related('actor').order_by('created_at', 'id'):
+            if not out or out[-1][0] != h.after_data.get('status'): out.append((h.after_data.get('status'), h.actor, h.created_at))
+        return out
     if isinstance(obj, Ticket): rows = StatusHistory.objects.filter(ticket=obj)
     else: rows = ChangeHistory.objects.filter(organization_id=obj.organization_id, object_key=key, object_id=obj.id)
     return [(h.to_status, h.actor, h.created_at) for h in rows.select_related('actor').order_by('created_at', 'id')]
+
+
+def left_out(key, obj, line):
+    """Statuses of stages the stepper leaves out: switched off in the workflow and never visited by this record."""
+    if key not in SWITCHED: return set()
+    from .stage_actions import profile
+    been, given = {st for st, _, _ in line} | {obj.status}, profile(obj.organization, key)
+    return {st for st, name in SWITCHED[key].items() if st not in been and given[name] == 'OFF'}
 
 
 def approval_used(key, obj, line):
     """The approval stage is shown only on records that need it."""
     codes = {code: statuses for code, _, statuses in STAGES[key]}
     if 'APPROVE' not in codes or obj.status in codes['APPROVE'] or any(st in codes['APPROVE'] for st, _, _ in line): return True
-    if key == 'RELEASE': return True  # release_rules.left_out decides
+    if key == 'RELEASE': return True  # left_out decides
     if key != 'CHANGE' or stage_index(key, obj.status) is None or stage_index(key, obj.status) > [c for c, _, _ in STAGES[key]].index('APPROVE'): return False
     from .change_work import flags
     return bool(flags(obj)['approval'])  # still ahead: the workflow and the change type decide
@@ -104,9 +129,8 @@ def steps_section(key):
         line = moves(key, obj)
         from .process_marks import mark
         from .change_rules import post_used
-        from .release_rules import left_out
-        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(obj, line) if key == 'RELEASE' else ())
-        stage_people(key, obj, out, line)
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(key, obj, line))
+        if key != 'ASSET' or _asset_people(p, obj): stage_people(key, obj, out, line)
         from .stages import open_steps
         return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
     return provider
@@ -128,7 +152,7 @@ def stage_people(key, obj, out, line):
     stopped = line[-1] if obj.status in STOPPED else None
     for step in out:
         if step['state'] == 'stopped' and stopped: step.update(who=f'{stopped[1].display_name}', at=stopped[2].isoformat())
-        elif step['state'] == 'current': step['who'] = f'진행 중 · {_handler(key, obj)}'
+        elif step['state'] == 'current': step['who'] = f"{'현재' if key in ('ASSET', 'KNOWLEDGE') else '진행 중'} · {_handler(key, obj)}"
         elif step['state'] == 'done':
             if step['code'] not in done: step.update(state='skip', who='생략')
             else:
@@ -141,8 +165,19 @@ def stage_people(key, obj, out, line):
                 if step['code'] in ('CONFIRM', 'CLOSE'): step['who'] = '완료 · 미응답 자동 종료'
 
 
+def _asset_people(p, asset):
+    """Who holds or held an asset is for its managers and its holder only."""
+    from .assets import data
+    return 'custodian' in data(asset, p)
+
+
 def _handler(key, obj):
     """Who the current stage waits for."""
+    if key == 'ASSET':
+        holder = obj.custodian or obj.department
+        return getattr(holder, 'display_name', None) or getattr(holder, 'name', None) or obj.location
+    if key == 'KNOWLEDGE':
+        return {'DRAFT': (obj.edited_by or obj.created_by).display_name + ' (작성자)', 'REVIEW': '검토자'}.get(obj.status) or f'{obj.revision}판'
     if obj.status == 'PENDING_APPROVAL':
         from .catalog import approval_for
         approval = approval_for(obj)
