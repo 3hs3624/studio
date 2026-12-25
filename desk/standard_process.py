@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.1.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.2.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
@@ -70,7 +70,13 @@ SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
                  'CLOSED': {'reopen_days': 7}},
     'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
+    'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER'},
+               'APPROVAL': {'approval_line': 'RISK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
 }
+# steps of the emergency change: no approval before the work, 사후 결재 and 사후검토 after it
+EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수', active=True, workflow=None,
+                 approval=False, full_plan=False, work_orders=True, expedite=True, review_required=True, ci_required=True)
+CAB = dict(name='변경자문위원회(CAB)', description='위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록', active=True)
 # process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
 OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED']}}
 MATRIX = [[1, 2, 3], [2, 3, 4], [3, 4, 4]]  # impact x urgency, P1 to P4
@@ -115,6 +121,8 @@ def components():
             dict(code=c, label=label, description='', sort_order=n * 10, active=True) for n, (c, label) in enumerate(items, 1)])))
     out.append(('domain', SERVICE, 'CI', dict(name='대상 서비스', type='TABLE', active=True, definition=dict(
         object='CI', value_attribute='name', label_attribute='name', condition=dict(field='type', op='eq', value='SERVICE')))))
+    out.append(('group', 'CAB', '', CAB))
+    out.append(('process_variant', 'CHANGE.type.EMERGENCY', 'CHANGE', EMERGENCY))
     for key, rows in FIELDS.items():
         for n, (name, label, kind, source, _) in enumerate(rows, 1):
             data = dict(key=name, label=label, type=kind, required=False, active=True, options={}, position=n * 10)
@@ -133,6 +141,7 @@ def components():
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
                 description='서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                            '변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())
 

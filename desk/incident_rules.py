@@ -76,6 +76,9 @@ def settle(p, key, obj, data):
 
 def unasked(organization, key):
     """Inputs of the stage commands that the settings do not use."""
+    if key == 'CHANGE':
+        from .change_rules import unasked as of_change
+        return of_change(organization)
     out = set() if at_receipt(organization, key) else {'impact', 'urgency'}
     if not setting(organization, key, 'broadcast_priority'): out |= {'broadcast', 'broadcast_message', 'broadcast_reason'}
     if setting(organization, key, 'known_error') != 'ASK': out.add('known_error')
@@ -84,6 +87,7 @@ def unasked(organization, key):
 
 def needed(organization, key):
     """Inputs that the settings make required."""
+    if key == 'CHANGE': return {'type'} if setting(organization, key, 'type_at') == 'RECEIVE' else set()
     return ({'impact', 'urgency'} if at_receipt(organization, key) else set()) | ({'known_error'} if setting(organization, key, 'known_error') == 'ASK' else set())
 
 

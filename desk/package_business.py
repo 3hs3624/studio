@@ -131,6 +131,7 @@ def _rules(organization):
         if (r.source_key, r.target_key) not in itsm_rules._defaults() or managed[r.source_key]: continue  # the workflow carries its own stages
         out.append(('transfer_route', f'{r.source_key}.{r.target_key}', r.source_key, dict(active=r.active, from_statuses=r.from_statuses)))
     for v in ProcessVariant.objects.filter(organization=organization).select_related('workflow__definition'):
+        if v.system and not v.updated_by_id: continue  # the product's own type, untouched: every organization has it
         from .change_work import FLAGS
         out.append(('process_variant', f'{v.object_key}.{v.attribute}.{v.value}', v.object_key,
                     dict(_pick(v, ['name', 'description', 'active', *FLAGS]), workflow=_binding_ref(v.workflow) if v.workflow_id else None)))

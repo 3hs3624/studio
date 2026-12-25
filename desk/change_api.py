@@ -58,6 +58,16 @@ def freezes(request, id=None):
 
 
 @endpoint(['GET', 'POST'])
+def pre_approved(request, id=None):
+    """The list of 단순 changes (ADR-070)."""
+    if request.method == 'POST': return command(request, 'chg_allowed', id)
+    cc.require_staff(request.actor)
+    from . import change_rules as rules
+    from .models import PreApprovedChange
+    return {'items': [rules.work_data(r) for r in PreApprovedChange.objects.filter(organization=request.actor.organization).order_by('name')[:300]]}
+
+
+@endpoint(['GET', 'POST'])
 def releases(request):
     if request.method == 'POST': return command(request, 'rel_create')
     cc.require_staff(request.actor)

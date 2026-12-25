@@ -32,7 +32,7 @@ STAGES = {
     'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR', 'RESOLVED']),
                 ('CLOSE', '종료', ['CLOSED'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
-               ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
+               ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('POST_APPROVE', '사후 결재', ['POST_APPROVAL']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
 }
 RETIRED = {'INCIDENT': {'RESOLVED'}}
 WAIT_LABEL = '보류'
@@ -67,12 +67,12 @@ def status_order(key):
     return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED.get(key, ())]
 
 
-def steps(key, status, approval=True, names=None, mark=''):
+def steps(key, status, approval=True, names=None, mark='', post=False):
     """Stages with their state: done, current or todo. `mark` (반려됨, 보류) stands on the current stage; a record sent back
     to its requester is at 등록 again. A stopped record ends at the closing stage, with how it ended (종료 구분)."""
     at, out = stage_index(key, status), []
     for i, (code, label, _) in enumerate(STAGES[key]):
-        if code == 'APPROVE' and not approval: continue
+        if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post: continue
         state = 'current' if i == 0 and status == 'RETURNED' else 'done' if i == 0 or at is not None and (i < at or status == 'CLOSED') else 'current' if i == at else 'todo'
         out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
         if state == 'current' and (mark or status in ('PENDING', 'RETURNED')): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
@@ -100,7 +100,8 @@ def steps_section(key):
     def provider(p, obj, params):
         line = moves(key, obj)
         from .process_marks import mark
-        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj))
+        from .change_rules import post_used
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line))
         stage_people(key, obj, out, line)
         from .stages import open_steps
         return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
@@ -142,7 +143,7 @@ def _handler(key, obj):
         from .catalog import approval_for
         approval = approval_for(obj)
         if approval: return f'{approval.approver.display_name} (승인자)'
-    if obj.status == 'APPROVAL':
+    if obj.status in ('APPROVAL', 'POST_APPROVAL'):
         from .change_control import current_round
         waiting = obj.approvals.filter(round=current_round(obj), decision='PENDING').select_related('approver').order_by('created_at')
         names = [a.approver.display_name for a in waiting]

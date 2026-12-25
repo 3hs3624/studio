@@ -11,6 +11,7 @@
 // input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
 // input[type=checkbox][data-list=name] -> list of the checked values,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key]
+// [data-show-for="field:VALUE"] a label shown only while that select of the form has the value,
 // (or payload[data-bag][key]: `fields` carries the attributes a workflow stage asks for, ADR-070).
 (()=>{'use strict';
 const typed=(el)=>{
@@ -23,6 +24,12 @@ const typed=(el)=>{
 };
 document.querySelectorAll('form[data-config-form]').forEach(form=>{
   if(form.dataset.bound)return;form.dataset.bound='1';
+  form.querySelectorAll('[data-show-for]').forEach(label=>{
+    const [name,value]=label.dataset.showFor.split(':'),source=form.querySelector(`[data-field="${name}"]`);
+    if(!source)return;
+    const update=()=>{label.hidden=source.value!==value;};
+    source.addEventListener('change',update);update();
+  });
   form.querySelectorAll('[data-json-file]').forEach(el=>el.addEventListener('change',async()=>{
     if(el.files[0])form.querySelector(`[data-json="${el.dataset.jsonFile}"]`).value=await el.files[0].text();
   }));

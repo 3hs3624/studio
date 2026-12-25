@@ -25,6 +25,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 from . import services as s
+from .change_rules import ALLOWED_LIST, FREEZE, LINE, NO_SELF, POST, REVIEWER, TYPE_AT
 from .incident_rules import LEVELS_AT, SWITCH
 from .problem_rules import ASK
 from .work_groups import MODES as ASSIGN_MODES
@@ -67,6 +68,7 @@ SPEC = {
     'CHANGE': {
         'ASSIGN': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'], ['ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']),
         'WORK_ORDER': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING'], ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
+        'INCIDENT': (['POST_APPROVAL', 'REVIEW', 'CLOSED'], ['POST_APPROVAL', 'REVIEW']),  # offered when the change failed
     },
 }
 
@@ -82,19 +84,23 @@ SETTINGS = {
                         'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
     'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0}, 'CLOSED': {'reopen_days': 3}},
-    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH'}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
-               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'SCHEDULED': {'button': ('COMPLETE', '처리완료')},
-               'REVIEW': {'button': ('CLOSE', '검토완료')}},
+    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'allowed_list': 'OFF'},
+               'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY'},
+               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'self_approval': 'REQUESTER'},
+               'SCHEDULED': {'button': ('COMPLETE', '처리완료')}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
+               'REVIEW': {'button': ('CLOSE', '검토완료'), 'reviewer': 'ANY'}},
 }
-ADDED = {'PENDING', 'RESOLVED'}  # statuses that joined a process later (보류 of service requests, 재발 관찰 of problems, ADR-070)
-PERIODS = {'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
+ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
+PERIODS = {'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
            'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
            'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
 LIMITS = {'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
-PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK)}
+PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
+         'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
+         'approval_line': ('승인선', LINE), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
@@ -211,6 +217,7 @@ def configured(organization, key):
 def rule(key, obj, action, status=None):
     """The rule of an action for this record in its current (or the given) stage, or None when it is not offered."""
     found = rules(obj.organization, key).get(status or obj.status, {}).get(action)
+    if key == 'CHANGE' and action == 'INCIDENT' and obj.outcome != 'FAILED': return None
     if found is None or action != 'WORK_ORDER': return found
     mode = found['types'].get(obj.type)
     if mode is None:  # not set for this type in the workflow: the control of the change type decides (ADR-019)

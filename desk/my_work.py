@@ -103,7 +103,7 @@ def approvals(p):
         parts.append((rows, _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
     if path_allowed(p, '/work/changes'):
         pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
-        parts.append((cc.change_query(p).filter(status='APPROVAL').filter(Exists(pending)).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+        parts.append((cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL']).filter(Exists(pending)).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
     return parts
 
 
