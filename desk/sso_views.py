@@ -9,7 +9,7 @@ from django.views.decorators.http import require_GET
 from . import services as s, sso
 from .api import endpoint, body
 from .models import IdentityProvider, NotificationChannel, NotificationDelivery
-from .notification_delivery import ADAPTERS, EVENT_KINDS
+from .notification_delivery import ADAPTERS, EVENT_KINDS, record_number
 from .permissions import require
 from .views import context
 
@@ -79,6 +79,8 @@ def notification_channels(request, id=None):
                  event_kinds=EVENT_KINDS,
                  deliveries=NotificationDelivery.objects.filter(organization=actor.organization, **({'channel': selected} if selected else {}))
                  .select_related('channel', 'notification__ticket').order_by('-created_at')[:50])
+        c['deliveries'] = list(c['deliveries'])
+        for d in c['deliveries']: d.number = record_number(d.notification)
         return render(request, 'desk/notification-channels.html', c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)

@@ -744,9 +744,9 @@ def mutate(p, op, data, request_id, target, subtarget):
             fail('INVALID_ASSIGNEE','활성 그룹에 소속된 담당자를 선택하십시오.')
         if not manager(p) and group.id != t.group_id:
             fail('FORBIDDEN','다른 그룹 배정은 관리자만 할 수 있습니다.',403)
-        from .itsm_flow import check_reassign
+        from .itsm_flow import check_reassign, notify_reassigned
         check_reassign(p,'INCIDENT',t,group,assignee)
-        old = t.status
+        old,owner = t.status,(t.group_id,t.assignee_id)
         before = {'group_id':str(t.group_id),'assignee_id':str(t.assignee_id) if t.assignee_id else None}
         t.group,t.assignee = group,assignee
         if t.status=='NEW':
@@ -754,6 +754,7 @@ def mutate(p, op, data, request_id, target, subtarget):
             history(p,t,old)
         bump(t)
         record(p,t,'INCIDENT_ASSIGNED',request_id,before,{'group_id':str(group.id),'assignee_id':str(assignee.id)})
+        notify_reassigned(p,t,owner)
         return ticket_data(p,t),200
 
     if op == 'transition':

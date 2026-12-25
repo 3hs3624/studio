@@ -37,6 +37,15 @@ def base_url():
     return getattr(settings, 'STUDIO_BASE_URL', '').rstrip('/')
 
 
+def record_number(notification):
+    """Number of the ticket, problem or change the notification is about; '' when it is about none of them."""
+    if notification.ticket_id: return notification.ticket.number
+    from .models import ChangeRequest, Problem
+    model = {'PROBLEM': Problem, 'CHANGE': ChangeRequest}.get(notification.object_key)
+    if model is None or notification.object_id is None: return ''
+    return model.objects.filter(organization_id=notification.organization_id, id=notification.object_id).values_list('number', flat=True).first() or ''
+
+
 def message(notification):
     """Channel-neutral content. `personal` carries the title; `shared` never does."""
     if notification.kind == 'TEMPLATE':
@@ -50,7 +59,7 @@ def message(notification):
     if notification.kind in ('INCIDENT_BROADCAST', 'WORK_ASSIGNED'):
         # Shared rooms get only the incident number, the label and the link; the title stays in personal content.
         link = base_url() + notification.link if base_url() else notification.link
-        number = notification.ticket.number
+        number = record_number(notification)
         return {'kind': notification.kind, 'label': '장애 전파' if notification.kind == 'INCIDENT_BROADCAST' else '업무 배정', 'number': number, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
                 'shared': f"[{'장애 전파' if notification.kind == 'INCIDENT_BROADCAST' else '업무 배정'}] {number}\n{link}"}

@@ -465,11 +465,13 @@ def assign_problem(p, data, request_id, target):
     if pr.status in ('CLOSED', 'CANCELLED') or not can_work(p, pr): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     group = _group(p, data['group_id'], pr.group_id) if data.get('group_id') else pr.group
     person = _assignee(p, data, group)
-    from .itsm_flow import check_reassign
+    from .itsm_flow import check_reassign, notify_reassigned
     check_reassign(p, 'PROBLEM', pr, group, person)
+    owner = (pr.group_id, pr.assignee_id)
     pr.group, pr.assignee = group, person
     s.bump(pr)
     s.record(p, pr, 'PROBLEM_ASSIGNED', request_id, after={'assignee': str(pr.assignee_id) if pr.assignee_id else None})
+    notify_reassigned(p, pr, owner)
     return problem_data(p, pr, True), 200
 
 
@@ -607,11 +609,13 @@ def assign_change(p, data, request_id, target):
     if c.status not in OPEN_CHANGE or not can_work(p, c): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     group = _group(p, data['group_id'], c.group_id) if data.get('group_id') else c.group
     person = _assignee(p, data, group)
-    from .itsm_flow import check_reassign
+    from .itsm_flow import check_reassign, notify_reassigned
     check_reassign(p, 'CHANGE', c, group, person)
+    owner = (c.group_id, c.assignee_id)
     c.group, c.assignee = group, person
     s.bump(c)
     s.record(p, c, 'CHANGE_ASSIGNED', request_id, after={'assignee': str(c.assignee_id) if c.assignee_id else None})
+    notify_reassigned(p, c, owner)
     return change_data(p, c, True), 200
 
 
