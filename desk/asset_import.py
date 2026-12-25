@@ -25,7 +25,7 @@ def allowed(p):
     if not policies.on(p.organization, 'asset.import'): s.fail('POLICY_OFF', '엑셀 일괄 등록을 사용하지 않는 조직입니다.', 403)
 
 
-def extra(p):
+def more_fields(p):
     """The fields the 등록 stage asks for."""
     from .stage_fields import inputs
     return inputs(p, 'ASSET', 'REGISTER')
@@ -33,7 +33,7 @@ def extra(p):
 
 def template(p):
     from .xlsx import workbook
-    asked = extra(p)
+    asked = more_fields(p)
     heads = [label for _, label, _ in BASE] + [f['label'] for f in asked]
     guide = [['열', '필수', '설명']] + [[label, '필수' if need else '', '예 또는 아니오. 비우면 공개하지 않습니다.' if key == 'portal_visible' else ''] for key, label, need in BASE]
     for f in asked:
@@ -51,7 +51,7 @@ def read(p, data):
     rows = sheets.get(SHEET) or next(iter(sheets.values()), [])
     if not rows: s.fail('INVALID_FILE', '파일에 내용이 없습니다.')
     heads = [str(h).strip() for h in rows[0]]
-    known = [label for _, label, _ in BASE] + [f['label'] for f in extra(p)]
+    known = [label for _, label, _ in BASE] + [f['label'] for f in more_fields(p)]
     unknown, missing = [h for h in heads if h and h not in known], [label for _, label, need in BASE if need and label not in heads]
     if unknown: s.fail('INVALID_HEADER', '양식에 없는 열입니다: ' + ', '.join(unknown))
     if missing: s.fail('INVALID_HEADER', '필수 열이 없습니다: ' + ', '.join(missing))
@@ -86,7 +86,7 @@ def _payload(row, asked, reason):
 def run(p, rows, apply, reason='엑셀 일괄 등록'):
     """[{row, asset_no, name, state: NEW | SKIP | ERROR, message}]; without `apply` nothing is kept."""
     allowed(p)
-    asked, out = extra(p), []
+    asked, out = more_fields(p), []
     with transaction.atomic():
         for n, row in rows:
             line = dict(row=n, asset_no=row.get('자산번호', ''), name=row.get('자산 이름', ''), state='NEW', message='')
