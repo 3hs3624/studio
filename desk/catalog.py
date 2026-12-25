@@ -351,12 +351,14 @@ def mutate(p,op,data,request_id,target):
         person=Person.objects.filter(id=s.identifier(data['assignee_id']),organization=p.organization,active=True,user__is_active=True).first()
         if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person).exists():
             s.fail('INVALID_ASSIGNEE','처리 그룹의 활성 담당자를 선택하십시오.')
-        from .itsm_flow import check_reassign
+        from .itsm_flow import check_reassign,notify_reassigned
         check_reassign(p,'SERVICE_REQUEST',t,t.group,person)
+        owner=(t.group_id,t.assignee_id)
         old=str(t.assignee_id) if t.assignee_id else None
         t.assignee=person
         s.bump(t)
         s.record(p,t,'REQUEST_ASSIGNED',request_id,{'assignee_id':old},{'assignee_id':str(person.id)})
+        notify_reassigned(p,t,owner)
         return request_data(p,t),200
     s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','group_id','assignee_id','satisfaction','comment','expected_version'],
                    ['decision','expected_version'] if op=='req_decision' else ['action','expected_version'])

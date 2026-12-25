@@ -45,6 +45,12 @@ def url(key, ident):
             'CHANGE': '/work/changes/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}'}[key].format(ident)
 
 
+def record_key(obj):
+    """INCIDENT, SERVICE_REQUEST, PROBLEM or CHANGE of a record."""
+    if isinstance(obj, Ticket): return 'INCIDENT' if obj.type == 'INCIDENT' else 'SERVICE_REQUEST'
+    return {'Problem': 'PROBLEM', 'ChangeRequest': 'CHANGE'}[type(obj).__name__]
+
+
 def api_url(key, obj, action):
     api = {v: k for k, v in API.items()}.get(key)
     return f'/api/v1/itsm/{api}/{obj.id}/{action}' if api else None
@@ -189,9 +195,8 @@ def receive(p, key, obj, data, request_id):
                                   on_behalf_of_id=represented(p, obj.assignee_id))
     obj.group, obj.assignee = group, person
     s.record(p, obj, f'{key}_RECEIVED', request_id, ids(*before), ids(group, person))
-    if key in ('INCIDENT', 'SERVICE_REQUEST') and (person is None or person.id != p.id):
-        from .service_desk import notify_assigned
-        notify_assigned(obj, group, person, f'{p.display_name}님이 접수하여', skip=p.id)
+    from .service_desk import notify_assigned
+    notify_assigned(obj, group, person, f'{p.display_name}님이 접수하여', skip=p.id)
 
 
 def _group(p, raw, current=None):
@@ -209,6 +214,14 @@ def _member(p, key, group, raw):
     if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(person):
         s.fail('INVALID_ASSIGNEE', '처리 담당자(AGENT) 권한이 있는 사람만 배정할 수 있습니다.')
     return person
+
+
+def notify_reassigned(p, obj, before, reason=''):
+    """Tells the new assignee, or the members of the group whose queue received the record. `before` is the
+    (group id, assignee id) it had. Nobody is told about their own action or when the owner stays the same."""
+    if (obj.group_id, obj.assignee_id) == before or obj.assignee_id and obj.assignee_id == before[1]: return
+    from .service_desk import notify_assigned
+    notify_assigned(obj, obj.group, obj.assignee, f'{p.display_name}님이 담당을 바꾸어', skip=p.id, reason=reason)
 
 
 def assign(p, key, data, request_id, target):
@@ -234,6 +247,7 @@ def assign(p, key, data, request_id, target):
     before = {'group_id': str(obj.group_id), 'assignee_id': str(obj.assignee_id) if obj.assignee_id else None}
     row = WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind=kind, from_group_id=obj.group_id,
                                         to_group=group, from_person_id=obj.assignee_id, to_person=person, reason=reason, actor=p, on_behalf_of_id=rep)
+    old_owner = (obj.group_id, obj.assignee_id)
     obj.group, obj.assignee = group, person
     if key == 'INCIDENT' and obj.status == 'NEW':
         obj.status = 'ASSIGNED'
@@ -244,6 +258,7 @@ def assign(p, key, data, request_id, target):
     if key in ('INCIDENT', 'SERVICE_REQUEST'):
         text = {'TAKE': '담당 접수', 'GROUP': f'작업그룹 할당: {group.name}', 'PERSON': f'담당자 이관: {group.name} / {person.display_name if person else ""}'}[kind]
         Comment.objects.create(organization=p.organization, ticket=obj, author=p, visibility='INTERNAL', body=mark(rep, f'{text}. {reason}'.strip()))
+    notify_reassigned(p, obj, old_owner, reason)
     return dict(id=str(obj.id), object=key, kind=kind, group={'id': str(group.id), 'name': group.name},
                 assignee=s.person_data(person) if person else None, version=obj.row_version, assignment_id=str(row.id)), 200
 

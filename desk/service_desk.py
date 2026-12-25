@@ -429,17 +429,19 @@ def _notify(t, name, group, assignee, source):
     notify_assigned(t, group, assignee, f'{source} "{name}"에 따라')
 
 
-def notify_assigned(t, group, assignee, why, skip=None):
-    """Tells the assignee, or everyone in the group whose queue has the record."""
+def notify_assigned(t, group, assignee, why, skip=None, reason=''):
+    """Tells the assignee, or everyone in the group whose queue has the record. `t` is a ticket, a problem or a change."""
     people = [assignee] if assignee else [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person')]
-    from .itsm_flow import url
-    link = url('INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', t.id)
-    subject = f"[{'장애' if t.type == 'INCIDENT' else '서비스 요청'} 배정] {t.number} {t.title}"[:200]
+    from .itsm_flow import record_key, url
+    object_key = record_key(t)
+    link = url(object_key, t.id)
+    label = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경'}[object_key]
+    subject = f'[{label} 배정] {t.number} {t.title}'[:200]
+    body = f'{why} {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.' + (f'\n사유: {reason}' if reason else '')
     key = uuid.uuid4().hex
     for person in {x.id: x for x in people if x.id != skip}.values():
-        Notification.objects.create(organization=t.organization, recipient=person, ticket=t, kind='WORK_ASSIGNED', subject=subject,
-                                    body=f'{why} {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.',
-                                    link=link, object_key='INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', object_id=t.id, dispatch_key=key)
+        Notification.objects.create(organization=t.organization, recipient=person, ticket=t if isinstance(t, Ticket) else None, kind='WORK_ASSIGNED',
+                                    subject=subject, body=body, link=link, object_key=object_key, object_id=t.id, dispatch_key=key)
 
 
 # ---------------------------------------------------------------- feedback

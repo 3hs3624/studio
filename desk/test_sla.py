@@ -157,15 +157,15 @@ class SLATests(Fixtures,TestCase):
         t=self.create(); self.assign(t)
         self.assertEqual(evaluate_due(MONDAY+timedelta(minutes=50)),1)
         self.assertEqual(SLAAlert.objects.filter(goal='RESPONSE',level='WARNING').count(),1)
-        self.assertEqual(Notification.objects.count(),2)
+        self.assertEqual(Notification.objects.filter(kind='SLA').count(),2)
         self.assertEqual(evaluate_due(MONDAY+timedelta(minutes=50)),0)
         evaluate_due(MONDAY+timedelta(minutes=61))
         evaluate_due(MONDAY+timedelta(minutes=62))
         self.assertEqual(SLAAlert.objects.filter(goal='RESPONSE',level='BREACH').count(),1)
-        self.assertEqual(Notification.objects.count(),4)
+        self.assertEqual(Notification.objects.filter(kind='SLA').count(),4)
         self.assertEqual(visible_notifications(self.employee).count(),0)
         self.assertEqual(visible_notifications(self.foreign).count(),0)
-        self.assertEqual(visible_notifications(self.agent).count(),2)
+        self.assertEqual(visible_notifications(self.agent).filter(kind='SLA').count(),2)
 
     def test_wait_cannot_hide_already_missed_deadline(self):
         t=self.create(); self.assign(t)
@@ -204,9 +204,10 @@ class SLATests(Fixtures,TestCase):
     def test_notification_visibility_read_and_revocation(self):
         t=self.create(); self.assign(t)
         evaluate_due(MONDAY+timedelta(minutes=50))
-        n=Notification.objects.get(recipient=self.agent)
+        n=Notification.objects.get(recipient=self.agent,kind='SLA')
         self.client.force_login(self.agent.user)
-        self.assertEqual(len(self.client.get('/api/v1/notifications').json()['items']),1)
+        sla=lambda:[i for i in self.client.get('/api/v1/notifications').json()['items'] if i['kind']=='SLA']  # beside the notice of the assignment
+        self.assertEqual(len(sla()),1)
         for _ in range(2):
             r=self.client.post(f'/api/v1/notifications/{n.id}/read',data={},content_type='application/json',HTTP_IDEMPOTENCY_KEY='read')
             self.assertEqual(r.status_code,200,r.content)
@@ -214,7 +215,7 @@ class SLATests(Fixtures,TestCase):
         self.assertEqual(self.client.post(f'/api/v1/notifications/{n.id}/read',data={},content_type='application/json',HTTP_IDEMPOTENCY_KEY='read').status_code,404)
         RoleGrant.objects.filter(person=self.agent,role='AGENT').delete()
         self.client.force_login(self.agent.user)
-        self.assertEqual(self.client.get('/api/v1/notifications').json()['items'],[])
+        self.assertEqual(sla(),[])
         self.assertEqual(self.client.post(f'/api/v1/notifications/{n.id}/read',data={},content_type='application/json',HTTP_IDEMPOTENCY_KEY='read').status_code,404)
 
     def test_sla_update_is_atomic_with_ticket(self):
