@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.5.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.6.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -86,7 +86,7 @@ SETTINGS = {
                  'CLOSED': {'reopen_days': 7}},
     'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
     'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
-               'APPROVAL': {'approval_line': 'RISK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
+               'APPROVAL': {'approval_line': 'RISK', 'cab_review': 'ASK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
     'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}, 'FULFILLED': {'button': '확인 완료'}},
     'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED'}, 'TESTING': {'test_stage': 'ON'},
                 'DEPLOY_APPROVAL': {'release_approval': 'ON'}, 'DEPLOYMENT': {'button': '배포완료'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},

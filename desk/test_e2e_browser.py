@@ -586,6 +586,45 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('[data-section="포함 변경"]')).to_contain_text('E2E 방화벽 정책 변경')
         self.assert_clean()
 
+    def test_11b_change_cab_review_is_a_yes_no_choice(self):
+        """[계획완료] asks CAB 심의 여부 with two radios when the approval stage says so (ADR-070)."""
+        from datetime import timedelta
+        from unittest import mock
+        from django.utils import timezone
+        from desk import stage_actions
+        from desk.models import ChangeApproval, ChangeRequest, ConfigurationItem, Person, RoleGrant
+        from desk.change_control import create_change
+        import uuid
+        approval = {**stage_actions.SETTINGS['CHANGE']['APPROVAL'], 'approval_line': 'RISK', 'cab_review': 'ASK'}
+        patch = mock.patch.dict(stage_actions.SETTINGS['CHANGE'], {'APPROVAL': approval})
+        patch.start(); self.addCleanup(patch.stop)
+        agent, second = (Person.objects.get(user__username=u) for u in ('agent', 'orgadmin'))
+        RoleGrant.objects.get_or_create(organization=agent.organization, person=second, role='CHANGE_MANAGER')  # neither the requester nor the assignee
+        made, _ = create_change(agent, dict(title='E2E CAB 심의 선택', description='확인', type='NORMAL', impact=2, likelihood=2, group_id=str(agent.membership_set.first().group_id),
+                                            ci_ids=[str(ConfigurationItem.objects.filter(organization=agent.organization).first().id)],
+                                            implementation_plan='작업', backout_plan='복구', test_plan='시험'), uuid.uuid4(), None)
+        self.login('manager')
+        self.page.goto(self.url(f"/work/changes/{made['id']}"))
+        self.act('SUBMIT')
+        self.page.click('[data-dialog-open=stage-REQUEST_APPROVAL]')
+        form = self.page.locator('dialog[data-action=REQUEST_APPROVAL] form')
+        self.assertEqual(form.locator('[data-field=approver_ids]').count(), 0)
+        expect(form.get_by_role('radio', name='예')).to_be_checked()
+        form.get_by_text('아니오', exact=True).click()
+        expect(form.get_by_role('radio', name='예')).not_to_be_checked()
+        self.shot('cab-review')
+        start = timezone.localtime() + timedelta(days=9)
+        form.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
+        form.locator('[data-field=planned_end]').fill((start + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M'))
+        with self.page.expect_navigation():
+            form.locator('button.primary').click()
+        expect(self.page.locator('.page-heading .badge')).to_have_text('변경 승인')
+        expect(self.page.locator('[data-section="위험 · 일정"]')).to_contain_text('CAB 심의')
+        change = ChangeRequest.objects.get(id=made['id'])
+        self.assertIs(change.cab_review, False)
+        self.assertEqual(set(ChangeApproval.objects.filter(change=change).values_list('part', flat=True)), {'MANAGER'})
+        self.assert_clean()
+
     def test_12_cmdb_impact_relation_and_baseline(self):
         self.login('manager')
         self.page.goto(self.url('/work/cmdb'))

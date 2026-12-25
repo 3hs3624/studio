@@ -187,7 +187,8 @@ def affected_count(change):
 
 
 def refresh_risk(change):
-    change.risk = risk(change.impact, change.likelihood, affected_count(change))
+    before, change.risk = change.risk, risk(change.impact, change.likelihood, affected_count(change))
+    if change.risk != before and change.status in ('DRAFT', 'RETURNED', 'ASSESSMENT'): change.cab_review = None  # another grade suggests its own answer
 
 
 def freezes(org, start, end):
@@ -366,7 +367,7 @@ def change_data(p, c, detail=False):
         data.update(description=c.description, implementation_plan=c.implementation_plan, backout_plan=c.backout_plan,
                     test_plan=c.test_plan, actual_start=_iso(c.actual_start), actual_end=_iso(c.actual_end),
                     backout_performed=c.backout_performed, outcome_notes=c.outcome_notes, review_notes=c.review_notes,
-                    conflict_override=c.conflict_override, freeze_override=c.freeze_override,
+                    conflict_override=c.conflict_override, cab_review=c.cab_review, freeze_override=c.freeze_override,
                     emergency_reason=c.emergency_reason, start_report=c.start_report, first_completed_at=_iso(c.first_completed_at), post_due_at=_iso(c.post_due_at),
                     pre_approved={'id': str(c.pre_approved_id), 'name': c.pre_approved.name} if c.pre_approved_id else None,
                     cis=[{'id': str(l.ci_id), 'ci_no': l.ci.ci_no, 'name': l.ci.name} for l in c.ci_links.select_related('ci').order_by('ci__ci_no')],
@@ -704,7 +705,7 @@ def _approvers(p, c, raw):
 
 def change_action(p, data, request_id, target):
     fields = ['action', 'reason', 'approver_ids', 'planned_start', 'planned_end', 'override_reason', 'outcome',
-              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'type', 'pre_approved_id', 'emergency_reason', 'start_report', 'group_id', 'assignee_id', 'title', 'description', *CHANGE_TEXT, 'expected_version']
+              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'cab_review', 'type', 'pre_approved_id', 'emergency_reason', 'start_report', 'group_id', 'assignee_id', 'title', 'description', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['action', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     action = data['action']
@@ -725,16 +726,17 @@ def change_action(p, data, request_id, target):
     if action in ('REQUEST_APPROVAL', 'SCHEDULE'): _complete_plan(c, data)
     if action == 'REQUEST_APPROVAL':
         from .stages import engine_moves
-        from .change_rules import by_risk, line
+        from .change_rules import by_risk, line, settle_cab, with_cab
+        reason = f'{settle_cab(c, data)} {reason}'.strip()
         named = engine_moves('CHANGE', c.id) and not data.get('approver_ids')  # the steps of the workflow name them
         risk_line = by_risk(c) and not engine_moves('CHANGE', c.id)
         if risk_line and data.get('approver_ids'): s.fail('INVALID_APPROVERS', '승인자는 위험도에 따라 자동으로 정해집니다(워크플로우 설정).')
-        people = line(c) if risk_line else [] if named else [(x, 'APPROVER') for x in _approvers(p, c, data.get('approver_ids'))]
+        people = line(c) if risk_line else [] if named else with_cab(c, _approvers(p, c, data.get('approver_ids')))
         check_window(p, c, data)
         rnd = current_round(c) + 1
         for person, part in people:
             ChangeApproval.objects.create(organization=p.organization, change=c, approver=person, round=rnd, part=part)
-        return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': rnd, 'approvers': [str(x.id) for x, _ in people]})
+        return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': rnd, 'approvers': [str(x.id) for x, _ in people], 'cab_review': c.cab_review})
     if action == 'SCHEDULE':
         check_window(p, c, data)
         return _change_move(p, c, 'SCHEDULED', request_id, reason, {'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})

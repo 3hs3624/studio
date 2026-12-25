@@ -1,6 +1,6 @@
 # 화면 목록 (화면설계서 2.2)
 
-기준: 표준 프로세스 반영본(마이그레이션 0079), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0080), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -36,6 +36,7 @@
 | SVC-12 | IT서비스 관리 | 변경 등록 | `/work/changes/new` | service.work, change.manage | ITSM-05 |
 | SVC-13 | IT서비스 관리 | 변경 상세 | `/work/changes/{id}` | service.work, change.manage | ITSM-05, ITSM-06 |
 | SVC-13-1 | IT서비스 관리 | 변경 달력 | `/work/changes/calendar` | service.work | ITSM-05 |
+| SVC-13-2 | IT서비스 관리 | 변경 계획완료(표준 프로세스) | `/work/changes/{id}의 계획완료` | 담당자, 변경 관리자 | ITSM-05, OPS-05 |
 | SVC-14 | IT서비스 관리 | 변경 작업 지시 | `/work/change-tasks` | service.work, change.manage | ITSM-06 |
 | SVC-15 | IT서비스 관리 | 릴리스 관리 | `/work/releases` | service.work, change.manage | ITSM-07 |
 | SVC-16 | IT서비스 관리 | 릴리스 상세 | `/work/releases/{id}` | service.work, change.manage | ITSM-07 |
