@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED']
 STATUSES = ['RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -315,7 +315,7 @@ class Notification(Base):
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
                 Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET','POLICY'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -3456,3 +3456,35 @@ class VulnFinding(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'dedupe_key'], name='vuln_finding_once'),
                        models.CheckConstraint(condition=Q(severity__in=VULN_SEVERITIES), name='vuln_finding_severity')]
         indexes = [models.Index(fields=['organization', 'feed', '-last_seen'])]
+
+
+POLICY_STATUSES = ['DRAFT', 'REVIEW', 'APPROVED', 'APPLIED', 'PAST', 'REJECTED', 'CANCELLED', 'FAILED']
+
+
+class PolicyValue(Base):
+    """One version of an operating policy of an organization (ADR-071). Policies are registered in policies.POLICIES; a
+    version that was applied is never edited or deleted, so the value a record started with can always be found."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    key = models.CharField(max_length=60)
+    version = models.PositiveIntegerField()
+    values = models.JSONField()
+    status = models.CharField(max_length=10, default='DRAFT')
+    reason = models.CharField(max_length=500)
+    starts_at = models.DateTimeField(null=True)
+    reverts_to = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
+    impact = models.JSONField(default=dict)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    decision_reason = models.CharField(max_length=500, blank=True, default='')
+    applied_at = models.DateTimeField(null=True)
+    ended_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=300, blank=True, default='')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'key', 'version'], name='policy_value_version'),
+                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(status='APPLIED'), name='policy_value_applied_once'),
+                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(status__in=['DRAFT', 'REVIEW', 'APPROVED']), name='policy_value_open_once'),
+                       models.CheckConstraint(condition=Q(status__in=POLICY_STATUSES), name='policy_value_status'),
+                       models.CheckConstraint(condition=~Q(status__in=['APPLIED', 'PAST']) | Q(applied_at__isnull=False), name='policy_value_applied_at')]
+        indexes = [models.Index(fields=['starts_at'], condition=Q(status='APPROVED'), name='policy_value_due')]

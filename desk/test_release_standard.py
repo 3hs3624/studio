@@ -231,6 +231,21 @@ class WorkOrderTests(ReleaseBase):
                 self.order(self.manager, 'releases', self.r, 409, 'LIMIT_EXCEEDED')
             finally: wb.MAX_WORK = before
 
+    def test_operating_policies_of_work_orders(self):
+        from .test_policies import in_force
+        a = self.make('백업')
+        in_force(self.org, self.manager, 'work.orders', max_orders=2)
+        in_force(self.org, self.manager, 'work.give_back', use='OFF')
+        w = self.make('배포', assignee_ids=[str(self.agent.id)])
+        self.work(self.agent, w, 'GIVE_BACK', 409, reason='권한이 없음')
+        self.make('확인', expected=409)
+        # the record existed before predecessors were switched off, so it keeps them
+        in_force(self.org, self.manager, 'work.before', before=0)
+        self.ok(self.post(self.manager, f'/api/v1/work-orders/{w.id}/arrange', dict(before_ids=[str(a.id)], expected_version=w.row_version)))
+        in_force(self.org, self.manager, 'work.before', at=a.release.created_at, before=0)
+        out = self.ok(self.post(self.manager, f'/api/v1/work-orders/{w.id}/arrange', dict(before_ids=[str(a.id)], expected_version=w.row_version + 1)), 409)
+        self.assertEqual(out['error']['code'], 'POLICY_OFF')
+
     def test_give_back_and_cancel(self):
         w = self.make('배포', assignee_ids=[str(self.agent.id)])
         self.work(self.agent, w, 'START')

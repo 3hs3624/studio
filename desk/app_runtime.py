@@ -528,10 +528,11 @@ def _service_request():
             return dict(kind='timeline', empty='처리 이력이 없습니다.',
                         items=[dict(title=state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None, text=h.reason) for h in rows])
         def survey(p, obj, params):
+            from . import policies
             found = obj._screen_data.get('survey')
             if not found: return None
             if found['rating'] is None: return dict(kind='pairs', pairs=[('결과', '미응답 자동 종료' if found['automatic'] else '응답 없이 종료'), ('사유', found['comment'] or '—')])
-            return dict(kind='pairs', pairs=[('만족도', f"{found['rating']}점 / 5점"), ('의견', found['comment'] or '—')])
+            return dict(kind='pairs', pairs=[('만족도', f"{found['rating']}점 / {policies.values(obj, 'request.survey')['scale']}점"), ('의견', found['comment'] or '—')])
         return {'survey': ('만족도 조사', survey), 'workflow': ('적용 워크플로우', workflow), 'answers': ('신청 내용', answers), 'assets': ('자산 지급·반납', assets),
                 'approval': ('승인 정보', approval), 'comments': ('대화', comments), 'history': ('처리 이력', history)}
 
@@ -578,7 +579,8 @@ def _service_request():
                             'EXPIRE': lambda d: '요청자의 응답을 받지 않고 종료합니다. 만족도는 미응답으로 남습니다.'},
                      inputs={'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
                              'START': [], 'FULFILL': [dict(reason, label='처리 내용', required=True)],
-                             'CLOSE': [dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION), dict(key='comment', label='의견', type='textarea')],
+                             'CLOSE': [dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION, when='ask_score_5'),
+                                       dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION_3, when='ask_score_3'), dict(key='comment', label='의견', type='textarea')],
                              'EXPIRE': [dict(reason, required=True)], 'REOPEN': [dict(reason, label='해결되지 않은 내용', required=True)], 'CANCEL': [dict(reason, label='취소 사유', required=True)]}),
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/requests/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
@@ -2589,6 +2591,7 @@ def _links(person, sc, data):
 # Main-column layout: what the record shows and the inputs that act on it are grouped by the stage they belong to,
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
+SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
 BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'CANCEL')  # sending back and cancelling stand at the right end
 SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', *BACK_ACTIONS}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]

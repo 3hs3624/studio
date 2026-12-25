@@ -111,7 +111,8 @@ def open_incidents(p, pr):
 
 def can_finish(p, pr):
     from .change_control import can_work
-    return pr.status in ('KNOWN_ERROR', 'RESOLVED', 'CLOSED') and can_work(p, pr) and open_incidents(p, pr).exists()
+    from .policies import on
+    return pr.status in ('KNOWN_ERROR', 'RESOLVED', 'CLOSED') and on(p.organization, 'problem.finish') and can_work(p, pr) and open_incidents(p, pr).exists()
 
 
 def finish_incidents(p, pr, data, request_id):
@@ -121,7 +122,10 @@ def finish_incidents(p, pr, data, request_id):
     if pr.status not in ('KNOWN_ERROR', 'RESOLVED', 'CLOSED'): s.fail('INVALID_STATE', '원인 분석이 끝난 문제에서 연결 장애를 처리완료할 수 있습니다.', 409)
     if not can_work(p, pr): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
     raw = data['incident_ids']
-    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FINISH: s.fail('INVALID_FIELD', f'장애를 1~{MAX_FINISH}건 선택하십시오.')
+    from .policies import values
+    policy = values(p.organization, 'problem.finish')
+    if policy['use'] != 'ON': s.fail('POLICY_OFF', '연결 장애 일괄 처리를 사용하지 않는 설정입니다.', 409)
+    if not isinstance(raw, list) or not 1 <= len(raw) <= policy['incidents']: s.fail('INVALID_FIELD', f"장애를 1~{policy['incidents']}건 선택하십시오.")
     resolution = s.text(data, 'resolution', 10000, required=False) or pr.resolution or pr.workaround
     from .data_access import can_write
     from .incident_rules import finish, finish_children

@@ -234,7 +234,16 @@ def _rules(organization, key, version):
     return _built_in(organization, key)
 
 
-def profile(source, key): return _profile(_organization(source), key, workflow(source, key))
+def stage_profile(source, key):
+    """What the workflow sets, without the operating policies."""
+    return _profile(_organization(source), key, workflow(source, key))
+
+
+def profile(source, key):
+    """The stage settings that apply to a new record (organization) or to this record: the workflow, overlaid by the
+    policy values an operator applied on [정책 설정] (ADR-071)."""
+    from .policies import overlay
+    return overlay(source, key, stage_profile(source, key))
 
 
 @read_cached('stage_profile')

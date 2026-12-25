@@ -105,6 +105,11 @@ def escalates_at(instance,goal):
     minutes=escalation(instance)
     return due(instance,goal)+timedelta(minutes=minutes) if minutes else None
 
+def warning(instance):
+    """Share of the target after which people are warned: the operating policy, or the rate of the SLA policy version."""
+    from .policies import value
+    return value(instance.organization,'sla.warning','percent') or instance.snapshot['warning_percent']
+
 def notify(instance,goal,level):
     alert,created=SLAAlert.objects.get_or_create(organization=instance.organization,instance=instance,goal=goal,level=level)
     if not created:
@@ -119,6 +124,7 @@ def notify(instance,goal,level):
         # with an escalation period the manager of the group hears first, the service managers only after that period
         leads=set(t.group.membership_set.filter(manager=True).values_list('person_id',flat=True)) if level=='BREACH' and escalation(instance) else set()
         recipients|=leads or managers
+        if level=='WARNING' and t.group_id:recipients|=set(t.group.membership_set.values_list('person_id',flat=True))
     from .services import staff
     for p in Person.objects.filter(id__in=recipients,organization=instance.organization,active=True,user__is_active=True):
         if staff(p,t):
@@ -133,7 +139,7 @@ def evaluate_instance(instance,at):
             late=escalates_at(instance,goal)
             if late and at>=late and not completed(instance,goal):
                 notify(instance,goal,'ESCALATE')
-        elif not completed(instance,goal) and not paused(instance,goal) and elapsed(instance,goal)*100>=budget(instance,goal)*instance.snapshot['warning_percent']:
+        elif not completed(instance,goal) and not paused(instance,goal) and elapsed(instance,goal)*100>=budget(instance,goal)*warning(instance):
             notify(instance,goal,'WARNING')
 
 def schedule(instance,at):
@@ -147,7 +153,7 @@ def schedule(instance,at):
             if late and (goal,'ESCALATE') not in fired:
                 candidates.append(max(at,late))
             continue
-        remaining_warning=budget(instance,goal)*instance.snapshot['warning_percent']//100-elapsed(instance,goal)
+        remaining_warning=budget(instance,goal)*warning(instance)//100-elapsed(instance,goal)
         if (goal,'WARNING') not in fired and remaining_warning>0:
             candidates.append(add_business_microseconds(at,remaining_warning,instance.snapshot['calendar']))
         else:
@@ -248,7 +254,7 @@ def summary(t,at=None):
         done=completed(instance,goal)
         over=breached(instance,goal,at)
         percent=min(100,elapsed(instance,goal)*100//budget(instance,goal))
-        state='OVERDUE' if over else 'MET' if done else 'PAUSED' if paused(instance,goal) else 'AT_RISK' if percent>=instance.snapshot['warning_percent'] else 'RUNNING'
+        state='OVERDUE' if over else 'MET' if done else 'PAUSED' if paused(instance,goal) else 'AT_RISK' if percent>=warning(instance) else 'RUNNING'
         result[goal.lower()]={'state':state,'target_minutes':budget(instance,goal)//MINUTE_US,
             'paused':paused(instance,goal),
             'elapsed_seconds':elapsed(instance,goal)//1_000_000,

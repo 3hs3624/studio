@@ -160,6 +160,15 @@ class ChangeControlTests(Fixtures, TestCase):
                                                                          'active': False, 'expected_version': freeze['version']})
         self.assertEqual(self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(5), planned_end=iso(6))['status'], 'APPROVAL')
 
+    def test_schedule_conflict_only_warns_when_the_policy_says_so(self):
+        from .test_policies import in_force
+        first = self.approved()
+        in_force(self.org, self.manager, 'change.conflict', mode='WARN')
+        std = self.act(self.agent, self.new_change(type='STANDARD'), 'SUBMIT')
+        std = self.act(self.agent, std, 'SCHEDULE', planned_start=iso(0), planned_end=iso(1))
+        self.assertEqual(std['status'], 'SCHEDULED')
+        self.assertIn(first['number'], std['conflict_override'])
+
     def test_schedule_conflict_on_same_ci_needs_manager_override(self):
         first = self.approved()
         self.assertEqual(first['status'], 'SCHEDULED')

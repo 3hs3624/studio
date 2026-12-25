@@ -22,11 +22,18 @@ def position(value):
     return value
 
 
+def most_before(obj):
+    from .policies import value
+    return value(obj, 'work.before', 'before')
+
+
 def before_of(obj, raw):
     """The chosen predecessors: work orders of the same record."""
     if raw is None: raw = []
-    if not isinstance(raw, list) or len(raw) > MAX_BEFORE or len(set(map(str, raw))) != len(raw):
-        s.fail('INVALID_FIELD', f'선행 작업은 {MAX_BEFORE}건 이내로 중복 없이 고르십시오.')
+    most = most_before(obj)
+    if raw and not most: s.fail('POLICY_OFF', '선행 작업을 사용하지 않는 설정입니다.', 409)
+    if not isinstance(raw, list) or len(raw) > most or len(set(map(str, raw))) != len(raw):
+        s.fail('INVALID_FIELD', f'선행 작업은 {most}건 이내로 중복 없이 고르십시오.')
     rows = list(obj.work_orders.filter(id__in=[s.identifier(x) for x in raw]))
     if len(rows) != len(raw): s.fail('INVALID_FIELD', '선행 작업은 같은 건의 작업지시에서 고르십시오.')
     return rows
@@ -54,7 +61,9 @@ def waiting_for(w):
 
 
 def room(obj, count):
-    if obj.work_orders.count() + count > MAX_WORK: s.fail('LIMIT_EXCEEDED', f'작업지시는 한 건에 {MAX_WORK}건까지 만들 수 있습니다.', 409)
+    from .policies import value
+    most = min(value(obj, 'work.orders', 'max_orders'), MAX_WORK)
+    if obj.work_orders.count() + count > most: s.fail('LIMIT_EXCEEDED', f'작업지시는 한 건에 {most}건까지 만들 수 있습니다.', 409)
 
 
 # ---------------------------------------------------------------- templates

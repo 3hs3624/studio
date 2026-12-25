@@ -41,7 +41,7 @@ FORMAT = 'studio-package'
 FORMAT_VERSION = 1
 # status models of custom objects (state, transition) come before actions and workflows that run their transitions (K3)
 ORDER = ['code_group', *business.FIRST, 'entity', 'domain', 'attribute', 'relationship', 'condition', 'state', 'synonym', 'transition', 'template', 'action', 'escalation',
-         'list', 'signature', 'restriction', 'app', 'start_center', 'menu_layout', 'property', *business.LAST,
+         'list', 'signature', 'restriction', 'app', 'start_center', 'menu_layout', 'property', 'policy', *business.LAST,
          'process', 'object_screen', 'object_workflow', 'process_binding', *business.AFTER_PROCESS, *business.ACCESS]
 PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding')
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
@@ -311,6 +311,9 @@ def components(organization):
         result.append(('menu_layout', m.area, '', dict(groups=m.groups)))
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').exclude(key__in=ENVIRONMENT_PROPERTIES).order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
+    from .models import PolicyValue
+    for p in PolicyValue.objects.filter(organization=organization, status='APPLIED').order_by('key'):  # values in force (ADR-071)
+        result.append(('policy', p.key, '', dict(values=p.values)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
     for d in ProcessDefinition.objects.filter(organization=organization, published__isnull=False).select_related('published').order_by('code'):
         result.append(('process', d.code, d.published.graph.get('object_key') or '', _process_data(d)))
@@ -370,6 +373,14 @@ def _process_refs(value):
     if isinstance(value, dict): value = list(value.values())
     if isinstance(value, list): return set().union(set(), *(_process_refs(v) for v in value))
     return set()
+
+
+def _reviewed(item):
+    """Components that need the independent review of another person: definitions and policy values with approval."""
+    if item['kind'] == 'policy':
+        from .policies import POLICIES
+        return POLICIES.get(item['key'], {}).get('control') == 'REVIEW'
+    return item['kind'] == 'process'
 
 
 def _stale_processes(items, current):
@@ -559,7 +570,10 @@ def _run(actor, operation, target, payload, request_id, reason):
 def _apply_component(actor, item, reason, reviewer):
     kind, key, data = item['kind'], item['key'], item['data']
     try:
-        if kind == 'process': _apply_process(actor, key, data, reason, reviewer, uuid.uuid4())
+        if kind == 'policy':
+            from .policies import imported
+            imported(actor, key, data['values'], reason, reviewer, uuid.uuid4())
+        elif kind == 'process': _apply_process(actor, key, data, reason, reviewer, uuid.uuid4())
         elif kind in PROCESS_KINDS: _apply_binding(actor, kind, key, data, reason, uuid.uuid4())
         elif kind in business.KINDS: business.apply(actor, kind, key, data, lambda op, target, payload: _run(actor, op, target, payload, uuid.uuid4(), reason))
         else:
@@ -615,12 +629,12 @@ def apply(actor, data, request_id, review_digest=None, approver=None):
         # Publishing a workflow, approval or screen definition needs an independent review: here, a package
         # review of this exact manifest by another person (ADR-016). A dry run validates without one.
         review = None
-        if not approver and any(items[i]['kind'] == 'process' for i in pending):
+        if not approver and any(_reviewed(items[i]) for i in pending):
             from .models import PackageReview
             review = PackageReview.objects.filter(organization=actor.organization, digest=review_digest or digest, consumed_at__isnull=True).exclude(reviewer=actor).select_related('reviewer__user').order_by('-created_at').first()
             if review and not _can_review(review.reviewer): review = None
             if not review and not dry_run:
-                s.fail('PACKAGE_REVIEW_REQUIRED', '워크플로·화면 정의를 게시하려면 다른 검토자가 이 패키지를 먼저 검토해야 합니다.', 409)
+                s.fail('PACKAGE_REVIEW_REQUIRED', '워크플로·화면 정의와 승인이 필요한 정책 값을 적용하려면 다른 검토자가 이 패키지를 먼저 검토해야 합니다.', 409)
         reviewer = approver or (review.reviewer if review else actor)
         # Components may depend on others of the same kind (a GROUP action on its members, an entity
         # reference, a library condition used by another): retry failed ones while each pass makes progress.
@@ -654,7 +668,7 @@ def apply(actor, data, request_id, review_digest=None, approver=None):
         else:
             transaction.set_rollback(True)
     if not applied: clear_access()
-    needs_review = any(items[i]['kind'] == 'process' and results[i]['status'] != 'UNCHANGED' for i in range(len(items)))
+    needs_review = any(_reviewed(items[i]) and results[i]['status'] != 'UNCHANGED' for i in range(len(items)))
     return dict(applied=applied, dry_run=dry_run, counts=counts, results=results, digest=digest,
                 review_required=needs_review, reviewed=bool(review or approver)), 200
 
