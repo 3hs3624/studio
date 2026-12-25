@@ -10,7 +10,7 @@
 - 표준 목록에 맞는 번호가 없는 문서는 내용이 가장 가까운 번호에 `-A`를 붙이고 비고에 "가까운 번호"라고 적는다.
 - 승인자는 비워 둔다.
 
-## 번호 목록 (파일 26개)
+## 번호 목록 (파일 27개)
 
 | 문서번호 | 문서 | 표준 산출물 | 비고 |
 |---|---|---|---|
@@ -20,6 +20,7 @@
 | 3HS-STU_MC209 | [G1 운영 전환 체크리스트 v0.1.docx](https://drive.google.com/file/d/1OjmRhTI_-g1rfcZGYF8eywurwuhRcpcG/view) | 게이트 점검 결과서 |  |
 | 3HS-STU_EA403-A1 | [Studio 기능 범위 정의서 v0.3.docx](https://drive.google.com/file/d/1rEOUmT0p_cNvtzx-UrF7lXBap2DtpPPv/view) | 요구사항정의서 |  |
 | 3HS-STU_EA403-A2 | [통합 ITSM 기능명세서.docx](https://drive.google.com/file/d/1W02xtbmH-2nTKN4i5FOpy53DDgTbhVPy/view) | 요구사항정의서 | 가까운 번호 |
+| 3HS-STU_EA403-A3 | [표준프로세스_gap분석서_v2.0.xlsx](https://drive.google.com/file/d/1Ukou520aXN_IWcqktf4KEiPuxP2Tc9Iq/view) | 요구사항정의서 | 가까운 번호 |
 | 3HS-STU_EA407 | [통합 ITSM 코드정의서.xlsx](https://drive.google.com/file/d/1Obo49np3S1njVPkh9enNLjnMT-_zX7uV/view) | 데이터표준정의서 |  |
 | 3HS-STU_ED501-A1 | [Studio ADR 모음 (ADR-001~005).docx](https://drive.google.com/file/d/1UqxLJGIW0MxWy7I8izNzRGHPUraJHFnD/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.10.docx](https://drive.google.com/file/d/1lVaGtktGn_dJyzcXYFXWERqElHTfO6Y1/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
