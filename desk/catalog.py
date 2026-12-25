@@ -286,7 +286,7 @@ def notify(p,t,event,kind,recipients):
 def ready_recipients(t):
     from .permissions import people_with
     managers=people_with(t.organization,'service.manage').values_list('id',flat=True)
-    agents=people_with(t.organization,'service.work').filter(membership__group=t.group,membership__group__active=True).values_list('id',flat=True)
+    agents=people_with(t.organization,'service.work').filter(membership__group=t.group).values_list('id',flat=True)
     return set(managers)|set(agents)
 
 def authorize(p,op,target):
@@ -349,7 +349,7 @@ def mutate(p,op,data,request_id,target):
         if t.status not in ('APPROVED','IN_PROGRESS'):
             s.fail('INVALID_STATE','승인된 처리 단계에서만 배정할 수 있습니다.',409)
         person=Person.objects.filter(id=s.identifier(data['assignee_id']),organization=p.organization,active=True,user__is_active=True).first()
-        if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person,group__active=True).exists():
+        if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person).exists():
             s.fail('INVALID_ASSIGNEE','처리 그룹의 활성 담당자를 선택하십시오.')
         from .itsm_flow import check_reassign
         check_reassign(p,'SERVICE_REQUEST',t,t.group,person)
@@ -358,7 +358,7 @@ def mutate(p,op,data,request_id,target):
         s.bump(t)
         s.record(p,t,'REQUEST_ASSIGNED',request_id,{'assignee_id':old},{'assignee_id':str(person.id)})
         return request_data(p,t),200
-    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','assignee_id','satisfaction','comment','expected_version'],
+    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','group_id','assignee_id','satisfaction','comment','expected_version'],
                    ['decision','expected_version'] if op=='req_decision' else ['action','expected_version'])
     s.version(t,data)
     old=t.status
@@ -399,6 +399,9 @@ def mutate(p,op,data,request_id,target):
             from .stages import automatic
             if t.requested_by_id==p.id and not automatic():s.fail('REQUIRED_FIELD','만족도를 선택하십시오.')
             survey(t,comment=reason,automatic=automatic())
+        if action=='REOPEN':
+            from .work_groups import restore_owner
+            restore_owner(p,'SERVICE_REQUEST',t,request_id)
         reason=note(p,t,reason)
         t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED'}[action]
         if action=='CANCEL':

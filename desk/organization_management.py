@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from django.core import signing
 from django.db.models import Q
 from . import services as s
-from .models import (Organization,Person,Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,Ticket)
+from .models import (Organization,Person,Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy)
 from .permissions import require,effective,BUILTIN
 from .access_graph import role_rows,effective_groups,role_capabilities
 from .menu_access import MENUS,PROTECTED,mapped_capabilities
@@ -169,7 +169,16 @@ def mutate(actor,operation,data,request_id,target):
         else:
             RoleGrant.objects.filter(organization=org,role=key).exclude(person__in=members).delete()
             for member in members:RoleGrant.objects.get_or_create(organization=org,role=key,person=member)
-        ScopedRoleGrant.objects.filter(organization=org,role_key=key).delete()
+        current=set(ScopedRoleGrant.objects.filter(organization=org,role_key=key,group__isnull=False).values_list('group_id',flat=True))
+        for value in groups:  # a group belongs to one role (ADR-069)
+            if value.id not in current and ScopedRoleGrant.objects.filter(organization=org,group=value).exists():s.fail('GROUP_HAS_ROLE',f'"{value.name}" 그룹은 이미 다른 역할에 속합니다. 그룹 화면에서 역할을 바꾸십시오.',409)
+        from .work_groups import has_open_work
+        dropped=Group.objects.filter(organization=org,active=True,id__in=current).exclude(id__in=[g.id for g in groups])
+        if role_capabilities(org,key)&{'service.work'}:
+            for value in dropped:
+                if has_open_work(value):s.fail('OPEN_ASSIGNMENTS',f'"{value.name}" 그룹에 진행 중인 건이 있어 이 역할에서 뺄 수 없습니다.',409)
+        # inactive groups are not on the screen; they keep the role until their records are finished
+        ScopedRoleGrant.objects.filter(organization=org,role_key=key).exclude(group__in=Group.objects.filter(organization=org,active=False)).delete()
         for field,rows in [('department',deps),('group',groups)]:
             for value in rows:ScopedRoleGrant.objects.create(organization=org,role_key=key,role=role,include_children=data['include_children'] if field=='department' else False,**{field:value})
         after.update(role_key=key,person_ids=None if keep else [str(p.id) for p in members],department_ids=[str(d.id) for d in deps],group_ids=[str(g.id) for g in groups],include_children=data['include_children'])
@@ -182,7 +191,8 @@ def mutate(actor,operation,data,request_id,target):
         deps=selected(actor,Department,ids(data,'department_ids'))
         if type(data['include_children']) is not bool:s.fail('INVALID_INPUT','하위 부서 포함 여부를 확인하십시오.')
         # Do not strand assigned work when removing inherited or direct members.
-        for ticket in Ticket.objects.filter(organization=org,group=value).exclude(status__in=['CLOSED','REJECTED','CANCELLED','RESOLVED']).exclude(assignee__isnull=True):
+        from .work_groups import open_work
+        for ticket in [row for _,rows in open_work(value) for row in rows.exclude(assignee__isnull=True).select_related('assignee')]:
             if ticket.assignee_id not in {p.id for p in members}:
                 candidate=ticket.assignee;old=candidate.department_id
                 included=False

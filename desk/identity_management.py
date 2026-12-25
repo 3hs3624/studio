@@ -10,8 +10,8 @@ from django.utils import timezone
 from . import services as s
 from .permissions import PERMISSIONS, BUILTIN, effective, require
 from .security_policy import require_recent, policy, state, validate, password_check, change_password, allowed_ip, FIELDS
-from .models import (Person,UserProfile,PrivacyAccessEvent,RoleDefinition,CustomRoleGrant,Group,Membership,
-                     Ticket,SecurityPolicy,RoleGrant,LoginSession)
+from .models import (Person,UserProfile,PrivacyAccessEvent,RoleDefinition,CustomRoleGrant,Group,group_code,
+                     SecurityPolicy,RoleGrant,LoginSession)
 
 
 def person(actor,id):
@@ -27,7 +27,7 @@ def role(actor,id):
 
 
 def group(actor,id):
-    value=Group.objects.filter(id=s.identifier(id),organization=actor.organization).first()
+    value=Group.objects.filter(id=s.identifier(id),organization=actor.organization,deleted_at__isnull=True).first()
     if not value:s.fail('NOT_FOUND','그룹을 찾을 수 없습니다.',404)
     return value
 
@@ -35,7 +35,7 @@ def group(actor,id):
 def authorize(actor,operation,target):
     if operation.startswith('manage_org_'):
         require(actor,'iam.manage');require_recent(actor);return
-    if operation not in {'manage_user_create','manage_user_save','manage_user_reset','manage_user_invite','manage_user_unlock','manage_user_mfa_reset','manage_user_session','manage_user_erase','manage_role_save','manage_role_grant','manage_role_delete','manage_group_save','manage_group_delete','manage_policy_save','manage_policy_preview'}:s.fail('INVALID_OPERATION','허용되지 않은 작업입니다.')
+    if operation not in {'manage_user_create','manage_user_save','manage_user_reset','manage_user_invite','manage_user_unlock','manage_user_mfa_reset','manage_user_session','manage_user_erase','manage_role_save','manage_role_grant','manage_role_delete','manage_group_save','manage_group_active','manage_group_members','manage_group_triage','manage_group_delete','manage_policy_save','manage_policy_preview'}:s.fail('INVALID_OPERATION','허용되지 않은 작업입니다.')
     category=operation.split('_')[1]
     require(actor,'security.manage' if category=='policy' else 'users.manage' if category=='user' else 'iam.manage')
     require_recent(actor)
@@ -65,6 +65,38 @@ def finish(actor,obj,action,request_id,reason,extra=None):
     metadata={'code':obj.code,'name':obj.name} if isinstance(obj,(RoleDefinition,Group)) else {}
     s.record(actor,obj,action,request_id,after={'reason':reason,**metadata,**(extra or {})})
     return dict(id=str(obj.id),version=obj.row_version if hasattr(obj,'row_version') else 1),200
+
+
+def group_command(actor,operation,data,request_id,target,reason):
+    """The buttons of the group screen (ADR-069): activate/deactivate, members, default receiving group, delete."""
+    from . import work_groups
+    value=group(actor,target);s.version(value,data);extra={}
+    from .organization_management import group_delegation
+    group_delegation(actor,value)
+    base=['expected_version','reason']
+    if operation=='manage_group_active':
+        s.check_fields(data,[*base,'active'],[*base,'active'])
+        if type(data['active']) is not bool:s.fail('INVALID_INPUT','사용 여부를 확인하십시오.')
+        if data['active']:value.active=True
+        else:work_groups.deactivate(value)
+        s.bump(value);action='GROUP_ACTIVATED' if value.active else 'GROUP_DEACTIVATED'
+    elif operation=='manage_group_members':
+        from .organization_management import ids
+        s.check_fields(data,[*base,'add_ids','remove_ids'],base)
+        add,remove=ids(data,'add_ids'),ids(data,'remove_ids')
+        if not add and not remove:s.fail('INVALID_MEMBER','담당자를 선택하십시오.')
+        work_groups.change_members(actor,value,[s.identifier(v) for v in add],[s.identifier(v) for v in remove])
+        s.bump(value);action='MEMBERSHIP_CHANGED';extra={'added':add,'removed':remove}
+    elif operation=='manage_group_triage':
+        s.check_fields(data,base,base)
+        if not value.active:s.fail('INACTIVE_GROUP','활성 그룹을 기본 접수 그룹으로 지정하십시오.',409)
+        Group.objects.filter(organization=actor.organization,triage=True).update(triage=False)
+        value.triage=True;s.bump(value);action='GROUP_TRIAGE_SET'
+    else:
+        s.check_fields(data,[*base,'successor_id'],base)
+        moved,successor=work_groups.delete(actor,value,data.get('successor_id'),reason,request_id)
+        action='GROUP_DELETED';extra={'moved':moved,'successor':successor.name if successor else None}
+    return finish(actor,value,action,request_id,reason,extra)
 
 
 def mutate(actor,operation,data,request_id,target):
@@ -101,31 +133,35 @@ def mutate(actor,operation,data,request_id,target):
         CustomRoleGrant.objects.update_or_create(organization=actor.organization,role=value,person=member,defaults={'active':data['active']})
         member.session_epoch=uuid.uuid4();s.bump(member);s.bump(value)
         return finish(actor,value,'CUSTOM_ROLE_ASSIGNED',request_id,reason,{'person_id':str(member.id),'active':data['active']})
-    if operation in ('manage_role_delete','manage_group_delete'):
+    if operation=='manage_role_delete':
         s.check_fields(data,['expected_version','reason'],['expected_version','reason'])
-        value=role(actor,target) if operation=='manage_role_delete' else group(actor,target);s.version(value,data)
-        from .models import ScopedRoleGrant,RoleMenuPolicy,GroupDepartment
-        if operation=='manage_role_delete' and (value.system or CustomRoleGrant.objects.filter(role=value).exists() or ScopedRoleGrant.objects.filter(role=value).exists() or RoleMenuPolicy.objects.filter(role=value).exists()):s.fail('IN_USE','사용 이력이 있는 역할은 삭제 대신 사용 중지하십시오.',409)
-        if operation=='manage_group_delete' and (value.triage or Membership.objects.filter(group=value).exists() or GroupDepartment.objects.filter(group=value).exists() or ScopedRoleGrant.objects.filter(group=value).exists()):s.fail('IN_USE','접수 그룹 또는 구성원이 있는 그룹은 삭제할 수 없습니다.',409)
-        result=finish(actor,value,'ROLE_DELETED' if operation=='manage_role_delete' else 'GROUP_DELETED',request_id,reason)
+        value=role(actor,target);s.version(value,data)
+        from .models import ScopedRoleGrant,RoleMenuPolicy
+        if (value.system or CustomRoleGrant.objects.filter(role=value).exists() or ScopedRoleGrant.objects.filter(role=value).exists() or RoleMenuPolicy.objects.filter(role=value).exists()):s.fail('IN_USE','사용 이력이 있는 역할은 삭제 대신 사용 중지하십시오.',409)
+        result=finish(actor,value,'ROLE_DELETED',request_id,reason)
         try:value.delete()
-        except ProtectedError:s.fail('IN_USE','업무 이력이 있는 그룹은 삭제 대신 사용 중지하십시오.',409)
+        except ProtectedError:s.fail('IN_USE','사용 이력이 있는 역할은 삭제 대신 사용 중지하십시오.',409)
         return result
+    if operation in ('manage_group_active','manage_group_members','manage_group_triage','manage_group_delete'):
+        return group_command(actor,operation,data,request_id,target,reason)
     if operation=='manage_group_save':
-        s.check_fields(data,['code','name','description','active','expected_version','reason'],['code','name','description','active','expected_version','reason'])
-        value=group(actor,target) if target else None;key=code(data)
+        s.check_fields(data,['code','name','description','role_key','active','expected_version','reason'],['name','active','expected_version','reason'])
+        from . import work_groups
+        value=group(actor,target) if target else None
+        key=code(data) if data.get('code') else value.code if value else group_code()  # a new group needs no code of its own
         if type(data['active']) is not bool:s.fail('INVALID_INPUT','사용 여부를 확인하십시오.')
         if value:
             s.version(value,data)
             if key!=value.code:s.fail('IMMUTABLE_CODE','그룹 코드는 변경할 수 없습니다.')
-            if not data['active'] and (value.triage or Ticket.objects.filter(group=value).exclude(status__in=['CLOSED','REJECTED','CANCELLED']).exists()):s.fail('OPEN_ASSIGNMENTS','접수 그룹은 유지하고 진행 업무는 먼저 이관하십시오.',409)
+            if not data['active']:work_groups.deactivate(value)
         else:
             if data['expected_version']!=0:s.fail('VERSION_CONFLICT','새 그룹의 버전은 0입니다.',409)
             value=Group(organization=actor.organization,code=key,row_version=0)
-        if Group.objects.filter(organization=actor.organization).filter(Q(code=key)|Q(name=data['name'])).exclude(id=value.id).exists():s.fail('GROUP_EXISTS','동일한 코드 또는 이름의 그룹이 있습니다.',409)
+        if Group.objects.filter(organization=actor.organization,deleted_at__isnull=True).filter(Q(code=key)|Q(name=data['name'])).exclude(id=value.id).exists():s.fail('GROUP_EXISTS','동일한 코드 또는 이름의 그룹이 있습니다.',409)
         value.name=s.text(data,'name',200);value.description=s.text(data,'description',500,False)
         value.active=data['active'];value.row_version+=1;value.save()
-        return finish(actor,value,'GROUP_DEFINED',request_id,reason,{'active':value.active})
+        if data.get('role_key'):work_groups.set_role(actor,value,data['role_key'])
+        return finish(actor,value,'GROUP_DEFINED',request_id,reason,{'active':value.active,'role_keys':work_groups.role_keys(value)})
     if operation in ('manage_policy_save','manage_policy_preview'):
         s.check_fields(data,['configuration','expected_version','reason','apply_confirmed'],['configuration','expected_version','reason'])
         configuration=validate(target,data['configuration'])

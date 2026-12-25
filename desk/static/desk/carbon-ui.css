@@ -374,3 +374,4 @@ form.search-bar>:is(button,a.primary,a.secondary){height:40px;min-height:40px;pa
 .process-simulator{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 64px);overflow:auto;padding:24px;border:1px solid #c6c6c6}.simulator-step{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px;margin:0 0 8px;background:#edf5ff;border:1px solid #0f62fe}.simulator-step strong{margin-right:auto}
 .open-steps{list-style:none;margin:12px 0 0;padding:0}.open-steps>li{padding:8px 12px;margin:0 0 8px;border-left:3px solid #0f62fe;background:#f4f4f4}.open-steps details{margin-top:6px}.open-steps form{max-width:480px;padding-top:8px}
 .stage-inputs{border:1px solid #e0e0e0;padding:12px 16px;margin:16px 0}
+.panel-header>.stage-buttons{display:flex;gap:8px;flex-wrap:wrap}.group-member-form{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:0}.panel>details{padding:16px 24px}

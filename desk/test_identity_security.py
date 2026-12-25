@@ -96,7 +96,7 @@ class IdentitySecurityTests(Fixtures,TestCase):
         result=self.post('groups',dict(code='NETWORK',name='네트워크 운영',description='',active=True,expected_version=0,reason='생성'))
         self.assertEqual(result.status_code,200,result.content);group=Group.objects.get(id=result.json()['id'])
         self.assertEqual(self.post('group-delete',dict(expected_version=group.row_version,reason='삭제'),group.id).status_code,200)
-        self.assertFalse(Group.objects.filter(id=group.id).exists())
+        group.refresh_from_db();self.assertTrue(group.deleted_at and not group.active)  # kept for the history
         self.assertEqual(self.post('group-delete',dict(expected_version=1,reason='삭제'),self.group.id).status_code,409)
     def test_policy_preview_and_floor(self):
         config=policy(self.org,'password');config['min_length']=12

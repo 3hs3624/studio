@@ -1,4 +1,15 @@
 'use strict';
+// select[data-filter-by=name]: offers only the options whose [data-groups] contain the value chosen in the select `name`
+// of the same form (people of the chosen group); a choice that no longer fits is cleared.
+document.querySelectorAll('select[data-filter-by]').forEach(select=>{
+  const form=select.form,name=select.dataset.filterBy,source=form.querySelector(`select[name="${name}"],select[data-stage-input="${name}"]`);
+  if(!source)return;
+  const apply=()=>{
+    for(const option of select.options){const fits=!option.dataset.groups||option.dataset.groups.split(' ').includes(source.value);option.hidden=option.disabled=!fits;}
+    if(select.selectedOptions[0]?.disabled)select.value='';
+  };
+  source.addEventListener('change',apply);form.addEventListener('reset',()=>setTimeout(apply));apply();
+});
 document.querySelectorAll('.api-form').forEach(form => {
   form.addEventListener('submit', async event => {
     event.preventDefault();

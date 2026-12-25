@@ -39,7 +39,7 @@ def users(request,id=None):
         roles=[dict(code=code,name=code) for code in BUILTIN]+[dict(code=str(r.id),name=r.name) for r in RoleDefinition.objects.filter(organization=actor.organization,active=True)]
         from .access_graph import departments_tree,role_rows,effective_groups
         c.update(departments=departments_tree(actor.organization),copy_people=Person.objects.filter(organization=actor.organization,active=True).select_related('profile','user'),effective_roles=role_rows(selected) if selected else [],effective_groups=list(effective_groups(selected).values()) if selected else [])
-        c.update(selected_user=selected,new_user=id=='new',people=query.distinct()[:100],groups=Group.objects.filter(organization=actor.organization),role_options=roles,q=text,status=status)
+        c.update(selected_user=selected,new_user=id=='new',people=query.distinct()[:100],groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
         if selected:
             tab=request.GET.get('tab','profile')
             if tab not in ('profile','roles','security','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
@@ -83,19 +83,9 @@ def roles(request,id=None):
 
 @login_required
 def groups(request,id=None):
-    try:
-        c=context(request);actor=c['actor'];require(actor,'iam.manage')
-        selected=group(actor,id) if id and id!='new' else None
-        c.update(group_list=Group.objects.filter(organization=actor.organization).order_by('name'),selected_group=selected,new_group=id=='new')
-        if selected:
-            rows=dict(Membership.objects.filter(group=selected).values_list('person_id','manager'))
-            c['members']=[dict(person=p,checked=p.id in rows,manager=bool(rows.get(p.id))) for p in Person.objects.filter(organization=actor.organization).select_related('profile').order_by('profile__full_name')]
-            c['group_changes']=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:30]
-            open_=selected.ticket_set.exclude(status__in=['CLOSED','REJECTED','CANCELLED'])
-            c['open_count']=open_.count()
-            c['open_tickets']=(open_ if s.manager(actor) else open_.filter(group_id__in=s.group_ids(actor))).order_by('-created_at')[:30]
-        return render(request,'desk/groups.html',c)
-    except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
+    """/console/groups is the group tab of the organization screen."""
+    from .organization_views import access
+    return access(request,'groups',id)
 
 
 @login_required

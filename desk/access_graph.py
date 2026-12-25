@@ -17,11 +17,12 @@ def chain(person):
 
 @cached('effective_groups')
 def effective_groups(person):
-    values={str(m.group_id):{'group':m.group,'paths':['직접 배정']} for m in Membership.objects.filter(person_id=person.id,organization_id=person.organization_id,group__active=True).select_related('group')}
+    from .work_groups import serving  # an inactive group still counts until the records it has are finished
+    values={str(m.group_id):{'group':m.group,'paths':['직접 배정']} for m in Membership.objects.filter(person_id=person.id,organization_id=person.organization_id,group__deleted_at__isnull=True).select_related('group') if serving(m.group)}
     departments=chain(person)
     for index,dep in enumerate(departments):
-        for link in GroupDepartment.objects.filter(organization_id=person.organization_id,department=dep,group__active=True).select_related('group'):
-            if index and not link.include_children:continue
+        for link in GroupDepartment.objects.filter(organization_id=person.organization_id,department=dep,group__deleted_at__isnull=True).select_related('group'):
+            if index and not link.include_children or not serving(link.group):continue
             entry=values.setdefault(str(link.group_id),{'group':link.group,'paths':[]})
             entry['paths'].append('부서 '+dep.name+(' (하위 포함)' if index else ''))
     return values

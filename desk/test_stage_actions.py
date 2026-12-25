@@ -82,7 +82,7 @@ class StageActionTests(CatalogFixtures, TestCase):
         self.assertFalse({'itsm_take', 'itsm_assign', 'itsm_dispatch'} & set(shown))  # [접수] is the one button here
         from .app_runtime import detail_page
         start = detail_page(self.other_agent, 'INCIDENT', t['id'], {})['stage_buttons'][0]
-        self.assertEqual((start['action'], start['inputs']), ('START', []))
+        self.assertEqual((start['action'], [i['key'] for i in start['inputs']]), ('START', ['group_id', 'assignee_id']))
         self.itsm(self.other_agent, 'itsm_assign', 'INCIDENT', t, expected='FORBIDDEN', group_id=str(self.group.id), assignee_id=str(self.agent.id))
         self.assertEqual(self.itsm(self.other_agent, 'itsm_assign', 'INCIDENT', t, group_id=str(self.group.id), assignee_id=str(self.other_agent.id))['kind'], 'TAKE')
 

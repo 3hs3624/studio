@@ -12,12 +12,12 @@ from . import services as s
 _PLAN = ('implementation_plan', 'backout_plan', 'test_plan', 'planned_start', 'planned_end', 'override_reason')
 STATUS_ACTIONS = {
     'INCIDENT': {
-        'START': ('transition', 'action', ('assignee_id',), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
+        'START': ('transition', 'action', ('group_id', 'assignee_id'), ()), 'WAIT': ('transition', 'action', ('reason',), ('reason',)),
         'RESUME': ('transition', 'action', ('reason',), ()), 'RESOLVE': ('transition', 'action', ('resolution', 'reason'), ('resolution',)),
         'CLOSE': ('transition', 'action', ('reason',), ()), 'REOPEN': ('transition', 'action', ('reason',), ('reason',)),
     },
     'SERVICE_REQUEST': {
-        'START': ('req_action', 'action', ('assignee_id', 'reason'), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
+        'START': ('req_action', 'action', ('group_id', 'assignee_id', 'reason'), ()), 'FULFILL': ('req_action', 'action', ('reason',), ('reason',)),
         'CLOSE': ('req_action', 'action', ('satisfaction', 'comment'), ('satisfaction',)), 'EXPIRE': ('req_action', 'action', ('reason',), ('reason',)),
         'REOPEN': ('req_action', 'action', ('reason',), ('reason',)), 'CANCEL': ('req_action', 'action', ('reason',), ('reason',)),
         'APPROVE': ('req_decision', 'decision', ('reason',), ()), 'REJECT': ('req_decision', 'decision', ('reason',), ('reason',)),
@@ -36,14 +36,14 @@ STATUS_ACTIONS = {
         'CANCEL': ('buy_order_action', 'action', ('reason',), ('reason',)),
     },
     'PROBLEM': {
-        'START': ('prb_action', 'action', ('assignee_id', 'reason'), ()),
+        'START': ('prb_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
         'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'reason'), ('root_cause', 'workaround')),
         'RESOLVE': ('prb_action', 'action', ('resolution', 'reason'), ('resolution',)),
         'REOPEN': ('prb_action', 'action', ('reason',), ('reason',)),
         'CLOSE': ('prb_action', 'action', ('reason',), ()), 'CANCEL': ('prb_action', 'action', ('reason',), ('reason',)),
     },
     'CHANGE': {
-        'SUBMIT': ('chg_action', 'action', ('assignee_id', 'reason'), ()),
+        'SUBMIT': ('chg_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
         'REQUEST_APPROVAL': ('chg_action', 'action', ('approver_ids', *_PLAN, 'reason'), ('approver_ids',)),
         'SCHEDULE': ('chg_action', 'action', (*_PLAN, 'reason'), ()),
         'COMPLETE': ('chg_action', 'action', ('outcome', 'outcome_notes', 'actual_start', 'reason'), ('outcome',)),
@@ -57,7 +57,7 @@ STATUS_ACTIONS = {
     },
 }
 INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '위치', 'root_cause': '근본 원인',
-                'workaround': '임시 해결책', 'review_notes': '사후 검토 의견', 'assignee_id': '담당자',
+                'workaround': '임시 해결책', 'review_notes': '사후 검토 의견', 'group_id': '처리그룹', 'assignee_id': '담당자',
                 'approver_ids': '승인자(쉼표로 구분)', 'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획',
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
                 'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견'}
