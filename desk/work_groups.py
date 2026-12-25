@@ -20,8 +20,9 @@ from .models import (AssignmentRule, CatalogVersion, ChangeRequest, ChangeWorkOr
                      GroupDepartment, Membership, Organization, Problem, ProcessDefinition, ProcessRun, ProcessTask, ProcessVersion, ScopedRoleGrant,
                      Ticket, WorkAssignment)
 
-MODES = {'BOTH': '그룹과 담당자', 'GROUP': '그룹만', 'PERSON': '담당자만'}
+MODES = {'BOTH': '그룹과 담당자', 'STRICT': '그룹과 담당자(담당자 필수)', 'GROUP': '그룹만', 'PERSON': '담당자만'}
 MODE_HELP = {'BOTH': '처리그룹과 담당자를 고릅니다. 담당자를 비우면 그룹 작업함으로 갑니다.',
+             'STRICT': '처리그룹과 담당자를 모두 골라야 접수됩니다.',
              'GROUP': '처리그룹만 고릅니다. 그룹 작업함에서 담당자가 가져갑니다.',
              'PERSON': '담당자만 고릅니다. 그 담당자에게 바로 갑니다.'}
 UNGROUPABLE = ('ORG_ADMIN', 'EVERYONE')  # the administrator role is granted to people only; everyone has the basic role
@@ -296,7 +297,7 @@ def receive_choices(p, key, obj):
         people.setdefault(m.person_id, (m.person, []))[1].append(m.group)
     def label(person, member_of):
         name = person.display_name + (' (나)' if person.id == p.id else '')
-        return name if mode(p.organization, key) == 'BOTH' else f'{name} · {_group_of(obj, member_of).name}'
+        return name if mode(p.organization, key) in ('BOTH', 'STRICT') else f'{name} · {_group_of(obj, member_of).name}'
     return [dict(value=str(g.id), label=g.name) for g in groups], \
            [dict(value=str(person.id), label=label(person, member_of), groups=' '.join(str(g.id) for g in member_of)) for person, member_of in people.values()]
 

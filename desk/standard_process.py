@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.0.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.1.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
@@ -66,7 +66,13 @@ FIELDS = {
     ],
 }
 # process -> status -> settings that differ from the product's own standard (stage_actions.SETTINGS)
-SETTINGS = {'INCIDENT': {'CLOSED': {'reopen_days': 7}}, 'PROBLEM': {'CLOSED': {'reopen_days': 0}}}
+SETTINGS = {
+    'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
+                 'CLOSED': {'reopen_days': 7}},
+    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
+}
+# process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
+OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED']}}
 MATRIX = [[1, 2, 3], [2, 3, 4], [3, 4, 4]]  # impact x urgency, P1 to P4
 OFFICE = dict(name='표준 업무시간', timezone='Asia/Seoul', weekdays=[0, 1, 2, 3, 4], starts_at='09:00', ends_at='18:00', holidays=[])
 ALWAYS = dict(OFFICE, name='24시간 365일', weekdays=[0, 1, 2, 3, 4, 5, 6], starts_at='00:00', ends_at='24:00')
@@ -93,7 +99,7 @@ def workflow(key):
     for i, status in enumerate(path):
         base = _node_defaults(key, status)
         node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
-                    stage_actions={a: standard(a) for a, (_, used) in SPEC[key].items() if status in used},
+                    stage_actions={a: standard(a) for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
                     settings={**base['settings'], **SETTINGS.get(key, {}).get(status, {})})
         if status in code_of: node['fields'] = fields(code_of[status])
         nodes.append(node)

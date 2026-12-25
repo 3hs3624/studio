@@ -192,6 +192,8 @@ def ticket_data(p, t, detail=True):
          'assignee':person_data(t.assignee) if t.assignee else None,
          'created_at':t.created_at.isoformat(), 'updated_at':t.updated_at.isoformat(), 'version':t.row_version,
          'sla':summary(t)}
+    from .incident_rules import levels_pending
+    if levels_pending('INCIDENT',t): d['levels_pending'] = True  # impact and urgency are settled by [접수]
     if not detail:
         return d
     links = []
@@ -717,9 +719,10 @@ def mutate(p, op, data, request_id, target, subtarget):
             n.save(update_fields=['read_at'])
         return {'id':str(n.id),'read_at':n.read_at.isoformat()},200
     if op == 'create':
-        check_fields(data,['title','description','impact','urgency','resources'],['title','description','impact','urgency'])
+        check_fields(data,['title','description','impact','urgency','resources'],['title','description'])
         title, description = text(data,'title',200), text(data,'description')
-        impact, urgency = data['impact'],data['urgency']
+        from .incident_rules import registered_levels
+        impact, urgency = registered_levels(p.organization,data)
         if type(impact) is not int or type(urgency) is not int or impact not in (1,2,3) or urgency not in (1,2,3):
             fail('INVALID_PRIORITY','영향도와 긴급도는 1~3입니다.')
         links = data.get('resources',[])
@@ -774,7 +777,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         return ticket_data(p,t),200
 
     if op == 'transition':
-        check_fields(data,['action','reason','resolution','group_id','assignee_id','register_knowledge','hold_reason','resume_on','title','description','expected_version'],['action','expected_version'])
+        check_fields(data,['action','reason','resolution','group_id','assignee_id','register_knowledge','hold_reason','resume_on','title','description','impact','urgency',
+                          'broadcast','broadcast_message','broadcast_reason','broadcast_groups','broadcast_people','expected_version'],['action','expected_version'])
         version(t,data)
         from .knowledge import wants
         register = wants(data)
@@ -796,6 +800,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         old = t.status
         if action=='START':
             from .itsm_flow import receive
+            from .incident_rules import answer_broadcast, settle
+            settle(p,'INCIDENT',t,data)
             receive(p,'INCIDENT',t,data,request_id)
         t.status=marks.resubmitted_status('INCIDENT',t) if action=='RESUBMIT' else TRANSITIONS[action][1]
         inc = t.incident
@@ -823,6 +829,11 @@ def mutate(p, op, data, request_id, target, subtarget):
             from_record(p,'INCIDENT',t,request_id)
         from .sla import transition
         transition(t,action,p,stops=action!='WAIT' or held.stops_clock)
+        if action=='START': answer_broadcast(p,t,data,request_id)
+        if action=='RESOLVE':
+            from .incident_rules import announce_recovery, finish_children
+            announce_recovery(p,t,request_id)
+            finish_children(p,t,request_id)
         if action=='RESUBMIT':
             marks.restart_flow(p,'INCIDENT',t);t.refresh_from_db()
         return ticket_data(p,t),200

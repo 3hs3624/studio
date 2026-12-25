@@ -34,6 +34,13 @@ def matrix(org, process):
     return [[saved.get((i, u), i + u - 1) for u in (1, 2, 3)] for i in (1, 2, 3)]
 
 
+def lowest(org, process):
+    """The least urgent priority this organization uses; a decision table may use all five (ADR-036)."""
+    from .decision_tables import active_table
+    if active_table(org, process, 'PRIORITY'): return 5
+    return max(v for row in matrix(org, process) for v in row)
+
+
 def save_matrix(p, data, request_id, target):
     require(p)
     s.check_fields(data, ['process', 'matrix', 'reason'], ['process', 'matrix', 'reason'])

@@ -249,11 +249,13 @@ def problem_actions(p, pr):
     from .process_marks import can_resubmit, can_return
     from .service_desk import reopenable
     worker, manager = can_work(p, pr), change_manager(p)
-    # CLOSE only finishes a problem an earlier version left in RESOLVED (ADR-064)
+    from .problem_rules import can_give_up
+    # CLOSE ends the observation of a resolved problem early (ADR-070)
     rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'RETURN': can_return(p, 'PROBLEM', pr),
              'RESUBMIT': can_resubmit(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
              'RESOLVE': pr.status == 'KNOWN_ERROR' and worker, 'REOPEN': worker and reopenable('PROBLEM', pr),
-             'CLOSE': pr.status == 'RESOLVED' and manager, 'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RETURNED') and manager or can_resubmit(p, 'PROBLEM', pr)}
+             'CLOSE': pr.status == 'RESOLVED' and manager, 'RECUR': pr.status == 'RESOLVED' and worker, 'GIVE_UP': worker and can_give_up(pr),
+             'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'RETURNED') and manager or can_resubmit(p, 'PROBLEM', pr)}
     return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok and a not in held])
 
 
@@ -268,6 +270,10 @@ def problem_data(p, pr, detail=False):
             'created_by': _person_data(pr.created_by), 'created_at': _iso(pr.created_at), 'version': pr.row_version,
             'allowed_actions': problem_actions(p, pr), **_marks('PROBLEM', pr)}
     if detail:
+        from .problem_rules import KINDS, can_finish, observed_until
+        until = observed_until(pr)
+        data.update(impact=pr.impact, urgency=pr.urgency, known_error=pr.known_error, resolution_kind=pr.resolution_kind, resolution_kind_label=KINDS.get(pr.resolution_kind, ''),
+                    observed_until=_iso(until), can_finish_incidents=can_finish(p, pr))
         data.update(description=pr.description, root_cause=pr.root_cause, workaround=pr.workaround, resolution=pr.resolution,
                     # Linked incidents are filtered by the reader's own incident visibility (group/data policies).
                     incidents=[{'id': str(l.ticket_id), 'number': l.ticket.number, 'title': l.ticket.title, 'status': l.ticket.status}
@@ -440,10 +446,14 @@ def _assignee(p, data, group):
 # ---------------------------------------------------------------- problems
 
 def create_problem(p, data, request_id, target):
-    s.check_fields(data, ['title', 'description', 'priority', 'group_id', 'assignee_id', 'incident_ids'], ['title', 'description', 'group_id'])
+    s.check_fields(data, ['title', 'description', 'priority', 'impact', 'urgency', 'group_id', 'assignee_id', 'incident_ids'], ['title', 'description', 'group_id'])
     group = _group(p, data['group_id'])
+    from .itsm_rules import lowest, priority as rule_priority
+    impact, urgency, least = data.get('impact'), data.get('urgency'), lowest(p.organization, 'INCIDENT')
+    if impact is not None or urgency is not None: impact, urgency = _level(data, 'impact'), _level(data, 'urgency')
+    priority = _level(data, 'priority', rule_priority(p.organization, 'INCIDENT', impact, urgency) if impact else min(3, least), least)
     pr = Problem.objects.create(organization=p.organization, number=number('PRB'), title=s.text(data, 'title', 200),
-                                description=s.text(data, 'description'), priority=_level(data, 'priority', 3, 5), group=group,
+                                description=s.text(data, 'description'), priority=priority, impact=impact, urgency=urgency, group=group,
                                 assignee=_assignee(p, data, group), created_by=p)
     history(p, 'PROBLEM', pr, '')
     s.record(p, pr, 'PROBLEM_CREATED', request_id, after={'number': pr.number, 'priority': pr.priority})
@@ -494,7 +504,8 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'title', 'description', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'title', 'description', 'impact', 'urgency', 'known_error', 'resolution_kind', 'expected_version'],
+                   ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
     if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
@@ -506,13 +517,16 @@ def problem_action(p, data, request_id, target):
     from . import process_marks as marks
     if action == 'RETURN': marks.check_return('PROBLEM', pr)
     if action not in problem_actions(p, pr): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
-    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL', 'RETURN'))
+    from . import problem_rules as rules
+    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL', 'RETURN', 'RECUR', 'GIVE_UP'))
     if action in ('RETURN', 'RESUBMIT'):
         if action == 'RESUBMIT': marks.edit_registration('PROBLEM', pr, data)
         _send_back(p, 'PROBLEM', pr, action, request_id, reason)
         return problem_data(p, pr, True), 200
     if action == 'START':
         from .itsm_flow import receive
+        from .incident_rules import settle
+        settle(p, 'PROBLEM', pr, data)
         receive(p, 'PROBLEM', pr, data, request_id)
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
     if action == 'REOPEN':
@@ -520,6 +534,7 @@ def problem_action(p, data, request_id, target):
         restore_owner(p, 'PROBLEM', pr, request_id)
     if action == 'KNOWN_ERROR':
         pr.root_cause = s.text(data, 'root_cause'); pr.workaround = s.text(data, 'workaround')
+        rules.answer_known_error(p, pr, data, request_id)
         return _problem_move(p, pr, 'KNOWN_ERROR', request_id, reason)
     if action == 'RESOLVE':
         pr.resolution = s.text(data, 'resolution')
@@ -527,8 +542,14 @@ def problem_action(p, data, request_id, target):
         linked = pr.changes.exclude(status__in=['CANCELLED', 'REJECTED'])
         if linked.exists() and not linked.filter(status='CLOSED', outcome='SUCCESSFUL').exists():
             s.fail('CHANGE_NOT_COMPLETED', '연결된 변경 중 성공적으로 종료된 건이 있어야 해결할 수 있습니다.', 409)
-        return _problem_move(p, pr, 'CLOSED', request_id, reason)
-    if action == 'REOPEN':
+        pr.resolution_kind = rules.resolution_kind(data)
+        return _problem_move(p, pr, rules.after_resolution(pr), request_id, reason)
+    if action == 'GIVE_UP':
+        from .stage_actions import without_requirements
+        pr.resolution, pr.resolution_kind = reason, 'UNKNOWN'
+        with without_requirements(): return _problem_move(p, pr, 'CLOSED', request_id, reason)
+    if action in ('REOPEN', 'RECUR'):
+        pr.resolution_kind = ''
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
     if action == 'CLOSE':
         return _problem_move(p, pr, 'CLOSED', request_id, reason)
@@ -548,6 +569,9 @@ def _send_back(p, key, obj, action, request_id, reason):
 
 def _problem_move(p, pr, status, request_id, reason):
     move(p, 'PROBLEM', pr, status, request_id, reason, 'PROBLEM_STATUS_CHANGED')
+    if status == 'CLOSED':
+        from .problem_rules import closed_notice
+        closed_notice(p, pr)
     return problem_data(p, pr, True), 200
 
 

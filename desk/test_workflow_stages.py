@@ -85,7 +85,7 @@ class StagedProblemTests(StagedHelpers, TestCase):
         self.assertTrue(MetaStage.objects.get(organization=self.org, object__key='PROBLEM', code='CLOSE').final)
         self.assertEqual(MetaStageAction.objects.get(organization=self.org, object__key='PROBLEM', key='CHANGE').target, 'CHANGE')
         inputs = {i['key']: i['required'] for i in MetaStatusTransition.objects.get(organization=self.org, object__key='PROBLEM', action='KNOWN_ERROR').inputs}
-        self.assertEqual(inputs, {'root_cause': True, 'workaround': True, 'reason': False})
+        self.assertEqual(inputs, {'root_cause': True, 'workaround': True, 'known_error': False, 'reason': False})
 
     def test_steps_move_the_record(self):
         pr, run = self.started()
