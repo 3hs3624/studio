@@ -1,6 +1,6 @@
 # Studio 프레임워크 개발 매뉴얼
 
-기준: 2026-12-25, 저장소 `3hs3624/studio` `main`의 표준 프로세스 반영본 (마이그레이션 0080, 카탈로그 버전 18). 대상 독자는 이 프레임워크로 업무를 구성하는 개발자와 솔루션 운영자다.
+기준: 2026-12-25, 저장소 `3hs3624/studio` `main`의 표준 프로세스 반영본 (마이그레이션 0089, 카탈로그 버전 18). 대상 독자는 이 프레임워크로 업무를 구성하는 개발자와 솔루션 운영자다.
 
 이 문서는 프레임워크가 제공하는 기능의 명세와 사용법을 다룬다. 구현된 ITSM 프로세스를 실제로 운영하는 방법은 별도의 "사용자·운영 매뉴얼"에 있다.
 
@@ -162,7 +162,7 @@ Content-Type: application/json
 
 제품 정의는 코드에서 카탈로그로 동기화된다(`python manage.py sync_catalog`). 코드의 지문이 바뀌면 처음 접근할 때 자동으로도 동기화한다. 여러 번 실행해도 결과가 같고, 운영자가 바꾼 표시 이름이나 전이 설정은 덮어쓰지 않는다.
 
-패키지는 CORE(플랫폼 공통), ITSM, ITAM, CMDB, PROCUREMENT, CUSTOM으로 나뉜다. 시스템 객체 16종의 속성은 부록 A에 있다.
+패키지는 CORE(플랫폼 공통), ITSM, ITAM, CMDB, PROCUREMENT, CUSTOM으로 나뉜다. 시스템 객체 17종의 속성은 부록 A에 있다.
 
 ![그림 2. 데이터베이스 구성: 장애 객체의 상태와 전이](images/framework/m-object.jpg)
 
@@ -211,7 +211,7 @@ Content-Type: application/json
 
 **6. 적용 범위**
 
-시스템 객체 16종과 사용자 객체 모두에 쓴다. 추가한 속성은 상세·등록 화면, 목록, 조건식, 데이터 제한에 쓰고, 구성 적용을 마치면 보고서의 그룹과 집계에도 쓴다.
+시스템 객체 17종과 사용자 객체 모두에 쓴다. 추가한 속성은 상세·등록 화면, 목록, 조건식, 데이터 제한에 쓰고, 구성 적용을 마치면 보고서의 그룹과 집계에도 쓴다.
 
 **7. 제외 범위**
 
@@ -2732,6 +2732,63 @@ HTML 메일 꾸미기, 첨부 파일, 언어별 문구는 만들지 않았다.
 | 에스컬레이션 | 업무 건의 속성과 경과 시간이 조건에 맞을 때 |
 | SLA 정책 | 장애 응답·해결 기한의 임박과 초과 |
 
+### 9.8 운영 정책
+
+**1. 한 줄 설명**
+
+운영자가 목표 시간, 자동 종료 기간, 알림 간격 같은 값을 배포 없이 버전으로 바꾸는 기능이다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| 정책 | 함께 바꾸는 값의 묶음 | 미응답 자동 종료: 종료 7일, 알림 2일 전 |
+| 관리 방식 | 바로 적용, 승인 뒤 적용, 고정 | 보류 한도는 승인 뒤 적용 |
+| 적용 시점 | 새 값을 쓰기 시작하는 때 | 그 단계에 들어오는 건부터 |
+| 공통 값 | 여러 고객사가 함께 쓰는 값 | 고객사가 정하지 않으면 공통 값 |
+
+**3. 화면과 동작**
+
+운영 콘솔 > 시스템 관리 > 정책 설정(`/console/policies`)에 있다. 초안과 적용은 `config.manage`, 승인은 `policy.approve` 권한이다.
+
+- **초안**: 새 값과 사유를 적는다. 시작 일시를 예약할 수 있다.
+- **영향 확인**: 지금 영향을 받는 건수를 보고 확인 표시를 한다.
+- **승인, 승인 반려**: 승인 뒤 적용 정책을 다른 사람이 결정한다.
+- **되돌리기**: 지난 버전의 값으로 새 초안을 만든다. 같은 순서를 다시 거친다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 내가 만든 초안을 승인할 때(`SELF_APPROVAL`) | 한 사람이 기준을 바꾸지 못하게 하기 위해서 | 다른 정책 승인자가 승인한다 |
+| 승인자가 없을 때(`NO_APPROVER`) | 승인 대기에 머물게 되기 때문 | 정책 승인자 역할을 먼저 준다 |
+| 범위를 벗어난 값(`OUT_OF_RANGE`) | 업무가 멈추는 값을 막기 위해서 | 화면에 나온 범위 안에서 정한다 |
+| 고정 원칙을 바꿀 때 | 감사와 통제의 바탕이기 때문 | 화면의 이유를 확인한다 |
+
+**5. 설정 옵션**
+
+| 설정 | 선택할 수 있는 방식 | 차이 |
+|---|---|---|
+| 버전이 없을 때 | 워크플로우 단계 설정이나 제품 기본값(기본값) | 표준 패키지를 설치하지 않은 조직은 지금까지와 같이 동작한다 |
+| 적용 시작 | 바로(기본값) | 적용하거나 승인한 때부터 |
+| 적용 시작 | 예약 | 1년 안의 일시. 실패하면 이전 값을 유지한다 |
+
+**6. 적용 범위**
+
+서비스 요청, 장애, 문제, 변경, 작업지시, 릴리스, 지식, 구성, 자산, SLA의 정책에 적용한다. 예를 들어 미응답 자동 종료를 7일에서 10일로 바꾸면, 이미 확인을 기다리던 요청은 7일에 끝난다.
+
+**7. 제외 범위**
+
+SLA 정책, 업무 달력, 결재선, 보안 정책은 각자의 화면에서 관리하며 여기에 넣지 않았다.
+
+**상세 내용**
+
+- 값을 읽는 순서는 고객사 값, 공통 값, 워크플로우 단계 설정, 제품 기본값이다(`desk/policies.py`).
+- 버전은 고치거나 지울 수 없다. 버전마다 값, 사유, 바꾼 사람, 승인자, 적용 기간이 남는다.
+- **정책을 더하는 방법(코드).** `desk/policy_rules.py`의 `POLICIES`에 번호, 이름, 관리 방식, 적용 시점, 항목과 범위, 영향 건수를 등록하고, 업무 규칙에서 `policies.value(건, 키, 항목)`으로 읽는다. 숫자를 코드에 고정하지 않는다.
+- 구성 패키지의 `policy` 구성요소로 정책 값을 옮긴다. 설치하면 새 버전으로 적용된다.
+- 정책별 기본값과 표준 값은 `docs/policies.md`와 그 문서가 가리키는 영역별 규칙 문서에 있다(ADR-071~079).
+
 ## 10. 서비스 수준 관리
 
 ### 10.1 장애 SLA
@@ -3784,6 +3841,106 @@ SSO는 샌드박스 IdP(Dex)로 검증했고 실제 고객 IdP 연동은 **실�
 - 접속기록은 `/console/privacy-access`에서 월 1회 이상 점검하고 점검 완료를 기록한다. 보관 기간 기본값은 730일이다.
 - 연계 인증값은 `SECRET_KEY`에서 만든 키로 암호화한다. **`SECRET_KEY`를 바꾸면 저장된 인증값을 읽을 수 없고 인사 연동의 사번 연결도 끊긴다.**
 
+### 14.7 데이터 보관과 파기
+
+**1. 한 줄 설명**
+
+보관 기간이 지난 업무 기록을 두 사람이 확인한 뒤 지우는 기능이다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| 보관 기간 | 끝난 뒤 남겨 두는 기간 | 5년 |
+| 보존 지정 | 지우지 않도록 건에 표시하는 것 | 소송 중인 장애 |
+| 파기 목록 | 한 달에 한 번 만드는 대상 목록 | 2026-12 목록 120건 |
+| 유예 기간 | 두 번째 확인부터 실제로 지울 때까지 | 30일 |
+
+**3. 화면과 동작**
+
+운영 콘솔의 데이터 보관·파기(`/console/retention`)에 있다. 권한은 `retention.manage`다.
+
+- **확인**: 목록을 보고 확인한다. 서로 다른 두 사람이 해야 한다.
+- **취소**: 유예 기간 안에 목록을 멈춘다. 사유가 필요하다.
+- **보존 지정, 해제**: 건 번호와 사유를 적는다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 한 사람이 두 번 확인할 때(`SAME_PERSON`) | 되살릴 수 없는 작업이기 때문 | 다른 권한자가 확인한다 |
+| 파기한 내용을 다시 볼 때 | 글과 첨부를 지웠기 때문 | 파기 전에 보존을 지정한다 |
+
+**5. 설정 옵션**
+
+| 설정 | 선택할 수 있는 방식 | 차이 |
+|---|---|---|
+| 파기(정책 C-35) | 사용 안 함(기본값) | 목록을 만들지 않는다 |
+| 파기(정책 C-35) | 사용 | 보관 1~10년, 유예 30~90일을 정한다 |
+
+**6. 적용 범위**
+
+서비스 요청, 장애, 문제, 변경, 릴리스와 접근·내려받기 기록에 적용한다. 번호, 상태, 분류, 우선순위, 날짜는 남긴다.
+
+**7. 제외 범위**
+
+백업 파일 안의 데이터를 지우는 기능은 없다. 백업의 보관 기간은 운영 절차로 정한다. 자산, 구성항목, 구매 기록은 대상이 아니다.
+
+**상세 내용**
+
+- 예약 작업 `DESTRUCTION`이 목록을 만들고 유예가 끝난 건을 지운다. 목록 하나는 5,000건까지다.
+- 상태 이력과 감사 기록을 지키는 DB 트리거는 파기 명령만 예외로 둔다(`desk/db_guards.py`, ADR-078).
+- 연락처 가리기(정책 C-36)와 내려받기 기록은 `desk/contacts.py`, `desk/downloads.py`에 있다. 업무 화면과 엑셀, 알림, API에 같게 적용한다. 워크플로우 작업 화면의 입력값과 장애 전파 본문은 가리지 않는다.
+
+### 14.8 고객사와 건 번호
+
+**1. 한 줄 설명**
+
+한 설치에서 여러 고객사를 나눠 운영하고, 건 번호를 연도와 순번으로 붙이는 기능이다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| 고객사 | 데이터와 사용자가 나뉜 조직 하나 | A사, B사 |
+| 공통 값을 주는 조직 | 정책 값을 함께 쓰는 기준 조직 | 본사 |
+| 순번 번호 | 업무 약자, 연도, 순번 | INC-2026-000123 |
+
+**3. 화면과 동작**
+
+고객사 관리는 `/console/customers`에 있고 `STUDIO_PLATFORM_OPERATORS`에 이름이 있는 사용자만 본다. 건 번호는 시스템 속성(`/console/properties`)에서 정한다.
+
+- **등록**: 코드, 이름, 첫 관리자를 적는다. 접수 그룹 "IT 서비스 데스크"가 함께 생긴다.
+- **사용 중지**: 그 고객사의 사용자가 로그인하지 못하게 한다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 공통 값을 주고 있는 조직을 중지할 때 | 다른 고객사의 값이 사라지기 때문 | 그 고객사의 공통 값 조직을 먼저 바꾼다 |
+| 순번으로 등록한 뒤 번호 형식을 바꿀 때(`NUMBER_FIXED`) | 번호가 겹치거나 섞이기 때문 | 운영을 시작하기 전에 정한다 |
+
+**5. 설정 옵션**
+
+| 설정 | 선택할 수 있는 방식 | 차이 |
+|---|---|---|
+| `number.sequential` | false(기본값) | 지금까지의 번호 형식 |
+| `number.sequential` | true | 새 건부터 순번 번호 |
+| `number.year`, `number.digits` | true, 6(기본값) | 연도 사용, 4~8자리 |
+
+**6. 적용 범위**
+
+고객사 구분은 모든 데이터에, 순번 번호는 서비스 요청, 장애, 문제, 변경, 릴리스, 작업지시에 적용한다.
+
+**7. 제외 범위**
+
+여러 고객사의 업무 데이터를 한 화면에서 함께 보는 기능은 만들지 않았다. SLA 정책, 업무 달력, 결재선은 공통 값으로 물려주지 않으므로 고객사마다 등록한다.
+
+**상세 내용**
+
+- 번호는 등록과 같은 트랜잭션에서 순번 행을 잠그고 붙인다. 취소한 건의 번호도 다시 쓰지 않는다(`desk/numbers.py`, ADR-079).
+- 이미 등록된 건의 번호는 바뀌지 않는다.
+
 ## 15. 알림
 
 **1. 한 줄 설명**
@@ -4676,6 +4833,7 @@ IT자산 영역의 구매 요청 · 승인, 발주 · 입고, 공급업체 · �
 
 | 코드 | 내용 |
 |---|---|
+| `ITSM_PROCESS_STD` | 표준 프로세스의 단계 설정, 입력 항목, 코드, 메뉴, 정책 값(1.13.0) |
 | `ITSM_STD` | 미해결·긴급 장애 조건식, 목록, 안내 |
 | `ITAM_STD` | 자산 기본 목록과 통지 템플릿 |
 | `DASHBOARD_STD` | 시작 센터 기본 구성 |
@@ -4782,7 +4940,7 @@ DEBUG=1 python manage.py test --verbosity 2
 | `AUTH_MODE`, `SSO_BREAK_GLASS_USERS` | 인증 방식 |
 | `EMAIL_*`, `DEFAULT_FROM_EMAIL` | 메일 발송 |
 | `METRICS_TOKEN` | 지표 주소의 토큰. 비우면 지표가 꺼진다 |
-| `STUDIO_PLATFORM_OPERATORS` | 예약 작업을 관리할 사용자 이름 목록 |
+| `STUDIO_PLATFORM_OPERATORS` | 예약 작업과 고객사를 관리할 사용자 이름 목록 |
 | `SECURITY_TRUSTED_PROXY_CIDRS` | 신뢰할 프록시. 관리자 IP 제한에 필요하다 |
 | `RECOMMENDATIONS_VISIBLE` | 추천 정책에 버전이 없거나 "숨김"일 때 추천 영역 표시 |
 | `STUDIO_RUN_WORKER`, `WEB_WORKERS`, `DRAIN_SECONDS`, `GRACEFUL_TIMEOUT` | 이중화와 무중단 교체 |
@@ -4836,17 +4994,35 @@ DEBUG=1 python manage.py test --verbosity 2
 
 | 코드 | 작업 | 기본 주기 |
 |---|---|---|
-| `INTEGRATION_JOBS` | API·데이터 연계 실행 | 2초 |
-| `OUTBOX` | 내부 이벤트 처리, 발행 채널 | 2초 |
+| `INTEGRATION_JOBS` | API·데이터 연계 실행 큐 | 2초 |
+| `OUTBOX` | 내부 이벤트 처리·발행 채널 | 2초 |
 | `NOTIFICATIONS` | 알림 발송 | 2초 |
 | `ESCALATIONS` | 에스컬레이션 | 2초 |
-| `WORKFLOW_TIMEOUTS`, `WORKFLOW_WAITS` | 워크플로우 기한과 대기 | 2초 |
-| `GROUPWARE`, `PIPELINES`, `REPORTS` | 그룹웨어, 배포, 예약 보고서 | 2초 |
-| `REQUEST_SURVEYS` | 서비스 요청 미응답 자동 종료 | 10분 |
+| `WORKFLOW_TIMEOUTS` | 워크플로우 태스크 기한 | 2초 |
+| `WORKFLOW_WAITS` | 워크플로우 시간 대기 | 2초 |
+| `POLICY_VALUES` | 정책 값 예약 적용 | 1분 |
+| `REQUEST_SURVEYS` | 서비스 요청 만족도 미응답 자동 종료 | 10분 |
+| `PROBLEM_OBSERVATION` | 문제 재발 관찰 종료와 기한 안내 | 10분 |
+| `CHANGE_POST_APPROVAL` | 긴급 변경 사후 결재 기한 알림 | 10분 |
+| `CHANGE_TIMES` | 변경·작업지시·릴리스 예정 시각과 되돌리기 결정 알림 | 1분 |
+| `RETURNED_RECORDS` | 반려된 건 알림·자동 취소 | 1시간 |
+| `APPROVAL_REMINDERS` | 결재 다시 알림·기한 초과 | 1시간 |
+| `HOLD_RESUME` | 보류 재개 예정 알림 | 1시간 |
+| `HOLD_LIMITS` | 보류 한도와 답변 다시 요청 | 1시간 |
+| `JOB_WATCH` | 자동 처리 감시 | 5분 |
+| `ASSET_TIMES` | 자산 반납 예정·분실 기한 알림 | 1시간 |
+| `CI_REVIEWS` | 구성 정보 확인 회차 시작·종료 | 1시간 |
+| `DESTRUCTION` | 보관 기간이 끝난 데이터의 파기 목록·파기 | 1시간 |
+| `KNOWLEDGE_EXPIRY` | 지식 유효 기간·알려진 오류 확인 요청 | 1시간 |
+| `INCIDENT_PROGRESS` | P1 장애 진행 안내·주요 장애 보고 요청 | 1분 |
 | `CONTRACT_EXPIRY` | 계약 만료 알림 | 10분 |
-| `SLM_MONTHLY`, `SLM_LIVE` | SLA 월 집계와 월 평가 생성, 실시간 경보 | 10분 |
-| `SLM_NOTICES` | SLA 계약 만료 예정, 개선 조치 기한 알림 | 1시간 |
-| `INBOUND_PURGE` | 수신 기록 정리 | 1시간 |
+| `SLM_MONTHLY` | SLA 월 실적 집계 · 월 평가 시작 | 10분 |
+| `SLM_NOTICES` | SLA 계약 만료·개선 조치 기한 알림 | 1시간 |
+| `SLM_LIVE` | 실시간 SLM 경보 | 10분 |
+| `GROUPWARE` | 그룹웨어 결재 문서 전송 | 2초 |
+| `PIPELINES` | 배포 파이프라인 실행 | 2초 |
+| `REPORTS` | 예약 보고서 | 2초 |
+| `INBOUND_PURGE` | 외부 시스템 수신 기록 정리(30일) | 1시간 |
 
 - 작업은 임대 방식으로 가져가므로 워커를 여러 대 띄워도 겹치지 않는다. 워커가 죽으면 5분 뒤 다른 워커가 이어받는다.
 - 콘솔 > 예약 작업(`/console/scheduler`)에서 중지, 주기 변경, 즉시 실행을 한다.
@@ -5049,7 +5225,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 
 ## 부록 A. 시스템 객체와 기본 속성
 
-시스템 객체 16종의 카탈로그 기본 속성이다. 카탈로그 동기화(`sync_catalog`)를 실행한 데모 DB에서 뽑았다(기준 커밋 `29d3237`). 기본 속성은 읽기 전용이며 업무 명령만 값을 바꾼다. 확장 속성은 조직마다 다르므로 넣지 않았다.
+시스템 객체 17종의 카탈로그 기본 속성이다. 카탈로그 동기화(`sync_catalog`)를 실행한 데모 DB에서 뽑았다(마이그레이션 0089). 기본 속성은 읽기 전용이며 업무 명령만 값을 바꾼다. 확장 속성은 조직마다 다르므로 넣지 않았다.
 
 ### 구성항목 (`CI`) · 구성 관리
 
@@ -5060,6 +5236,8 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `type` | 유형 | text | 예 |
 | `status` | 상태 | text |  |
 | `status_detail` | 세부 상태 | text |  |
+| `owner_group` | 담당 그룹 | text |  |
+| `critical_line` | 핵심 서비스 | text |  |
 | `created_at` | 등록 시각 | datetime |  |
 
 ### 배포 (`DEPLOYMENT`) · 플랫폼 공통
@@ -5201,6 +5379,9 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 |---|---|---|---|
 | `number` | 번호 | text | 예 |
 | `name` | 이름 | text | 예 |
+| `type` | 유형 | text |  |
+| `outcome` | 배포 결과 | text |  |
+| `test_result` | 시험 결과 | text |  |
 | `status` | 상태 | text |  |
 | `status_detail` | 세부 상태 | text |  |
 | `owner` | 책임자 | person | 예 |
@@ -5248,7 +5429,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `title` | 제목 | text | 예 |
 | `status` | 상태 | text |  |
 | `status_detail` | 세부 상태 | text |  |
-| `change` | 변경 | text |  |
+| `change` | 원 건 | text |  |
 | `group` | 작업그룹 | text |  |
 | `assignee` | 작업자 | person |  |
 | `planned_start` | 시작 예정 | datetime |  |
@@ -5308,6 +5489,22 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `reason` | 구매 사유 | textarea |  |
 | `created_at` | 등록 시각 | datetime |  |
 
+### SLA 월 평가 (`SLA_EVALUATION`) · IT 서비스 관리
+
+| 속성 | 이름 | 자료형 | 필수 |
+|---|---|---|---|
+| `number` | 번호 | text | 예 |
+| `contract` | SLA 계약 | text |  |
+| `month` | 평가 월 | date | 예 |
+| `revision` | 정정 차수 | integer |  |
+| `status` | 상태 | text |  |
+| `status_detail` | 세부 상태 | text |  |
+| `score` | 종합점수 | decimal |  |
+| `created_by` | 등록자 | person | 예 |
+| `finalized_at` | 확정 시각 | datetime |  |
+| `created_at` | 등록 시각 | datetime |  |
+| `updated_at` | 변경 시각 | datetime |  |
+
 ## 부록 B. 상태 전이 전체
 
 `desk/statemachine.py`의 `TRANSITIONS`다. 운영자는 전이의 사용 여부, 이름, 허용 역할, 조건을 바꿀 수 있고 시스템 객체에 새 전이를 추가할 수는 없다.
@@ -5315,23 +5512,34 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | 객체 | 동작 코드 | 버튼 이름 | 시작 상태 | 결과 상태 |
 |---|---|---|---|---|
 | 장애 | `START` | 접수 | NEW, ASSIGNED | IN_PROGRESS |
-| 장애 | `WAIT` | 대기 | IN_PROGRESS | PENDING |
-| 장애 | `RESUME` | 처리 재개 | PENDING | IN_PROGRESS |
+| 장애 | `WAIT` | 보류 | IN_PROGRESS | PENDING |
+| 장애 | `RESUME` | 보류 해제 | PENDING | IN_PROGRESS |
 | 장애 | `RESOLVE` | 처리완료 | IN_PROGRESS | CLOSED |
 | 장애 | `CLOSE` | 종료 | RESOLVED | CLOSED |
 | 장애 | `REOPEN` | 재처리 요청 | CLOSED | IN_PROGRESS |
+| 장애 | `RETURN` | 접수 반려 | NEW, ASSIGNED | RETURNED |
+| 장애 | `RESUBMIT` | 다시 등록 | RETURNED | NEW |
+| 장애 | `CANCEL` | 취소 | NEW, ASSIGNED, RETURNED | CANCELLED |
 | 서비스 요청 | `APPROVE` | 승인 | PENDING_APPROVAL | APPROVED |
-| 서비스 요청 | `REJECT` | 반려 | PENDING_APPROVAL | REJECTED |
+| 서비스 요청 | `REJECT` | 승인 반려 | PENDING_APPROVAL | RETURNED |
+| 서비스 요청 | `RETURN` | 접수 반려 | APPROVED | RETURNED |
+| 서비스 요청 | `RESUBMIT` | 다시 등록 | RETURNED | PENDING_APPROVAL |
+| 서비스 요청 | `WAIT` | 보류 | IN_PROGRESS | PENDING |
+| 서비스 요청 | `RESUME` | 보류 해제 | PENDING | IN_PROGRESS |
 | 서비스 요청 | `START` | 접수 | APPROVED | IN_PROGRESS |
 | 서비스 요청 | `FULFILL` | 처리완료 | IN_PROGRESS | FULFILLED |
 | 서비스 요청 | `CLOSE` | 만족도조사완료 | FULFILLED | CLOSED |
 | 서비스 요청 | `EXPIRE` | 응답 없이 종료 | FULFILLED | CLOSED |
 | 서비스 요청 | `REOPEN` | 재처리 요청 | FULFILLED | IN_PROGRESS |
-| 서비스 요청 | `CANCEL` | 취소 | PENDING_APPROVAL, APPROVED | CANCELLED |
+| 서비스 요청 | `CANCEL` | 취소 | PENDING_APPROVAL, APPROVED, IN_PROGRESS, PENDING, RETURNED | CANCELLED |
 | 자산 | `VERIFY` | 입고 확인 | UNVERIFIED | STOCK |
 | 자산 | `ISSUE` | 지급 | STOCK | IN_USE |
-| 자산 | `RETURN` | 반납 | IN_USE | STOCK |
-| 자산 | `RETIRE` | 폐기 | STOCK | RETIRED |
+| 자산 | `RETURN` | 반납 | IN_USE, IN_REPAIR | STOCK |
+| 자산 | `CANCEL` | 입고 취소 | UNVERIFIED | CANCELLED |
+| 자산 | `RETIRE` | 폐기 | STOCK, IN_REPAIR, RETURNED, IN_USE | RETIRED |
+| 자산 | `REPAIR` | 수리 시작 | STOCK, IN_USE | IN_REPAIR |
+| 자산 | `REPAIRED` | 수리 완료 | IN_REPAIR | STOCK |
+| 자산 | `CHECK` | 반납 확인 | RETURNED | STOCK |
 | 구매 요청 | `APPROVE` | 승인 | PENDING | APPROVED |
 | 구매 요청 | `REJECT` | 반려 | PENDING | REJECTED |
 | 구매 요청 | `CANCEL` | 취소 | PENDING, APPROVED | CANCELLED |
@@ -5341,31 +5549,64 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | 문제 | `KNOWN_ERROR` | 원인분석완료 | ANALYSIS | KNOWN_ERROR |
 | 문제 | `RESOLVE` | 해결 | KNOWN_ERROR | CLOSED |
 | 문제 | `REOPEN` | 재분석 | CLOSED | ANALYSIS |
-| 문제 | `CLOSE` | 종료 | RESOLVED | CLOSED |
-| 문제 | `CANCEL` | 취소 | NEW, ANALYSIS, KNOWN_ERROR | CANCELLED |
+| 문제 | `CLOSE` | 관찰 종료 | RESOLVED | CLOSED |
+| 문제 | `RECUR` | 재발 | RESOLVED | ANALYSIS |
+| 문제 | `GIVE_UP` | 원인 미확인 | ANALYSIS | CLOSED |
+| 문제 | `ACCEPT_RISK` | 위험 수용 | KNOWN_ERROR | CLOSING |
+| 문제 | `CONFIRM` | 종료 확인 | CLOSING | CLOSED |
+| 문제 | `REANALYSE` | 다시 분석 | CLOSING | ANALYSIS |
+| 문제 | `CANCEL` | 취소 | NEW, ANALYSIS, RETURNED | CANCELLED |
+| 문제 | `RETURN` | 접수 반려 | NEW | RETURNED |
+| 문제 | `RESUBMIT` | 다시 등록 | RETURNED | NEW |
 | 변경 요청 | `SUBMIT` | 접수 | DRAFT | ASSESSMENT |
 | 변경 요청 | `REQUEST_APPROVAL` | 계획완료 | ASSESSMENT | APPROVAL |
 | 변경 요청 | `SCHEDULE` | 계획완료(승인 없음) | ASSESSMENT | SCHEDULED |
 | 변경 요청 | `APPROVE` | 승인 | APPROVAL | SCHEDULED |
-| 변경 요청 | `REJECT` | 반려 | APPROVAL | REJECTED |
+| 변경 요청 | `REJECT` | 승인 반려 | APPROVAL | ASSESSMENT |
+| 변경 요청 | `RETURN` | 접수 반려 | DRAFT | RETURNED |
+| 변경 요청 | `RESUBMIT` | 다시 등록 | RETURNED | DRAFT |
 | 변경 요청 | `COMPLETE` | 처리완료 | SCHEDULED, IMPLEMENTING | REVIEW |
 | 변경 요청 | `CLOSE` | 검토완료 | REVIEW | CLOSED |
-| 변경 요청 | `CANCEL` | 변경 취소 | DRAFT, ASSESSMENT, APPROVAL, SCHEDULED | CANCELLED |
+| 변경 요청 | `REPLAN` | 계획 변경 | APPROVAL, SCHEDULED | ASSESSMENT |
+| 변경 요청 | `DECIDE` | 되돌리기 결정 | SCHEDULED, IMPLEMENTING | IMPLEMENTING |
+| 변경 요청 | `CONFIRM_CONTINUE` | 계속 진행 확인 | SCHEDULED, IMPLEMENTING | IMPLEMENTING |
+| 변경 요청 | `CANCEL` | 취소 | RETURNED, DRAFT, ASSESSMENT, APPROVAL, SCHEDULED | CANCELLED |
 | 릴리스 | `BUILD` | 빌드 단계로 | PLANNING | BUILD |
+| 릴리스 | `BUILT` | 빌드완료 | BUILD | TESTING |
 | 릴리스 | `DEPLOY` | 배포 단계로 | BUILD | DEPLOYMENT |
+| 릴리스 | `TESTED` | 시험완료 | TESTING | DEPLOY_APPROVAL |
+| 릴리스 | `APPROVE` | 승인 | DEPLOY_APPROVAL | DEPLOYMENT |
+| 릴리스 | `REJECT` | 승인 반려 | DEPLOY_APPROVAL | TESTING |
+| 릴리스 | `DEPLOYED` | 배포완료 | DEPLOYMENT | DEPLOY_REVIEW |
 | 릴리스 | `CLOSE` | 릴리스 종료 | DEPLOYMENT | CLOSED |
-| 릴리스 | `CANCEL` | 릴리스 취소 | PLANNING, BUILD | CANCELLED |
+| 릴리스 | `FINISH` | 검토완료 | DEPLOY_REVIEW | CLOSED |
+| 릴리스 | `CANCEL` | 릴리스 취소 | PLANNING, BUILD, TESTING, DEPLOY_APPROVAL, DEPLOYMENT | CANCELLED |
 | 작업지시 | `START` | 작업 시작 | OPEN | IN_PROGRESS |
 | 작업지시 | `DONE` | 작업 완료 | IN_PROGRESS | DONE |
-| 작업지시 | `CANCEL` | 작업지시 취소 | OPEN, IN_PROGRESS | CANCELLED |
+| 작업지시 | `GIVE_BACK` | 그룹에 되돌리기 | OPEN, IN_PROGRESS | OPEN |
+| 작업지시 | `CANCEL` | 작업지시 취소 | OPEN | CANCELLED |
+| 작업지시 | `FOLLOW_UP` | 실패 처리 결정 | DONE | DONE |
+| 지식 | `SUBMIT` | 검토 요청 | DRAFT | REVIEW |
+| 지식 | `APPROVE` | 공개 승인 | REVIEW | PUBLISHED |
+| 지식 | `REJECT` | 승인 반려 | REVIEW | DRAFT |
 | 지식 | `PUBLISH` | 게시 | DRAFT | PUBLISHED |
-| 지식 | `REVISE` | 개정(초안으로) | PUBLISHED | DRAFT |
-| 지식 | `RETIRE` | 폐기 | PUBLISHED | RETIRED |
+| 지식 | `REVISE` | 개정 | PUBLISHED | DRAFT |
+| 지식 | `CONFIRM` | 유효 확인 | PUBLISHED | PUBLISHED |
+| 지식 | `RETIRE` | 폐기 | DRAFT, PUBLISHED | RETIRED |
 | 피드백 | `ACCEPT` | 검토 시작 | NEW | ACCEPTED |
 | 피드백 | `COMPLETE` | 반영 완료 | ACCEPTED | DONE |
 | 피드백 | `REJECT` | 반려 | NEW, ACCEPTED | REJECTED |
-| SLA 계약 | `ACTIVATE` | 적용(이전 차수 종료) | DRAFT | ACTIVE |
+| SLA 계약 | `APPLY` | 적용 요청 | DRAFT | APPLYING |
+| SLA 계약 | `REJECT` | 승인 반려 | APPLYING | DRAFT |
+| SLA 계약 | `ACTIVATE` | 적용(이전 차수 종료) | DRAFT, APPLYING | ACTIVE |
 | SLA 계약 | `CLOSE` | 계약 종료 | ACTIVE | CLOSED |
+| SLA 월 평가 | `SUBMIT` | 승인 요청 | COLLECT | RESULT_APPROVAL |
+| SLA 월 평가 | `APPROVE` | 승인 | RESULT_APPROVAL | EVALUATE |
+| SLA 월 평가 | `REJECT` | 승인 반려 | RESULT_APPROVAL | COLLECT |
+| SLA 월 평가 | `REQUEST` | 확정 요청 | EVALUATE | FINALIZE |
+| SLA 월 평가 | `FINALIZE` | 확정 | FINALIZE | REPORT |
+| SLA 월 평가 | `SEND_BACK` | 승인 반려 | FINALIZE | EVALUATE |
+| SLA 월 평가 | `COMPLETE` | 보고 완료 | REPORT | CLOSED |
 
 ## 부록 C. 권한과 내장 역할
 
@@ -5378,7 +5619,8 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `workflow.use` | 워크플로우 업무·결재 처리 | 본인·할당 건 | EVERYONE |
 | `delivery.read` | 소스·배포 현황 조회 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `delivery.manage` | 소스·배포 현황 수신 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
-| `console.access` | 운영 콘솔 접근 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
+| `console.access` | 운영 콘솔 접근 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR, POLICY_APPROVER |
+| `policy.approve` | 운영 정책 값 승인 | 조직 | POLICY_APPROVER |
 | `config.manage` | 업무 객체·조건식·에스컬레이션 구성 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `entity.read` | 엔티티 조회 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `entity.write` | 엔티티 구성·게시·데이터 등록 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
@@ -5394,14 +5636,20 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `license.manage` | 소프트웨어 사용권·라이선스 대사 관리 | 조직 | LICENSE_MANAGER |
 | `report.manage` | 전체 보고서 관리 | 조직 | ORG_ADMIN |
 | `service.work` | 소속 그룹 업무 처리 | 그룹·담당 건 | AGENT, INTAKE |
-| `service.receive` | 새로 들어온 미분류 장애 접수 | 그룹 | INTAKE |
+| `service.receive` | 소속 그룹의 신규 건 접수 | 그룹·신규 장애 | INTAKE |
 | `service.manage` | 서비스 운영 관리 | 조직 | SERVICE_MANAGER |
 | `procurement.manage` | 구매 관리 | 조직 | PROCUREMENT_MANAGER |
 | `change.manage` | 문제·변경·릴리스 관리·변경 승인 | 조직 | SERVICE_MANAGER, CHANGE_MANAGER |
 | `inventory.manage` | 재고 관리 | 조직 | STOCK_MANAGER |
+| `problem.manage` | 문제 관리 | 조직 | PROBLEM_MANAGER |
+| `release.manage` | 릴리스 관리 | 조직 | RELEASE_MANAGER |
+| `knowledge.review` | 지식 검토·공개 | 조직 | KNOWLEDGE_REVIEWER |
+| `sla.confirm` | SLA 계약 적용·평가 확정 | 조직 | SERVICE_OWNER |
+| `sla.enter` | SLA 실적 입력 | 조직 | RESULT_ENTRY |
 | `users.manage` | 사용자·개인정보 관리 | 조직 | ORG_ADMIN |
 | `iam.manage` | 역할·그룹 관리 | 조직 | ORG_ADMIN |
 | `security.manage` | 보안 정책 관리 | 조직 | ORG_ADMIN |
+| `retention.manage` | 데이터 보존 지정·파기 확인 | 조직 | ORG_ADMIN |
 
 ## 부록 D. 메뉴 코드와 필요 권한
 
@@ -5414,6 +5662,8 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `sso` | 콘솔 · SSO 연동 | /console/sso | `security.manage` |
 | `objects` | 콘솔 · 데이터베이스 구성 | /console/objects, /console/domains, /console/apps, /console/packages | `config.manage` |
 | `properties` | 콘솔 · 시스템 속성 | /console/properties | `config.manage` |
+| `retention` | 콘솔 · 데이터 보관·파기 | /console/retention | `retention.manage` |
+| `policies` | 콘솔 · 정책 설정 | /console/policies | `config.manage` |
 | `start-centers` | 콘솔 · 시작 센터 | /console/start-centers | `config.manage` |
 | `menus` | 콘솔 · 메뉴 구성 | /console/menus | `config.manage` |
 | `conditions` | 콘솔 · 조건식 | /console/conditions | `config.manage` |
@@ -5437,6 +5687,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `documents` | 웹 문서함 | /documents |  |
 | `knowledge` | 지식 · FAQ | /knowledge |  |
 | `feedback` | 피드백 · 개선·결함 | /feedback |  |
+| `notices` | 공지 | /notices |  |
 | `slm` | 서비스 수준 관리 | /slm | `service.manage` |
 | `ci` | 구성항목 대장 | /cis |  |
 | `cmdb` | CMDB 대사·영향·기준선 | /work/cmdb | `resource.read` |
@@ -5460,6 +5711,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `security` | 콘솔 · 보안 관리 | /console/security, /console/privacy-access | `security.manage` |
 | `catalog-admin` | 콘솔 · 카탈로그 설정 | /console/catalog, /work/catalog | `service.manage` |
 | `sla` | 콘솔 · SLA 설정 | /console/sla, /work/sla, /console/slm, /console/itsm-rules, /console/decision-tables | `service.manage` |
+
 ## 부록 E. 콘솔 화면과 API
 
 | 화면 | 경로 | API |
@@ -5478,6 +5730,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | 연계, 발행, 외부 시스템 | `/console/integrations`, `/console/publish-channels`, `/console/external-systems` | `/api/v1/integrations/*`, `/api/v1/publish-channels`, `/api/v1/external-systems` |
 | 알림 채널, SSO, 연계 운영 | `/console/notification-channels`, `/console/sso`, `/console/integration-health` | `/api/v1/notification-channels/*`, `/api/v1/sso-providers`, `/api/v1/integration-health` |
 | 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/copy` |
+| 정책 설정, 보관·파기, 고객사 | `/console/policies`, `/console/retention`, `/console/customers` | `/api/v1/policies`, `/api/v1/retention`, `/api/v1/customers` |
 | 예약 작업, 인사 연동 | `/console/scheduler`, `/console/hr` | `/api/v1/scheduled-jobs`, `/api/v1/hr/sync` |
 
 업무 API는 `/api/v1/{incidents,requests,problems,changes,work-orders,releases,knowledge,assets,cis,cmdb,procurement,inventory,sam,slm,documents,reports}` 아래에 있다. 전체 경로는 `config/urls.py`가 원본이다.
@@ -5496,6 +5749,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | `backup_rehearsal` | 백업과 복원 확인 |
 | `rebuild_object_index` | 확장 속성 색인 재생성 |
 | `load_test`, `seed_load`, `benchmark_catalog`, `security_probe` | 부하, 성능, 보안 시험. 일회용 환경에서만 쓴다 |
+| `build_standard_process` | 표준 프로세스 패키지 파일을 소스에서 다시 만든다 |
 | `setup_demo`, `setup_sample_data`, `setup_service_request`, `setup_service_request_demo` | 데모와 예시 데이터 |
 | `bootstrap_local_access`, `check_hosted_access` | 임시 접속 구성 |
 | `import_delivery_snapshot` | 소스·배포 현황 적재 |
@@ -5510,4 +5764,5 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 | 이관과 배포 | `docs/windows-docker.md`, ADR-015, 016, 042, 066, 067 |
 | 운영 | `docs/operations-readiness.md`, `docs/zero-downtime-upgrade.md`, `docs/installation-and-initial-load.md` |
 | 보안 | `docs/identity-security.md`, `docs/security-privacy-requirements.md` |
+| 운영 정책과 표준 규칙 | `docs/policies.md`, `docs/common-procedures.md`, `docs/standard-flows.md`, ADR-070~079 |
 | 기능별 구현 범위 | `docs/maximo-feature-matrix.md` |

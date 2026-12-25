@@ -376,10 +376,11 @@ def send_broadcast(p, t, message, groups, chosen, people, point, request_id):
     title = POINTS[point]
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],
                                            person_ids=[str(x.id) for x in chosen], recipients=len(people), sent_by=p, point=point)
+    from .contacts import shown
     subject = f'[{title}] {t.number} {t.title}'[:200]
     for person in people.values():
         link = f'/work/incidents/{t.id}' if s.staff(person, t) else (f'/portal/incidents/{t.id}' if t.requested_by_id == person.id else '')
-        Notification.objects.create(organization=p.organization, recipient=person, ticket=t, kind='INCIDENT_BROADCAST', subject=subject,
+        Notification.objects.create(organization=p.organization, recipient=person, ticket=t, kind='INCIDENT_BROADCAST', subject=shown(person, t, subject),
                                     body=message, link=link, object_key='INCIDENT', object_id=t.id, dispatch_key=str(row.id))
     s.bump(t)
     from .models import Comment

@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import services as s, sam, reports, hr_sync
+from . import downloads, services as s, sam, reports, hr_sync
 from .models import ConfigurationItem, Contract, Entitlement, HRSyncRun, LicenseAssignment, Person, SoftwareInstall, SoftwareProduct, SoftwareRule
 from .sam_api import assignment_data
 from .views import context
@@ -71,6 +71,7 @@ def report_xlsx(request, id, run):
         if not r: s.fail('NOT_FOUND', '실행 결과를 찾을 수 없습니다.', 404)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)
+    downloads.record(p, 'REPORT', f'{d.name} (엑셀)', len(r.rows), request)
     response = HttpResponse(reports.xlsx_bytes(d, r), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Content-Disposition'] = f'attachment; filename="report-{d.code}-{r.created_at:%Y%m%d%H%M}.xlsx"'
     response['Cache-Control'] = 'no-store'
@@ -86,6 +87,7 @@ def report_csv(request, id, run):
         if not r: s.fail('NOT_FOUND', '실행 결과를 찾을 수 없습니다.', 404)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)
+    downloads.record(p, 'REPORT', f'{d.name} (CSV)', len(r.rows), request)
     response = HttpResponse(reports.csv_bytes(r), content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = f'attachment; filename="report-{d.code}-{r.created_at:%Y%m%d%H%M}.csv"'
     response['Cache-Control'] = 'no-store'

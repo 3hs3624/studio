@@ -13,7 +13,6 @@ Roles
 Deployment itself is outside this module: a change records the plan, approval, window, outcome and
 post-implementation review. Release groups changes and gates deployment on their approval state.
 """
-import uuid
 from datetime import datetime, time, timedelta
 
 from django.db.models import Q
@@ -21,6 +20,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import release_rules, services as s
+from .contacts import hides_contacts, shown
+from .numbers import new as new_number
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
 from .duties import may, process_manager
@@ -157,10 +158,6 @@ def moment(raw, key):
     return value
 
 
-def number(prefix):
-    return f'{prefix}-{uuid.uuid4().hex[:10].upper()}'
-
-
 def history(p, key, obj, old, reason=''):
     ChangeHistory.objects.create(organization=p.organization, object_key=key, object_id=obj.id, actor=p,
                                  from_status=old or '', to_status=obj.status, reason=reason or '')
@@ -288,6 +285,7 @@ def _marks(key, obj):
     return data(key, obj)
 
 
+@hides_contacts
 def problem_data(p, pr, detail=False):
     data = {'id': str(pr.id), 'number': pr.number, 'title': pr.title, 'status': pr.status, 'priority': pr.priority,
             'group': {'id': str(pr.group_id), 'name': pr.group.name}, 'assignee': _person_data(pr.assignee),
@@ -376,6 +374,7 @@ def _flags(c):
     return flags(c)
 
 
+@hides_contacts
 def change_data(p, c, detail=False):
     data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk,
             'impact': c.impact, 'likelihood': c.likelihood, 'group': {'id': str(c.group_id), 'name': c.group.name},
@@ -432,6 +431,7 @@ def _returned(r):
     return dict(kind=found.kind, reason=found.reason, actor=found.actor.display_name, at=_iso(found.created_at)) if found else None
 
 
+@hides_contacts
 def release_data(p, r, detail=False):
     data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'type': r.type, 'status': r.status, 'test_result': r.test_result, 'outcome': r.outcome, 'owner': _person_data(r.owner),
             'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'created_at': _iso(r.created_at),
@@ -499,7 +499,7 @@ def create_problem(p, data, request_id, target):
     impact, urgency, least = data.get('impact'), data.get('urgency'), lowest(p.organization, 'INCIDENT')
     if impact is not None or urgency is not None: impact, urgency = _level(data, 'impact'), _level(data, 'urgency')
     priority = _level(data, 'priority', rule_priority(p.organization, 'INCIDENT', impact, urgency) if impact else min(3, least), least)
-    pr = Problem.objects.create(organization=p.organization, number=number('PRB'), title=s.text(data, 'title', 200),
+    pr = Problem.objects.create(organization=p.organization, number=new_number(p.organization, 'PRB'), title=s.text(data, 'title', 200),
                                 description=s.text(data, 'description'), priority=priority, impact=impact, urgency=urgency, group=group,
                                 assignee=_assignee(p, data, group), created_by=p)
     history(p, 'PROBLEM', pr, '')
@@ -645,7 +645,7 @@ def create_change(p, data, request_id, target):
     group = _group(p, data['group_id'])
     problem = get_problem(p, s.identifier(data['problem_id'])) if data.get('problem_id') else None
     if problem and problem.status in ('CLOSED', 'CANCELLED'): s.fail('INVALID_STATE', '종료된 문제에는 변경을 연결할 수 없습니다.', 409)
-    c = ChangeRequest(organization=p.organization, number=number('CHG'), title=s.text(data, 'title', 200),
+    c = ChangeRequest(organization=p.organization, number=new_number(p.organization, 'CHG'), title=s.text(data, 'title', 200),
                       description=s.text(data, 'description'), type=_choice(data, 'type', CHANGE_TYPES, 'NORMAL'),
                       impact=_level(data, 'impact'), likelihood=_level(data, 'likelihood'), requested_by=p, group=group,
                       assignee=_assignee(p, data, group), problem=problem,
@@ -984,7 +984,7 @@ def save_freeze(p, data, request_id, target):
 
 def create_release(p, data, request_id, target):
     s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end'], ['name'])
-    r = Release(organization=p.organization, number=number('REL'), owner=p)
+    r = Release(organization=p.organization, number=new_number(p.organization, 'REL'), owner=p)
     release_rules.edit(r, data)
     r.save()
     history(p, 'RELEASE', r, '')
@@ -1044,7 +1044,7 @@ def release_action(p, data, request_id, target):
 
 
 def history_rows(p, key, obj):
-    return [{'from': h.from_status, 'to': h.to_status, 'actor': h.actor.display_name, 'reason': h.reason, 'at': h.created_at}
+    return [{'from': h.from_status, 'to': h.to_status, 'actor': h.actor.display_name, 'reason': shown(p, obj, h.reason), 'at': h.created_at}
             for h in ChangeHistory.objects.filter(organization=p.organization, object_key=key, object_id=obj.id).select_related('actor').order_by('created_at')]
 
 

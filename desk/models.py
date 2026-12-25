@@ -17,9 +17,17 @@ class Base(models.Model):
         abstract = True
 
 class Organization(Base):
+    """A customer or an affiliate (고객사): every record and every setting belongs to one, and nobody sees another one's."""
     access_version = models.PositiveIntegerField(default=1)
     name = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
+    # ADR-079: policy values this customer did not set come from the organization that gives the common values
+    code = models.CharField(max_length=30, blank=True, default='', db_default='')
+    common = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='followers')
+    row_version = models.PositiveIntegerField(default=1, db_default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['code'], condition=~Q(code=''), name='organization_code'),
+                       models.CheckConstraint(condition=Q(common__isnull=True) | ~Q(common=models.F('id')), name='organization_common_other')]
 
 class Person(Base):
     department = models.ForeignKey('Department',null=True,blank=True,on_delete=models.PROTECT)
@@ -3685,3 +3693,91 @@ class RecordCorrection(Base):
                        models.CheckConstraint(condition=Q(decided_by__isnull=True) | ~Q(decided_by=models.F('requested_by')), name='record_correction_two_people'),
                        models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(status='REVIEW'), name='record_correction_open_once')]
         indexes = [models.Index(fields=['organization', 'object_key', 'object_id'], name='record_correction_object')]
+
+
+class RetentionHold(Base):
+    """보존 지정 (ADR-078): a record kept beyond its retention period, for a lawsuit or an audit."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    number = models.CharField(max_length=40)
+    reason = models.TextField()
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    released_at = models.DateTimeField(null=True)
+    released_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    release_reason = models.TextField(blank=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(released_at__isnull=True), name='retention_hold_once')]
+
+
+DESTRUCTION_STATUSES = ['LISTED', 'CONFIRMED', 'DONE', 'CANCELLED']
+DESTRUCTION_ITEM_STATUSES = ['PENDING', 'RUNNING', 'DONE', 'KEPT']
+
+
+class DestructionBatch(Base):
+    """파기 목록 of a month (ADR-078): two people confirm it, and it is carried out when the waiting time is over."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    month = models.DateField()  # first day
+    status = models.CharField(max_length=10, default='LISTED')
+    before = models.DateTimeField()  # records that ended before this moment
+    logs_before = models.DateTimeField()
+    logs_listed = models.PositiveIntegerField(default=0)
+    logs_done = models.PositiveIntegerField(default=0)
+    logs_running = models.BooleanField(default=False)  # true only inside the transaction that deletes the access logs
+    grace_days = models.PositiveSmallIntegerField()
+    first_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    first_at = models.DateTimeField(null=True)
+    second_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    second_at = models.DateTimeField(null=True)
+    run_after = models.DateTimeField(null=True)
+    done_at = models.DateTimeField(null=True)
+    cancel_reason = models.TextField(blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'month'], name='destruction_batch_month'),
+                       models.CheckConstraint(condition=Q(status__in=DESTRUCTION_STATUSES), name='destruction_batch_status'),
+                       models.CheckConstraint(condition=Q(second_by__isnull=True) | Q(first_by__isnull=False) & ~Q(second_by=models.F('first_by')), name='destruction_batch_two_people'),
+                       models.CheckConstraint(condition=Q(status__in=['LISTED', 'CANCELLED'], logs_running=False) | Q(second_by__isnull=False, run_after__isnull=False), name='destruction_batch_confirmed')]
+
+
+class DestructionItem(Base):
+    """One record of a 파기 목록. RUNNING exists only inside the transaction that erases it: the append-only tables accept
+    the change while the database sees such a row (migration 0088)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    batch = models.ForeignKey(DestructionBatch, on_delete=models.PROTECT, related_name='items')
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    number = models.CharField(max_length=40)
+    ended_at = models.DateTimeField()
+    status = models.CharField(max_length=10, default='PENDING')
+    files = models.PositiveIntegerField(default=0)
+    note = models.CharField(max_length=200, blank=True)
+    done_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['batch', 'object_key', 'object_id'], name='destruction_item_once'),
+                       models.CheckConstraint(condition=Q(status__in=DESTRUCTION_ITEM_STATUSES), name='destruction_item_status')]
+        indexes = [models.Index(fields=['object_key', 'object_id'], name='destruction_item_object')]
+
+
+class DownloadLog(Base):
+    """내려받기 기록 (ADR-078): who took a list or a report out of the product, when, how many rows and from where. Append-only."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    target = models.CharField(max_length=60)
+    label = models.CharField(max_length=200)
+    count = models.PositiveIntegerField()
+    client_ip = models.GenericIPAddressField(null=True)
+    class Meta:
+        indexes = [models.Index(fields=['organization', '-created_at'], name='download_log_recent')]
+
+
+class NumberCounter(Base):
+    """The last number given for a kind of record in a year (ADR-079). One counter serves every organization, because a
+    record number is unique in the whole installation."""
+    prefix = models.CharField(max_length=10)
+    year = models.PositiveSmallIntegerField(default=0)  # 0: the number has no year
+    last = models.PositiveIntegerField(default=0)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['prefix', 'year'], name='number_counter_once')]

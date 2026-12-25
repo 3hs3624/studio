@@ -5,6 +5,7 @@ import uuid
 from django.core import signing
 from django.db import transaction
 from django.db.models import Q
+from .contacts import hides_contacts
 from .models import (Organization, Person, Group, Membership, RoleGrant, Asset, ConfigurationItem,
                      Ticket, Incident, TicketResource, Comment, StatusHistory, AuditEvent,
                      OutboxEvent, IdempotencyRecord, ROLES)
@@ -187,6 +188,7 @@ def can_transition(p, t, action):
         return t.requested_by_id==p.id or staff(p,t) and can_receive(p,'INCIDENT',t)
     return staff(p,t) and (acts_for(p,t.assignee_id) or manager(p))
 
+@hides_contacts
 def ticket_data(p, t, detail=True):
     from .sla import summary
     inc = t.incident
@@ -349,6 +351,12 @@ def authorize_command(p, operation, target):
     if operation.startswith('meta_'):
         from .metadata import authorize
         authorize(p,operation,target);return
+    if operation.startswith('cus_'):
+        from .customers import authorize
+        authorize(p,operation,target);return
+    if operation.startswith('ret_'):
+        from .retention import authorize
+        authorize(p,operation,target);return
     if operation.startswith('notice_'):
         from .notices import authorize
         authorize(p,operation,target);return
@@ -455,6 +463,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if not constant_time_compare(session_binding,binding(p)):
                 fail('SESSION_REVOKED','다시 로그인하십시오.',403)
         authorize_command(p,operation,target)
+        from .contacts import restore
+        data=restore(p,target,data)  # a hidden contact comes back as it was shown (ADR-078)
         from .object_security import command_signature
         command_signature(p,operation,data,target)
         from .statemachine import guard, COMMANDS as STATUS_COMMANDS
@@ -684,6 +694,12 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('cus_'):
+        from .customers import mutate as customer_mutate
+        return customer_mutate(p,op,data,request_id,target)
+    if op.startswith('ret_'):
+        from .retention import mutate as retention_mutate
+        return retention_mutate(p,op,data,request_id,target)
     if op.startswith('notice_'):
         from .notices import mutate as notice_mutate
         return notice_mutate(p,op,data,request_id,target)
@@ -749,7 +765,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         group = Group.objects.filter(organization=p.organization,active=True,triage=True).first()
         if not group:
             fail('TRIAGE_UNCONFIGURED','기본 접수 그룹이 설정되지 않았습니다.')
-        t = Ticket.objects.create(organization=p.organization,number='INC-'+uuid.uuid4().hex.upper(),
+        from .numbers import new as new_number
+        t = Ticket.objects.create(organization=p.organization,number=new_number(p.organization,'INC',32),
                                   title=title,description=description,requested_by=p,group=group)
         from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
         Incident.objects.create(ticket=t,channel=channel,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))

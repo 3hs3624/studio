@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.utils import timezone
 
-from . import services as s, slm
+from . import downloads, services as s, slm
 from .models import SlaKpiDefinition, SlaServiceNode
 from .sam_views import _render
 
@@ -102,6 +102,7 @@ def report(request, id, kind=None):
         return HttpResponse(exc.message, status=exc.status)
     from .docx import document
     from .xlsx import workbook
+    downloads.record(p, 'SERVICE_REPORT', f'월간 서비스 보고서 {d["month"]} ({kind})', 1, request)
     response = HttpResponse(workbook(slm_report.sheets(d)) if kind == 'xlsx' else document(slm_report.blocks(d)), content_type=FILES[kind])
     response['Content-Disposition'] = f'attachment; filename="service-report-{d["month"]}.{kind}"'
     response['Cache-Control'] = 'private, no-store'

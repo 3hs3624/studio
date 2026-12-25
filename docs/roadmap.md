@@ -171,3 +171,9 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 자산의 인계·분실·엑셀 등록과 구성 정보의 주기적 확인(2026-12-25): 구현, [ADR-076](adr/076-resource-steps.md), [명세](resource-steps.md).
 
 표준 지표와 월간 서비스 보고서, 공지, 표준 메뉴와 전담 역할(2026-12-25): 구현, [ADR-077](adr/077-service-levels-menu-roles.md), [명세](service-levels.md).
+
+보관 기간이 지난 건의 파기, 연락처 가리기, 내려받기 기록(2026-12-25): 구현, [ADR-078](adr/078-retention-privacy.md), [명세](retention-privacy.md).
+
+고객사 관리와 공통 정책 값, 건 번호 형식(2026-12-25): 구현, [ADR-079](adr/079-customers-numbers.md), [명세](customers-numbers.md). 우선순위 표·달력·결재선의 공통 값 상속과 여러 고객사를 함께 처리하는 화면은 없음.
+
+표준 프로세스 전체 흐름 시험 23건(2026-12-25): 모두 통과, [결과](standard-flows.md).

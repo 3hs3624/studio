@@ -13,24 +13,29 @@ AREAS = [
      'RoleMenuPolicy=역할별 메뉴 정책;RoleDataPolicy=역할별 데이터 범위 정책;CredentialState=계정 인증 상태;PasswordHistory=비밀번호 이력;LoginSession=로그인 세션;'
      'LoginThrottle=로그인 시도 제한;SecurityPolicy=보안 정책;SecurityEvent=보안 이벤트;PrivacyAccessEvent=개인정보 접속기록;ObjectSignature=작업 실행 권한;'
      'DataRestriction=조건부 데이터 제한;IdentityProvider=외부 인증 제공자(IdP);ExternalIdentity=외부 계정 연결;Delegation=업무 위임;HRLink=인사 연동 사용자 연결;HRSyncRun=인사 연동 실행'),
-    ('서비스 운영', 'Ticket=접수 건(장애·서비스 요청 공통);Incident=장애;ServiceRequest=서비스 요청;TicketResource=접수 건 관련 자산·CI;Comment=댓글;StatusHistory=상태 이력;'
+    ('서비스 운영', 'ServiceNotice=공지;CatalogProposal=카탈로그 게시 승인;SecurityIncident=보안 사고;RecordDuplicate=중복 연결;ReworkCause=재처리 원인;RecordCorrection=관리자 교정;'
+     'Ticket=접수 건(장애·서비스 요청 공통);Incident=장애;ServiceRequest=서비스 요청;TicketResource=접수 건 관련 자산·CI;Comment=댓글;StatusHistory=상태 이력;'
      'RequestPriority=서비스 요청 우선순위;RequestSurvey=서비스 요청 만족도;RequestApproval=서비스 요청 승인;ApprovalDecision=승인 처리 기록;CatalogItem=카탈로그 항목;'
      'CatalogVersion=카탈로그 항목 버전;CatalogAudience=카탈로그 공개 대상;WorkAssignment=담당 배정 이력;ProcessLink=프로세스 이관 연결;AssignmentRule=자동 할당 규칙;'
      'PriorityRule=우선순위 매트릭스;TransferRoute=단계별 이관·액션 허용;RecordDecision=이관·전파 여부 결정;ProcessVariant=유형별 프로세스;IncidentBroadcast=장애 전파;'
      'KnowledgeArticle=지식 문서;KnowledgeLink=지식 연결;Feedback=피드백;RecommendationFeedback=추천 채택 기록;DocumentFolder=문서함 폴더;Document=문서;'
      'DocumentVersion=문서 버전;DocumentLink=문서 연결;RecordReturn=반려 기록;RecordHold=보류 기록;ProxyRegistration=대리 등록;MajorIncident=주요 장애;IncidentParent=장애 부모·자식 연결;'
      'KnowledgeAudience=지식 공개 그룹;KnowledgeRating=지식 평가'),
-    ('문제·변경·릴리스', 'Problem=문제;ProblemIncident=문제 관련 장애;ChangeRequest=변경 요청;ChangeApproval=변경 승인;ChangeCI=변경 대상 CI;ChangeCIUpdate=CI 변경 예정 값;'
+    ('문제·변경·릴리스', 'CabMember=CAB 위원;'
+     'Problem=문제;ProblemIncident=문제 관련 장애;ChangeRequest=변경 요청;ChangeApproval=변경 승인;ChangeCI=변경 대상 CI;ChangeCIUpdate=CI 변경 예정 값;'
      'ChangeFreeze=변경 동결 기간;ChangeHistory=문제·변경·릴리스 상태 이력;ChangeWorkOrder=작업지시(변경·릴리스·서비스 요청);WorkOrderPredecessor=작업지시 선후행;WorkTemplate=작업 묶음;PreApprovedChange=단순 변경 허용 목록;Release=릴리스'),
-    ('서비스 수준', 'BusinessCalendar=업무 달력;SLAPolicy=SLA 정책;SLAInstance=SLA 시계;SLAClockEvent=SLA 시계 이벤트;SLAAlert=SLA 임박·초과 알림;TimelinessPolicy=적기처리 정책;'
+    ('서비스 수준', 'SlaReport=월간 서비스 보고서;'
+     'BusinessCalendar=업무 달력;SLAPolicy=SLA 정책;SLAInstance=SLA 시계;SLAClockEvent=SLA 시계 이벤트;SLAAlert=SLA 임박·초과 알림;TimelinessPolicy=적기처리 정책;'
      'TimelinessTarget=적기처리 목표;TimelinessEvent=적기처리 이력;TimelinessReport=적기처리 보고서;SlaContract=SLA 계약 차수;SlaServiceNode=SLA 계약 서비스 분류;'
      'SlaKpiDefinition=KPI 정의(KPI Pool);SlaContractKpi=계약 KPI;SlaKpiResult=KPI 실적;SlaEvaluation=SLA 월 평가;SlaImprovement=SLA 개선 조치'),
-    ('자산·구성', 'Asset=자산;AssetCustody=자산 지급·반납;AssetHistory=자산 변경 이력;AssetContractLink=자산 계약 연결;ConfigurationItem=구성항목(CI);CiTypeAttribute=CI 유형별 속성;'
+    ('자산·구성', 'CIReview=구성 정보 확인 회차;CICheck=구성항목 확인;'
+     'Asset=자산;AssetCustody=자산 지급·반납;AssetHistory=자산 변경 이력;AssetContractLink=자산 계약 연결;ConfigurationItem=구성항목(CI);CiTypeAttribute=CI 유형별 속성;'
      'CIRelation=CI 관계;CIBaseline=구성 기준선;DiscoverySource=CI 수집 출처;DiscoveryCollector=CI 자동 수집기;ReconciliationRun=CI 대사 실행;ReconciliationConflict=CI 대사 충돌;'
      'SoftwareProduct=소프트웨어 제품;SoftwareRule=소프트웨어 이름 정규화 규칙;SoftwareInstall=설치 소프트웨어;Entitlement=소프트웨어 사용권;LicenseAssignment=라이선스 할당'),
     ('구매·재고·계약', 'Supplier=공급업체;Contract=계약;ContractRenewal=계약 갱신;PurchaseRequisition=구매 요청;PurchaseDecision=구매 승인 기록;PurchaseOrder=발주;GoodsReceipt=입고;'
      'Stockroom=창고;StockItem=재고 품목;StockBalance=재고 잔량;StockMovement=재고 이동 원장;StockAsset=재고 장비;StockCount=재고 실사;StockCountLine=재고 실사 품목;SupplierReturn=공급업체 반품'),
-    ('구성 플랫폼', 'MetaObject=객체 카탈로그;MetaAttribute=객체 속성 카탈로그;MetaDomain=도메인;MetaDomainValue=도메인 값;MetaRelationship=객체 관계 카탈로그;MetaStage=업무 단계;'
+    ('구성 플랫폼', 'PolicyValue=정책 값;NumberCounter=건 번호 순번;'
+     'MetaObject=객체 카탈로그;MetaAttribute=객체 속성 카탈로그;MetaDomain=도메인;MetaDomainValue=도메인 값;MetaRelationship=객체 관계 카탈로그;MetaStage=업무 단계;'
      'MetaStageAction=단계별 액션;MetaStatusTransition=상태 전이;MetaApp=애플리케이션 정의;MetaCatalogState=카탈로그 동기화 상태;ConfigApplyRun=구성 적용 실행;SystemProperty=시스템 속성;'
      'RecordStatusDetail=세부 상태;ObjectAttribute=확장 속성 정의;ObjectAttributeIndex=확장 속성 검색 색인;ObjectExtension=확장 속성 값;ObjectRelationship=객체 관계 정의;ObjectScreen=객체 화면 연결;'
      'ObjectProcessBinding=객체 워크플로우 연결;ObjectList=목록 구성;ObjectImport=객체 데이터 가져오기;EntityDefinition=엔티티 정의;EntitySchemaVersion=엔티티 스키마 버전;EntityRecord=엔티티 데이터;'
@@ -47,11 +52,18 @@ AREAS = [
      'DeliveryRecord=소스 변경·배포 기록;ChatOpsConnector=메신저 양방향 연결;ChatLinkCode=메신저 계정 연결 코드;ChatAccountLink=메신저 계정 연결;ChatEvent=메신저 명령 수신;'
      'VulnFeed=취약점 점검 수신 경로;VulnFinding=취약점 점검 결과;Notification=알림;NotificationChannel=외부 알림 채널;NotificationDelivery=외부 알림 발송;'
      'PluginBinding=플러그인 연결;PluginRun=플러그인 실행;PluginFailure=플러그인 실패'),
-    ('기록·보고', 'AuditEvent=감사 이벤트;OutboxEvent=전달 대기 이벤트;IdempotencyRecord=중복 요청 방지 기록;ReportDefinition=보고서 정의;ReportRun=보고서 실행'),
+    ('기록·보고', 'RetentionHold=보존 지정;DestructionBatch=파기 목록;DestructionItem=파기 대상;DownloadLog=내려받기 기록;'
+     'AuditEvent=감사 이벤트;OutboxEvent=전달 대기 이벤트;IdempotencyRecord=중복 요청 방지 기록;ReportDefinition=보고서 정의;ReportRun=보고서 실행'),
 ]
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
+CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
+grace_days=유예 기간(일);first_by=첫 확인자;first_at=첫 확인 일시;second_by=두 번째 확인자;second_at=두 번째 확인 일시;run_after=파기 예정 일시;cancel_reason=취소 사유;DestructionItem.batch=파기 목록;DestructionItem.files=지운 첨부 수;Group.security=보안 사고 담당;
+NumberCounter.prefix=번호 약자;NumberCounter.year=연도;NumberCounter.last=마지막 번호;Organization.common=공통 값을 주는 조직;reverts_to=되돌린 버전;RecordCorrection.after=교정 값;RecordDuplicate.original=원래 건;told_at=결과 안내 일시;released_at=해제 일시;released_by=해제한 사람;release_reason=해제 사유;
+ReworkCause.times=재처리 횟수;marked_by=지정한 사람;SlaReport.points=주의할 점;SlaReport.causes=목표 초과 이유와 조치;mail_off=알림 메일 끔;ChangeCIUpdate.chosen=반영 대상 선택;cab_skip_reason=CAB 심의 제외 사유;emergency_kind=긴급 기준;emergency_ref=긴급 근거;
+decide_by=되돌리기 결정 시각;backout_choice=되돌리기 결정;backout_reason=결정 사유;backout_chosen_at=결정 일시;backout_confirmed_by=계속 확인자;deploy_outcome=배포 결과;follow_up=실패 처리 결정;follow_reason=실패 처리 사유;Problem.review_on=재검토일;stage_at=접수 단계 시작 일시;
+item_minutes=항목 목표 시간(분);lost_at=분실 일시;lost_note=분실 경위;return_due=반납 예정일;accept_asked=인수 확인 요청;accepted_at=인수 확인 일시;accepted_by=인수 확인자;ConfigurationItem.critical=핵심 서비스;ConfigurationItem.retired_at=폐기 일시;
 IncidentParent.child=자식 장애;helpful=도움 여부;MajorIncident.lead=책임자;declared_by=지정한 사람;MajorIncident.review=사후 검토;ended_at=끝난 일시;valid_from=유효 시작일;valid_until=유효 종료일;registered_by=대신 등록한 사람;
 reason_code=사유 코드;resume_on=재개 예정일;stops_clock=목표 시간 멈춤;replaced=고치기 전 값;SlaEvaluation.month=평가 월;correction_reason=정정 사유;approved_by=승인한 사람;approved_at=승인 일시;finalized_by=확정한 사람;finalized_at=확정 일시;
 SlaEvaluation.lines=지표별 점수;SlaEvaluation.summary=총평;customer_opinion=고객 의견;evaluation=월 평가;SlaImprovement.plan=개선 조치;due_on=기한;done_at=완료 일시;WorkTemplate.items=작업지시 목록;asset_action=자산 처리;IncidentBroadcast.point=전파 시점;
@@ -133,6 +145,9 @@ SecurityPolicy.configuration=정책 값
 
 # 'value=label'; 'Model.field:value=label' wins over the plain value.
 CODES = '''
+PHONE=전화;MAIL=메일;POLICY=정책;ChangeRequest.emergency_kind:=정하지 않음;ChangeRequest.emergency_kind:SECURITY=보안 취약점;LEGAL=법규 기한;ChangeRequest.backout_choice:=결정 전;CONTINUE=계속 진행;BACKOUT=되돌리기;SAME=일치;DIFFERENT=차이 있음;MISSING=실물 없음;
+ChangeWorkOrder.outcome:=결과 없음;ChangeWorkOrder.follow_up:=결정 전;REWORK=재작업;ChangeWorkOrder.follow_up:BACKOUT=복구;ChangeWorkOrder.follow_up:CONTINUE=계속;OUTAGE=서비스 중단;MAINTENANCE=점검;ServiceNotice.kind:INFO=안내;RecommendationFeedback.kind:CATEGORY=분류;PolicyValue.status:DRAFT=초안;PolicyValue.status:REVIEW=승인 대기;
+PolicyValue.status:APPROVED=적용 예약;PAST=지난 값;PolicyValue.status:FAILED=적용 실패;CLOSE_KIND=종료 구분;RecordCorrection.status:REVIEW=승인 대기;CatalogProposal.status:REVIEW=승인 대기;LISTED=확인 대기;CONFIRMED=유예 중;KEPT=보존;
 ESCALATE=초과 뒤 추가 알림;RECORD_NOTICE=업무 진행 알림;SLA_CONTRACT=SLA 계약;SLA_EVALUATION=SLA 월 평가;ASSET=자산;MAJORITY=과반;Problem.resolution_kind:=정하지 않음;PERMANENT=영구 해결;RISK_ACCEPTED=위험 수용;Problem.resolution_kind:UNKNOWN=원인 미확인;
 REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=해결 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;
 APPLYING=적용 대기;COLLECT=실적 수집;RESULT_APPROVAL=실적 승인;EVALUATE=평가 작성;FINALIZE=평가 확정;REPORT=보고·개선;KnowledgeArticle.status:REVIEW=검토;

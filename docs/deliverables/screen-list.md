@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.2)
+# 화면 목록 (화면설계서 2.4)
 
-기준: 표준 프로세스 반영본(마이그레이션 0080), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0089), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -15,6 +15,7 @@
 | COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-04 |
 | COM-10 | 공통·포털 | 계정 보안 | `/account/security` | 로그인 사용자 | SEC-02 |
 | COM-11 | 공통·포털 | 업무 위임(부재·대결 설정) | `/processes#delegation` | 로그인 사용자 | IAM-06 |
+| COM-12 | 공통·포털 | 공지 | `/notices` | 로그인 사용자. 등록은 service.manage | COMMON-08 |
 | SVC-01 | IT서비스 관리 | 서비스 카탈로그 | `/catalog` | 로그인 사용자 | ITSM-01 |
 | SVC-02 | IT서비스 관리 | 서비스 신청 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
 | SVC-03 | IT서비스 관리 | 내 서비스 요청 | `/portal/requests` | 로그인 사용자 | ITSM-02 |
@@ -52,6 +53,10 @@
 | SVC-26 | IT서비스 관리 | 전화 접수(CTI) | `/work/cti` | service.work | ITSM-16 |
 | SVC-27 | IT서비스 관리 | SLA 월 평가 목록 | `/slm/evaluations` | service.manage | SLM-05, SLM-03 |
 | SVC-28 | IT서비스 관리 | SLA 월 평가 상세 | `/slm/evaluations/{id}` | service.manage | SLM-05, SLM-03 |
+| SVC-29 | IT서비스 관리 | 종합점수 현황 | `/slm/scores` | service.manage | SLM-03, SLM-05 |
+| SVC-30 | IT서비스 관리 | 서비스 목록 | `/slm/services` | service.manage | SLM-03 |
+| SVC-31 | IT서비스 관리 | KPI Pool | `/slm/kpis` | service.manage | SLM-03 |
+| SVC-32 | IT서비스 관리 | 월간 서비스 보고서 | `/slm/evaluations/{id}/report` | service.manage | SLM-06 |
 | AST-01 | IT자산·구매 | 자산 대장 | `/assets` | asset.manage, resource.read | ITAM-01 |
 | AST-02 | IT자산·구매 | 자산 등록 | `/assets/new` | asset.manage | ITAM-01 |
 | AST-03 | IT자산·구매 | 자산 상세 | `/assets/{id}` | asset.manage, resource.read | ITAM-01, ITAM-03 |
@@ -69,6 +74,7 @@
 | AST-15 | IT자산·구매 | 재고 실사 상세 | `/inventory/counts/{id}` | inventory.manage | ITAM-04 |
 | AST-16 | IT자산·구매 | 계약 목록 | `/contracts` | procurement.manage | ITAM-03 |
 | AST-17 | IT자산·구매 | 계약 상세 | `/contracts/{id}` | procurement.manage | ITAM-03 |
+| AST-18 | IT자산·구매 | 자산 엑셀 일괄 등록 | `/assets/import` | asset.manage | ITAM-01 |
 | RES-01 | IT자원·CMDB | 구성항목 대장 | `/cis` | resource.read | CMDB-01 |
 | RES-02 | IT자원·CMDB | 구성항목 상세 | `/cis/{id}` | resource.read | CMDB-01, CMDB-02 |
 | RES-03 | IT자원·CMDB | CMDB 대사·기준선 | `/work/cmdb` | resource.read, cmdb.manage | CMDB-02, CMDB-03 |
@@ -96,6 +102,7 @@
 | CON-09 | 운영 콘솔: 조직·보안 | 개인정보 접속기록 | `/console/privacy-access` | 콘솔 접근, security.manage | SEC-05 |
 | CON-10 | 운영 콘솔: 조직·보안 | SSO 연동 | `/console/sso` | 콘솔 접근, security.manage | SEC-03 |
 | CON-11 | 운영 콘솔: 조직·보안 | 인사 연동 | `/console/hr` | 콘솔 접근, users.manage | INT-05 |
+| CON-12 | 운영 콘솔: 조직·보안 | 데이터 보관·파기 | `/console/retention` | retention.manage | SEC-07 |
 | CFG-01 | 운영 콘솔: 구성 | 데이터베이스 구성 목록 | `/console/objects` | 콘솔 접근, config.manage | DATA-01 |
 | CFG-02 | 운영 콘솔: 구성 | 데이터베이스 구성 상세 | `/console/objects/{key}` | 콘솔 접근, config.manage | DATA-01, DATA-04, DATA-05, SEC-04 |
 | CFG-03 | 운영 콘솔: 구성 | 도메인 | `/console/domains` | 콘솔 접근, config.manage | DATA-03 |
@@ -124,6 +131,9 @@
 | CFG-24 | 운영 콘솔: 구성 | 구성 패키지와 이관 | `/console/packages` | 콘솔 접근, config.manage | OPS-01 |
 | CFG-25 | 운영 콘솔: 구성 | 표준 패키지 비교 | `/console/packages/standard/{code}` | 콘솔 접근, config.manage | OPS-01 |
 | CFG-26 | 운영 콘솔: 구성 | 플러그인 | `/console/plugins` | 콘솔 접근, plugin.read | PLUG-01 |
+| CFG-27 | 운영 콘솔: 구성 | 정책 설정 | `/console/policies` | config.manage, policy.approve | OPS-06 |
+| CFG-28 | 운영 콘솔: 구성 | 정책 상세 | `/console/policies/{key}` | config.manage, policy.approve | OPS-06 |
+| CFG-29 | 운영 콘솔: 구성 | 고객사 관리 | `/console/customers` | 플랫폼 운영자 | IAM-07 |
 | LNK-01 | 운영 콘솔: 연계 | API·데이터 연계 | `/console/integrations` | 콘솔 접근, integration.manage | API-01, API-02, API-03 |
 | LNK-02 | 운영 콘솔: 연계 | 연계 상태 | `/console/integration-health` | 콘솔 접근, integration.manage | API-06 |
 | LNK-03 | 운영 콘솔: 연계 | 외부 시스템 | `/console/external-systems/{id}` | 콘솔 접근, integration.manage | API-04 |

@@ -4,7 +4,7 @@ from django.http import JsonResponse, HttpResponse
 from django.db import IntegrityError, OperationalError
 from django.db.models import Q
 from django.core.exceptions import RequestDataTooBig
-from . import services as s
+from . import contacts, services as s
 from .models import Person, Group, Membership, Ticket, Asset, ConfigurationItem, Comment, StatusHistory
 from .business_time import CalendarError
 
@@ -153,7 +153,7 @@ def comments(request,id):
     qs=Comment.objects.filter(ticket=t).select_related('author')
     if not s.staff(request.actor,t):
         qs=qs.filter(visibility='PUBLIC')
-    return s.page(request.actor,qs,params,s.comment_data,'comments:'+str(id))
+    return s.page(request.actor,qs,params,lambda c:contacts.shown(request.actor,t,s.comment_data(c)),'comments:'+str(id))
 
 @endpoint(['GET'])
 def activity(request,id):
@@ -163,7 +163,7 @@ def activity(request,id):
         d={'id':str(h.id),'from_status':h.from_status,'to_status':h.to_status,
            'actor':s.person_data(h.actor),'created_at':h.created_at.isoformat()}
         if s.staff(request.actor,t):
-            d['reason']=h.reason
+            d['reason']=contacts.shown(request.actor,t,h.reason)
         return d
     return s.page(request.actor,StatusHistory.objects.filter(ticket=t).select_related('actor'),params,serialize,'activity:'+str(id))
 
@@ -376,7 +376,7 @@ def request_comments(request,id):
     qs=Comment.objects.filter(ticket=t).select_related('author')
     if not catalog.request_staff(request.actor,t):
         qs=qs.filter(visibility='PUBLIC')
-    return s.page(request.actor,qs,params,s.comment_data,'request_comments:'+str(id))
+    return s.page(request.actor,qs,params,lambda c:contacts.shown(request.actor,t,s.comment_data(c)),'request_comments:'+str(id))
 
 @endpoint(['GET'])
 def approvals(request):

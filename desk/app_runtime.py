@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, services as s
+from . import app_dialogs, contacts, services as s
 from .itsm_flow import api_url as itsm_api_url
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
@@ -2506,7 +2506,7 @@ def values(person, key, obj, sc, listing=False):
     except s.BusinessError: ext = {}
     from .objects import fields
     base = {f['key'] for f in fields(person.organization, key) if f.get('base')}
-    shown = {k: v for k, v in ext.items() if k not in base and k not in hidden}
+    shown = contacts.shown(person, obj, {k: v for k, v in ext.items() if k not in base and k not in hidden})
     from .objects import STATUS_DETAIL_OBJECTS
     if key in STATUS_DETAIL_OBJECTS and 'status_detail' not in data and 'status' in data:  # R3 (ADR-057)
         from .status_detail import value_of
@@ -2621,7 +2621,7 @@ def list_export(person, key, params, mode=None, open_only=False):
         rows += [[*(['' if c['value'] is None else str(c['value']) for c in item['cells']]), item['sub'] or ''] for item in page['items']]
     sub = any(r[-1] for r in rows)
     notes = [] if page['next_cursor'] is None else [[f'{EXPORT_ROWS}건까지만 내려받았습니다. 조건을 좁혀 다시 내려받으십시오.']]
-    return page['sc']['title'], workbook([(page['sc']['title'], [columns + (['번호'] if sub else []), *(r if sub else r[:-1] for r in rows[:EXPORT_ROWS]), *notes])])
+    return page['sc']['title'], min(len(rows), EXPORT_ROWS), workbook([(page['sc']['title'], [columns + (['번호'] if sub else []), *(r if sub else r[:-1] for r in rows[:EXPORT_ROWS]), *notes])])
 
 
 def _field_value(field, data):
@@ -2764,7 +2764,7 @@ def detail_page(person, key, ident, params, mode=None):
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]
-            try: content = provider(person, obj, params)
+            try: content = contacts.shown(person, obj, provider(person, obj, params))
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
             if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None))
         else:

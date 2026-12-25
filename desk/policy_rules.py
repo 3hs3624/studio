@@ -28,6 +28,12 @@ def _switch(label='사용 여부'): return dict(label=label, options=SWITCH, def
 def _number(label, low, high, default, unit): return dict(label=label, min=low, max=high, default=default, unit=unit)
 
 
+def replay_retention(organization, given, since):
+    from .retention import expired_count
+    if given['use'] != 'ON': return '파기하지 않습니다.'
+    return f"지금 기준으로 보관 기간이 지난 건은 {expired_count(organization, given['years'])}건입니다."
+
+
 # ---------------------------------------------------------------- when a record entered the stage
 
 def registered(obj): return obj.created_at
@@ -264,6 +270,13 @@ POLICIES = {
     'record.correction': dict(no='C-38', area='공통', label='관리자 교정', control='REVIEW', effect='즉시', note='시스템 관리자가 요청하고 다른 업무 관리자가 승인합니다. 승인 결과, 이력, 확정한 평가는 교정할 수 없습니다.',
                               fields={'stage': dict(_switch('잘못 누른 단계'), default='OFF'), 'close_kind': dict(_switch('종료 구분'), default='OFF'), 'assignee': dict(_switch('담당자'), default='OFF')},
                               count=lambda o: RecordCorrection.objects.filter(organization=o, status='REVIEW').count()),
+    'record.retention': dict(no='C-35', area='공통', label='보관과 파기', control='REVIEW', effect='다음 실행부터', note='끝난 서비스 요청·장애·문제·변경·릴리스를 이 기간 동안 보관합니다. 매월 1일에 기간이 지난 건의 목록을 만들고, 두 사람이 확인하면 유예 기간 뒤에 내용과 첨부를 지웁니다. 지운 내용은 되살릴 수 없습니다. 번호, 상태, 분류, 날짜는 통계를 위해 남습니다. 접근 기록은 보안 정책의 보관기간이 더 길면 그 기간을 지킵니다.',
+                             fields={'use': dict(label='파기', options={'ON': '사용', 'OFF': '사용 안 함'}, default='OFF'), 'years': _number('건·이력·첨부의 보관 기간', 1, 10, 5, '년'),
+                                     'log_years': _number('접근·내려받기 기록의 보관 기간', 1, 5, 1, '년'), 'grace_days': _number('확인 뒤 유예 기간', 30, 90, 30, '일')},
+                             count=lambda o: 0, replay=replay_retention),
+    'privacy.contacts': dict(no='C-36', area='공통', label='개인정보 가리기', control='REVIEW', effect='즉시', note='서비스 요청·장애·문제·변경·릴리스에 적힌 전화번호와 메일 주소의 일부를 가립니다. 화면, 목록, 내려받기, 알림, API에 같게 적용합니다. 등록한 사람에게는 늘 전부 보입니다.',
+                             fields={'mask': dict(label='가릴 항목', options={'NONE': '가리지 않음', 'PHONE': '전화번호', 'MAIL': '메일 주소', 'BOTH': '전화번호와 메일 주소'}, default='NONE'),
+                                     'viewers': dict(label='전부 볼 수 있는 사람', options={'HANDLER': '담당자와 접수 담당', 'GROUP': '담당 작업그룹 전체'}, default='HANDLER')}, count=lambda o: 0),
     'record.rework': dict(no='C-43', area='공통', label='되풀이되는 재처리', control='NOW', effect='새 재처리부터', note='서비스 요청과 장애에 적용합니다. 재처리 횟수 자체는 막지 않습니다. 0이면 하지 않습니다.',
                           fields={'notice_from': _number('그룹 매니저에게 알림(몇 번째부터)', 0, 10, 0, '회'), 'cause_from': _number('원인 입력(몇 번째부터)', 0, 10, 0, '회')}, at=reopened_at, count=lambda o: 0, replay=replay_rework),
     'notice.mail': dict(no='C-42', area='공통', label='알림 메일의 양과 실패', control='NOW', effect='즉시', note='앱 알림은 항상 바로 갑니다. 메일만 묶거나 업무 시간까지 미룹니다. 재시도는 1분, 5분, 30분 뒤입니다.',

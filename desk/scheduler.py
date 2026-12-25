@@ -175,6 +175,11 @@ def _job_watch():
     return watch()
 
 
+def _destruction():
+    from .retention import due
+    return due()
+
+
 # code: (label, function, default interval seconds). Order is the run order inside one worker cycle.
 JOBS = {
     'INTEGRATION_JOBS': ('API·데이터 연계 실행 큐', _integration_jobs, 2),
@@ -195,6 +200,7 @@ JOBS = {
     'JOB_WATCH': ('자동 처리 감시', _job_watch, 300),
     'ASSET_TIMES': ('자산 반납 예정·분실 기한 알림', _asset_times, 3600),
     'CI_REVIEWS': ('구성 정보 확인 회차 시작·종료', _ci_reviews, 3600),
+    'DESTRUCTION': ('보관 기간이 끝난 데이터의 파기 목록·파기', _destruction, 3600),
     'KNOWLEDGE_EXPIRY': ('지식 유효 기간·알려진 오류 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내·주요 장애 보고 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),

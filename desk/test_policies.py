@@ -83,7 +83,7 @@ class PolicyTests(TestCase):
                 self.assertEqual(set(given), set(d['fields']))
                 filled = {n: f['default'] if 'options' in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
                 policies.checked(key, filled)
-                self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'replay'})
+                self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'customers', 'replay'})
         self.assertEqual(policies.value(self.org, 'request.unanswered', 'survey_days'), 7)
 
     def test_a_value_outside_its_range_is_refused(self):
@@ -134,6 +134,38 @@ class PolicyTests(TestCase):
         self.assertEqual(policies.value(self.org, 'incident.reopen', 'reopen_days'), 3)
         RoleGrant.objects.filter(role='POLICY_APPROVER').delete()
         self.submit(self.admin, self.change(self.admin, 'incident.reopen', reopen_days=5), 'NO_APPROVER')
+
+    def test_every_stage_policy_reaches_its_process(self):
+        from .stage_actions import profile
+        for key, d in POLICIES.items():
+            if not d.get('process'): continue
+            for name, field in d['fields'].items():
+                default = field.get('default')
+                other = next(o for o in field['options'] if o != default) if 'options' in field else default + 1
+                with self.subTest(key=key, field=name):
+                    in_force(self.org, self.admin, key, **{n: other if n == name else policies.value(self.org, key, n) for n in d['fields']})
+                    self.assertEqual(profile(self.org, d['process'])[name], other)
+
+    def test_warning_share(self):
+        from types import SimpleNamespace
+        from .sla import warning
+        instance = SimpleNamespace(organization=self.org, snapshot={'warning_percent': 60})
+        self.assertEqual(warning(instance), 60)
+        self.applied('sla.warning', percent=80)
+        self.assertEqual(warning(instance), 80)
+
+    def test_requests_answer_within_the_target(self):
+        from .slm_metrics import _request_responses
+        t = self.waiting_request(0)
+        Ticket.objects.filter(id=t.id).update(created_at=timezone.now() - timedelta(days=1))
+        StatusHistory.objects.create(organization=self.org, ticket=t, from_status='APPROVED', to_status='IN_PROGRESS', actor=self.manager)
+        span = timezone.now() - timedelta(days=2), timezone.now() + timedelta(days=1), None
+        self.assertEqual(_request_responses(self.org, *span), (0, 0))
+        in_force(self.org, self.admin, 'request.response', at=timezone.now() - timedelta(days=3), minutes=60)
+        self.assertEqual(_request_responses(self.org, *span), (0, 1))
+        PolicyValue.objects.all().delete()
+        in_force(self.org, self.admin, 'request.response', at=timezone.now() - timedelta(days=3), minutes=2880)
+        self.assertEqual(_request_responses(self.org, *span), (1, 1))
 
     def test_records_keep_the_value_they_started_with(self):
         old = self.waiting_request(8)

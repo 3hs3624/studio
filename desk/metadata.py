@@ -87,6 +87,10 @@ PROPERTIES = {
                              description='위험도별 승인선이 변경자문위원회(CAB)로 쓰는 작업그룹의 코드. 구성원이 승인 요청을 받습니다.'),
     'report.max_rows': dict(label='보고서 최대 행 수', category='보고서', type='integer', default=2000, minimum=10, maximum=2000,
                             description='보고서 실행 결과로 보관하는 최대 행 수.'),
+    'number.sequential': dict(label='건 번호를 순번으로', category='건 번호', type='boolean', default=False,
+                              description='true이면 새 건의 번호를 INC-2026-000123처럼 약자와 순번으로 만듭니다. 이미 있는 건의 번호는 바뀌지 않습니다. 순번으로 건을 등록한 뒤에는 건 번호 설정을 바꿀 수 없습니다. 패키지로 옮겨지지 않습니다.'),
+    'number.year': dict(label='건 번호에 연도 넣기', category='건 번호', type='boolean', default=True, description='순번 앞에 연도를 넣고 해마다 1번부터 시작합니다. 순번을 사용할 때만 적용됩니다.'),
+    'number.digits': dict(label='건 번호의 순번 자릿수', category='건 번호', type='integer', default=6, minimum=4, maximum=8, description='순번을 0으로 채우는 자릿수입니다. 순번을 사용할 때만 적용됩니다.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
                                       description='true이면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 false로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),
 }
@@ -475,6 +479,8 @@ def mutate(actor, operation, data, request_id, target):
         definition = PROPERTIES[target]
         row = SystemProperty.objects.select_for_update().filter(organization=org, key=target).first()
         _version(row, data)
+        from . import numbers
+        if target in numbers.PROPERTIES and numbers.fixed(org): s.fail('NUMBER_FIXED', '순번으로 등록한 건이 있어 건 번호 설정을 바꿀 수 없습니다.', 409)
         reason = s.text(data, 'reason', 500)
         before = {'value': prop(org, target), 'customized': bool(row and row.value != '')}
         if data['value'] is None:  # reset to the registered default; the row stays so the version keeps increasing

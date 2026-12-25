@@ -5,6 +5,7 @@ from datetime import date
 from django.db.models import Q, OuterRef, Subquery
 from django.utils import timezone
 from . import services as s
+from .contacts import hides_contacts
 from .models import (CatalogItem, CatalogVersion, CatalogAudience, ServiceRequest, RequestApproval,
     ApprovalDecision, Ticket, Person, Group, Membership, RoleGrant, Notification, Comment)
 
@@ -261,6 +262,7 @@ def allowed_actions(p,t):
         off=disabled(p.organization,'SERVICE_REQUEST')|blocked(p,'SERVICE_REQUEST',t);actions=[a for a in actions if a not in off]
     return actions
 
+@hides_contacts
 def request_data(p,t,detail=True):
     sr=t.service_request
     approval=approval_for(t)
@@ -621,7 +623,8 @@ def submit(p,data,request_id,requester=None):
         if not previous:
             s.fail('INVALID_RESUBMISSION','본인의 반려·취소 요청에서 같은 서비스를 재신청하십시오.')
     values=validate_values(v.fields,data['values'])
-    t=Ticket.objects.create(organization=p.organization,type='SERVICE_REQUEST',number='SR-'+uuid.uuid4().hex.upper(),
+    from .numbers import new as new_number
+    t=Ticket.objects.create(organization=p.organization,type='SERVICE_REQUEST',number=new_number(p.organization,'SR',32),
             title=(values.get('title','').strip()[:300] if isinstance(values.get('title'),str) and values['title'].strip() else v.name),description=v.description,requested_by=p,group=v.fulfillment_group,
             status='PENDING_APPROVAL' if needs_approval else 'APPROVED')
     snapshot=catalog_data(v,True)

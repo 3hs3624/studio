@@ -47,7 +47,7 @@ PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
 MAX_COMPONENTS = 5000
 MAX_BYTES = 8 * 1024 * 1024  # request size of an import or review
-ENVIRONMENT_PROPERTIES = {'package.approval_required'}  # belong to one environment: never exported or imported
+ENVIRONMENT_PROPERTIES = {'package.approval_required', 'number.sequential', 'number.year', 'number.digits'}  # belong to one environment: never exported or imported
 # Commands whose schema has no reason; the import reason stays on the PACKAGE_IMPORTED record.
 NO_REASON = {'sla_calendar', 'sla_policy', 'catalog_publish', 'dt_create', 'sd_rule_create', 'sd_rule_update',
              'slm_kpidef_create', 'slm_kpidef_update', 'cmdb_type_attr_create', 'cmdb_type_attr_update'}
