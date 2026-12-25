@@ -25,7 +25,7 @@ def contract(request, id):
 
 
 OPS = {'update': 'slm_update', 'actions': 'slm_action', 'services': 'slm_node', 'kpis': 'slm_kpi', 'remove': 'slm_remove',
-       'aggregate': 'slm_aggregate', 'results': 'slm_result', 'renew': 'slm_renew'}
+       'aggregate': 'slm_aggregate', 'results': 'slm_result', 'renew': 'slm_renew', 'evaluations': 'slm_eval_start'}
 
 
 @endpoint(['GET', 'POST'])
@@ -56,7 +56,7 @@ def result_data(r):
     d = slm._dec
     return dict(id=str(r.id), line_id=str(r.contract_kpi_id), kpi=r.contract_kpi.kpi.code, period_start=r.period_start.isoformat(),
                 period_end=r.period_end.isoformat(), value=d(r.value), numerator=d(r.numerator), denominator=d(r.denominator), score=d(r.score),
-                level=r.level, source=r.source, note=r.note, updated_at=r.updated_at.isoformat())
+                level=r.level, source=r.source, note=r.note, evidence=r.evidence, excluded=r.excluded, updated_at=r.updated_at.isoformat())
 
 
 @endpoint(['GET'])
@@ -99,3 +99,38 @@ def kpis(request):
 @endpoint(['POST'])
 def kpi(request, id):
     return command(request, 'slm_kpidef_update', id)
+
+
+# ---- monthly evaluation (ADR-070) ----
+
+EVALUATION_OPS = {'actions': 'slm_eval_action', 'results': 'slm_eval_result', 'aggregate': 'slm_eval_aggregate', 'exclusions': 'slm_eval_exclude',
+                  'corrections': 'slm_eval_correct', 'improvements': 'slm_eval_improve', 'improvement-results': 'slm_eval_improved'}
+
+
+@endpoint(['GET'])
+def evaluations(request):
+    from . import slm_evaluation as ev
+    slm.require(request.actor)
+    params = query(request, ['cursor', 'limit', 'status', 'month', 'contract'])
+    qs = ev.query(request.actor)
+    if params.get('status'):
+        if params['status'] not in ev.STATUS_LABELS: s.fail('INVALID_STATUS', '상태를 확인하십시오.')
+        qs = qs.filter(status=params['status'])
+    if params.get('month'):
+        y, m = slm._month(params['month'])
+        qs = qs.filter(month__year=y, month__month=m)
+    if params.get('contract'): qs = qs.filter(contract_id=s.identifier(params['contract']))
+    return s.page(request.actor, qs.order_by('-created_at', '-id'), params, lambda e: ev.data(request.actor, e), 'slm_evaluations')
+
+
+@endpoint(['GET'])
+def evaluation(request, id):
+    from . import slm_evaluation as ev
+    slm.require(request.actor)
+    return ev.data(request.actor, ev.get(request.actor, id), True)
+
+
+@endpoint(['POST'])
+def evaluation_command(request, id, action):
+    if action not in EVALUATION_OPS: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
+    return command(request, EVALUATION_OPS[action], id)

@@ -25,7 +25,7 @@ def uses(organization, status): return status not in SWITCH_OF or setting(organi
 
 def following(r):
     """The status after the current one, without the stages that are not used."""
-    return next(st for st in PATH[PATH.index(r.status) + 1:] if uses(r.organization, st))
+    return next(st for st in PATH[PATH.index(r.status) + 1:] if uses(r, st))
 
 
 def approver(p, r):
@@ -46,7 +46,7 @@ def actions(p, r):
         'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r),
         'DEPLOY': r.status == 'BUILD' and ahead == 'DEPLOYMENT', 'DEPLOYED': r.status == 'DEPLOYMENT' and ahead == 'DEPLOY_REVIEW',
         'CLOSE': r.status == 'DEPLOYMENT' and ahead == 'CLOSED', 'FINISH': r.status == 'DEPLOY_REVIEW',
-        'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r.organization, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
+        'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
     }.items() if ok]
 
 
@@ -105,7 +105,7 @@ def edit(r, data):
 
 def _plan(p, r, data):
     if not r.changes.exists(): s.fail('RELEASE_EMPTY', '변경을 1건 이상 포함해야 합니다.', 409)
-    if setting(r.organization, 'release_window') == 'REQUIRED' and not (r.planned_start and r.planned_end):
+    if setting(r, 'release_window') == 'REQUIRED' and not (r.planned_start and r.planned_end):
         s.fail('WINDOW_REQUIRED', '배포 시작·종료 예정 일시를 입력하십시오.')
 
 
@@ -128,7 +128,7 @@ def _approved(p, r, data):
     r.approved_by, r.approved_at = p, timezone.now()
 
 
-def _rejected(p, r, data): return 'TESTING' if uses(r.organization, 'TESTING') else 'BUILD'
+def _rejected(p, r, data): return 'TESTING' if uses(r, 'TESTING') else 'BUILD'
 
 
 def _deployed(p, r, data):

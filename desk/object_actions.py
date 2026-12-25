@@ -151,7 +151,7 @@ def change_status(actor, key, obj, action, inputs, request_id=None):
     engine = engine_moves(key, obj.id)
     # a workflow may name the approvers in its own steps instead of here
     from .incident_rules import unasked
-    off = unasked(actor.organization, key) if key == 'CHANGE' else ()
+    off = unasked(obj, key) if key == 'CHANGE' else ()
     missing = [INPUT_LABELS.get(n, n) for n in required if not inputs.get(n) and n not in off and not (engine and n in DESIGNATES)]
     if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 입력이 필요합니다.')
     require_signature(actor, key, 'STATUS:' + action, obj)

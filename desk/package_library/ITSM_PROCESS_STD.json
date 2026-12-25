@@ -2,9 +2,9 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.4.0",
+ "package_version": "1.5.0",
  "name": "ITSM 표준 프로세스",
- "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
   {
    "kind": "code_group",
@@ -1165,6 +1165,9 @@
         "fix_kind": "HIDDEN",
         "cause": "HIDDEN",
         "prevention": "HIDDEN"
+       },
+       "settings": {
+        "applies_to": "NEW"
        }
       },
       {
@@ -1453,6 +1456,9 @@
        "fields": {
         "intake_path": "INPUT",
         "desired_date": "INPUT"
+       },
+       "settings": {
+        "applies_to": "NEW"
        }
       },
       {
@@ -1651,7 +1657,7 @@
         }
        },
        "settings": {
-        "button": "만족도조사완료",
+        "button": "확인 완료",
         "survey_days": 7,
         "survey_notice_days": 2
        },
@@ -1720,6 +1726,9 @@
         "category": "INPUT",
         "target_date": "HIDDEN",
         "cause_class": "HIDDEN"
+       },
+       "settings": {
+        "applies_to": "NEW"
        }
       },
       {
@@ -1840,7 +1849,7 @@
         }
        },
        "settings": {
-        "button": "해결"
+        "button": "조치완료"
        },
        "fields": {
         "service": "READ",
@@ -1925,6 +1934,9 @@
         "request_class": "INPUT",
         "outage": "HIDDEN",
         "review_result": "HIDDEN"
+       },
+       "settings": {
+        "applies_to": "NEW"
        }
       },
       {
@@ -2234,6 +2246,9 @@
         "build_location": "HIDDEN",
         "build_notes": "HIDDEN",
         "improvement": "HIDDEN"
+       },
+       "settings": {
+        "applies_to": "NEW"
        }
       },
       {
@@ -2667,6 +2682,343 @@
       }
      ]
     }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_SLA",
+   "object_key": "SLA_CONTRACT",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "SLA 계약 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "SLA_CONTRACT",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "draft"
+      },
+      {
+       "key": "draft",
+       "label": "계약 작성",
+       "type": "STAGE",
+       "next": "applying",
+       "status": "DRAFT",
+       "stage_actions": {},
+       "settings": {
+        "button": "적용 요청"
+       }
+      },
+      {
+       "key": "applying",
+       "label": "계약 적용",
+       "type": "STAGE",
+       "next": "active",
+       "status": "APPLYING",
+       "stage_actions": {},
+       "settings": {
+        "button": "적용",
+        "apply_approval": "ON"
+       }
+      },
+      {
+       "key": "active",
+       "label": "운영",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "ACTIVE",
+       "stage_actions": {},
+       "settings": {
+        "expiry_days": 60
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {},
+       "settings": {}
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_SLA_EVALUATION",
+   "object_key": "SLA_EVALUATION",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "SLA 월 평가 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "SLA_EVALUATION",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "collect"
+      },
+      {
+       "key": "collect",
+       "label": "실적 수집",
+       "type": "STAGE",
+       "next": "result_approval",
+       "status": "COLLECT",
+       "stage_actions": {},
+       "settings": {
+        "button": "승인 요청",
+        "monthly_evaluation": "ON",
+        "evidence": "REQUIRED"
+       }
+      },
+      {
+       "key": "result_approval",
+       "label": "실적 승인",
+       "type": "STAGE",
+       "next": "evaluate",
+       "status": "RESULT_APPROVAL",
+       "stage_actions": {},
+       "settings": {
+        "button": "승인"
+       }
+      },
+      {
+       "key": "evaluate",
+       "label": "평가 작성",
+       "type": "STAGE",
+       "next": "finalize",
+       "status": "EVALUATE",
+       "stage_actions": {},
+       "settings": {
+        "button": "확정 요청",
+        "scoring": "RATIO"
+       }
+      },
+      {
+       "key": "finalize",
+       "label": "평가 확정",
+       "type": "STAGE",
+       "next": "report",
+       "status": "FINALIZE",
+       "stage_actions": {},
+       "settings": {
+        "button": "확정"
+       }
+      },
+      {
+       "key": "report",
+       "label": "보고·개선",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "REPORT",
+       "stage_actions": {},
+       "settings": {
+        "button": "보고 완료",
+        "improvement": "REQUIRED"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {},
+       "settings": {}
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "app",
+   "key": "INCIDENT",
+   "object_key": "INCIDENT",
+   "data": {
+    "object": "INCIDENT",
+    "title": "장애",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "title",
+     "priority",
+     "service",
+     "remaining",
+     "group",
+     "assignee",
+     "registrar",
+     "created_at"
+    ]
+   }
+  },
+  {
+   "kind": "app",
+   "key": "SERVICE_REQUEST",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "object": "SERVICE_REQUEST",
+    "title": "서비스 요청",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "title",
+     "item",
+     "due",
+     "group",
+     "assignee",
+     "registrar",
+     "created_at"
+    ]
+   }
+  },
+  {
+   "kind": "app",
+   "key": "PROBLEM",
+   "object_key": "PROBLEM",
+   "data": {
+    "object": "PROBLEM",
+    "title": "문제",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "title",
+     "priority",
+     "target_date",
+     "incident_count",
+     "group",
+     "assignee",
+     "registrar",
+     "created_at"
+    ]
+   }
+  },
+  {
+   "kind": "app",
+   "key": "CHANGE",
+   "object_key": "CHANGE",
+   "data": {
+    "object": "CHANGE",
+    "title": "변경 요청",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "title",
+     "type",
+     "risk",
+     "planned_start",
+     "group",
+     "assignee",
+     "registrar",
+     "created_at"
+    ]
+   }
+  },
+  {
+   "kind": "app",
+   "key": "RELEASE",
+   "object_key": "RELEASE",
+   "data": {
+    "object": "RELEASE",
+    "title": "릴리스",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "name",
+     "type",
+     "planned_start",
+     "change_count",
+     "owner",
+     "registrar",
+     "created_at"
+    ]
+   }
+  },
+  {
+   "kind": "app",
+   "key": "WORK_ORDER",
+   "object_key": "WORK_ORDER",
+   "data": {
+    "object": "WORK_ORDER",
+    "title": "작업지시",
+    "description": "",
+    "roles": [],
+    "menu": true,
+    "active": true,
+    "sections": [],
+    "list_columns": [
+     "number",
+     "stage",
+     "progress",
+     "title",
+     "parent",
+     "position",
+     "planned_start",
+     "group",
+     "assignee",
+     "registrar",
+     "created_at"
+    ]
    }
   }
  ]

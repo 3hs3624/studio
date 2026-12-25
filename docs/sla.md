@@ -82,6 +82,25 @@ DEBUG=1 python manage.py evaluate_sla
 
 이 문서의 SLA 시계(응답·해결 기한)는 건 단위 통제입니다. 계약 단위의 서비스 수준(SLA 계약 차수, 서비스그룹·서비스·KPI, 월 실적, 종합점수)은 [ADR-021](adr/021-service-level-management.md)에서 다루며, 자동 KPI 중 장애 응답·해결 SLA 준수율은 이 시계의 기한 준수 여부를 집계합니다. 측정 기간 중 현재 수준과 위험(해결 기한 4시간 이내)·위반(기한 경과) 미해결 장애 수는 실시간 SLA 현황(`/slm/live`, [ADR-032](adr/032-realtime-slm.md))에서 봅니다.
 
+### 월 평가 (2026-12-25, [ADR-070](adr/070-standard-process.md) 결정 44~48)
+
+표준 워크플로우 `ITSM_SLA`(계약)와 `ITSM_SLA_EVALUATION`(월 평가)의 단계 설정으로 켭니다. 규칙은 `desk/slm_evaluation.py`, 시험은 `desk/test_slm_standard.py`입니다.
+
+| 설정 | 단계 | 기본값 | 표준 패키지 |
+|---|---|---|---|
+| 계약 적용 단계(`apply_approval`) | 계약 적용 | 사용 안 함. 작성자가 바로 적용 | 작성자가 아닌 서비스 관리자가 적용 |
+| 만료 전 알림(`expiry_days`) | 적용 중 | 0(알리지 않음), 최대 365일 | 60일 |
+| 월 평가(`monthly_evaluation`) | 실적 수집 | 사용 안 함. 실적을 바로 반영 | 사용 |
+| 수기 실적의 증빙(`evidence`) | 실적 수집 | 선택 | 필수 |
+| 점수 계산(`scoring`) | 평가 작성 | 목표·최소 수준(달성 100점, 최소\~목표 60\~100점) | 비율(실적 ÷ 목표 × 100, 최대 100점) |
+| 개선 조치(`improvement`) | 보고·개선 | 선택 | 미달 지표마다 필수 |
+
+- 워커가 달이 시작되면 적용 중인 계약의 평가를 만듭니다. 이전 달은 [월 평가 시작]으로 만듭니다.
+- 동작은 SUBMIT(승인 요청), APPROVE(승인), REJECT(승인 반려, 사유 필수), REQUEST(확정 요청), FINALIZE(확정), SEND_BACK(확정 반려, 사유 필수), COMPLETE(보고 완료)입니다. 평가할 달이 끝나야 승인을 요청할 수 있습니다.
+- 낮을수록 좋은 지표의 비율은 목표 ÷ 실적입니다. 지표에 구간표가 있으면 구간표가 먼저입니다.
+- API: `GET/POST /api/v1/slm/evaluations`, `POST /api/v1/slm/evaluations/<id>/<동작>`. 계약별 시작은 `POST /api/v1/slm/contracts/<id>/evaluations {month}`입니다.
+- 알림: 예약 작업 `SLM_NOTICES`(1시간)가 계약 만료 예정과 개선 조치 기한을 한 번씩 알립니다.
+
 ## 서비스 요청 확장과의 관계
 
 알림함은 [서비스 요청 알림](service-requests.md)도 함께 제공합니다. 기존 SLA 시계와 정책은 장애 티켓에만 적용합니다. 서비스 요청의 승인 대기 시간을 SLA에 포함할지는 별도 정책 설계 후 구현합니다.

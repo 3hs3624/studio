@@ -16,7 +16,7 @@ from .access_cache import read_cached
 
 RULES = {'REQUIRED': '필수', 'INPUT': '입력', 'READ': '읽기 전용', 'HIDDEN': '숨김'}
 REGISTER = 'REGISTER'
-CREATES = {'create': 'INCIDENT', 'req_create': 'SERVICE_REQUEST', 'prb_create': 'PROBLEM', 'chg_create': 'CHANGE', 'rel_create': 'RELEASE', 'kb_create': 'KNOWLEDGE', 'asset_create': 'ASSET', 'cmdb_ci_create': 'CI'}
+CREATES = {'create': 'INCIDENT', 'req_create': 'SERVICE_REQUEST', 'prb_create': 'PROBLEM', 'chg_create': 'CHANGE', 'rel_create': 'RELEASE', 'kb_create': 'KNOWLEDGE', 'asset_create': 'ASSET', 'cmdb_ci_create': 'CI', 'slm_create': 'SLA_CONTRACT'}
 
 
 _unattended = ContextVar('registration_without_a_person', default=False)
@@ -42,12 +42,16 @@ def validate(organization, key, raw):
     return dict(raw)
 
 
+def rules(source, key):
+    """stage code -> {attribute: rule}, for a new record (organization) or for this record. A status inside a stage
+    (assigned, on hold) follows the stage."""
+    from .stage_actions import SPEC, _organization, workflow
+    return _rules(_organization(source), key, workflow(source, key)) if key in SPEC else {}
+
+
 @read_cached('stage_fields')
-def rules(organization, key):
-    """stage code -> {attribute: rule}. A status inside a stage (assigned, on hold) follows the stage."""
-    from .stage_actions import SPEC, untouched, workflow
-    if key not in SPEC: return {}
-    version = workflow(organization, key)
+def _rules(organization, key, version):
+    from .stage_actions import untouched
     if not version or untouched(version): return {}
     from .objects import attributes
     from .service_desk import STAGES
@@ -66,7 +70,7 @@ def stage_code(key, status):
 
 
 def of(key, obj):
-    return rules(obj.organization, key).get(stage_code(key, obj.status), {})
+    return rules(obj, key).get(stage_code(key, obj.status), {})
 
 
 def hidden(key, obj): return {k for k, v in of(key, obj).items() if v == 'HIDDEN'}
@@ -76,7 +80,7 @@ def locked(key, obj): return {k for k, v in of(key, obj).items() if v in ('READ'
 def inputs(person, key, stage, obj=None):
     """Dialog fields of the attributes a stage asks for."""
     from .objects import attribute_field, attributes, domain_options, extension
-    asked = rules(person.organization, key).get(stage, {})
+    asked = rules(obj or person.organization, key).get(stage, {})
     if not asked: return []
     row = extension(person.organization, key, obj.id) if obj else None
     values, out = (row.values if row else {}), []
@@ -114,9 +118,10 @@ def asks(key, action):
 
 def take(p, operation, data):
     """Splits the stage fields off the business command."""
+    from .stage_actions import SPEC
     from .statemachine import COMMANDS
     key = CREATES.get(operation) or COMMANDS.get(operation, ('',))[0]
-    if not isinstance(data, dict) or 'fields' not in data or key not in CREATES.values(): return data, None
+    if not isinstance(data, dict) or 'fields' not in data or key not in SPEC: return data, None
     data = dict(data)
     given = data.pop('fields')
     if not isinstance(given, dict): s.fail('INVALID_VALUES', '단계 입력 항목을 확인하십시오.')
@@ -140,7 +145,7 @@ def check(key, obj, stage):
     if stage == 'CONFIRM':  # closed without an answer: there is nobody to ask
         from .catalog import survey_data
         if (survey_data(obj) or {}).get('rating') is None: return
-    asked = [k for k, v in rules(obj.organization, key).get(stage, {}).items() if v == 'REQUIRED']
+    asked = [k for k, v in rules(obj, key).get(stage, {}).items() if v == 'REQUIRED']
     if not asked: return
     from .objects import attributes, extension
     row = extension(obj.organization, key, obj.id)

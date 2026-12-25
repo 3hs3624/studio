@@ -56,11 +56,11 @@ def filters(person, key):
     return out
 
 
-def period_filter():
+def period_filter(default='3M'):
     def apply(p, qs, chosen):
         days = PERIODS[chosen][1]
         return qs if days is None else qs.filter(created_at__gte=timezone.now() - timedelta(days=days))
-    return dict(param='period', label='조회 기간', values=list(PERIODS), default='3M', apply=apply, error='조회 기간을 확인하십시오.', labels=lambda v: PERIODS[v][0])
+    return dict(param='period', label='조회 기간', values=list(PERIODS), default=default, apply=apply, error='조회 기간을 확인하십시오.', labels=lambda v: PERIODS[v][0])
 
 
 def summary(person, key, qs, available):

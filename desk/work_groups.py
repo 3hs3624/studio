@@ -276,9 +276,9 @@ def change_members(actor, group, add, remove):
 
 # ---------------------------------------------------------------- receiving
 
-def mode(organization, key):
+def mode(source, key):
     from .stage_actions import profile
-    return profile(organization, key).get('assign', 'BOTH')
+    return profile(source, key).get('assign', 'BOTH')
 
 
 def check_queue(group):
@@ -297,7 +297,7 @@ def receive_choices(p, key, obj):
         people.setdefault(m.person_id, (m.person, []))[1].append(m.group)
     def label(person, member_of):
         name = person.display_name + (' (나)' if person.id == p.id else '')
-        return name if mode(p.organization, key) in ('BOTH', 'STRICT') else f'{name} · {_group_of(obj, member_of).name}'
+        return name if mode(obj, key) in ('BOTH', 'STRICT') else f'{name} · {_group_of(obj, member_of).name}'
     return [dict(value=str(g.id), label=g.name) for g in groups], \
            [dict(value=str(person.id), label=label(person, member_of), groups=' '.join(str(g.id) for g in member_of)) for person, member_of in people.values()]
 

@@ -184,7 +184,7 @@ def hold(p, key, obj, data):
     except (TypeError, ValueError): s.fail('RESUME_DATE_REQUIRED', '재개 예정일을 입력하십시오.')
     if resume_on < timezone.localdate(): s.fail('RESUME_DATE_REQUIRED', '재개 예정일은 오늘 이후여야 합니다.')
     from .stage_actions import profile
-    stops = profile(obj.organization, key).get(f'hold_{code.lower()}') == 'STOP'
+    stops = profile(obj, key).get(f'hold_{code.lower()}') == 'STOP'
     return RecordHold.objects.create(organization_id=obj.organization_id, object_key=key, object_id=obj.id, reason_code=code,
                                      note=s.text(data, 'reason', 2000, required=code == 'OTHER'), resume_on=resume_on, stops_clock=stops, actor=p)
 

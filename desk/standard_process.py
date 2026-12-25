@@ -11,11 +11,11 @@ the stage nodes always match the stages the product has:
 import json
 
 from .service_desk import STAGES
-from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
+from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.4.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.5.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
-         'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우'}
+         'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
 CODES_OF = {
@@ -77,21 +77,33 @@ FIELDS = {
     'CI': [],
     'ASSET': [('asset_type', '자산 유형', 'text', 'STD_ASSET_TYPE', {'REGISTER': R}), ('purchased_on', '구입일', 'date', None, {'REGISTER': I}), ('warranty_until', '보증 만료일', 'date', None, {'REGISTER': I})],
     'KNOWLEDGE': [],
+    'SLA_CONTRACT': [], 'SLA_EVALUATION': [],
 }
-OPEN = ('CI', 'ASSET', 'KNOWLEDGE')  # records without an end: what registration asks for stays editable afterwards
+OPEN = ('CI', 'ASSET', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION')  # records without an end: what registration asks for stays editable afterwards
 # process -> status -> settings that differ from the product's own standard (stage_actions.SETTINGS)
 SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
                  'CLOSED': {'reopen_days': 7}},
-    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
+    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
     'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
                'APPROVAL': {'approval_line': 'RISK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
-    'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}},
+    'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}, 'FULFILLED': {'button': '확인 완료'}},
     'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED'}, 'TESTING': {'test_stage': 'ON'},
                 'DEPLOY_APPROVAL': {'release_approval': 'ON'}, 'DEPLOYMENT': {'button': '배포완료'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
     'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY'}, 'RETIRED': {'retire_check': 'SERVICE'}},
     'ASSET': {'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}},
     'KNOWLEDGE': {'DRAFT': {'kb_symptom': 'REQUIRED'}, 'REVIEW': {'kb_review': 'ASK'}, 'PUBLISHED': {'kb_revision': 'COPY', 'valid_months': 12, 'kb_rating': 'ON'}},
+    'SLA_CONTRACT': {'APPLYING': {'apply_approval': 'ON'}, 'ACTIVE': {'expiry_days': 60}},
+    'SLA_EVALUATION': {'COLLECT': {'monthly_evaluation': 'ON', 'evidence': 'REQUIRED'}, 'EVALUATE': {'scoring': 'RATIO'}, 'REPORT': {'improvement': 'REQUIRED'}},
+}
+# list columns of the standard: the common ones around the columns of each process (process_lists.columns)
+COLUMNS = {
+    'INCIDENT': ('장애', 'title', ['group', 'assignee'], ['priority', 'service', 'remaining']),
+    'SERVICE_REQUEST': ('서비스 요청', 'title', ['group', 'assignee'], ['item', 'due']),
+    'PROBLEM': ('문제', 'title', ['group', 'assignee'], ['priority', 'target_date', 'incident_count']),
+    'CHANGE': ('변경 요청', 'title', ['group', 'assignee'], ['type', 'risk', 'planned_start']),
+    'RELEASE': ('릴리스', 'name', ['owner'], ['type', 'planned_start', 'change_count']),
+    'WORK_ORDER': ('작업지시', 'title', ['group', 'assignee'], ['parent', 'position', 'planned_start']),
 }
 # steps of the emergency change: no approval before the work, 사후 결재 and 사후검토 after it
 EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수', active=True, workflow=None,
@@ -127,7 +139,8 @@ def workflow(key):
     def fields(code):
         given = {name: rules[code] for name, rules in asked.items() if code in rules}
         return dict(fields=given) if given else {}
-    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), **fields('REGISTER'))]
+    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), **fields('REGISTER'),
+                  **({'settings': {**register_settings(key)['settings'], 'applies_to': 'NEW'}} if key in ENDING else {}))]
     for i, status in enumerate(path):
         base = _node_defaults(key, status)
         node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
@@ -161,13 +174,16 @@ def components():
     out.append(('timeliness_policy', 'SERVICE_REQUEST', 'SERVICE_REQUEST', dict(name='서비스 요청 표준 목표', basis='RECEIPT', target_minutes=540, calendar=OFFICE)))
     out += [('priority_matrix', key, key, dict(matrix=MATRIX)) for key in ('INCIDENT', 'SERVICE_REQUEST')]
     out += [('process', CODES[key], key, dict(kind='WORKFLOW', name=NAMES[key], active=True, graph=workflow(key))) for key in FIELDS]
+    for key, (title, name, owners, own) in COLUMNS.items():
+        out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
+                                          list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))
     return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
 
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
-                            '변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                            '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())
 

@@ -29,7 +29,7 @@ OFFICE = {'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingm
           'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           'hwp': 'application/x-hwp', 'hwpx': 'application/hwp+zip', 'zip': 'application/zip'}
 INLINE = {'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain'}
-KIND_LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'CI': '구성항목', 'RELEASE': '릴리스'}
+KIND_LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'CI': '구성항목', 'RELEASE': '릴리스', 'SLA_EVALUATION': '월 평가'}
 STATUS_LABELS = {'ACTIVE': '사용', 'ARCHIVED': '보관'}
 
 
@@ -101,15 +101,15 @@ def document_data(p, d, detail=False):
 
 def _target(p, kind, ident):
     """The linked object if this person can see it, else BusinessError 404."""
-    from . import catalog, change_control as cc, cmdb
+    from . import catalog, change_control as cc, cmdb, slm_evaluation
     getter = {'INCIDENT': s.get_ticket, 'SERVICE_REQUEST': catalog.get_request, 'PROBLEM': cc.get_problem,
-              'CHANGE': cc.get_change, 'CI': cmdb.get_ci, 'RELEASE': cc.get_release}[kind]
+              'CHANGE': cc.get_change, 'CI': cmdb.get_ci, 'RELEASE': cc.get_release, 'SLA_EVALUATION': slm_evaluation.get}[kind]
     return getter(p, ident)
 
 
 def _url(kind, obj):
     return {'INCIDENT': f'/work/incidents/{obj.id}', 'SERVICE_REQUEST': f'/portal/requests/{obj.id}', 'PROBLEM': f'/work/problems/{obj.id}',
-            'CHANGE': f'/work/changes/{obj.id}', 'CI': f'/cis/{obj.id}', 'RELEASE': f'/work/releases/{obj.id}'}[kind]  # generated CI screen shows related documents
+            'CHANGE': f'/work/changes/{obj.id}', 'CI': f'/cis/{obj.id}', 'RELEASE': f'/work/releases/{obj.id}', 'SLA_EVALUATION': f'/slm/evaluations/{obj.id}'}[kind]  # generated CI screen shows related documents
 
 
 def _label(kind, obj):

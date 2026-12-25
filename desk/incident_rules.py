@@ -38,7 +38,7 @@ def at_receipt(organization, key): return setting(organization, key, 'levels') =
 
 def levels_pending(key, obj):
     from .itsm_flow import RECEIVING
-    return key in ('INCIDENT', 'PROBLEM') and at_receipt(obj.organization, key) and obj.status in ['RETURNED', *RECEIVING[key]]
+    return key in ('INCIDENT', 'PROBLEM') and at_receipt(obj, key) and obj.status in ['RETURNED', *RECEIVING[key]]
 
 
 def level(raw, label):
@@ -57,7 +57,7 @@ def registered_levels(organization, data):
 def settle(p, key, obj, data):
     """Part of [접수]: the levels and the priority they give."""
     given = [name for name in ('impact', 'urgency') if data.get(name) not in (None, '')]
-    if not at_receipt(obj.organization, key):
+    if not at_receipt(obj, key):
         if given: s.fail('INVALID_FIELD', '이 업무는 영향도와 긴급도를 접수할 때 정하지 않습니다(워크플로우 설정).')
         return
     if len(given) < 2: s.fail('LEVELS_REQUIRED', '영향도와 긴급도를 선택하십시오.')
@@ -104,7 +104,7 @@ def screen_data(p, t, d):
     pending = levels_pending('INCIDENT', t)
     d['ask_levels'] = pending
     if pending: d['levels_pending'] = True
-    if t.status in ('NEW', 'ASSIGNED') and setting(t.organization, 'INCIDENT', 'broadcast_priority') and s.staff(p, t):
+    if t.status in ('NEW', 'ASSIGNED') and setting(t, 'INCIDENT', 'broadcast_priority') and s.staff(p, t):
         d['ask_broadcast'], d['broadcast_draft'] = True, draft(t)
     return d
 
@@ -118,7 +118,7 @@ def _managers(organization):
 
 def answer_broadcast(p, t, data, request_id):
     """The "전파 여부" of [접수], after the priority and the group are settled."""
-    limit, given = setting(t.organization, 'INCIDENT', 'broadcast_priority', 0), data.get('broadcast') or ''
+    limit, given = setting(t, 'INCIDENT', 'broadcast_priority', 0), data.get('broadcast') or ''
     names = ('broadcast', 'broadcast_message', 'broadcast_reason', 'broadcast_groups', 'broadcast_people')
     if not limit:
         if any(data.get(n) for n in names): s.fail('INVALID_FIELD', '접수할 때 장애 전파를 정하지 않습니다(워크플로우 설정).')
@@ -148,7 +148,7 @@ def answer_broadcast(p, t, data, request_id):
 
 def announce_recovery(p, t, request_id):
     """[처리완료]: the people who were told about the incident hear that it is over, once per round of announcements."""
-    if setting(t.organization, 'INCIDENT', 'recovery_notice') != 'ON': return
+    if setting(t, 'INCIDENT', 'recovery_notice') != 'ON': return
     last = IncidentBroadcast.objects.filter(ticket=t).order_by('-created_at', '-id').first()
     if not last or last.point == 'RECOVERY': return
     since = IncidentBroadcast.objects.filter(ticket=t, point='RECOVERY').order_by('-created_at').values_list('created_at', flat=True).first()
@@ -166,12 +166,12 @@ def progress_reminders(now=None):
     now, count = now or timezone.now(), 0
     waiting = Ticket.objects.filter(type='INCIDENT', status='IN_PROGRESS', incident__priority=1, assignee__isnull=False, broadcasts__isnull=False)
     for org in Organization.objects.filter(active=True, id__in=waiting.values('organization_id')):
-        minutes = setting(org, 'INCIDENT', 'progress_minutes', 0)
-        if not minutes: continue
-        since = now - timedelta(minutes=minutes)
         with transaction.atomic():
             Organization.objects.select_for_update().get(pk=org.pk)
-            for t in waiting.filter(organization=org).exclude(broadcasts__created_at__gt=since).select_related('assignee').distinct():
+            for t in waiting.filter(organization=org).select_related('assignee').distinct():
+                minutes = setting(t, 'INCIDENT', 'progress_minutes', 0)
+                since = now - timedelta(minutes=minutes)
+                if not minutes or t.broadcasts.filter(created_at__gt=since).exists(): continue
                 if Notification.objects.filter(organization=org, object_id=t.id, dispatch_key='progress', created_at__gt=since).exists(): continue
                 tell('INCIDENT', t, [t.assignee], '진행 안내 요청', f'마지막 전파 뒤 {minutes}분이 지났습니다. [장애 전파]로 현재 상황과 다음 안내 예정 시각을 알리십시오.', dispatch='progress')
                 count += 1
@@ -291,7 +291,7 @@ def _copy_answers(p, source, t, request_id):
     """해결 코드, 임시·영구 구분 and what else the 처리 stage asked for."""
     from .objects import extension, store
     from .stage_fields import rules
-    asked = {k for k, v in rules(t.organization, 'INCIDENT').get('PROCESS', {}).items() if v in ('REQUIRED', 'INPUT')}
+    asked = {k for k, v in rules(t, 'INCIDENT').get('PROCESS', {}).items() if v in ('REQUIRED', 'INPUT')}
     row = extension(t.organization, 'INCIDENT', source.id)
     values = {k: v for k, v in (row.values if row else {}).items() if k in asked and v not in (None, '')}
     if values:

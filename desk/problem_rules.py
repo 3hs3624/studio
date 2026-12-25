@@ -32,13 +32,13 @@ def can_give_up(pr): return pr.status == 'ANALYSIS' and not _staged(pr)
 
 def after_resolution(pr):
     """Status of a resolved problem: under observation, or closed when none is set."""
-    return 'RESOLVED' if setting(pr.organization, 'PROBLEM', 'observe_days', 0) and not _staged(pr) else 'CLOSED'
+    return 'RESOLVED' if setting(pr, 'PROBLEM', 'observe_days', 0) and not _staged(pr) else 'CLOSED'
 
 
 def answer_known_error(p, pr, data, request_id):
     """The answer of [원인분석완료]; yes copies cause and workaround into an article for the people who handle incidents."""
     raw = data.get('known_error')
-    if setting(pr.organization, 'PROBLEM', 'known_error') != 'ASK':
+    if setting(pr, 'PROBLEM', 'known_error') != 'ASK':
         if raw not in (None, ''): s.fail('INVALID_FIELD', '알려진 오류 여부를 묻지 않는 설정입니다.')
         return
     if raw not in ('Y', 'N', True, False): s.fail('KNOWN_ERROR_REQUIRED', '알려진 오류 여부를 선택하십시오.')
@@ -66,7 +66,7 @@ def _resolved_at(pr):
 
 def observed_until(pr):
     row = _resolved_at(pr) if pr.status == 'RESOLVED' else None
-    days = setting(pr.organization, 'PROBLEM', 'observe_days', 0)
+    days = setting(pr, 'PROBLEM', 'observe_days', 0)
     return row.created_at + timedelta(days=days) if row and days else None
 
 
@@ -76,15 +76,13 @@ def close_observed(now=None, limit=100):
     now, closed = now or timezone.now(), 0
     waiting = Problem.objects.filter(status='RESOLVED')
     for org in Organization.objects.filter(active=True, id__in=waiting.values('organization_id')):
-        days = setting(org, 'PROBLEM', 'observe_days', 0)
-        if not days: continue
         for ident in list(waiting.filter(organization=org).order_by('updated_at').values_list('id', flat=True)):
             if closed >= limit: return closed
             with transaction.atomic():
                 Organization.objects.select_for_update().get(pk=org.pk)
                 pr = Problem.objects.select_for_update().get(id=ident)
-                row = _resolved_at(pr)
-                if pr.status != 'RESOLVED' or not row or row.created_at > now - timedelta(days=days): continue
+                row, days = _resolved_at(pr), setting(pr, 'PROBLEM', 'observe_days', 0)
+                if not days or pr.status != 'RESOLVED' or not row or row.created_at > now - timedelta(days=days): continue
                 request_id = uuid.uuid4()
                 move(row.actor, 'PROBLEM', pr, 'CLOSED', request_id, f'재발 관찰 {days}일 동안 재발이 없어 자동 종료', 'PROBLEM_AUTO_CLOSED')
                 closed_notice(row.actor, pr)

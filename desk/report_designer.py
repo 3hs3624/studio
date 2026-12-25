@@ -32,7 +32,7 @@ from . import services as s
 
 OBJECT_CAPS = {'INCIDENT': 'service.work', 'SERVICE_REQUEST': 'service.work', 'PROBLEM': 'service.work', 'CHANGE': 'service.work',
                'RELEASE': 'service.work', 'WORK_ORDER': 'service.work', 'KNOWLEDGE': 'service.work', 'FEEDBACK': 'service.work',
-               'SLA_CONTRACT': 'service.manage', 'ASSET': 'asset.read', 'CI': 'resource.read',
+               'SLA_CONTRACT': 'service.manage', 'SLA_EVALUATION': 'service.manage', 'ASSET': 'asset.read', 'CI': 'resource.read',
                'PURCHASE_REQUISITION': 'procurement.manage', 'PURCHASE_ORDER': 'procurement.manage', 'CONTRACT': 'procurement.manage',
                'SOURCE_CHANGE': 'delivery.read', 'DEPLOYMENT': 'delivery.read'}
 FUNCS = {'COUNT': ('건수', Count), 'SUM': ('합계', Sum), 'AVG': ('평균', Avg), 'MIN': ('최솟값', Min), 'MAX': ('최댓값', Max)}

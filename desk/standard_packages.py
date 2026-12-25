@@ -79,6 +79,11 @@ def _diff(left, right):
     return sorted(k for k in set(left) | set(right) if left.get(k) != right.get(k))
 
 
+def _untouched(item, current, new):
+    """A registered application nobody has arranged yet: it always exists, so placing its columns overwrites no local change."""
+    return item['kind'] == 'app' and not {'list_columns', 'dialogs'} & set(current) and current == {k: v for k, v in new.items() if k in current}
+
+
 def compare(organization, code):
     """Three-way compare of the installed baseline, the shipped package and the current configuration."""
     from .models import InstalledPackage
@@ -94,7 +99,7 @@ def compare(organization, code):
         if n is None: status = 'REMOVED'
         elif c is None: status = 'NEW'
         elif c == n: status = 'SAME'
-        elif b is None: status = 'CONFLICT'
+        elif b is None: status = 'NEW' if _untouched(item, c, n) else 'CONFLICT'
         elif c == b: status = 'UPGRADE'
         elif n == b: status = 'CUSTOMIZED'
         else: status = 'CONFLICT'

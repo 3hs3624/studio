@@ -89,7 +89,13 @@ TRANSITIONS = {
         'ACCEPT': (['NEW'], 'ACCEPTED', '검토 시작'), 'COMPLETE': (['ACCEPTED'], 'DONE', '반영 완료'), 'REJECT': (['NEW', 'ACCEPTED'], 'REJECTED', '반려'),
     },
     'SLA_CONTRACT': {
-        'ACTIVATE': (['DRAFT'], 'ACTIVE', '적용(이전 차수 종료)'), 'CLOSE': (['ACTIVE'], 'CLOSED', '계약 종료'),
+        'APPLY': (['DRAFT'], 'APPLYING', '적용 요청'), 'REJECT': (['APPLYING'], 'DRAFT', '승인 반려'),
+        'ACTIVATE': (['DRAFT', 'APPLYING'], 'ACTIVE', '적용(이전 차수 종료)'), 'CLOSE': (['ACTIVE'], 'CLOSED', '계약 종료'),
+    },
+    'SLA_EVALUATION': {
+        'SUBMIT': (['COLLECT'], 'RESULT_APPROVAL', '승인 요청'), 'APPROVE': (['RESULT_APPROVAL'], 'EVALUATE', '승인'), 'REJECT': (['RESULT_APPROVAL'], 'COLLECT', '승인 반려'),
+        'REQUEST': (['EVALUATE'], 'FINALIZE', '확정 요청'), 'FINALIZE': (['FINALIZE'], 'REPORT', '확정'), 'SEND_BACK': (['FINALIZE'], 'EVALUATE', '승인 반려'),
+        'COMPLETE': (['REPORT'], 'CLOSED', '보고 완료'),
     },
 }
 
@@ -105,7 +111,7 @@ COMMANDS = {
     'rel_action': ('RELEASE', 'action', None),
     'wo_action': ('WORK_ORDER', 'action', None),
     'kb_action': ('KNOWLEDGE', 'action', None),
-    'slm_action': ('SLA_CONTRACT', 'action', None),
+    'slm_action': ('SLA_CONTRACT', 'action', None), 'slm_eval_action': ('SLA_EVALUATION', 'action', None),
     'fb_action': ('FEEDBACK', 'action', None),
 }
 

@@ -16,7 +16,9 @@ behind each button are the product's.
 
 The standard workflow of a process is a WORKFLOW definition with the code in CODES whose graph is `stage_only`: its
 STAGE nodes describe the statuses of the business record and are never executed as process runs. The latest published
-version applies to every record from then on. Without a published standard workflow the built-in standard applies
+version applies to every record from then on, or only to records registered from then on (`applies_to`, a setting of the
+등록 node, ADR-070): a record in progress then keeps the version it started with, looked up by its registration time.
+What reads the rules passes the record for work on it and the organization for a new one. Without a published standard workflow the built-in standard applies
 (SPEC and standard() below, with the stages an operator saved earlier as transfer routes, ADR-030).
 
 SPEC is what the code supports; closed and cancelled records never offer a transfer or a reassignment.
@@ -32,17 +34,19 @@ from .change_work import SCHEDULE
 from .release_rules import USED, WINDOW
 from .knowledge_rules import REVIEW, REVISION, SYMPTOM
 from .resource_rules import CI_EDIT, ISSUE_TO, RETIRE_CHECK
+from .slm import EVIDENCE as SLM_EVIDENCE, SCORING as SLM_SCORING
+from .slm_evaluation import IMPROVE as SLM_IMPROVE, SWITCH as SLM_SWITCH
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
-from .models import (IncidentBroadcast, KnowledgeLink, ProcessDefinition, ProcessLink, ProcessRetirement,
+from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
 LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM')
-CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI'}
-RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목'}  # processes without tickets
+CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
+RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목', 'SLA_CONTRACT': 'SLA 계약', 'SLA_EVALUATION': 'SLA 월 평가'}  # processes without tickets
 ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
 MODES = {'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '필수'}
 ANSWERS = ('', 'Y', 'N')
@@ -80,7 +84,7 @@ SPEC = {
         'WORK_ORDER': (['BUILD', 'TESTING', 'DEPLOYMENT'], []),
         'INCIDENT': (['DEPLOY_REVIEW', 'CLOSED'], ['DEPLOY_REVIEW']),  # offered when the deployment failed
     },
-    'KNOWLEDGE': {}, 'ASSET': {}, 'CI': {},  # stages with settings and fields, without stage actions
+    'KNOWLEDGE': {}, 'ASSET': {}, 'CI': {}, 'SLA_CONTRACT': {}, 'SLA_EVALUATION': {},  # stages with settings and fields, without stage actions
 }
 
 
@@ -108,23 +112,34 @@ SETTINGS = {
     'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인')}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
               'IN_REPAIR': {'button': ('REPAIRED', '수리 완료'), 'repair': 'OFF'}, 'RETURNED': {'button': ('CHECK', '반납 확인'), 'return_check': 'OFF'}},
     'CI': {'ACTIVE': {'ci_edit': 'OPEN'}, 'RETIRED': {'retire_check': 'OFF'}},
+    'SLA_CONTRACT': {'DRAFT': {'button': ('APPLY', '적용 요청')}, 'APPLYING': {'button': ('ACTIVATE', '적용'), 'apply_approval': 'OFF'}, 'ACTIVE': {'expiry_days': 0}},
+    'SLA_EVALUATION': {'COLLECT': {'button': ('SUBMIT', '승인 요청'), 'monthly_evaluation': 'OFF', 'evidence': 'OPTIONAL'}, 'RESULT_APPROVAL': {'button': ('APPROVE', '승인')},
+                       'EVALUATE': {'button': ('REQUEST', '확정 요청'), 'scoring': 'LEVEL'}, 'FINALIZE': {'button': ('FINALIZE', '확정')},
+                       'REPORT': {'button': ('COMPLETE', '보고 완료'), 'improvement': 'OPTIONAL'}},
 }
+# When a published version applies (등록 node). Master records have no end, so a new version always applies to all of them.
+REGISTER = 'REGISTER'
+APPLIES = {'ALL': '진행 중인 건에도 바로', 'NEW': '새로 등록하는 건부터 · 진행 중인 건은 시작한 버전으로 끝까지'}
+ENDING = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')
+for _key in ENDING: SETTINGS[_key] = {REGISTER: {'applies_to': 'ALL'}, **SETTINGS[_key]}
 ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
-PERIODS = {'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
+PERIODS = {'expiry_days': '계약이 끝나기 며칠 전에 서비스 관리자에게 알림(일) · 0이면 알리지 않음', 'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
            'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
            'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
-LIMITS = {'valid_months': 36, 'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
-PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
+LIMITS = {'expiry_days': 365, 'valid_months': 36, 'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
+PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
          'approval_line': ('승인선', LINE), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
          'work_schedule': ('작업지시의 시작·종료 예정 일시', SCHEDULE), 'release_window': ('배포 시작·종료 예정 일시', WINDOW), 'test_stage': ('시험 단계', USED),
          'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED),
          'kb_symptom': ('증상 입력', SYMPTOM), 'kb_review': ('검토 단계 · 작성자와 마지막 수정자가 아닌 관리자가 승인', REVIEW), 'kb_revision': ('공개한 지식을 고치는 방식', REVISION), 'kb_rating': ('평가와 조회수', USED),
          'issue_to': ('지급 대상', ISSUE_TO), 'repair': ('수리 단계', USED), 'return_check': ('반납 확인 단계 · 상태를 확인한 뒤 재고로', USED),
-         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK)}
+         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK),
+         'apply_approval': ('계약 적용 단계 · 작성자가 아닌 서비스 관리자가 적용', USED), 'monthly_evaluation': ('월 평가', SLM_SWITCH), 'evidence': ('수기 실적의 증빙', SLM_EVIDENCE),
+         'scoring': ('점수 계산 · 구간표가 있는 지표는 구간표를 따름', SLM_SCORING), 'improvement': ('개선 조치', SLM_IMPROVE)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
@@ -164,11 +179,29 @@ def statuses(key):
 
 # ---- which rules apply ----
 
-def workflow(organization, key):
-    """The published standard workflow version of a process, or None."""
+def _organization(source): return source if isinstance(source, Organization) else source.organization
+
+
+@read_cached('stage_workflow')
+def _published(organization, key):
     d = ProcessDefinition.objects.filter(organization=organization, kind='WORKFLOW', code=CODES[key], active=True, published__isnull=False).select_related('published').first()
     if not d or not d.published.graph.get('stage_only') or d.published.graph.get('object_key') != key: return None
     return None if ProcessRetirement.objects.filter(version=d.published).exists() else d.published
+
+
+@read_cached('stage_versions')
+def _versions(organization, key):
+    return list(ProcessVersion.objects.filter(organization=organization, definition__kind='WORKFLOW', definition__code=CODES[key]).order_by('-version'))
+
+
+def workflow(source, key):
+    """The standard workflow version that applies to a new record (`source` is the organization) or to this record; None
+    is the built-in standard."""
+    version = _published(_organization(source), key)
+    if version is None or isinstance(source, Organization) or key not in ENDING or not source.created_at or version.created_at <= source.created_at: return version
+    start = next((n for n in version.graph['nodes'] if n['type'] == 'START'), {})
+    if (start.get('settings') or {}).get('applies_to') != 'NEW': return version
+    return next((v for v in _versions(source.organization, key) if v.created_at <= source.created_at), None)
 
 
 def _built_in(organization, key):
@@ -187,11 +220,13 @@ def untouched(version):
     return version.version == 1 and version.published_by_id == version.reviewed_by_id
 
 
+def rules(source, key):
+    """status -> action -> rule of one process, for a new record (organization) or for this record."""
+    return _rules(_organization(source), key, workflow(source, key)) if key in SPEC else {}
+
+
 @read_cached('stage_actions')
-def rules(organization, key):
-    """status -> action -> rule of one process."""
-    if key not in SPEC: return {}
-    version = workflow(organization, key)
+def _rules(organization, key, version):
     if version and not untouched(version): 
         saved = {n['status']: n['stage_actions'] for n in version.graph['nodes'] if n['type'] == 'STAGE'}
         # a status the product gained after that version was published keeps the built-in rules
@@ -199,15 +234,17 @@ def rules(organization, key):
     return _built_in(organization, key)
 
 
+def profile(source, key): return _profile(_organization(source), key, workflow(source, key))
+
+
 @read_cached('stage_profile')
-def profile(organization, key):
+def _profile(organization, key, version):
     """Stage names, button labels and periods of one process: the standard, overlaid by the published workflow.
     names: stage code -> name; renamed: only the changed ones; buttons: action -> label; periods by their key."""
     from .service_desk import STAGES
     names = {code: label for code, label, _ in STAGES[key]}
     stage_of = {statuses[0]: code for code, _, statuses in STAGES[key] if statuses}
     settings = {st: standard_settings(key, st) for st in SETTINGS[key]}
-    version = workflow(organization, key)
     renamed = {}
     if version and not untouched(version):
         nodes = version.graph['nodes']
@@ -215,7 +252,8 @@ def profile(organization, key):
             for n in nodes:
                 code = 'REGISTER' if n['type'] == 'START' else stage_of.get(n.get('status'))
                 if code and n['label'] != names[code]: renamed[code] = n['label']
-                if n.get('settings') and n.get('status') in settings: settings[n['status']].update(n['settings'])
+                at = REGISTER if n['type'] == 'START' else n.get('status')
+                if n.get('settings') and at in settings: settings[at].update(n['settings'])
     out = dict(names={**names, **renamed}, renamed=renamed, buttons={})
     for st, given in settings.items():
         for name, value in given.items():
@@ -226,9 +264,9 @@ def profile(organization, key):
     return out
 
 
-def approval_needed(organization, key, own):
+def approval_needed(source, key, own):
     """Is the approval stage used? `own` is the setting of the catalog item or change type, used when it is optional."""
-    mode = profile(organization, key).get('approval', 'OPTIONAL')
+    mode = profile(source, key).get('approval', 'OPTIONAL')
     return own if mode == 'OPTIONAL' else mode == 'REQUIRED'
 
 
@@ -240,7 +278,7 @@ def configured(organization, key):
 
 def rule(key, obj, action, status=None):
     """The rule of an action for this record in its current (or the given) stage, or None when it is not offered."""
-    found = rules(obj.organization, key).get(status or obj.status, {}).get(action)
+    found = rules(obj, key).get(status or obj.status, {}).get(action)
     if key in ('CHANGE', 'RELEASE') and action == 'INCIDENT' and obj.outcome != 'FAILED': return None
     if found is None or action != 'WORK_ORDER' or key != 'CHANGE': return found
     mode = found['types'].get(obj.type)
@@ -389,7 +427,7 @@ def designer(key, organization=None):
     main = {statuses[0] for _, _, statuses in STAGES[key] if statuses}
     from .objects import attributes
     from .stage_fields import RULES
-    settings = {st: [_setting(key, k, v) for k, v in standard_settings(key, st).items()] for st in statuses(key)}
+    settings = {st: [_setting(key, k, v) for k, v in standard_settings(key, st).items()] for st in (REGISTER, *statuses(key))}
     fields = [dict(key=a.key, label=a.label, calculated='formula' in a.options) for a in attributes(organization, key)] if organization else []
     return dict(settings=settings, fields=fields, field_rules=[dict(id=k, name=v) for k, v in RULES.items()], unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
@@ -451,6 +489,11 @@ def check_publish(organization, graph):
                + (f' 외 {len(missing) - 5}건' if len(missing) > 5 else ''), 409)
 
 
+def register_settings(key):
+    """What the 등록 node carries besides its fields."""
+    return dict(settings=standard_settings(key, REGISTER)) if REGISTER in SETTINGS[key] else {}
+
+
 def _node_defaults(key, status):
     """Name and settings a stage node starts with. A pause or a sub-status is named by its status."""
     from .service_desk import STAGES, _label
@@ -461,7 +504,7 @@ def _node_defaults(key, status):
 def graph(organization, key):
     """Graph of the standard workflow with the rules in force now."""
     current, path = rules(organization, key), statuses(key)
-    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower())]
+    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), **register_settings(key))]
     for i, st in enumerate(path):
         nodes.append(dict(key=st.lower(), **_node_defaults(key, st), type='STAGE', status=st, stage_actions=current.get(st, {}),
                           next=path[i + 1].lower() if i + 1 < len(path) else 'end'))

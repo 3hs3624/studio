@@ -384,3 +384,24 @@ form.search-bar>:is(button,a.primary,a.secondary){height:40px;min-height:40px;pa
 .calendar-change{display:block;margin-bottom:4px;padding:4px 6px;background:#edf5ff;color:#161616;border-left:3px solid #0f62fe;font-size:12px;overflow-wrap:anywhere;text-decoration:none}
 .calendar-change:hover{background:#d0e2ff}.calendar-change span,.calendar-change small,.calendar-change b{display:block}.calendar-change b{font-weight:400}.calendar-change small{color:#525252}
 .calendar-change em{display:block;font-style:normal;font-weight:600;color:#a2191f}
+/* Record head: 단계, 진행, 담당 and the time that is left (ADR-070) */
+.record-facts{display:flex;flex-wrap:wrap;gap:4px 24px;margin:8px 0 0}
+.record-facts>div{display:flex;gap:8px}
+.record-facts dt{margin:0;color:#525252}
+.record-facts dd{margin:0;font-weight:600}
+/* Many columns: the title keeps its room, a long number breaks */
+@media(min-width:681px){
+  table.list-cards td[data-column=title],table.list-cards td[data-column=name]{min-width:180px}
+  table.list-cards td[data-column=number]{max-width:170px;overflow-wrap:anywhere}
+}
+/* Lists on a phone: each row is a card, the column name stands before its value */
+@media(max-width:680px){
+  table.list-cards,table.list-cards tbody,table.list-cards tr,table.list-cards td{display:block;width:auto}
+  table.list-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  table.list-cards tr{margin:0 0 12px;padding:8px 0;border:1px solid #c6c6c6;background:#fff}
+  table.list-cards td{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;height:auto;min-height:0;padding:6px 12px;border:0;white-space:normal;overflow-wrap:anywhere}
+  table.list-cards td[data-label]::before{content:attr(data-label);flex:0 0 96px;color:#525252;font-size:12px}
+  table.list-cards td>a,table.list-cards td>small{min-width:0}
+  table.list-cards td.list-empty::before{content:none}
+  .form-row,.pairs-grid,.stage-grid,.user-create-grid{grid-template-columns:minmax(0,1fr)}
+}

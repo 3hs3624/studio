@@ -26,7 +26,7 @@ FINAL = {
 AWAITING = {'SERVICE_REQUEST': 'FULFILLED'}
 OPEN_TITLES = {'INCIDENT': '장애 현황', 'SERVICE_REQUEST': '서비스요청 현황', 'PROBLEM': '문제 현황', 'CHANGE': '변경 현황',
                'WORK_ORDER': '작업 현황'}
-LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '작업지시', 'KNOWLEDGE': '지식',
+LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '작업지시', 'KNOWLEDGE': '지식', 'SLA_CONTRACT': 'SLA 계약', 'SLA_EVALUATION': 'SLA 월 평가',
           'WORKFLOW': '워크플로우'}
 PAGE = 25
 
@@ -56,9 +56,9 @@ def _record(p, key, base, step=None):
         from .app_runtime import status_labels
         from .objects import hidden_keys
         hidden = hidden_keys(p, key, obj)
-        owner = getattr(obj, {'RELEASE': 'owner', 'KNOWLEDGE': 'edited_by'}.get(key, 'assignee'))
+        owner = getattr(obj, {'RELEASE': 'owner', 'KNOWLEDGE': 'edited_by', 'SLA_CONTRACT': 'created_by', 'SLA_EVALUATION': 'created_by'}.get(key, 'assignee'))
         group = getattr(obj, 'group', None)
-        name = 'name' if key == 'RELEASE' else 'title'
+        name = 'name' if key in ('RELEASE', 'SLA_CONTRACT') else 'title'
         shown = [] if hidden & {'assignee', 'group', 'owner'} else [x for x in (group.name if group else None, owner.display_name if owner else None) if x]
         return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else getattr(obj, name), url=f'{base}/{obj.id}', status=obj.status,
                     status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at)
@@ -110,6 +110,10 @@ def approvals(p):
     if path_allowed(p, '/knowledge'):
         from .knowledge_rules import waiting as reviews
         parts.append((reviews(p), _record(p, 'KNOWLEDGE', '/knowledge', '검토 대기')))
+    if path_allowed(p, '/slm/contracts'):
+        from . import slm, slm_evaluation
+        parts.append((slm.waiting(p), _record(p, 'SLA_CONTRACT', '/slm/contracts', '적용 승인 대기')))
+        parts.append((slm_evaluation.waiting(p), _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
     return parts
 
 
