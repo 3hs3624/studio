@@ -7,7 +7,8 @@
   than half of the CAB. High: one change manager and the whole CAB. The CAB is the work group of the system property
   `change.cab_group`. The requester and the assignee are never in the line.
 - CAB 심의 여부: with `cab_review` = ASK [계획완료] asks 예 or 아니오, and the answer goes before the approval line. 예: the CAB votes
-  too, whatever the risk (high: everybody, else more than half). 아니오: no CAB. The rest of the line stays as it is set.
+  too, whatever the risk (high: everybody, else more than half). 아니오: no CAB. The rest of the line stays as it is set. The change
+  grade (1 to 3, from the risk) suggests the answer: 예 for grades 1 and 2, 아니오 for grade 3. OFF: the CAB never votes.
 - 사후 결재: with `post_approval` = EMERGENCY an emergency change goes from [처리완료] to its own approval stage: first somebody of
   the work group other than the assignee, then an approver of the requesting department. Refused, it goes back to 처리.
 - 사후검토: with `reviewer` = OTHER the assignee does not review a medium or high risk or emergency change.
@@ -29,7 +30,8 @@ TYPE_AT = {'REGISTER': '등록할 때 선택', 'RECEIVE': '접수할 때 변경 
 ALLOWED_LIST = {'OFF': '누구나 선택', 'ON': '허용 목록에 있는 작업만'}
 FREEZE = {'EMERGENCY': '긴급 변경만', 'MANAGER': '긴급 변경, 변경 관리자가 사유를 적은 변경'}
 LINE = {'NAMED': '계획완료할 때 승인자를 지정', 'RISK': '위험도별 자동 구성(변경 관리자, CAB)'}
-CAB_REVIEW = {'AUTO': '묻지 않음 · 승인선 설정을 따름', 'ASK': '계획완료할 때 예·아니오로 선택'}
+CAB_REVIEW = {'AUTO': '묻지 않음 · 승인선 설정을 따름', 'ASK': '사용 · 계획완료할 때 예·아니오 선택(기본값 1·2등급 예, 3등급 아니오)', 'OFF': '사용 안 함 · CAB 없이 승인'}
+GRADES = {'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}  # 변경 등급, from the risk
 NO_SELF = {'REQUESTER': '등록자', 'BOTH': '등록자와 담당자'}
 POST = {'OFF': '사용 안 함', 'EMERGENCY': '긴급 변경만'}
 REVIEWER = {'ANY': '제한 없음', 'OTHER': '위험도 중·상과 긴급은 담당자가 아닌 변경 관리자'}
@@ -199,6 +201,12 @@ def asks_cab(c):
     return setting(c, 'cab_review') == 'ASK' and not (isinstance(c, ChangeRequest) and _staged(c))
 
 
+def cab_votes(c):
+    """Whether the CAB joins an approval by risk: the answer, else the setting and the grade."""
+    if c.cab_review is not None: return c.cab_review
+    return setting(c, 'cab_review') != 'OFF' and GRADES[c.risk] < 3
+
+
 def settle_cab(c, data):
     """Part of [계획완료]: keeps the answer. Returns the text of the status history."""
     given = data.get('cab_review') or ''
@@ -231,7 +239,7 @@ def line(c):
     """[(person, part)] of the approval by risk."""
     managers = {x.id: x for x in _managers(c)}
     if not managers: s.fail('NO_APPROVER', '등록자와 담당자가 아닌 변경 관리자가 없어 승인을 요청할 수 없습니다.', 409)
-    if not (c.risk != 'LOW' if c.cab_review is None else c.cab_review): return [(x, 'MANAGER') for x in managers.values()]
+    if not cab_votes(c): return [(x, 'MANAGER') for x in managers.values()]
     cab = _cab(c)
     if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
         return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()]
@@ -376,7 +384,9 @@ def screen_data(p, c, d):
     d.update(ask_type='type' not in skip, ask_listed='pre_approved_id' not in skip, ask_start='start_report' not in skip, name_approvers='approver_ids' not in skip,
              pre_approved_id=str(c.pre_approved_id or ''), emergency_reason=c.emergency_reason, start_report=c.start_report)
     d['ask_cab'] = 'cab_review' not in skip
-    d['cab_answer'] = 'N' if (c.risk == 'LOW' if c.cab_review is None else not c.cab_review) else 'Y'  # the last answer, else what the risk suggests
+    d['cab_off'] = setting(c, 'cab_review') == 'OFF'
+    d['cab_answer'] = 'Y' if (GRADES[c.risk] < 3 if c.cab_review is None else c.cab_review) else 'N'  # the last answer, else what the grade suggests
+    d['grade'] = GRADES[c.risk]
     d['freeze_by_manager'] = setting(c, 'freeze_exception') == 'MANAGER'
     d['freeze_by_type'] = not d['freeze_by_manager']
     return d

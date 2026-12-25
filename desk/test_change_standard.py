@@ -215,9 +215,29 @@ class ApprovalTests(ChangeBase):
         self.assertTrue(all('required' in rest for _, rest in found))
         return next(v for v, rest in found if 'checked' in rest)
 
-    def test_the_dialog_suggests_the_answer_by_risk(self):
-        self.assertEqual(self.radio(self.received(impact=1, likelihood=1)), 'N')
-        self.assertEqual(self.radio(self.received(impact=2, likelihood=2)), 'Y')
+    def test_the_grade_suggests_the_answer_and_both_may_be_chosen(self):
+        for level, grade, answer in ((3, 1, 'Y'), (2, 2, 'Y'), (1, 3, 'N')):
+            c = self.received(impact=level, likelihood=level)
+            self.assertEqual(self.radio(c), answer)
+            self.assertContains(self.client.get(f'/work/changes/{c.id}'), f'변경 등급은 {grade}등급')
+            self.do(self.manager, c, 'REQUEST_APPROVAL', cab_review='N' if answer == 'Y' else 'Y', planned_start=iso(-1), planned_end=iso(3), override_reason='같은 시간 작업 확인')
+            self.assertEqual('CAB' in self.parts(c).values(), answer == 'N')
+
+    def test_another_grade_suggests_its_own_answer(self):
+        c = self.asked(impact=1, likelihood=1)
+        self.vote(self.boss, c, 'REJECT', reason='영향 재평가')
+        self.assertEqual(self.radio(c), 'N')
+        self.patch(self.agent, c, dict(impact=3, likelihood=3, expected_version=c.row_version))
+        self.assertEqual(self.radio(c), 'Y')
+
+    def test_switched_off_the_cab_never_votes(self):
+        self.use('CHANGE', **{**standard_process.SETTINGS['CHANGE'], 'APPROVAL': {'approval_line': 'RISK', 'cab_review': 'OFF', 'self_approval': 'BOTH'}})
+        when = dict(planned_start=iso(-1), planned_end=iso(3))
+        c = self.received(impact=3, likelihood=3)
+        self.do(self.agent, c, 'REQUEST_APPROVAL', 422, 'INVALID_FIELD', cab_review='Y', **when)
+        self.do(self.agent, c, 'REQUEST_APPROVAL', **when)
+        self.assertEqual(set(self.parts(c).values()), {'MANAGER'})
+        self.assertIsNone(c.cab_review)
 
     def test_the_cab_joins_the_approvers_named_by_hand(self):
         self.use('CHANGE', **{**standard_process.SETTINGS['CHANGE'], 'APPROVAL': {'approval_line': 'NAMED', 'cab_review': 'ASK'}})

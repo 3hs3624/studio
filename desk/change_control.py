@@ -187,7 +187,8 @@ def affected_count(change):
 
 
 def refresh_risk(change):
-    change.risk = risk(change.impact, change.likelihood, affected_count(change))
+    before, change.risk = change.risk, risk(change.impact, change.likelihood, affected_count(change))
+    if change.risk != before and change.status in ('DRAFT', 'RETURNED', 'ASSESSMENT'): change.cab_review = None  # another grade suggests its own answer
 
 
 def freezes(org, start, end):

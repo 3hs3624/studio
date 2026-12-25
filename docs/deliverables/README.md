@@ -6,8 +6,8 @@
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.4 | [docx](https://drive.google.com/file/d/1fotskIXkRSsKQZxuCBStXufg97gOp_cS/view) | 기능 90개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
-| 화면설계서 2.3 | [pptx](https://drive.google.com/file/d/1W5xa1WBPzbuvNZKpSPquI4uj3QmwkjGP/view) | 화면 125개의 배치, 구성, 처리 규칙과 항목 1,660개. 323쪽 | [screen-list.md](screen-list.md) |
+| 기능명세서 2.4 | [docx](https://drive.google.com/file/d/1aX8mzb7BrwNZUbXH8o1kL7JQjdPcIDpg/view) | 기능 90개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 화면설계서 2.3 | [pptx](https://drive.google.com/file/d/1xNfdO-RsmBGWdrY1-Vhsp220NUxm0ee6/view) | 화면 125개의 배치, 구성, 처리 규칙과 항목 1,660개. 323쪽 | [screen-list.md](screen-list.md) |
 | 테이블정의서 2.4 | [xlsx](https://drive.google.com/file/d/1C7hWudxlV_cXX471z9D6F0kFjYk0o_Yq/view) | 테이블 226개, 필드 2,396개, 제약·인덱스 390개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
 | 코드정의서 2.3 | [xlsx](https://drive.google.com/file/d/1BYqqDa5vq4SOipa7pim1V3pIA5_172WM/view) | 코드 그룹 149개, 코드 787개 | `export_metadata.py`, `data_glossary.py` |
 

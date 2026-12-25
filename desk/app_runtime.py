@@ -742,7 +742,7 @@ def _change():
     from datetime import timedelta
     from django.utils import timezone
     from . import change_control as cc
-    from .change_rules import PARTS, at_receipt, listed, screen_data, valid_work, work_data
+    from .change_rules import GRADES, PARTS, at_receipt, listed, screen_data, valid_work, work_data
     from .models import ChangeFreeze, ConfigurationItem, Group, Person, PreApprovedChange, CHANGE_TYPES
     from .templatetags.desk_tags import change_label, local_time
 
@@ -778,6 +778,7 @@ def _change():
             d = obj._screen_data
             pairs = []
             if all(k in d for k in ('risk', 'impact', 'likelihood')):
+                pairs.append(('변경 등급', f"{GRADES[d['risk']]}등급"))
                 pairs.append(('위험도', f"{change_label(d['risk'])} (영향도 {d['impact']} × 발생 가능성 {d['likelihood']}, 대상 CI {len(d['cis'])}개, CMDB 의존 포함 영향 CI {d['affected_cis']}개)"))
             if 'planned_start' in d and 'planned_end' in d:
                 pairs.append(('작업 예정', f"{local_time(d['planned_start'])} ~ {local_time(d['planned_end'])}"))
@@ -932,9 +933,13 @@ def _change():
     cab = dict(key='cab_review', label='CAB 심의 여부', type='radio', options=[dict(value='Y', label='예'), dict(value='N', label='아니오')], required=True, when='ask_cab', default='cab_answer')
 
     def approval_note(d):
-        if d['name_approvers']:
-            return '계획을 마치고 승인자에게 승인을 요청합니다.' + (" CAB 심의가 '예'이면 CAB도 함께 승인합니다(위험도 하·중은 과반, 상은 전원)." if d['ask_cab'] else '')
-        if d['ask_cab']: return "CAB 심의가 '예'이면 변경 관리자와 CAB(위험도 하·중은 과반, 상은 전원)에, '아니오'이면 변경 관리자에게 승인을 요청합니다."
+        named, every = d['name_approvers'], '1등급은 전원, 2·3등급은 과반'
+        if d['ask_cab']:
+            suggested = f" 변경 등급은 {d['grade']}등급이고 CAB 심의의 기본값은 '{'예' if d['grade'] < 3 else '아니오'}'이며 바꿀 수 있습니다."
+            if named: return f"계획을 마치고 승인자에게 승인을 요청합니다. CAB 심의가 '예'이면 CAB({every})도 함께 승인합니다.{suggested}"
+            return f"CAB 심의가 '예'이면 변경 관리자와 CAB({every})에, '아니오'이면 변경 관리자에게 승인을 요청합니다.{suggested}"
+        if named: return '계획을 마치고 승인자에게 승인을 요청합니다.'
+        if d['cab_off']: return '변경 관리자에게 승인을 요청합니다.'
         return '위험도에 따라 변경 관리자와 CAB에 승인을 요청합니다. 하: 변경 관리자, 중: 변경 관리자와 CAB 과반, 상: 변경 관리자와 CAB 전원.'
 
     type_details = [dict(key='pre_approved_id', label='허용된 작업 (단순 변경은 필수)', type='select', choices='allowed_work', when='ask_listed', default='pre_approved_id', source='pre_approved_id', show_for='type:STANDARD'),
