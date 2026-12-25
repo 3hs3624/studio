@@ -160,6 +160,16 @@ def _hold_limits():
     return holds()
 
 
+def _asset_times():
+    from .resource_steps import times
+    return times()
+
+
+def _ci_reviews():
+    from .resource_steps import reviews
+    return reviews()
+
+
 def _job_watch():
     from .record_deadlines import watch
     return watch()
@@ -183,6 +193,8 @@ JOBS = {
     'HOLD_RESUME': ('보류 재개 예정 알림', _hold_resume, 3600),
     'HOLD_LIMITS': ('보류 한도와 답변 다시 요청', _hold_limits, 3600),
     'JOB_WATCH': ('자동 처리 감시', _job_watch, 300),
+    'ASSET_TIMES': ('자산 반납 예정·분실 기한 알림', _asset_times, 3600),
+    'CI_REVIEWS': ('구성 정보 확인 회차 시작·종료', _ci_reviews, 3600),
     'KNOWLEDGE_EXPIRY': ('지식 유효 기간·알려진 오류 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내·주요 장애 보고 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),

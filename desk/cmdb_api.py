@@ -71,6 +71,21 @@ def conflict(request, id):
 
 
 @endpoint(['POST'])
+def check(request, id):
+    return command(request, 'cmdb_check', id)
+
+
+@endpoint(['GET', 'POST'])
+def review(request):
+    """The round of 구성 정보 확인: the open one and the past ones; POST starts or ends one."""
+    if request.method == 'POST': return command(request, 'cmdb_review')
+    from . import resource_steps as steps
+    from .models import CIReview
+    cmdb.require_reader(request.actor)
+    return {'items': [steps.review_data(x) for x in CIReview.objects.filter(organization=request.actor.organization).order_by('-created_at')[:12]]}
+
+
+@endpoint(['POST'])
 def merge(request):
     return command(request, 'cmdb_merge')
 

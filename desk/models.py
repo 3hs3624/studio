@@ -5,7 +5,7 @@ from django.db.models import Q, F
 from django.utils import timezone
 
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER']
-ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED']
+ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED','CANCELLED']
 STATUSES = ['TRANSFERRED', 'RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
 
@@ -100,11 +100,15 @@ class Asset(Base):
     status = models.CharField(max_length=20, default='UNVERIFIED')
     custodian = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='held_assets')
     department = models.ForeignKey('Department', null=True, on_delete=models.PROTECT, related_name='held_assets')  # issued to a department instead of a person
+    lost_at = models.DateTimeField(null=True)  # 분실 표시 of an asset in use (ADR-076); it stays on one retired as lost
+    lost_note = models.TextField(blank=True, default='', db_default='')
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'asset_no'], name='asset_org_number'),
-            models.UniqueConstraint(fields=['organization','manufacturer','serial_number'],condition=~Q(serial_number=''),name='asset_serial_unique'),
+        # a cancelled receipt gives its number and serial number back
+        constraints = [models.UniqueConstraint(fields=['organization', 'asset_no'], condition=~Q(status='CANCELLED'), name='asset_org_number'),
+            models.UniqueConstraint(fields=['organization','manufacturer','serial_number'],condition=~Q(serial_number='') & ~Q(status='CANCELLED'),name='asset_serial_unique'),
+            models.CheckConstraint(condition=Q(lost_at__isnull=True)|Q(status__in=['IN_USE','RETIRED']),name='asset_lost'),
             models.CheckConstraint(condition=Q(status__in=ASSET_STATUSES),name='asset_status'),
             # one holder while in use; a repair may start from the stock or from a holder, who keeps the asset on record (ADR-070)
             models.CheckConstraint(condition=(Q(status='IN_USE',custodian__isnull=False,department__isnull=True)|Q(status='IN_USE',custodian__isnull=True,department__isnull=False)|
@@ -129,6 +133,7 @@ class ConfigurationItem(Base):
     # keeps the name, place and description of the CI itself (ADR-070)
     owner_group = models.ForeignKey('Group', null=True, on_delete=models.PROTECT, related_name='+')
     critical = models.BooleanField(default=False, db_default=False)  # 핵심 서비스: a P1 on it is a candidate for 주요 장애 (ADR-073)
+    retired_at = models.DateTimeField(null=True)  # the asset managers decide about its asset from here on (ADR-076)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True, null=True)
     class Meta:
@@ -401,6 +406,10 @@ class AssetCustody(Base):
     returned_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='returned_custodies')
     return_location = models.CharField(max_length=200, blank=True)
     return_reason = models.TextField(blank=True)
+    return_due = models.DateField(null=True)  # 반납 예정일 (ADR-076)
+    accept_asked = models.BooleanField(default=False, db_default=False)  # 사용자 변경: the new holder confirms the hand-over
+    accepted_at = models.DateTimeField(null=True)
+    accepted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
     class Meta:
         constraints = [models.UniqueConstraint(fields=['asset'],condition=Q(returned_at__isnull=True),name='asset_single_active_custody'),
             models.CheckConstraint(condition=(Q(person__isnull=False,department__isnull=True)|Q(person__isnull=True,department__isnull=False)),name='asset_custody_holder'),
@@ -418,7 +427,7 @@ class AssetHistory(Base):
     before_data = models.JSONField(default=dict)
     after_data = models.JSONField()
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK']),name='asset_history_kind')]
+        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK','CANCEL','REASSIGN','ACCEPT','LOSE','FOUND']),name='asset_history_kind')]
         indexes = [models.Index(fields=['asset','-created_at','-id'])]
 
 class Supplier(Base):
@@ -1800,7 +1809,6 @@ class CIRelation(Base):
     created_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['source', 'target', 'type'], name='ci_relation_unique'),
-                       models.CheckConstraint(condition=Q(type__in=CI_RELATION_TYPES), name='ci_relation_type'),
                        models.CheckConstraint(condition=~Q(source=F('target')), name='ci_relation_not_self')]
 
 
@@ -1827,14 +1835,15 @@ class ReconciliationRun(Base):
     errors = models.JSONField(default=list)
 
 
-RECONCILIATION_KINDS = ['AMBIGUOUS', 'ATTRIBUTE', 'DUPLICATE']
+RECONCILIATION_KINDS = ['AMBIGUOUS', 'ATTRIBUTE', 'DUPLICATE', 'NEW', 'RELATION', 'FAILED', 'MISSING', 'CHECK']
 
 
 class ReconciliationConflict(Base):
     """A discovered value the reconciler would not apply on its own; a configuration manager decides."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
-    run = models.ForeignKey(ReconciliationRun, on_delete=models.PROTECT, related_name='conflicts')
-    source = models.ForeignKey(DiscoverySource, on_delete=models.PROTECT)
+    # a difference found by a person in 구성 정보 확인 has neither a run nor a source (ADR-076)
+    run = models.ForeignKey(ReconciliationRun, null=True, on_delete=models.PROTECT, related_name='conflicts')
+    source = models.ForeignKey(DiscoverySource, null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=12)
     ci = models.ForeignKey(ConfigurationItem, null=True, on_delete=models.PROTECT, related_name='conflicts')
     attribute = models.CharField(max_length=80, blank=True)
@@ -1850,6 +1859,37 @@ class ReconciliationConflict(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(kind__in=RECONCILIATION_KINDS), name='reconciliation_kind'),
                        models.CheckConstraint(condition=Q(status__in=['OPEN', 'ACCEPTED', 'REJECTED']), name='reconciliation_status')]
+
+
+class CIReview(Base):
+    """One periodic check of the registered CIs against the real ones or the collected results (ADR-076)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    period = models.CharField(max_length=20)
+    due_on = models.DateField()
+    total = models.PositiveIntegerField(default=0)
+    closed_at = models.DateTimeField(null=True)
+    closed_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'period'], name='ci_review_period'),
+                       models.UniqueConstraint(fields=['organization'], condition=Q(closed_at__isnull=True), name='ci_review_one_open')]
+
+
+CI_CHECK_RESULTS = ['SAME', 'DIFFERENT', 'MISSING', 'FAILED']
+
+
+class CICheck(Base):
+    """What a check found for one CI: by a person, or by the collection of a source."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    review = models.ForeignKey(CIReview, on_delete=models.PROTECT, related_name='checks')
+    ci = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='checks')
+    result = models.CharField(max_length=10)
+    note = models.TextField(blank=True)
+    source = models.CharField(max_length=40, blank=True)  # blank: checked by a person
+    actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['review', 'ci'], name='ci_check_once'),
+                       models.CheckConstraint(condition=Q(result__in=CI_CHECK_RESULTS), name='ci_check_result')]
 
 
 class CIBaseline(Base):

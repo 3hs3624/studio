@@ -18,6 +18,7 @@ from . import services as s
 from .models import (ChangeCI, ChangeCIUpdate, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Group, Membership, Person,
                      ProcessVariant, WORK_ORDER_STATUSES)
 from .resource_rules import retirable
+from .resource_steps import retired
 from .work_bundles import _allow, apply, before_of, can_edit, position, put_before, room, save, usable, waiting_for
 
 # ---------------------------------------------------------------- per-type processes
@@ -573,10 +574,10 @@ def settle_ci_updates(p, c, request_id):
                 u.save(update_fields=['status', 'note'])
                 continue
             ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
-            before = ci_value(ci, u.attribute)
+            before, warned = ci_value(ci, u.attribute), None
             drift = before != u.baseline
             if u.attribute == 'status':
-                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': retirable(ci)
+                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': warned = retirable(ci); ci.retired_at = now
                 ci.status = u.proposed
             elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
             else:
@@ -590,7 +591,8 @@ def settle_ci_updates(p, c, request_id):
             u.status, u.applied_at = 'APPLIED', now
             u.note = f'계획 시점 값({u.baseline!r})과 반영 직전 값({before!r})이 달랐음' if drift else ''
             u.save(update_fields=['status', 'applied_at', 'note'])
-            s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number})
+            s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number, **({'warning': warned} if warned else {})})
+            if warned is not None: retired(p, ci, warned)
     else:
         reason = '변경 실패로 반영하지 않음' if c.status == 'CLOSED' else '변경 반려·취소로 반영하지 않음'
         ChangeCIUpdate.objects.filter(change=c, status='PENDING').update(status='DISCARDED', note=reason)

@@ -3,11 +3,11 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import cmdb, resource_rules, services as s
-from .models import CIBaseline, DiscoverySource, ReconciliationConflict, ReconciliationRun, CI_RELATION_TYPES
+from . import cmdb, policies, resource_rules, resource_steps as steps, services as s
+from .models import CIBaseline, CIReview, DiscoverySource, ReconciliationConflict, ReconciliationRun
 from .views import context
 
-KIND_LABELS = {'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌', 'DUPLICATE': '중복 의심'}
+KIND_LABELS = {'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌', 'DUPLICATE': '중복 의심', 'NEW': '새 항목', 'RELATION': '관계 차이', 'FAILED': '수집 실패', 'MISSING': '확인 안 됨', 'CHECK': '확인에서 차이'}
 STATUS_LABELS = {'ACTIVE': '가동', 'INACTIVE': '중지', 'RETIRED': '폐기', 'MERGED': '병합됨'}
 
 
@@ -16,7 +16,7 @@ def _render(request, template, build):
         c = context(request)
         cmdb.require_reader(c['actor'])
         c.update(is_cmdb_manager=cmdb.manager(c['actor']), kind_labels=KIND_LABELS, ci_status_labels=STATUS_LABELS,
-                 relation_types=[(t, cmdb.RELATION_LABELS[t]) for t in CI_RELATION_TYPES])
+                 relation_types=list(cmdb.relation_types(c['actor'].organization).items()))
         build(c, c['actor'])
         return render(request, 'desk/' + template, c)
     except s.BusinessError as exc:
@@ -35,8 +35,11 @@ def home(request):
         c.update(s.page(p, qs, params, lambda x: cmdb.ci_data(p, x), 'cmdb-home'), q=q, status=status,
                  sources=[cmdb.source_data(x) for x in DiscoverySource.objects.filter(organization=p.organization).order_by('priority', 'code')],
                  baselines=[cmdb.baseline_data(b) for b in CIBaseline.objects.filter(organization=p.organization).select_related('created_by').order_by('-created_at')[:20]])
+        reviews = list(CIReview.objects.filter(organization=p.organization).order_by('-created_at')[:5])
+        c.update(reviews=[steps.review_data(x) for x in reviews], review_on=policies.value(p.organization, 'ci.review', 'months') != '0')
+        if reviews and not reviews[0].closed_at: c.update(review=c['reviews'][0], unchecked=steps.unchecked(reviews[0]).order_by('ci_no')[:50])
         if c['is_cmdb_manager']:
-            c.update(conflicts=[cmdb.conflict_data(x) for x in ReconciliationConflict.objects.filter(organization=p.organization, status='OPEN').select_related('source', 'ci').order_by('created_at')[:50]],
+            c.update(change_only=resource_rules.change_only(p.organization), conflicts=[dict(cmdb.conflict_data(x), changes=resource_rules.running_changes(p, x.ci) if x.ci_id and x.kind in ('ATTRIBUTE', 'RELATION') else []) for x in ReconciliationConflict.objects.filter(organization=p.organization, status='OPEN').select_related('source', 'ci').order_by('created_at')[:50]],
                      runs=ReconciliationRun.objects.filter(organization=p.organization).select_related('source', 'actor').order_by('-created_at')[:10])
             from . import discovery
             from .models import DiscoveryCollector
@@ -51,6 +54,8 @@ def home(request):
 def ci_detail(request, id):
     def build(c, p):
         item = cmdb.get_ci(p, id)
+        review = steps.open_review(p.organization)
+        if review and item.status in steps.LIVE: c.update(review=steps.review_data(review), check=review.checks.filter(ci=item).select_related('actor').first(), check_labels=steps.RESULTS)
         c.update(change_only=resource_rules.change_only(p.organization), changes=resource_rules.running_changes(p, item), item=cmdb.ci_data(p, item, True), impacted=cmdb.impact(p, item, 'impacted', 4), dependencies=cmdb.impact(p, item, 'dependencies', 4),
                  others=[x for x in cmdb.ci_query(p).exclude(status='MERGED').exclude(id=item.id).order_by('ci_no')[:500]])
     return _render(request, 'cmdb-ci.html', build)

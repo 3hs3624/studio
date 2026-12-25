@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.10.0",
+ "package_version": "1.11.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
@@ -2527,7 +2527,8 @@
        "status": "ACTIVE",
        "stage_actions": {},
        "settings": {
-        "ci_edit": "CHANGE_ONLY"
+        "ci_edit": "CHANGE_ONLY",
+        "asset_link": "ONE"
        }
       },
       {
@@ -2547,7 +2548,8 @@
        "status": "RETIRED",
        "stage_actions": {},
        "settings": {
-        "retire_check": "SERVICE"
+        "retire_check": "SERVICE",
+        "asset_days": 14
        }
       },
       {
@@ -2596,7 +2598,8 @@
        "status": "UNVERIFIED",
        "stage_actions": {},
        "settings": {
-        "button": "입고 확인"
+        "button": "입고 확인",
+        "receipt": "CHECK"
        }
       },
       {
@@ -2653,7 +2656,9 @@
        "next": "end",
        "status": "RETIRED",
        "stage_actions": {},
-       "settings": {}
+       "settings": {
+        "asset_retire": "CI"
+       }
       },
       {
        "key": "end",
@@ -3392,6 +3397,58 @@
      "size": 10,
      "count": 20,
      "types": "DOCS"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "ci.review",
+   "object_key": "",
+   "data": {
+    "values": {
+     "months": "3",
+     "days": 14
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "ci.collect",
+   "object_key": "",
+   "data": {
+    "values": {
+     "apply": "LIST"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.return_notice",
+   "object_key": "",
+   "data": {
+    "values": {
+     "days": 1
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.reassign",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.lost",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "days": 30
     }
    }
   }

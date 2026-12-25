@@ -50,3 +50,5 @@
 문제와 지식의 정책은 [문제와 지식의 표준 규칙](problem-knowledge-rules.md)에 있습니다.
 
 변경의 정책 6개는 [변경·작업지시·릴리스의 표준 규칙](change-steps.md)에 있습니다.
+
+구성과 자산의 정책 7개는 [구성·자산의 표준 규칙](resource-steps.md)에 있습니다.

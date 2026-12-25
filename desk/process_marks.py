@@ -233,6 +233,13 @@ def stopped_time(ticket, calendar, until=None, since=None):
 
 # ---------------------------------------------------------------- notices
 
+def inform(obj, people, what, body, link):
+    """An app notice about something that is no record of a process, such as a list or a round of checks."""
+    for person in {x.id: x for x in people if x and x.active}.values():
+        Notification.objects.create(organization_id=obj.organization_id, recipient=person, kind='RECORD_NOTICE', subject=f'[{what}]'[:200], body=body, link=link,
+                                    object_key='SYSTEM', object_id=obj.id, dispatch_key=uuid.uuid4().hex)
+
+
 def tell(key, obj, people, what, body, skip=None, dispatch=None):
     """An app notice about the record; the requester gets the link of the portal."""
     from .itsm_flow import url

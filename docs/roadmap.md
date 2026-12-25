@@ -168,3 +168,4 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 서비스 요청·장애의 표준 규칙(요청 항목 목표와 게시 승인, 본인 요청, 전환, 접수 경로, 주요 장애, 이벤트 묶기, 보안 사고, 추천)(2026-12-25): 구현, [ADR-073](adr/073-request-incident-standard.md), [명세](request-incident-rules.md).
 문제의 종료 확인, 위험 수용 재검토, 목표일 알림, 알려진 오류의 사후 확인(2026-12-25): 구현, [ADR-074](adr/074-problem-closing.md), [명세](problem-knowledge-rules.md).
 변경 승인의 순서와 CAB 위원, 되돌리기 결정, 작업 실패의 처리, 배포와 변경 결과의 연결(2026-12-25): 구현, [ADR-075](adr/075-change-steps.md), [명세](change-steps.md).
+자산의 인계·분실·엑셀 등록과 구성 정보의 주기적 확인(2026-12-25): 구현, [ADR-076](adr/076-resource-steps.md), [명세](resource-steps.md).

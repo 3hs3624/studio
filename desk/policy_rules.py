@@ -16,7 +16,7 @@ A field: label and either options, or min, max and unit; default is the value wi
 from django.db.models import Count, F, OuterRef, Subquery
 
 from .catalog_rules import CATEGORIES
-from .models import (CabMember, PreApprovedChange, CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
+from .models import (Asset, AssetCustody, CabMember, PreApprovedChange, CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance, ConfigurationItem, ReconciliationConflict, ReconciliationRun,
                      SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
 
 SWITCH = {'ON': '사용', 'OFF': '사용 안 함'}
@@ -146,6 +146,11 @@ def security_ready(organization, v):
 
 def _one_ground(v):
     if v['use'] == 'ON' and 'ON' not in (v['incident'], v['security'], v['legal']): return '긴급 변경의 기준을 하나 이상 사용으로 고르십시오.'
+
+
+def replay_collect(o, given, since):
+    rows = [r.counts for r in ReconciliationRun.objects.filter(organization=o, dry_run=False, created_at__gte=since)]
+    return f"수집 {len(rows)}회에서 {sum(c.get('created', 0) for c in rows)}건을 새로 등록하고 {sum(c.get('updated', 0) for c in rows)}건을 바로 고쳤습니다. 차이 목록만 만들면 이 건수를 사람이 확인합니다."
 
 
 def replay_emergency(o, given, since):
@@ -286,8 +291,28 @@ POLICIES = {
                               fields={'use': dict(_switch(), default='OFF')}, count=lambda o: SecurityIncident.objects.filter(organization=o).count(), ready=security_ready),
     'attachment': dict(no='C-19', area='공통', label='첨부', control='NOW', effect='새로 올리는 파일부터', note='실행 파일은 설정과 관계없이 올릴 수 없습니다. 개수는 한 건에 연결하는 문서 수이며 0이면 제한하지 않습니다.',
                        fields={'size': _number('파일당 크기', 1, 50, 10, 'MB'), 'count': _number('건마다 개수', 0, 100, 0, '개'), 'types': dict(label='종류', options={'ANY': '실행 파일만 금지', 'DOCS': '문서·그림·압축 파일만'}, default='ANY')}, count=lambda o: 0),
+    # --- configuration items and assets (ADR-076)
+    'ci.review': dict(no='CI-05', area='구성', label='구성 정보 확인', control='NOW', effect='다음 회차부터', note='주기마다 구성항목을 실물이나 수집 결과와 비교하는 회차를 엽니다. 기한까지 확인하지 않은 항목은 차이로 남고, 결과로 구성 정보 정확도를 계산합니다.', owner='cmdb.manage',
+                      fields={'months': dict(label='주기', options={'0': '사용 안 함', '1': '매월', '3': '분기', '6': '반기', '12': '매년'}, default='0'), 'days': _number('확인 기한', 1, 60, 14, '일')},
+                      count=lambda o: ConfigurationItem.objects.filter(organization=o, status__in=('ACTIVE', 'INACTIVE')).count()),
+    'ci.retire': dict(no='CI-06', area='구성', label='폐기 확인', control='REVIEW', effect='즉시', note='가동 중인 서비스가 의존하는 구성항목을 폐기할 때의 처리입니다. 폐기한 구성항목의 자산은 기한까지 자산 관리자의 할 일에 남습니다. 0이면 할 일을 만들지 않습니다.', owner='cmdb.manage',
+                      process='CI', fields={'retire_check': dict(label='의존하는 서비스가 있을 때', options={'OFF': '확인하지 않음', 'SERVICE': '차단', 'WARN': '경고를 기록하고 진행'}, default='OFF'),
+                                            'asset_days': _number('자산 처리 기한', 0, 90, 0, '일')}, count=lambda o: ConfigurationItem.objects.filter(organization=o, status__in=('ACTIVE', 'INACTIVE')).count()),
+    'ci.collect': dict(no='CI-08', area='구성', label='자동 수집의 반영', control='REVIEW', effect='다음 수집부터', note='차이 목록만 만들면 구성 관리자가 확인한 것만 대장에 반영합니다. 수집에 실패한 항목도 폐기로 보지 않고 목록에 남깁니다.', owner='cmdb.manage',
+                       fields={'apply': dict(label='수집 결과', options={'APPLY': '출처 우선순위에 따라 바로 반영', 'LIST': '차이 목록만 만듦'}, default='APPLY')},
+                       count=lambda o: ReconciliationConflict.objects.filter(organization=o, status='OPEN').count(), replay=replay_collect),
+    'asset.return_notice': dict(no='AST-03', area='자산', label='반납 예정 알림', control='NOW', effect='다음 실행부터', note='지급할 때 적은 반납 예정일이 가까워지면 사용자에게 알립니다. 0이면 알리지 않습니다.', owner='asset.manage',
+                                fields={'days': _number('예정일 며칠 전부터', 0, 30, 1, '일')}, count=lambda o: AssetCustody.objects.filter(organization=o, returned_at__isnull=True, return_due__isnull=False).count()),
+    'asset.import': dict(no='AST-07', area='자산', label='일괄 등록', control='NOW', effect='즉시', note='자산 관리자가 엑셀 양식으로 여러 자산을 한 번에 등록합니다. 등록하기 전에 행마다 검사 결과를 보여 줍니다.', owner='asset.manage',
+                         fields={'use': _switch('엑셀 일괄 등록')}, count=lambda o: 0),
+    'asset.reassign': dict(no='AST-09', area='자산', label='사용자 변경', control='REVIEW', effect='즉시', note='반납하지 않고 다른 사용자나 부서로 넘깁니다. 새 사용자가 인수를 확인합니다.', owner='asset.manage',
+                           fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
+    'asset.lost': dict(no='AST-10', area='자산', label='분실 신고', control='NOW', effect='즉시', note='사용자나 자산 관리자가 분실을 신고합니다. 기한이 지나도 찾지 못하면 자산 관리자가 폐기 여부를 정하며 자동으로 폐기하지 않습니다.', owner='asset.manage',
+                       fields={'use': dict(_switch(), default='OFF'), 'days': _number('폐기 여부를 정할 기한', 1, 90, 30, '일')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE', lost_at__isnull=False).count()),
 }
 PROCESS_POLICIES = {}
+
+
 for _key, _policy in POLICIES.items():
     if _policy.get('process'): PROCESS_POLICIES.setdefault(_policy['process'], []).append(_key)
 
@@ -340,12 +365,12 @@ FIXED = [
     _fixed('WO-05', '작업지시', '작업 시작 조건', '승인 전에는 작업을 시작하지 못합니다.'),
     _fixed('WO-07', '작업지시', '작업 취소', '취소된 변경에는 작업이 남지 않습니다.'),
     _fixed('WO-09', '작업지시', '작업 실패', '실패한 작업 뒤의 작업은 저절로 열리지 않습니다.', _stage('CHANGE', 'work_result', 'OUTCOME')),
-    _fixed('CI-03', '구성', '운영 구분', '장애 영향 계산에 씁니다.'),
-    _fixed('CI-07', '구성', '자산 연결', '구성항목과 자산을 자산번호로 잇습니다.'),
-    _fixed('AST-02', '자산', '재고 등록', '입고 확인을 거쳐야 재고가 됩니다.'),
+    _fixed('CI-03', '구성', '운영 구분', '장애 영향 계산에 씁니다. 중지한 항목은 영향 범위에서 빠집니다.'),
+    _fixed('CI-07', '구성', '자산 연결', '구성항목과 자산을 자산번호로 하나씩 잇습니다.', _stage('CI', 'asset_link', 'ONE')),
+    _fixed('AST-02', '자산', '재고 등록', '입고 확인을 거쳐야 재고가 됩니다.', _stage('ASSET', 'receipt', 'CHECK')),
     _fixed('AST-04', '자산', '수리', '수리가 끝나면 원래 단계로 돌아갑니다.', _stage('ASSET', 'repair', 'ON')),
     _fixed('AST-05', '자산', '반납', '상태를 확인한 뒤 재고로 돌아갑니다.', _stage('ASSET', 'return_check', 'ON')),
-    _fixed('AST-06', '자산', '폐기 조건', '되돌릴 수 없는 처리입니다.'),
+    _fixed('AST-06', '자산', '폐기 조건', '되돌릴 수 없는 처리입니다. 구성항목을 먼저 폐기해야 합니다.', _stage('ASSET', 'asset_retire', 'CI')),
     _fixed('KB-02', '지식', '공개 범위', '조회 권한과 이어집니다.'),
     _fixed('KB-05', '지식', '검토 반려', '작성으로 돌아가 고칩니다.'),
     _fixed('KB-06', '지식', '공개 뒤 수정', '검토하는 동안 이전 판을 보여 줍니다.', _stage('KNOWLEDGE', 'kb_revision', 'COPY')),

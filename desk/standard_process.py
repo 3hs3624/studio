@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.10.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.11.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -90,8 +90,8 @@ SETTINGS = {
     'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'FULFILLED': {'button': '확인 완료'}},
     'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'TESTING': {'test_stage': 'ON'},
                 'DEPLOY_APPROVAL': {'release_approval': 'ON', 'release_gate': 'PROCESS'}, 'DEPLOYMENT': {'button': '배포완료', 'change_results': 'ON'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
-    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY'}, 'RETIRED': {'retire_check': 'SERVICE'}},
-    'ASSET': {'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}},
+    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY', 'asset_link': 'ONE'}, 'RETIRED': {'retire_check': 'SERVICE', 'asset_days': 14}},
+    'ASSET': {'UNVERIFIED': {'receipt': 'CHECK'}, 'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}, 'RETIRED': {'asset_retire': 'CI'}},
     'KNOWLEDGE': {'DRAFT': {'kb_symptom': 'REQUIRED'}, 'REVIEW': {'kb_review': 'ASK'}, 'PUBLISHED': {'kb_revision': 'COPY', 'valid_months': 12, 'kb_rating': 'ON'}},
     'SLA_CONTRACT': {'APPLYING': {'apply_approval': 'ON'}, 'ACTIVE': {'expiry_days': 60}},
     'SLA_EVALUATION': {'COLLECT': {'monthly_evaluation': 'ON', 'evidence': 'REQUIRED'}, 'EVALUATE': {'scoring': 'RATIO'}, 'REPORT': {'improvement': 'REQUIRED'}},
@@ -184,6 +184,11 @@ POLICY_VALUES = {
     'change.emergency': dict(use='ON', incident='ON', security='ON', legal='ON', percent=10),
     'change.backout': dict(use='REQUIRED'),
     'attachment': dict(size=10, count=20, types='DOCS'),
+    'ci.review': dict(months='3', days=14),
+    'ci.collect': dict(apply='LIST'),
+    'asset.return_notice': dict(days=1),
+    'asset.reassign': dict(use='ON'),
+    'asset.lost': dict(use='ON', days=30),
 }
 
 

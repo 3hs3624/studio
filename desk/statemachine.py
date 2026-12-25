@@ -45,7 +45,7 @@ TRANSITIONS = {
     },
     'ASSET': {
         'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE', 'IN_REPAIR'], 'STOCK', '반납'),
-        'RETIRE': (['STOCK', 'IN_REPAIR', 'RETURNED'], 'RETIRED', '폐기'), 'REPAIR': (['STOCK', 'IN_USE'], 'IN_REPAIR', '수리 시작'),
+        'CANCEL': (['UNVERIFIED'], 'CANCELLED', '입고 취소'), 'RETIRE': (['STOCK', 'IN_REPAIR', 'RETURNED', 'IN_USE'], 'RETIRED', '폐기'), 'REPAIR': (['STOCK', 'IN_USE'], 'IN_REPAIR', '수리 시작'),
         'REPAIRED': (['IN_REPAIR'], 'STOCK', '수리 완료'), 'CHECK': (['RETURNED'], 'STOCK', '반납 확인'),
     },
     'PURCHASE_REQUISITION': {

@@ -96,6 +96,11 @@ def _asset_tabs():
     return {'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': ('자산 이력', history), 'cost': ('취득 원가', cost)}
 
 
+def _asset_links(p):
+    from . import assets, policies
+    return [('/assets/import', '엑셀 일괄 등록')] if assets.manager(p) and policies.on(p.organization, 'asset.import') else []
+
+
 def _asset_choices(p, obj):
     from .asset_views import candidates
     from .models import Department, Person, Stockroom
@@ -112,9 +117,15 @@ def _asset():
     from . import assets
     from . import resource_rules as rules
     from .models import ASSET_STATUSES
+    from django.utils import timezone
 
-    def serialize(o, p): return dict(assets.data(o, p), to_department=rules.setting(p.organization, 'ASSET', 'issue_to') == 'DEPARTMENT', to_person=rules.setting(p.organization, 'ASSET', 'issue_to') == 'PERSON')
+    def serialize(o, p):
+        d = assets.data(o, p)
+        if d.get('waits_accept'): d['accept_line'] = '새 사용자의 확인을 기다림'
+        if d.get('lost_at'): d['lost_line'] = f"{timezone.localtime(o.lost_at):%Y-%m-%d %H:%M} · {o.lost_note}"
+        return dict(d, to_department=rules.setting(p.organization, 'ASSET', 'issue_to') == 'DEPARTMENT', to_person=rules.setting(p.organization, 'ASSET', 'issue_to') == 'PERSON')
     reason = dict(key='reason', label='처리 사유', type='textarea', required=True)
+    due = dict(key='return_due', label='반납 예정일', type='date')
     location = dict(key='location', label='처리 후 위치', type='text', default='location', required=True)
     request = dict(key='service_request_id', label='서비스 요청 연결 · 선택', type='select', choices='requests', null_empty=True,
                    help='처리 중인 요청과 수령자가 일치해야 합니다.')
@@ -126,17 +137,22 @@ def _asset():
         filter=dict(param='status', label='자산 상태', values=ASSET_STATUSES, field='status', error='자산 상태를 확인하십시오.'),
         list_columns=['name', 'status', 'model', 'location', 'custodian'], link_sub='asset_no', empty_values={'custodian': '미지급'},
         heading=dict(eyebrow='asset_no', title='name', subtitle='model', subtitle_empty='모델 미등록', badge='status'),
-        sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian', 'department']),
+        sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian', 'department', 'return_due', 'accept_line', 'lost_line']),
                   dict(title='창고 연동', related='stock'), dict(title='관련 계약', related='contracts'),
                   dict(title='자산 이력', related='history'), dict(title='취득 원가', related='cost')],
         notices={'UNVERIFIED': ('보유 상태 확인이 필요합니다.', '기존 조회 자료에서 가져온 자산입니다. 자산 관리자가 실제 보관 상태를 확인한 뒤 입고 확인을 진행하십시오.')},
-        tabs=_asset_tabs, choices=_asset_choices,
+        tabs=_asset_tabs, choices=_asset_choices, links=_asset_links, detail_labels={'return_due': '반납 예정일', 'accept_line': '인수 확인', 'lost_line': '분실'},
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
-                     note='지급 중인 자산은 반납 후 다시 지급할 수 있습니다. 사용 중인 자산은 폐기 처리할 수 없습니다.',
+                     note='사용 중인 자산은 분실 신고 뒤에만 폐기할 수 있습니다. 운영 단계인 구성항목이 연결된 자산은 구성항목을 먼저 폐기합니다.',
                      inputs={'VERIFY': [location, reason],
                              'ISSUE': [dict(key='person_id', label='수령자', type='select', choices='people', required=True, when='to_person'),
                                        dict(key='person_id', label='수령자 · 부서에 지급하면 비움', type='select', choices='people', when='to_department', null_empty=True),
-                                       dict(key='department_id', label='받는 부서 · 사람에게 지급하면 비움', type='select', choices='departments', when='to_department', null_empty=True), location, request, reason],
+                                       dict(key='department_id', label='받는 부서 · 사람에게 지급하면 비움', type='select', choices='departments', when='to_department', null_empty=True), location, due, request, reason],
+                             'REASSIGN': [dict(key='person_id', label='새 사용자', type='select', choices='people', required=True, when='to_person'),
+                                          dict(key='person_id', label='새 사용자 · 부서로 넘기면 비움', type='select', choices='people', when='to_department', null_empty=True),
+                                          dict(key='department_id', label='새 부서 · 사람에게 넘기면 비움', type='select', choices='departments', when='to_department', null_empty=True), location, due, reason],
+                             'ACCEPT': [dict(reason, label='확인한 내용', required=False)], 'LOSE': [dict(key='lost_at', label='분실 일시', type='datetime', required=True), dict(reason, label='경위')],
+                             'FOUND': [dict(reason, label='찾은 경위')], 'CANCEL': [dict(reason, label='취소 사유')],
                              'RETURN': [location, request, dict(key='stockroom_id', label='반납 창고', type='select', choices='stockrooms', required=True, when='warehouse_managed'), reason],
                              'MOVE': [location, reason], 'RETIRE': [reason], 'REPAIR': [dict(reason, label='증상'), dict(key='vendor', label='수리 업체', type='text')],
                              'REPAIRED': [dict(reason, label='수리 결과'), dict(key='vendor', label='수리 업체', type='text'), dict(key='cost', label='비용', type='number')],
@@ -148,7 +164,7 @@ def _asset():
                           dict(key='reason', label='수정 사유', type='textarea', required=True, value=''),
                           dict(key='portal_visible', label='기본 자산 정보 공개', type='checkbox')]),
         create=dict(allowed=assets.manager, url='/api/v1/assets', title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
-                    description='등록한 자산은 보관 상태로 시작하며 등록 이력이 남습니다.',
+                    description='입고 확인을 사용하면 미확인으로, 사용하지 않으면 보관 중으로 시작하며 등록 이력이 남습니다.',
                     fields=[dict(key='asset_no', label='자산번호', type='text', required=True), dict(key='name', label='자산 이름', type='text', required=True),
                             dict(key='manufacturer', label='제조사', type='text'), dict(key='model', label='모델', type='text'),
                             dict(key='serial_number', label='일련번호', type='text'), dict(key='location', label='보관 위치', type='text', required=True),
@@ -2558,6 +2574,7 @@ def list_page(person, key, params, mode=None, open_only=False):
     the status list (OO 현황): the same list limited to records in progress (my_work.FINAL)."""
     sc = screen(key)
     app = app_for(person, key)
+    if callable(sc.get('links')): sc = dict(sc, links=sc['links'](person))
     view = sc['modes'][mode] if mode else None
     if view:  # one application, several work lists (Maximo: saved queries / start centre portlets)
         sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'], create_base=sc['base'],
