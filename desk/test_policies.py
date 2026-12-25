@@ -83,7 +83,7 @@ class PolicyTests(TestCase):
                 self.assertEqual(set(given), set(d['fields']))
                 filled = {n: f['default'] if 'options' in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
                 policies.checked(key, filled)
-                self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'replay'})
+                self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'customers', 'replay'})
         self.assertEqual(policies.value(self.org, 'request.unanswered', 'survey_days'), 7)
 
     def test_a_value_outside_its_range_is_refused(self):

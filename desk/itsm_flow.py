@@ -14,7 +14,6 @@
   (incident -> service request, ADR-073) ends as 이관 and the request takes over. A service request can only be
   fulfilled after the records it was transferred to are finished; their result is written back to it.
 """
-import uuid
 
 from django.db.models import Q
 from django.utils import timezone
@@ -321,7 +320,8 @@ def _new_incident(p, src_key, src, data, request_id):
         group, status = Group.objects.filter(organization=p.organization, active=True, triage=True).first(), 'NEW'
         if not group: s.fail('TRIAGE_UNCONFIGURED', '기본 접수 그룹이 설정되지 않았습니다.')
     requester = src.requested_by if src_key == 'SERVICE_REQUEST' else p
-    t = Ticket.objects.create(organization=p.organization, number='INC-' + uuid.uuid4().hex.upper(), title=s.text(data, 'title', 200, False) or src.title[:200],
+    from .numbers import new as new_number
+    t = Ticket.objects.create(organization=p.organization, number=new_number(p.organization, 'INC', 32), title=s.text(data, 'title', 200, False) or src.title[:200],
                               description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
     from .itsm_rules import priority
     Incident.objects.create(ticket=t, channel='TRANSFER', impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))

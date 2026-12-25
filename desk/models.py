@@ -17,9 +17,17 @@ class Base(models.Model):
         abstract = True
 
 class Organization(Base):
+    """A customer or an affiliate (고객사): every record and every setting belongs to one, and nobody sees another one's."""
     access_version = models.PositiveIntegerField(default=1)
     name = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
+    # ADR-079: policy values this customer did not set come from the organization that gives the common values
+    code = models.CharField(max_length=30, blank=True, default='', db_default='')
+    common = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='followers')
+    row_version = models.PositiveIntegerField(default=1, db_default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['code'], condition=~Q(code=''), name='organization_code'),
+                       models.CheckConstraint(condition=Q(common__isnull=True) | ~Q(common=models.F('id')), name='organization_common_other')]
 
 class Person(Base):
     department = models.ForeignKey('Department',null=True,blank=True,on_delete=models.PROTECT)
@@ -3763,3 +3771,13 @@ class DownloadLog(Base):
     client_ip = models.GenericIPAddressField(null=True)
     class Meta:
         indexes = [models.Index(fields=['organization', '-created_at'], name='download_log_recent')]
+
+
+class NumberCounter(Base):
+    """The last number given for a kind of record in a year (ADR-079). One counter serves every organization, because a
+    record number is unique in the whole installation."""
+    prefix = models.CharField(max_length=10)
+    year = models.PositiveSmallIntegerField(default=0)  # 0: the number has no year
+    last = models.PositiveIntegerField(default=0)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['prefix', 'year'], name='number_counter_once')]

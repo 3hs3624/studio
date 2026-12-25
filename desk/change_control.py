@@ -13,7 +13,6 @@ Roles
 Deployment itself is outside this module: a change records the plan, approval, window, outcome and
 post-implementation review. Release groups changes and gates deployment on their approval state.
 """
-import uuid
 from datetime import datetime, time, timedelta
 
 from django.db.models import Q
@@ -22,6 +21,7 @@ from django.utils.dateparse import parse_datetime
 
 from . import release_rules, services as s
 from .contacts import hides_contacts, shown
+from .numbers import new as new_number
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
 from .duties import may, process_manager
@@ -156,10 +156,6 @@ def moment(raw, key):
     if value is None: s.fail('INVALID_DATETIME', f'{key} 일시 형식을 확인하십시오.')
     if timezone.is_naive(value): value = timezone.make_aware(value)
     return value
-
-
-def number(prefix):
-    return f'{prefix}-{uuid.uuid4().hex[:10].upper()}'
 
 
 def history(p, key, obj, old, reason=''):
@@ -503,7 +499,7 @@ def create_problem(p, data, request_id, target):
     impact, urgency, least = data.get('impact'), data.get('urgency'), lowest(p.organization, 'INCIDENT')
     if impact is not None or urgency is not None: impact, urgency = _level(data, 'impact'), _level(data, 'urgency')
     priority = _level(data, 'priority', rule_priority(p.organization, 'INCIDENT', impact, urgency) if impact else min(3, least), least)
-    pr = Problem.objects.create(organization=p.organization, number=number('PRB'), title=s.text(data, 'title', 200),
+    pr = Problem.objects.create(organization=p.organization, number=new_number(p.organization, 'PRB'), title=s.text(data, 'title', 200),
                                 description=s.text(data, 'description'), priority=priority, impact=impact, urgency=urgency, group=group,
                                 assignee=_assignee(p, data, group), created_by=p)
     history(p, 'PROBLEM', pr, '')
@@ -649,7 +645,7 @@ def create_change(p, data, request_id, target):
     group = _group(p, data['group_id'])
     problem = get_problem(p, s.identifier(data['problem_id'])) if data.get('problem_id') else None
     if problem and problem.status in ('CLOSED', 'CANCELLED'): s.fail('INVALID_STATE', '종료된 문제에는 변경을 연결할 수 없습니다.', 409)
-    c = ChangeRequest(organization=p.organization, number=number('CHG'), title=s.text(data, 'title', 200),
+    c = ChangeRequest(organization=p.organization, number=new_number(p.organization, 'CHG'), title=s.text(data, 'title', 200),
                       description=s.text(data, 'description'), type=_choice(data, 'type', CHANGE_TYPES, 'NORMAL'),
                       impact=_level(data, 'impact'), likelihood=_level(data, 'likelihood'), requested_by=p, group=group,
                       assignee=_assignee(p, data, group), problem=problem,
@@ -988,7 +984,7 @@ def save_freeze(p, data, request_id, target):
 
 def create_release(p, data, request_id, target):
     s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end'], ['name'])
-    r = Release(organization=p.organization, number=number('REL'), owner=p)
+    r = Release(organization=p.organization, number=new_number(p.organization, 'REL'), owner=p)
     release_rules.edit(r, data)
     r.save()
     history(p, 'RELEASE', r, '')

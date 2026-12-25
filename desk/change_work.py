@@ -264,7 +264,8 @@ def _moment(data, key):
 
 def add_work(p, key, obj, request_id, **values):
     """One work order of a record, with its record of creation."""
-    w = ChangeWorkOrder.objects.create(organization=p.organization, number=f'WO-{uuid.uuid4().hex[:10].upper()}', created_by=p, **{PARENT[key]: obj}, **values)
+    from .numbers import new as new_number
+    w = ChangeWorkOrder.objects.create(organization=p.organization, number=new_number(p.organization, 'WO'), created_by=p, **{PARENT[key]: obj}, **values)
     s.record(p, w, 'WORK_ORDER_CREATED', request_id, after={key.lower(): obj.number, 'group': w.group.name, 'assignee': str(w.assignee_id) if w.assignee_id else None})
     from .objects import created
     created(p, 'WORK_ORDER', w)

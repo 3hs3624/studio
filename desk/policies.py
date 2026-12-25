@@ -17,6 +17,9 @@ was in force when the record entered the stage the policy is about (`at`), so sh
 that is already waiting. Without any version the value is the one of the workflow stage setting (stage_actions), of the
 published SLA policy, or the default here: installing this feature changes nothing by itself.
 
+A customer (고객사, ADR-079) can take its values from the organization that gives the common ones. A version without values
+says "follow the common value again"; a policy the customer never set follows it as well.
+
 Reading goes through value(); stage settings are overlaid in stage_actions.profile(). Values are read from the database
 on every request (memoized within a GET), so every server uses a new version at once.
 """
@@ -54,12 +57,11 @@ def _source(source): return source if isinstance(source, Organization) else sour
 
 def _saved(source, key):
     """Values of the version that applies to this record (or to a new one), None when no version does."""
-    rows = _versions(_source(source)).get(key)
-    if not rows: return None
     entered = POLICIES[key].get('at')
     when = entered(source) if entered and not isinstance(source, Organization) else None
-    if when is None: return rows[0][1]
-    return next((values for at, values in rows if at <= when), None)
+    def version(organization): return next((values for at, values in _versions(organization).get(key, ()) if when is None or at <= when), None)
+    organization = _source(source)
+    return version(organization) or (version(organization.common) if organization.common_id else None) or None
 
 
 def defaults(source, key):
@@ -89,6 +91,24 @@ def overlay(source, process, current):
     return current
 
 
+def origin(organization, key):
+    """Where the value of a customer comes from; empty for an organization that follows nobody."""
+    if not organization.common_id: return ''
+    own, common = (next((values for at, values in _versions(o).get(key, ())), None) for o in (organization, organization.common))
+    return '고객사 값' if own else '공통 값' if common else '기본값'
+
+
+def followers(organization, key):
+    """The customers whose value changes with the one of this organization."""
+    return [o for o in Organization.objects.filter(common=organization, active=True).order_by('name') if origin(o, key) != '고객사 값']
+
+
+def differences(organization):
+    """The policies this customer set for itself, beside the common value."""
+    return [dict(key=key, no=d['no'], label=d['label'], own=text_of(key, values(organization, key)), common=text_of(key, values(organization.common, key)))
+            for key, d in POLICIES.items() if origin(organization, key) == '고객사 값']
+
+
 def show(key, given):
     """The values as the screen writes them."""
     out = []
@@ -99,7 +119,7 @@ def show(key, given):
     return out
 
 
-def text_of(key, given): return ' · '.join(f"{x['label']} {x['text']}" for x in show(key, given))
+def text_of(key, given): return '공통 값을 따름' if not given else ' · '.join(f"{x['label']} {x['text']}" for x in show(key, given))
 
 
 # ---------------------------------------------------------------- checks and impact
@@ -124,11 +144,12 @@ def checked(key, given):
 def impact(organization, key, given, now=None):
     """What the new values change: records that use them at once, records that keep the old ones, and the last 30 days."""
     definition = POLICIES[key]
-    count = definition['count'](organization)
+    others = followers(organization, key)
+    count = definition['count'](organization) + sum(definition['count'](o) for o in others)
     kept = bool(definition.get('at'))
     replay = definition.get('replay')
     since = (now or timezone.now()) - timedelta(days=30)
-    return dict(new=0 if kept else count, kept=count if kept else 0, replay=replay(organization, given, since) if replay else '')
+    return dict(new=0 if kept else count, kept=count if kept else 0, customers=[o.name for o in others], replay=replay(organization, given, since) if replay else '')
 
 
 # ---------------------------------------------------------------- screens
@@ -137,7 +158,7 @@ def _name(person): return person.display_name if person else None
 
 
 def data(row):
-    return dict(id=str(row.id), key=row.key, version=row.version, values=row.values, shown=show(row.key, row.values), text=text_of(row.key, row.values),
+    return dict(id=str(row.id), key=row.key, version=row.version, values=row.values, shown=show(row.key, row.values) if row.values else [], text=text_of(row.key, row.values),
                 status=row.status, status_label=LABELS[row.status], reason=row.reason, starts_at=_iso(row.starts_at), reverts_to=row.reverts_to.version if row.reverts_to_id else None,
                 impact=row.impact, created_by=_name(row.created_by), created_at=_iso(row.created_at), decided_by=_name(row.decided_by), decided_at=_iso(row.decided_at),
                 decision_reason=row.decision_reason, applied_at=_iso(row.applied_at), ended_at=_iso(row.ended_at), error=row.error, row_version=row.row_version)
@@ -159,11 +180,11 @@ def listing(actor):
         row = applied.get(key)
         out.append(dict(key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'],
                         current=text_of(key, values(organization, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
-                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason=''))
+                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin=origin(organization, key)))
     for d in FIXED:
         kept = d['kept'](organization) if d.get('kept') else True
         out.append(dict(key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
-                        range='', changed_by=None, changed_at=None, waiting='', reason=d['reason']))
+                        range='', changed_by=None, changed_at=None, waiting='', reason=d['reason'], origin=''))
     return out
 
 
@@ -179,15 +200,16 @@ def detail(actor, key):
     rows = list(_rows(organization, key=key))
     waiting = next((r for r in rows if r.status in OPEN), None)
     can_edit = allowed(actor, 'config.manage')
-    fields = [dict(name=name, label=f['label'], value=(waiting.values if waiting and waiting.status == 'DRAFT' else current).get(name), minimum=f.get('min'), maximum=f.get('max'), unit=f.get('unit', ''),
+    fields = [dict(name=name, label=f['label'], value=(waiting.values if waiting and waiting.values and waiting.status == 'DRAFT' else current).get(name), minimum=f.get('min'), maximum=f.get('max'), unit=f.get('unit', ''),
                    options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None) for name, f in definition['fields'].items()]
-    fresh = impact(organization, key, waiting.values) if waiting else None
+    fresh = impact(organization, key, _given(waiting)) if waiting else None
+    came = origin(organization, key)
     return dict(key=key, no=definition['no'], area=definition['area'], label=definition['label'], control=definition['control'], control_label=CONTROLS[definition['control']],
-                effect=definition['effect'], note=definition['note'], range=_range(definition), current=show(key, current), fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
+                effect=definition['effect'], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, values(organization.common, key)) if came else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
                 waiting=dict(data(waiting), impact=fresh, before=text_of(key, current)) if waiting else None, can_edit=can_edit and (not waiting or waiting.status == 'DRAFT'),
                 can_submit=bool(waiting) and can_edit and waiting.status == 'DRAFT', can_cancel=bool(waiting) and can_edit,
                 can_decide=bool(waiting) and waiting.status == 'REVIEW' and allowed(actor, 'policy.approve') and waiting.created_by_id != actor.id,
-                versions=[dict(id=str(r.id), version=r.version, text=text_of(key, r.values)) for r in rows if r.status == 'PAST'])
+                versions=[dict(id=str(r.id), version=r.version, text=text_of(key, r.values)) for r in rows if r.status == 'PAST' and (r.values or came)])
 
 
 def export(actor, key=None):
@@ -236,6 +258,18 @@ def _definition(key):
     return POLICIES[key]
 
 
+def _given(row):
+    """The values a version stands for: its own, or the common ones it follows."""
+    return row.values or (values(row.organization.common, row.key) if row.organization.common_id else defaults(row.organization, row.key))
+
+
+def _checked(row):
+    """Follows the common value when it has none of its own; anything else is checked against the ranges again."""
+    if row.values: return checked(row.key, row.values)
+    if not row.organization.common_id: s.fail('NO_COMMON', '공통 값을 주는 조직이 없습니다. 값을 직접 정하십시오.', 409)
+    return {}
+
+
 def _get(actor, ident, statuses, data):
     row = PolicyValue.objects.select_for_update().filter(organization=actor.organization, id=s.identifier(ident)).first()
     if not row: s.fail('NOT_FOUND', '정책 값을 찾을 수 없습니다.', 404)
@@ -245,9 +279,9 @@ def _get(actor, ident, statuses, data):
 
 
 def draft(actor, given, request_id, key):
-    """Writes the draft of a policy: new values, or those of an earlier version (`reverts_to`)."""
+    """Writes the draft of a policy: new values, those of an earlier version (`reverts_to`), or the common ones (`follow`)."""
     _definition(key)
-    s.check_fields(given, ['values', 'reverts_to', 'reason', 'starts_at', 'expected_version'], ['reason'])
+    s.check_fields(given, ['values', 'reverts_to', 'follow', 'reason', 'starts_at', 'expected_version'], ['reason'])
     organization = actor.organization
     row = PolicyValue.objects.select_for_update().filter(organization=organization, key=key, status__in=OPEN).first()
     if row:
@@ -257,8 +291,10 @@ def draft(actor, given, request_id, key):
     if given.get('reverts_to'):
         earlier = PolicyValue.objects.filter(organization=organization, key=key, status='PAST', id=s.identifier(given['reverts_to'])).first()
         if not earlier: s.fail('NOT_FOUND', '되돌릴 버전을 찾을 수 없습니다.', 404)
-    new = checked(key, earlier.values if earlier else given.get('values'))
-    if new == values(organization, key): s.fail('NOTHING_CHANGED', '현재 값과 같습니다.', 409)
+    follow = given.get('follow') is True or bool(earlier) and not earlier.values
+    if follow and origin(organization, key) != '고객사 값': s.fail('NOTHING_CHANGED' if organization.common_id else 'NO_COMMON', '이 정책에 고객사 값이 없습니다.', 409)
+    new = {} if follow else checked(key, earlier.values if earlier else given.get('values'))
+    if new and new == values(organization, key): s.fail('NOTHING_CHANGED', '현재 값과 같습니다.', 409)
     from .change_control import moment
     starts = moment(given.get('starts_at'), 'starts_at')
     now = timezone.now()
@@ -269,7 +305,7 @@ def draft(actor, given, request_id, key):
         row = PolicyValue(organization=organization, key=key, version=last + 1)
     else: row.row_version += 1
     row.values, row.reason, row.starts_at, row.reverts_to, row.created_by = new, s.text(given, 'reason', 500), starts, earlier, actor
-    row.impact = impact(organization, key, new)
+    row.impact = impact(organization, key, _given(row))
     row.save()
     s.record(actor, row, 'POLICY_DRAFTED', request_id, before=values(organization, key), after=dict(policy=key, version=row.version, values=new, reason=row.reason))
     return data(row), 201 if created else 200
@@ -279,10 +315,11 @@ def submit(actor, given, request_id, target):
     """The author has seen the impact: applied, reserved, or sent to the approvers."""
     s.check_fields(given, ['confirmed', 'expected_version'], ['expected_version'])
     row = _get(actor, target, ('DRAFT',), given)
-    row.values = checked(row.key, row.values)
-    missing = POLICIES[row.key].get('ready', lambda o, v: None)(actor.organization, row.values)
+    row.values = _checked(row)
+    given_ = _given(row)
+    missing = POLICIES[row.key].get('ready', lambda o, v: None)(actor.organization, given_)
     if missing: s.fail('POLICY_NOT_READY', missing, 409)
-    row.impact = impact(actor.organization, row.key, row.values)
+    row.impact = impact(actor.organization, row.key, given_)
     if (row.impact['new'] or row.impact['kept']) and given.get('confirmed') is not True:
         s.fail('IMPACT_NOT_CONFIRMED', '영향을 받는 건이 있습니다. 영향을 확인했다는 표시를 한 뒤 진행하십시오.', 409)
     if row.starts_at and row.starts_at <= timezone.now(): row.starts_at = None
@@ -334,7 +371,7 @@ def _settle(actor, row, request_id):
 
 def _apply(actor, row, request_id, quiet=False):
     now, before = timezone.now(), values(row.organization, row.key)
-    row.values = checked(row.key, row.values)
+    row.values = _checked(row)
     PolicyValue.objects.filter(organization_id=row.organization_id, key=row.key, status='APPLIED').update(status='PAST', ended_at=now)
     row.status, row.applied_at, row.error = 'APPLIED', now, ''
     s.bump(row)

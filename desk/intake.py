@@ -23,6 +23,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s
+from .numbers import INCIDENT
 from .models import (IntakeChannel, IntakeMessage, Person, Ticket, ConfigurationItem, Organization,
                      INTAKE_KINDS, INTAKE_SEVERITIES)
 
@@ -32,7 +33,6 @@ SEVERITY = {'CRITICAL': (1, 1), 'MAJOR': (1, 2), 'MINOR': (2, 2), 'WARNING': (2,
 SEVERITY_LABELS = {'CRITICAL': '치명', 'MAJOR': '주요', 'MINOR': '경미', 'WARNING': '경고', 'INFO': '정보'}
 OUTCOME_LABELS = {'CREATED': '장애 등록', 'COMMENTED': '기존 장애에 추가', 'CLEARED': '해소 기록', 'IGNORED': '무시', 'REJECTED': '거부'}
 BODY_LIMIT = 9000  # business commands accept 10,000 characters; the rest is room for generated prefixes and notes
-NUMBER = re.compile(r'INC-[0-9A-F]{32}')
 FIELDS = ['code', 'name', 'kind', 'run_as_id', 'impact', 'urgency', 'min_severity', 'accept_unknown', 'rate_limit', 'active', 'adapter']
 MAX_BODY = 262144
 
@@ -216,7 +216,7 @@ def _email(c, data, request_id):
     matches = list(Person.objects.filter(organization=c.organization, active=True, user__is_active=True, profile__email__iexact=sender).select_related('user')[:2])
     person = matches[0] if len(matches) == 1 else None
     log = dict(sender=sender, subject=subject[:200])
-    found = NUMBER.search(subject)
+    found = INCIDENT.search(subject)
     if found and person:
         t = Ticket.objects.filter(organization=c.organization, type='INCIDENT', number=found.group(0)).first()
         if t and t.status not in ('CLOSED', 'CANCELLED'):

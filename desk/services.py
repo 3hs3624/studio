@@ -351,6 +351,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('meta_'):
         from .metadata import authorize
         authorize(p,operation,target);return
+    if operation.startswith('cus_'):
+        from .customers import authorize
+        authorize(p,operation,target);return
     if operation.startswith('ret_'):
         from .retention import authorize
         authorize(p,operation,target);return
@@ -691,6 +694,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('cus_'):
+        from .customers import mutate as customer_mutate
+        return customer_mutate(p,op,data,request_id,target)
     if op.startswith('ret_'):
         from .retention import mutate as retention_mutate
         return retention_mutate(p,op,data,request_id,target)
@@ -759,7 +765,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         group = Group.objects.filter(organization=p.organization,active=True,triage=True).first()
         if not group:
             fail('TRIAGE_UNCONFIGURED','기본 접수 그룹이 설정되지 않았습니다.')
-        t = Ticket.objects.create(organization=p.organization,number='INC-'+uuid.uuid4().hex.upper(),
+        from .numbers import new as new_number
+        t = Ticket.objects.create(organization=p.organization,number=new_number(p.organization,'INC',32),
                                   title=title,description=description,requested_by=p,group=group)
         from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
         Incident.objects.create(ticket=t,channel=channel,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))
