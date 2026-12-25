@@ -289,7 +289,9 @@ def visible_notifications(p):
     from . import services as s
     from .catalog import request_query
     tickets=Q(ticket__requested_by=p) | (Q(ticket__group_id__in=s.group_ids(p)) if s.receives_new(p) else Q(ticket__group_id__in=s.group_ids(p)) & ~Q(ticket__status='NEW'))
+    from .secret_incidents import member
     qs=Notification.objects.filter(organization=p.organization,recipient=p)
+    if not member(p):qs=qs.exclude(Q(ticket__secret__isnull=False) & ~Q(ticket__requested_by=p))
     # TEMPLATE notifications were addressed to this recipient by an operator-configured rule; the
     # message itself only carries what the template rendered, and the link still checks visibility.
     # CONTRACT_EXPIRY notices stay visible only while the recipient still holds procurement.manage.
@@ -309,9 +311,10 @@ def notification_data(n):
     if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE','SLM_ALERT'):
         return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파','WORK_ASSIGNED':'업무 배정','RECORD_NOTICE':'처리 안내','SLM_ALERT':'SLA KPI 경보'}.get(n.kind,n.subject),
                 'ticket_url':n.link,'goal':'TEMPLATE','level':'INFO','body':n.body,'created_at':n.created_at.isoformat(),'read_at':n.read_at.isoformat() if n.read_at else None}
+    from .secret_incidents import title
     sla=n.kind=='SLA'
     label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+{'BREACH':'기한 초과','ESCALATE':'기한 초과 지속'}.get(n.alert.level,'기한 임박')) if sla else labels[n.kind]
-    return {'id':str(n.id),'ticket_id':str(n.ticket_id),'ticket_title':n.ticket.title,
+    return {'id':str(n.id),'ticket_id':str(n.ticket_id),'ticket_title':title(n.ticket),
             'kind':n.kind,'label':label,'ticket_url':('/work/incidents/' if sla else '/portal/requests/')+str(n.ticket_id),
             'goal':n.alert.goal if sla else 'REQUEST','level':n.alert.level if sla else 'INFO','created_at':n.created_at.isoformat(),
             'read_at':n.read_at.isoformat() if n.read_at else None}

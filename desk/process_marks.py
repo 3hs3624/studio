@@ -217,7 +217,7 @@ def resume(p, ticket, reasons, why):
     return True
 
 
-def stopped_time(ticket, calendar, until=None):
+def stopped_time(ticket, calendar, until=None, since=None):
     """Microseconds in which the target clock of a ticket stood still: holds whose reason stops it and returns."""
     from .business_time import business_microseconds
     key = 'INCIDENT' if ticket.type == 'INCIDENT' else 'SERVICE_REQUEST'
@@ -225,8 +225,9 @@ def stopped_time(ticket, calendar, until=None):
     total = 0
     for row in rows:
         end = row.ended_at or until
-        if not end or end <= row.created_at: continue
-        total += business_microseconds(row.created_at, end, calendar) if calendar else int((end - row.created_at).total_seconds() * 1_000_000)
+        begin = max(row.created_at, since) if since else row.created_at  # what came before the clock started does not count
+        if not end or end <= begin: continue
+        total += business_microseconds(begin, end, calendar) if calendar else int((end - begin).total_seconds() * 1_000_000)
     return total
 
 
@@ -236,6 +237,9 @@ def tell(key, obj, people, what, body, skip=None, dispatch=None):
     """An app notice about the record; the requester gets the link of the portal."""
     from .itsm_flow import url
     asked = getattr(obj, 'requested_by_id', None)
+    if key == 'INCIDENT':
+        from .secret_incidents import audience
+        people = audience(obj, people)
     for person in {x.id: x for x in people if x and x.id != skip and x.active}.values():
         link = f'/portal/incidents/{obj.id}' if key == 'INCIDENT' and person.id == asked else url(key, obj.id)
         name = getattr(obj, 'title', None) or getattr(obj, 'name', '')

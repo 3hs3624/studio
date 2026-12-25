@@ -42,9 +42,9 @@ from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
 from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
-LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관',
+LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관', 'SERVICE_REQUEST': '서비스 요청으로 전환',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
-TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM')
+TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM', 'SERVICE_REQUEST')
 CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
 RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목', 'SLA_CONTRACT': 'SLA 계약', 'SLA_EVALUATION': 'SLA 월 평가'}  # processes without tickets
 ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
@@ -57,6 +57,7 @@ SPEC = {
         'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'CHANGE': (['ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'PROBLEM': (['ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['IN_PROGRESS', 'PENDING']),
+        'SERVICE_REQUEST': (['NEW', 'ASSIGNED'], []),  # off until the workflow turns it on (ADR-073)
         'BROADCAST': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['NEW', 'ASSIGNED', 'IN_PROGRESS']),
         'KB_SEARCH': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']),
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
@@ -167,8 +168,8 @@ def standard_settings(key, status):
 def standard(action):
     """Built-in rule of one action: transfers, broadcast and work orders ask Y/N first; reassignment and the knowledge
     buttons do not."""
-    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES)}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
-    return dict(ask=action != 'ASSIGN' and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
+    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES), 'SERVICE_REQUEST': list(ROLES)}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
+    return dict(ask=action not in ('ASSIGN', 'SERVICE_REQUEST') and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
 
 
 def statuses(key):

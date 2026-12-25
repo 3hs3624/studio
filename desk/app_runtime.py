@@ -174,7 +174,7 @@ def _ci():
         live = o.status not in ('RETIRED', 'MERGED')
         d.update(owner_group=dict(id=str(o.owner_group_id), name=o.owner_group.name) if o.owner_group_id else None, group_id=str(o.owner_group_id or ''), version=o.row_version,
                  location=o.attributes.get('location'), note=o.attributes.get('description'), subtitle='담당 그룹 ' + o.owner_group.name if o.owner_group_id else '',
-                 can_describe=live and (manages or rules.owns(p, o)), can_control=live and manages, manages=manages, change_only=rules.change_only(p.organization))
+                 critical=o.critical, critical_line='핵심 서비스' if o.critical else '아니오', can_describe=live and (manages or rules.owns(p, o)), can_control=live and manages, manages=manages, change_only=rules.change_only(p.organization))
         return d
 
     def choices(p, obj):
@@ -189,6 +189,9 @@ def _ci():
                      dict(key='description', label='설명', type='textarea', default='note', bag='attributes'), reason]),
         dict(key='ci_owner', label='담당 그룹 지정', title='담당 그룹 지정', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              fields=[dict(key='owner_group_id', label='담당 그룹', type='select', choices='groups', null_empty=True, default='group_id'), reason]),
+        dict(key='ci_critical', label='핵심 서비스 지정 · 해제', title='핵심 서비스', dialog=True, url=url, version=True, when=lambda p, d: d.get('can_control'),
+             note='멈추면 업무에 큰 영향을 주는 서비스에 표시합니다. 주요 장애 후보를 가릴 때 씁니다(정책 설정 INC-06).',
+             fields=[dict(key='critical', label='핵심 서비스', type='checkbox', default='critical'), reason]),
         dict(key='ci_switch', label='가동 · 중지', title='운영 구분 변경', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              fields=[dict(key='status', label='운영 구분', type='select', required=True, no_blank=True, default='status', options=[dict(value='ACTIVE', label='가동'), dict(value='INACTIVE', label='중지')]), change, reason]),
         dict(key='ci_retire', label='폐기', title='구성항목 폐기', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
@@ -202,7 +205,7 @@ def _ci():
         list_columns=['ci_no', 'name', 'type', 'status'],
         heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle='subtitle', subtitle_empty='조회 전용', badge='status'),
         choices=choices, commands=commands,
-        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group', 'critical_line']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
                   dict(title='프로세스 이력', related='processes')],
         tabs=_ci_tabs, list_extras=_ci_attribute_panel,
     )
@@ -685,16 +688,17 @@ def _incident():
     def levels_here(p):
         from .incident_rules import at_receipt
         return not at_receipt(p.organization, 'INCIDENT')
+    from .incident_rules import can_answer_phone
     impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
     urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
     reason = dict(key='reason', label='사유', type='textarea')
-    editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED', 'CANCELLED')
+    editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED', 'CANCELLED', 'TRANSFERRED')
     return dict(
         object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 접수하고 처리 상황을 확인하십시오.',
         modes=modes, list_title='요청 목록', empty='표시할 장애가 없습니다.', page_scope='incidents',
         query=lambda p: s.ticket_query(p, False), serialize=serialize, list_serialize=lambda o, p: s.ticket_data(p, o, False), get=s.get_ticket,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], field='status', error='장애 상태를 확인하십시오.'),
+        filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED', 'TRANSFERRED'], field='status', error='장애 상태를 확인하십시오.'),
         list_columns=['title', 'status', 'priority', 'assignee', 'group', 'sla_due', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
         computed={'sla_due': ('SLA 해결 기한', sla_due)}, value_labels={'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
@@ -719,11 +723,12 @@ def _incident():
                  fields=[dict(key='body', label='댓글', type='textarea', required=True),
                          dict(key='visibility', label='공개 범위', type='select', choices='visibility', required=True, no_blank=True)]),
         ],
-        create=dict(allowed=lambda p: True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
+        create=dict(allowed=lambda p: True, hints=True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
                     description='발생한 현상을 알려주시면 담당자가 확인하겠습니다. 우선순위는 영향도와 긴급도를 기준으로 자동 계산됩니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='상세 내용', type='textarea', required=True),
                             dict(key='impact', label='영향도', type='select', options=impact, required=True, no_blank=True, number=True, asked=levels_here),
                             dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, no_blank=True, number=True, asked=levels_here),
+                            dict(key='channel', label='접수 경로', type='select', required=True, no_blank=True, asked=can_answer_phone, options=[dict(value='SCREEN', label='화면'), dict(value='PHONE', label='전화로 받은 건')]),
                             dict(key='resource', label='관련 자산 또는 CI · 선택', type='select', choices='resources', extra_only=True)]),
     )
 
@@ -1073,7 +1078,7 @@ def _problem():
 
     def choices(p, obj):
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
-        incidents = s.ticket_query(p, True).exclude(status__in=['CLOSED', 'CANCELLED']).exclude(problem_links__problem=obj).order_by('-created_at')[:100]
+        incidents = s.ticket_query(p, True).exclude(status__in=['CLOSED', 'CANCELLED', 'TRANSFERRED']).exclude(problem_links__problem=obj).order_by('-created_at')[:100]
         return {'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
                 'incidents': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in incidents]}
 
@@ -1388,6 +1393,9 @@ def _with_itsm(key, build):
         sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers'), dict(title='담당 이력', related='assignments')] + sections[-1:]
         moving = ('itsm_dispatch', 'itsm_assign')  # the record may go to a group whose work this person cannot open
         sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + [dict(c, leave=sc['base']) if c['key'] in moving else c for c in itsm.screen_commands(key)]
+        if key == 'INCIDENT':
+            links = sc.get('record_links') or (lambda p, d: [])
+            sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청으로 전환 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
         sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])  # the stage buttons beside the title (ADR-064)
         if key in itsm.RECEIVING:
             receive = itsm.RECEIVE_ACTION.get(key, 'START')
@@ -1644,6 +1652,9 @@ def _with_standard(key, build):
                 rows = s.ticket_query(p, True).filter(status__in=inc.OPEN).exclude(id=obj.id).exclude(id__in=linked.values('child_id')).exclude(id__in=linked.values('parent_id')).order_by('-created_at')
                 return {'child_candidates': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in rows[:inc.MAX_CHILDREN] if s.staff(p, t)]}
             sc['commands'] = list(sc['commands']) + [
+                dict(key='itsm_security', label='보안 사고로 보내기', title='보안 사고로 보내기', dialog=True, url='/api/v1/itsm/incidents/{id}/security', version=True, leave=sc['base'],
+                     when=lambda p, d: d.get('can_mark_security'), note='보안 그룹의 접수 대기로 보냅니다. 보내고 나면 보안 그룹과 등록한 사람만 이 장애를 볼 수 있습니다.',
+                     fields=[dict(key='reason', label='사유 (필수)', type='textarea', required=True)]),
                 dict(key='major_declare', label='주요 장애 지정', title='주요 장애 지정', dialog=True, url='/api/v1/itsm/incidents/{id}/major', version=True, choices=leads,
                      when=lambda p, d: d.get('can_declare_major'), constants=lambda p, d: {'action': 'DECLARE'}, note='책임자를 정하고 서비스 관리자에게 알립니다. 처리완료 뒤 사후 검토를 적어 끝냅니다.',
                      fields=[dict(key='lead_id', label='책임자', type='select', choices='major_leads', required=True), dict(key='reason', label='사유와 영향 범위', type='textarea', required=True)]),
@@ -1689,14 +1700,13 @@ def _with_standard(key, build):
 def _with_recommendations(key, build):
     """Recommendations (AI-01, ADR-051): similar records, knowledge and assignees with score and reasons, and the
     command that adopts or dismisses one. Shown only to the people who work the record, and only while
-    settings.RECOMMENDATIONS_VISIBLE is on. When it is off the tab and command keys stay registered, so application
+    the policy assist.recommend shows them. When it does not, the tab and command keys stay registered, so application
     definitions saved with them remain valid."""
     def wrapped():
-        from django.conf import settings
         from . import recommend as rec
 
         def visible(p, obj):
-            return settings.RECOMMENDATIONS_VISIBLE and rec.can_view(p, key, obj)
+            return rec.visible(p.organization) and rec.can_view(p, key, obj)
         sc = build()
         tabs = sc['tabs']
 
@@ -1709,13 +1719,13 @@ def _with_recommendations(key, build):
             result = current(p, obj)
             if result is None: return None
             rows = []
-            for i in result['similar'] + result['assignees']:
+            for i in result['categories'] + result['groups'] + result['assignees'] + result['similar'] + result['drafts']:
                 label = dict(text=i['label'], url=i['url']) if i.get('url') else i['label']
                 why = ' · '.join(i['reasons'])
                 if i.get('resolution'): why += f" · 해결: {i['resolution'][:120]}"
                 rows.append([rec.KIND_LABELS[i['kind']], label, str(i['score']), why])
             return dict(kind='table', columns=['구분', '추천', '점수', '근거'], rows=rows,
-                        empty='추천할 유사 건·담당자가 없습니다.',
+                        empty='추천할 항목이 없습니다.',
                         note='제목·본문 단어, 같은 구성항목·자산, 담당자의 유사 건 처리 이력과 현재 진행 건수로 계산합니다. 자동으로 적용되지 않으며, 채택·부적합 판단은 기록됩니다. 추천 지식은 상단 [지식 검색]에서 봅니다.')
 
         def decided(p, obj, params):
@@ -1729,10 +1739,10 @@ def _with_recommendations(key, build):
         sc['sections'] = sections[:-1] + [dict(title='추천', related='recommendations'), dict(title='추천 채택 기록', related='recommendation_feedback')] + sections[-1:]
 
         def choices(p, obj):
-            result = current(p, obj) or dict(similar=[], knowledge=[], assignees=[])
-            return {'rec_items': [dict(value=f"{i['kind']}:{i['id']}", label=f"{rec.KIND_LABELS[i['kind']]} · {i['label']} ({i['score']})",
-                                       extra={'kind': i['kind'], 'target_id': i['id']}) for i in result['similar'] + result['assignees']]}
-        outcomes = [dict(value='ADOPTED', label='채택 · 담당자는 바로 할당합니다'), dict(value='DISMISSED', label='부적합 · 다시 추천하지 않습니다')]
+            result = current(p, obj) or dict(similar=[], knowledge=[], assignees=[], categories=[], groups=[], drafts=[])
+            return {'rec_items': [dict(value=f"{i['kind']}:{i['id']}", label=f"{rec.KIND_LABELS[i['kind']]} · {i['label'][:80]} ({i['score']})",
+                                       extra={'kind': i['kind'], 'target_id': i['id']}) for i in result['categories'] + result['groups'] + result['assignees'] + result['similar'] + result['drafts']]}
+        outcomes = [dict(value='ADOPTED', label='채택 · 분류·처리그룹·담당자는 바로 바꿉니다'), dict(value='DISMISSED', label='부적합 · 다시 추천하지 않습니다')]
         sc['commands'] = list(sc.get('commands', [])) + [
             dict(key='recommendation', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
                  when=lambda p, d: d.get('can_recommend'),

@@ -37,7 +37,7 @@ def catalog_data(v,management=False):
           'workflow_version_id':str(v.workflow_version_id) if v.workflow_version_id else None,'workflow_name':v.workflow_version.definition.name if v.workflow_version_id else None,'workflow_version':v.workflow_version.version if v.workflow_version_id else None,'description':v.description,'version':v.version,'fields':v.fields,'approval_required':v.approval_required}
     if management:
         data.update(fulfillment_group_id=str(v.fulfillment_group_id),approver_id=str(v.approver_id) if v.approver_id else None,
-            public_to_org=v.public_to_org,asset_action=v.asset_action,available=v.available,
+            public_to_org=v.public_to_org,asset_action=v.asset_action,available=v.available,category=v.category,priority=v.priority,target_minutes=v.target_minutes,
             audience_group_ids=[str(x) for x in v.audiences.values_list('group_id',flat=True)])
     return data
 
@@ -106,7 +106,7 @@ def publish(p,data,request_id):
     require_manager(p)
     names=['code','name','description','fulfillment_group_id','approval_required','approver_id',
            'public_to_org','audience_group_ids','available','fields','expected_version']
-    s.check_fields(data,names+['workflow_version_id','asset_action'],names)
+    s.check_fields(data,names+['workflow_version_id','asset_action','category','priority','target_minutes'],names)
     code=s.text(data,'code',40).upper()
     if not re.fullmatch(r'[A-Z][A-Z0-9_-]{0,39}',code):
         s.fail('INVALID_CODE','서비스 코드는 영문자로 시작하는 영문·숫자·밑줄·하이픈이어야 합니다.')
@@ -116,6 +116,8 @@ def publish(p,data,request_id):
     asset_action=data.get('asset_action') or 'NONE'
     from .resource_rules import ASSET_ACTIONS
     if asset_action not in ASSET_ACTIONS:s.fail('INVALID_CATALOG','자산 처리는 없음·지급·반납 중에서 고르십시오.')
+    from .catalog_rules import checked
+    settled=checked(p.organization,data)
     expected=data['expected_version']
     if type(expected) is not int or expected<0:
         s.fail('INVALID_VERSION','게시 기준 버전은 0 이상의 정수여야 합니다.')
@@ -165,7 +167,7 @@ def publish(p,data,request_id):
         item=CatalogItem.objects.create(organization=p.organization,code=code)
     version=CatalogVersion.objects.create(workflow_version=workflow,organization=p.organization,item=item,version=expected+1,
         name=s.text(data,'name',200),description=s.text(data,'description',10000),fulfillment_group=group,
-        approver=approver,approval_required=data['approval_required'],public_to_org=data['public_to_org'],available=data['available'],fields=fields,asset_action=asset_action)
+        approver=approver,approval_required=data['approval_required'],public_to_org=data['public_to_org'],available=data['available'],fields=fields,asset_action=asset_action,**settled)
     for audience in groups:
         CatalogAudience.objects.create(organization=p.organization,catalog_version=version,group=audience)
     s.record(p,version,'CATALOG_PUBLISHED',request_id,after={'item_id':str(item.id),'code':code,'version':version.version,'available':version.available})
@@ -240,12 +242,14 @@ def allowed_actions(p,t):
     if marks.can_resubmit(p,'SERVICE_REQUEST',t):
         actions.append('RESUBMIT')
     from .itsm_flow import acts_for,can_receive
+    from .catalog_rules import forbidden
+    own_only=owner and t.status in ('APPROVED','IN_PROGRESS') and forbidden(t)  # somebody else has to receive and finish it
     if can_receive(p,'SERVICE_REQUEST',t):
-        actions.append('START')
+        if not own_only:actions.append('START')
         if marks.can_return(p,'SERVICE_REQUEST',t):actions.append('RETURN')
     working=t.status in ('IN_PROGRESS','PENDING') and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p))
     if working:
-        actions+=['FULFILL','WAIT'] if t.status=='IN_PROGRESS' else ['RESUME']
+        actions+=([] if own_only else ['FULFILL'])+['WAIT'] if t.status=='IN_PROGRESS' else ['RESUME']
     if working or owner and t.status in ('PENDING_APPROVAL','APPROVED','RETURNED'):
         actions.append('CANCEL')
     if t.status=='FULFILLED' and owner:
@@ -311,7 +315,7 @@ def ready_recipients(t):
     return set(managers)|set(agents)
 
 def authorize(p,op,target):
-    if op=='catalog_publish':
+    if op in ('catalog_publish','catalog_decide'):
         require_manager(p)
         return
     if op=='req_create':
@@ -349,7 +353,11 @@ def replay(p,op,data,result,target):
 
 def mutate(p,op,data,request_id,target):
     if op=='catalog_publish':
-        return publish(p,data,request_id)
+        from .catalog_rules import propose
+        return propose(p,data,request_id) or publish(p,data,request_id)
+    if op=='catalog_decide':
+        from .catalog_rules import decide as decide_proposal
+        return decide_proposal(p,data,request_id,target)
     if op=='req_create':
         return submit(p,data,request_id)
     t=get_request(p,target,True)
@@ -377,6 +385,8 @@ def mutate(p,op,data,request_id,target):
         person=Person.objects.filter(id=s.identifier(data['assignee_id']),organization=p.organization,active=True,user__is_active=True).first()
         if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person).exists():
             s.fail('INVALID_ASSIGNEE','처리 그룹의 활성 담당자를 선택하십시오.')
+        from .catalog_rules import check_handler
+        check_handler(t,person)
         from .itsm_flow import check_reassign,notify_reassigned
         check_reassign(p,'SERVICE_REQUEST',t,t.group,person)
         owner=(t.group_id,t.assignee_id)
@@ -417,6 +427,8 @@ def mutate(p,op,data,request_id,target):
             s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
         reason=s.text(data,'reason',required=action in ('FULFILL','EXPIRE','REOPEN','CANCEL','RETURN'))
         from .itsm_flow import open_transfers, note, receive
+        from . import catalog_rules
+        if action in ('START','FULFILL'):catalog_rules.check_handler(t,p)
         if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
             numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
             s.fail('TRANSFER_OPEN',f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.',409)
@@ -444,7 +456,7 @@ def mutate(p,op,data,request_id,target):
         if action=='RESUBMIT' and 'values' in data:
             marks.keep_corrected('SERVICE_REQUEST',t,values=t.service_request.values)
             t.service_request.values=validate_values(t.service_request.catalog_version.fields,{k:v for k,v in data['values'].items() if v is not None} if isinstance(data['values'],dict) else data['values']);t.service_request.save(update_fields=['values'])
-        reason=note(p,t,reason)
+        reason=catalog_rules.mark(p,t,action,note(p,t,reason))
         t.status=ask_again(t) if action=='RESUBMIT' else {'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED',
                                                          'WAIT':'PENDING','RESUME':'IN_PROGRESS','RETURN':marks.RETURNED}[action]
         if action=='CANCEL':
@@ -585,8 +597,9 @@ def approver_of(v,requester):
     if not person:s.fail('INVALID_APPROVER','승인할 수 있는 사람이 없습니다. 활성 승인자가 필요하며 자기 승인은 허용되지 않습니다. 서비스 관리자에게 문의하십시오.')
     return person
 
-def submit(p,data,request_id):
-    actor,p=p,requester_of(p,data)  # from here on `p` is the person the request is for; `actor` typed it
+def submit(p,data,request_id,requester=None):
+    """`requester`: the person an incident that becomes a request came from."""
+    actor,p=p,requester or requester_of(p,data)  # from here on `p` is the person the request is for; `actor` typed it
     s.check_fields(data,['catalog_version_id','values','resubmission_of','requested_for_id'],['catalog_version_id','values'])
     v=CatalogVersion.objects.filter(id=s.identifier(data['catalog_version_id']),organization=p.organization).select_related('item','approver','fulfillment_group').first()
     if not v:
@@ -618,18 +631,20 @@ def submit(p,data,request_id):
         workflow=process_version(p,str(v.workflow_version_id),'WORKFLOW',True)
         keys={field['key'] for field in workflow.graph.get('fields',[])}
         start_run(p,workflow,t.title,{key:val for key,val in values.items() if key in keys},ticket=t);t.refresh_from_db()
+    from .catalog_rules import follow as follow_catalog
+    follow_catalog(t,v,actor)
     if needs_approval:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=approver)
-    if actor.id!=p.id:
+    if actor.id!=p.id and not requester:
         from .models import ProxyRegistration
         ProxyRegistration.objects.create(organization=p.organization,ticket=t,registered_by=actor)
-    s.history(actor,t,'','' if actor.id==p.id else f'{actor.display_name}님이 대리 등록')
+    s.history(actor,t,'','' if actor.id==p.id or requester else f'{actor.display_name}님이 대리 등록')
     if not own:  # workflow-bound requests are routed by their workflow
         from .service_desk import auto_assign
         auto_assign(actor,'SERVICE_REQUEST',t,request_id)
     event=s.record(actor,t,'SERVICE_REQUEST_CREATED',request_id,after={'status':t.status,'catalog_version_id':str(v.id),
             'resubmission_of':str(previous.id) if previous else None,**({'requested_for':str(p.id)} if actor.id!=p.id else {})})
-    if actor.id!=p.id:
+    if actor.id!=p.id and not requester:
         from .process_marks import tell
         tell('SERVICE_REQUEST',t,[p],'대리 등록',f'{actor.display_name}님이 요청을 대신 등록했습니다.')
     run=None

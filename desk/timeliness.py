@@ -12,7 +12,7 @@ from . import services as s
 from .business_time import add_business_microseconds
 from .sla import calendar_data,require_manager
 
-BASES={'RECEIPT':'접수 시각 + SLA 처리 시간','AGREED_START':'합의한 처리 시작 시각 + SLA 처리 시간','REQUESTED_DUE':'고객 요청 완료 기한','AGREED_DUE':'고객 합의 완료 기한'}
+BASES={'RECEIPT':'접수 시각 + SLA 처리 시간','STAGE':'접수 단계 시작 + SLA 처리 시간 · 승인에 걸린 시간 제외','AGREED_START':'합의한 처리 시작 시각 + SLA 처리 시간','REQUESTED_DUE':'고객 요청 완료 기한','AGREED_DUE':'고객 합의 완료 기한'}
 DEFAULT={'version':0,'name':'고객 정책 미설정 · 기본 24시간','basis':'RECEIPT','target_minutes':1440,'calendar':None,'reopen_rule':'FINAL_COMPLETION'}
 
 def policy_snapshot(policy):return dict(version=policy.version,name=policy.name,basis=policy.basis,target_minutes=policy.target_minutes,calendar=calendar_data(policy.calendar) if policy.calendar_id else None,reopen_rule='FINAL_COMPLETION')
@@ -20,11 +20,23 @@ def policy_snapshot(policy):return dict(version=policy.version,name=policy.name,
 def deadline(target):
     spec=target.snapshot;basis=spec['basis']
     if basis in ('REQUESTED_DUE','AGREED_DUE'):return target.requested_due_at if basis=='REQUESTED_DUE' else target.agreed_due_at
-    anchor=target.received_at if basis=='RECEIPT' else target.agreed_start_at
+    if basis=='STAGE' and waiting_approval(target.ticket):return None  # counts from the end of the approval
+    anchor=target.received_at if basis=='RECEIPT' else target.stage_at or target.received_at if basis=='STAGE' else target.agreed_start_at
     if not anchor:return None
     from .process_marks import stopped_time
-    calendar=spec.get('calendar');amount=spec['target_minutes']*60_000_000+(stopped_time(target.ticket,calendar) if target.pk else 0)  # ADR-070
+    calendar=spec.get('calendar');amount=minutes_of(target)*60_000_000+(stopped_time(target.ticket,calendar,since=anchor if basis=='STAGE' else None) if target.pk else 0)  # ADR-070
     return add_business_microseconds(anchor,amount,calendar) if calendar else anchor+timedelta(microseconds=amount)
+
+def minutes_of(target):return target.item_minutes or target.snapshot['target_minutes']
+
+def waiting_approval(ticket):
+    """Not at the receiving stage yet: the approval runs, or its rejection sent the request back to the requester."""
+    if ticket.type!='SERVICE_REQUEST' or ticket.status not in ('PENDING_APPROVAL','RETURNED'):return False
+    return ticket.status=='PENDING_APPROVAL' or not ticket.statushistory_set.filter(to_status='APPROVED').exists()
+
+def retarget(ticket,minutes):
+    """The service of a new request has a target time of its own (ADR-073)."""
+    target=ensure(ticket);target.item_minutes=minutes;target.due_at=deadline(target);target.save(update_fields=['item_minutes','due_at'])
 
 def ensure(ticket):
     existing=TimelinessTarget.objects.filter(ticket=ticket).first()
@@ -49,6 +61,8 @@ def track(sender,instance,created,raw=False,**kwargs):
     reopened=current not in ('RETURNED','FULFILLED','RESOLVED','CLOSED','CANCELLED','REJECTED','TRANSFERRED') and old in ('FULFILLED','RESOLVED','CLOSED')
     if completed and not target.completed_at:target.completed_at=timezone.now();target.completion_source='STATUS_TRANSITION'
     if reopened:target.completed_at=None;target.completion_source=''
+    if target.snapshot['basis']=='STAGE' and current=='APPROVED' and old=='PENDING_APPROVAL':target.stage_at=timezone.now()
+    if target.snapshot['basis']=='STAGE' and not target.completed_at:target.due_at=deadline(target)
     target.status_observed=current;target.row_version+=1;target.save()
     TimelinessEvent.objects.create(organization=instance.organization,target=target,action='REOPENED' if reopened else 'COMPLETED' if completed else 'STATUS_CHANGED',details={'from':old,'to':current})
 

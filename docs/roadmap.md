@@ -165,3 +165,4 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 표준 프로세스 반영(2026-12-25): 1차 공통·서비스 요청과 2차 장애·문제, 3차 변경, 4차 릴리스·작업지시, 5차 구성·자산·지식, 6차 서비스수준·목록·상세·작은 화면과 흐름 적용 시점, 변경의 CAB 심의 여부 선택 구현, [ADR-070](adr/070-standard-process.md), [갭 현황](standard-process-gap.md).
 운영 정책(값의 버전·승인·예약 적용·되돌리기)과 정책 설정 화면(2026-12-25): 구현, [ADR-071](adr/071-operating-policies.md), [명세](policies.md).
 공통 절차(중복 종료, 반려·결재·보류 기한, 재처리 원인, 관리자 교정, 인계, 알림 메일, 첨부 정책)(2026-12-25): 구현, [ADR-072](adr/072-common-procedures.md), [명세](common-procedures.md).
+서비스 요청·장애의 표준 규칙(요청 항목 목표와 게시 승인, 본인 요청, 전환, 접수 경로, 주요 장애, 이벤트 묶기, 보안 사고, 추천)(2026-12-25): 구현, [ADR-073](adr/073-request-incident-standard.md), [명세](request-incident-rules.md).

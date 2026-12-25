@@ -70,6 +70,7 @@ def message(notification):
         return {'kind': notification.kind, 'label': {'CONTRACT_EXPIRY': '계약 만료 예정', 'SLM_ALERT': 'SLA KPI 경보'}.get(notification.kind, '보고서 준비'), 'number': notification.subject, 'url': link,
                 'subject': f'[통합 ITSM] {notification.subject}', 'personal': f'{notification.subject}\n\n{notification.body}\n{link}',
                 'shared': f'{notification.subject}\n{link}'}
+    from .secret_incidents import title
     from .sla import notification_data
     data = notification_data(notification)
     link = base_url() + data['ticket_url'] if base_url() else data['ticket_url']
@@ -77,7 +78,7 @@ def message(notification):
     return {
         'kind': notification.kind, 'label': data['label'], 'number': number, 'url': link,
         'subject': f'[통합 ITSM] {data["label"]} · {number}',
-        'personal': f'{data["label"]}\n{number} {notification.ticket.title}\n{link}',
+        'personal': f'{data["label"]}\n{number} {title(notification.ticket)}\n{link}',
         'shared': f'{data["label"]} · {number}\n{link}',
     }
 

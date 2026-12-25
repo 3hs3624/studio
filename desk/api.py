@@ -317,6 +317,10 @@ def catalog_items(request,id=None):
         qs=qs.filter(name__icontains=params['q'])
     return s.page(request.actor,qs,params,catalog.catalog_data,'catalog_items')
 
+@endpoint(['POST'])
+def catalog_proposal(request,id):
+    return command(request,'catalog_decide',id)
+
 @endpoint(['GET','POST'])
 def catalog_versions(request):
     from . import catalog
@@ -535,7 +539,7 @@ def common_code_items(request, id):
 @endpoint(['POST'])
 def identity_command(request,kind,id=None):
     commands={'org-department':'org_department','org-department-delete':'org_department-delete','org-role-targets':'org_role-targets','org-group-targets':'org_group-targets','org-menus':'org_menus','users':'user_create' if id is None else 'user_save','roles':'role_save','groups':'group_save',
-              'role-delete':'role_delete','role-grant':'role_grant','group-delete':'group_delete','group-active':'group_active','group-members':'group_members','group-triage':'group_triage',
+              'role-delete':'role_delete','role-grant':'role_grant','group-delete':'group_delete','group-active':'group_active','group-members':'group_members','group-triage':'group_triage','group-security':'group_security',
               'user-reset':'user_reset','user-unlock':'user_unlock','user-invite':'user_invite',
               'user-mfa-reset':'user_mfa_reset','user-session':'user_session','user-erase':'user_erase', 'policies':'policy_save','policy-preview':'policy_preview'}
     if kind not in commands:s.fail('NOT_FOUND','관리 작업을 찾을 수 없습니다.',404)

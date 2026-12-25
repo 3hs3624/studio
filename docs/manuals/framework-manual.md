@@ -3186,7 +3186,7 @@ python manage.py evaluate_sla
 
 | 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
 |---|---|---|
-| 화면에 추천이 없을 때 | 제공 기본값이 숨김이기 때문 | 서버 환경 변수 `RECOMMENDATIONS_VISIBLE=1`을 정하고 다시 시작한다 |
+| 화면에 추천이 없을 때 | 제공 기본값이 숨김이기 때문 | 정책 설정에서 추천(C-41)을 "사용"으로 바꾸고 승인을 받는다 |
 | 목록에 없는 항목을 채택할 때(`NOT_RECOMMENDED`) | 그 사이 추천이 바뀌었기 때문 | 화면을 새로 고친다 |
 
 **5. 설정 옵션**
@@ -3214,7 +3214,7 @@ python manage.py evaluate_sla
 | 문서 연결 | 장애, 서비스 요청, 문제, 변경, CI에 연결한다 |
 | 댓글 | 공개 댓글과 내부 댓글을 구분한다. 작성할 때의 단계가 표시된다 |
 | 피드백 | 개선 요청과 결함 신고. 접수 → 검토 → 반영·반려 |
-| 추천 | 유사 건, 지식, 담당자를 단어 일치로 계산한다. 외부 AI로 데이터를 보내지 않는다. **화면에서는 기본으로 숨겨져 있고** `RECOMMENDATIONS_VISIBLE=1`로 켠다 |
+| 추천 | 유사 건, 지식, 담당자를 단어 일치로 계산한다. 외부 AI로 데이터를 보내지 않는다. **화면에서는 기본으로 숨겨져 있고** 정책 설정의 추천(C-41)에서 켠다 |
 
 ## 12. 목록, 보고서, 시작 센터
 
@@ -4784,7 +4784,7 @@ DEBUG=1 python manage.py test --verbosity 2
 | `METRICS_TOKEN` | 지표 주소의 토큰. 비우면 지표가 꺼진다 |
 | `STUDIO_PLATFORM_OPERATORS` | 예약 작업을 관리할 사용자 이름 목록 |
 | `SECURITY_TRUSTED_PROXY_CIDRS` | 신뢰할 프록시. 관리자 IP 제한에 필요하다 |
-| `RECOMMENDATIONS_VISIBLE` | 추천 영역 표시 |
+| `RECOMMENDATIONS_VISIBLE` | 추천 정책에 버전이 없거나 "숨김"일 때 추천 영역 표시 |
 | `STUDIO_RUN_WORKER`, `WEB_WORKERS`, `DRAIN_SECONDS`, `GRACEFUL_TIMEOUT` | 이중화와 무중단 교체 |
 
 ### 19.4 플랫폼 워커와 예약 작업

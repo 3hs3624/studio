@@ -10,25 +10,62 @@
 - Manual priority: the group manager may set it with a reason; the values before and after are audited.
 """
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
 from . import services as s
-from .models import (ConfigurationItem, IncidentBroadcast, IncidentParent, MajorIncident, Notification, Organization, Person, RequestPriority, Ticket)
+from .models import (ConfigurationItem, IncidentBroadcast, IncidentParent, MajorIncident, Notification, Organization, Person, RequestPriority, StatusHistory, Ticket)
 
 LEVELS_AT = {'REGISTER': '등록할 때 입력', 'RECEIVE': '접수할 때 확정'}
 SWITCH = {'OFF': '사용 안 함', 'ON': '사용'}
 MAX_CHILDREN = 200
 OPEN = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']
-DONE = ['CLOSED', 'CANCELLED', 'RESOLVED']
+DONE = ['CLOSED', 'CANCELLED', 'RESOLVED', 'TRANSFERRED']
+CHANNELS = {'SCREEN': '화면', 'PHONE': '전화', 'MAIL': '메일', 'EVENT': '모니터링 이벤트', 'TRANSFER': '이관'}  # Incident.channel
 PROVISIONAL = 2  # impact and urgency of a record whose levels are not settled yet
 
 
 def setting(organization, key, name, default=None):
     from .stage_actions import profile
     return profile(organization, key).get(name, default)
+
+
+# ---------------------------------------------------------------- 접수 경로
+
+_arriving = ContextVar('incident_channel', default='SCREEN')
+
+
+@contextmanager
+def arriving(channel):
+    """Incidents registered inside came through this channel (mail, event)."""
+    token = _arriving.set(channel)
+    try: yield
+    finally: _arriving.reset(token)
+
+
+def channel_open(organization, channel):
+    from .policies import value
+    return channel in ('SCREEN', 'TRANSFER') or value(organization, 'incident.channels', channel.lower()) == 'ON'
+
+
+def can_answer_phone(p):
+    from .cti import can_lookup
+    return channel_open(p.organization, 'PHONE') and can_lookup(p)
+
+
+def registered_channel(p, data):
+    """The channel of a new incident: set by the interface, or 전화 when the service desk registers a call."""
+    given = data.get('channel') or _arriving.get()
+    if data.get('channel') not in (None, '', 'SCREEN', 'PHONE'): s.fail('INVALID_FIELD', '접수 경로는 화면이나 전화입니다.')
+    if given == 'PHONE':
+        from .cti import can_lookup
+        if not can_lookup(p): s.fail('FORBIDDEN', '전화 접수는 서비스 담당자만 등록합니다.', 403)
+    if not channel_open(p.organization, given): s.fail('CHANNEL_OFF', f'{CHANNELS[given]} 접수를 사용하지 않는 설정입니다.', 409)
+    return given
 
 
 # ---------------------------------------------------------------- levels
@@ -103,6 +140,10 @@ def draft(t):
 
 def screen_data(p, t, d):
     """Values the dialogs of an incident read."""
+    from . import secret_incidents
+    d['channel_label'], d['can_mark_security'] = CHANNELS[t.incident.channel], secret_incidents.can_hand_over(p, t)
+    if secret_incidents.secret(t): d['secret'] = True
+    if 'requester_line' in d: d['requester_line'] += f" · 접수 경로 {d['channel_label']}"
     pending = levels_pending('INCIDENT', t)
     d['ask_levels'] = pending
     if pending: d['levels_pending'] = True
@@ -126,7 +167,8 @@ def answer_broadcast(p, t, data, request_id):
         if any(data.get(n) for n in names): s.fail('INVALID_FIELD', '접수할 때 장애 전파를 정하지 않습니다(워크플로우 설정).')
         return
     if given not in ('', 'Y', 'N'): s.fail('INVALID_FIELD', '전파 여부를 확인하십시오.')
-    expected = t.incident.priority <= limit
+    from .secret_incidents import secret
+    expected = t.incident.priority <= limit and not secret(t)  # the security group decides about its own
     send = given == 'Y' or not given and expected
     reason = s.text(data, 'broadcast_reason', 1000, required=expected and not send) if data.get('broadcast_reason') or expected and not send else ''
     if IncidentBroadcast.objects.filter(ticket=t, point='RECEIVE').exists(): return  # received a second time after a return
@@ -183,16 +225,68 @@ def progress_reminders(now=None):
 # ---------------------------------------------------------------- 주요 장애
 
 def _manages(p, t):
+    """Who names a major incident is a policy; the person in charge may always write its review."""
     from .itsm_flow import group_manager
-    return s.staff(p, t) and group_manager(p, 'INCIDENT', t)
+    from .policies import value
+    return s.staff(p, t) and (s.manager(p) if value(t, 'incident.major', 'by') == 'MANAGER' else group_manager(p, 'INCIDENT', t))
+
+
+def critical_service(t):
+    """A configuration item marked as a critical service is linked, or is the 대상 서비스 of the incident."""
+    from .objects import extension
+    marked = ConfigurationItem.objects.filter(organization=t.organization, critical=True)
+    row = extension(t.organization, 'INCIDENT', t.id)
+    service = (row.values if row else {}).get('service')
+    return marked.filter(ticketresource__ticket=t).exists() or bool(service) and marked.filter(name=service).exists()
+
+
+def major_candidate(t):
+    from .policies import values
+    given = values(t, 'incident.major')
+    return t.incident.priority <= given['priority'] and (given['critical'] != 'ON' or critical_service(t))
+
+
+def _business_days(start, days, organization):
+    """The end of the n-th working day after `start`: Monday to Friday without the holidays of the P1 calendar."""
+    from .models import SLAPolicy
+    policy = SLAPolicy.objects.filter(organization=organization, calendar__isnull=False).select_related('calendar').order_by('-priority', '-version').first()
+    off = set(policy.calendar.holidays if policy else [])
+    day = timezone.localtime(start)
+    while days:
+        day += timedelta(days=1)
+        if day.weekday() < 5 and day.date().isoformat() not in off: days -= 1
+    return day
+
+
+def major_reminders(now=None):
+    """Scheduled job: asks the person in charge to report while the incident is open, and for the review once it is due."""
+    from .policies import values
+    from .record_deadlines import _each, _once
+    now = now or timezone.now()
+
+    def remind(row):
+        t, given = row.ticket, values(row.ticket, 'incident.major')
+        if t.status in OPEN:
+            minutes = given['report_minutes']
+            turn = int((now - row.created_at).total_seconds() // 60 // minutes) if minutes else 0
+            return _once('INCIDENT', t, [row.lead], '주요 장애 보고', f'주요 장애로 지정한 뒤 {turn * minutes}분이 지났습니다. 현재 상황과 예상 복구 시각을 보고하십시오.', 'major', row.id, turn) if turn else 0
+        ended = StatusHistory.objects.filter(ticket=t, to_status=t.status).order_by('-created_at').values_list('created_at', flat=True).first()
+        if not given['review_days'] or not ended: return 0
+        due = _business_days(ended, given['review_days'], t.organization)
+        if now < due - timedelta(days=1): return 0
+        late = now > due
+        return _once('INCIDENT', t, [row.lead, *(_managers(t.organization) if late else [])], '주요 장애 검토 보고서',
+                     f"검토 보고서 기한은 {due:%Y-%m-%d}입니다." + (' 기한이 지났습니다.' if late else '') + ' 주요 장애 화면에서 원인, 조치, 재발 방지를 적어 끝내십시오.', 'major-review', row.id, ended.isoformat(), late)
+    return _each(MajorIncident.objects.filter(ended_at__isnull=True).select_related('ticket__organization', 'ticket__incident', 'lead__user'), remind)
 
 
 def major_data(p, t):
     row = MajorIncident.objects.filter(ticket=t).select_related('lead', 'declared_by').first()
     open_, manages = t.status in OPEN, _manages(p, t)
+    if row and s.staff(p, t) and row.lead_id == p.id and not open_: manages = True  # the person in charge writes the review
     return dict(major=row and dict(lead=row.lead.display_name, reason=row.reason, declared_by=row.declared_by.display_name, at=row.created_at.isoformat(),
                                    ended_at=row.ended_at.isoformat() if row.ended_at else None, review=row.review),
-                major_candidate=not row and open_ and t.incident.priority == 1 and not levels_pending('INCIDENT', t),
+                major_candidate=not row and open_ and not levels_pending('INCIDENT', t) and major_candidate(t),
                 can_declare_major=manages and not row and open_, can_end_major=bool(row and not row.ended_at and manages))
 
 
@@ -200,8 +294,9 @@ def major(p, t, data, request_id):
     """Declares a major incident, or ends it with its review."""
     s.check_fields(data, ['action', 'lead_id', 'reason', 'review', 'expected_version'], ['action', 'expected_version'])
     s.version(t, data)
-    if not _manages(p, t): s.fail('FORBIDDEN', '주요 장애는 그룹 매니저나 서비스 관리자가 지정합니다.', 403)
     row = MajorIncident.objects.select_for_update().filter(ticket=t).first()
+    if not _manages(p, t) and not (data['action'] == 'END' and row and row.lead_id == p.id and s.staff(p, t)):
+        s.fail('FORBIDDEN', '주요 장애는 권한이 있는 관리자가 지정합니다. 검토 보고서는 책임자도 적을 수 있습니다.', 403)
     if data['action'] == 'DECLARE':
         if row: s.fail('ALREADY_MAJOR', '이미 주요 장애로 지정된 건입니다.', 409)
         if t.status not in OPEN: s.fail('INVALID_STATE', '진행 중인 장애만 주요 장애로 지정할 수 있습니다.', 409)
@@ -230,11 +325,12 @@ def children(t):
 
 
 def family_data(p, t):
+    from . import secret_incidents
     from .policies import on
     link = IncidentParent.objects.filter(child=t).select_related('parent').first()
     visible = s.ticket_query(p, True).filter(id__in=children(t).values('id')).order_by('created_at')
     worker = s.staff(p, t) and t.status in OPEN
-    return dict(parent=link and dict(id=str(link.parent_id), number=link.parent.number, title=link.parent.title),
+    return dict(parent=link and dict(id=str(link.parent_id), number=link.parent.number, title=link.parent.title if secret_incidents.cleared(p, link.parent) else secret_incidents.TITLE),
                 children=[dict(id=str(c.id), number=c.number, title=c.title, status=c.status) for c in visible],
                 can_link_child=worker and not link and on(p.organization, 'incident.family'), can_unlink_child=worker and visible.exists())
 
@@ -269,6 +365,18 @@ def family(p, t, data, request_id):
     s.bump(t)
     s.record(p, t, 'INCIDENT_CHILDREN_CHANGED', request_id, after={'action': data['action'], 'children': changed})
     return dict(id=str(t.id), version=t.row_version, children=changed), 200
+
+
+def family_reopened(p, key, t, request_id=None):
+    """재처리 of a parent leaves the children finished and tells their people. A child reopened alone goes on by itself."""
+    if key != 'INCIDENT': return
+    from .process_marks import tell
+    link = IncidentParent.objects.filter(child=t).select_related('parent').first()
+    if link and link.parent.status not in OPEN:
+        link.delete()
+        s.record(p, t, 'INCIDENT_PARENT_CHANGED', request_id or uuid.uuid4(), after={'action': 'UNLINK', 'parent': link.parent.number, 'reason': 'REOPENED'})
+    for child in children(t):
+        tell('INCIDENT', child, [child.assignee], '부모 장애 재처리', f'함께 끝낸 부모 장애 {t.number}을(를) 다시 처리합니다. 이 장애는 끝난 상태를 유지합니다. 같은 증상이 남아 있으면 이 장애도 재처리하십시오.', skip=p.id)
 
 
 def finish(p, t, resolution, why, request_id, source=None):
@@ -313,32 +421,67 @@ def finish_children(p, t, request_id):
 
 def can_adjust(p, key, obj):
     from .itsm_flow import ASSIGNABLE, _can_work, group_manager
-    return key != 'CHANGE' and obj.status in ASSIGNABLE[key] and not levels_pending(key, obj) and _can_work(p, key, obj) and group_manager(p, key, obj)
+    from .policies import on
+    return key != 'CHANGE' and on(obj, 'priority.adjust') and obj.status in ASSIGNABLE[key] and not levels_pending(key, obj) and _can_work(p, key, obj) and group_manager(p, key, obj)
+
+
+def missed(key, obj):
+    """Has the record missed its target? Its priority cannot be lowered any more, whatever the policy says (C-13)."""
+    now = timezone.now()
+    if key == 'INCIDENT':
+        from .models import SLAInstance
+        row = SLAInstance.objects.filter(ticket=obj).first()
+        return bool(row) and any(due and (done or row.paused_at or now) > due for due, done in ((row.response_due_at, row.response_completed_at), (row.resolution_due_at, row.resolved_at)))
+    if key == 'SERVICE_REQUEST':
+        from .timeliness import ensure
+        row = ensure(obj)
+        return bool(row.due_at) and now > row.due_at and obj.status != 'PENDING'
+    return False
+
+
+def adjust_data(key, obj):
+    """What the dialog of [우선순위 조정] asks: the priority itself or the levels it is calculated from."""
+    from .policies import value
+    by = value(obj, 'priority.adjust', 'by')
+    row = obj.incident if key == 'INCIDENT' else obj if key == 'PROBLEM' else RequestPriority.objects.filter(ticket=obj).first()
+    return dict(adjust_by_value=by == 'VALUE', adjust_by_levels=by == 'LEVELS', adjust_impact=str(row.impact) if row and row.impact else '', adjust_urgency=str(row.urgency) if row and row.urgency else '')
 
 
 def adjust(p, key, obj, data, request_id):
     """우선순위 수동 조정: the reason and the values before and after stay in the audit trail."""
-    s.check_fields(data, ['priority', 'reason', 'expected_version'], ['priority', 'reason', 'expected_version'])
+    s.check_fields(data, ['priority', 'impact', 'urgency', 'reason', 'expected_version'], ['reason', 'expected_version'])
     s.version(obj, data)
     if key == 'CHANGE': s.fail('INVALID_OBJECT', '변경은 위험도로 관리합니다.')
+    from .policies import values
+    given = values(obj, 'priority.adjust')
+    if given['use'] != 'ON': s.fail('POLICY_OFF', '우선순위를 손으로 조정하지 않는 설정입니다.', 409)
     if not can_adjust(p, key, obj): s.fail('FORBIDDEN', '접수한 진행 중인 건의 우선순위를 그룹 매니저나 서비스 관리자가 조정합니다.', 403)
-    from .itsm_rules import lowest
-    value, reason = data['priority'], s.text(data, 'reason', 1000)
-    if type(value) is not int or not 1 <= value <= lowest(p.organization, 'SERVICE_REQUEST' if key == 'SERVICE_REQUEST' else 'INCIDENT'):
+    from .itsm_rules import lowest, priority
+    process, reason = 'SERVICE_REQUEST' if key == 'SERVICE_REQUEST' else 'INCIDENT', s.text(data, 'reason', 1000)
+    levels = given['by'] == 'LEVELS'
+    if any(data.get(n) not in (None, '') for n in (('priority',) if levels else ('impact', 'urgency'))):
+        s.fail('INVALID_FIELD', '우선순위는 영향도와 긴급도로 조정합니다(정책 설정).' if levels else '우선순위를 직접 고르는 설정입니다(정책 설정).')
+    if levels:
+        impact, urgency = level(data.get('impact'), '영향도'), level(data.get('urgency'), '긴급도')
+        value = priority(p.organization, process, impact, urgency, None if key == 'PROBLEM' else obj)
+    else: value = data.get('priority')
+    if type(value) is not int or not 1 <= value <= lowest(p.organization, process):
         s.fail('INVALID_PRIORITY', '우선순위 표에서 쓰는 값 중에서 고르십시오.')
     if key == 'SERVICE_REQUEST':
         row = RequestPriority.objects.filter(ticket=obj).first() or RequestPriority(organization=obj.organization, ticket=obj, impact=PROVISIONAL, urgency=PROVISIONAL)
         row.updated_by = p
     else: row = obj.incident if key == 'INCIDENT' else obj
-    before = row.priority
-    if before == value: s.fail('NO_CHANGE', '지금 우선순위와 같습니다.')
+    before, old = row.priority, dict(priority=row.priority, impact=row.impact, urgency=row.urgency)
+    if before == value and (not levels or (row.impact, row.urgency) == (impact, urgency)): s.fail('NO_CHANGE', '지금 우선순위와 같습니다.')
+    if before and value > before and missed(key, obj): s.fail('TARGET_MISSED', '목표 시간을 넘긴 건의 우선순위는 낮출 수 없습니다.', 409)
     row.priority = value
+    if levels: row.impact, row.urgency = impact, urgency
     if key != 'PROBLEM': row.save()
-    s.bump(obj)
+    s.bump(obj)  # saves a problem with its new values
     if key == 'INCIDENT':
         from .sla import reprioritize
         reprioritize(obj, p)
-    s.record(p, obj, f'{key}_PRIORITY_ADJUSTED', request_id, {'priority': before}, {'priority': value, 'reason': reason})
+    s.record(p, obj, f'{key}_PRIORITY_ADJUSTED', request_id, old if levels else {'priority': before}, {'priority': value, 'reason': reason, **({'impact': impact, 'urgency': urgency} if levels else {})})
     if key != 'PROBLEM':
         from .models import Comment
         Comment.objects.create(organization=obj.organization, ticket=obj, author=p, visibility='INTERNAL', body=f'[우선순위 조정] {f"P{before}" if before else "미지정"} → P{value} · 사유: {reason}')

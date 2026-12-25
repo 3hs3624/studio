@@ -280,6 +280,8 @@ def submit(actor, given, request_id, target):
     s.check_fields(given, ['confirmed', 'expected_version'], ['expected_version'])
     row = _get(actor, target, ('DRAFT',), given)
     row.values = checked(row.key, row.values)
+    missing = POLICIES[row.key].get('ready', lambda o, v: None)(actor.organization, row.values)
+    if missing: s.fail('POLICY_NOT_READY', missing, 409)
     row.impact = impact(actor.organization, row.key, row.values)
     if (row.impact['new'] or row.impact['kept']) and given.get('confirmed') is not True:
         s.fail('IMPACT_NOT_CONFIRMED', '영향을 받는 건이 있습니다. 영향을 확인했다는 표시를 한 뒤 진행하십시오.', 409)

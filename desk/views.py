@@ -157,12 +157,22 @@ def notifications(request):
     except s.BusinessError as exc:
         return HttpResponse(exc.message,status=exc.status)
 
+def converting(actor,ident):
+    """The incident that [서비스 요청으로 전환] opened the catalog for."""
+    if not ident:return None
+    from .itsm_flow import transfer_targets
+    t=s.get_ticket(actor,s.identifier(ident))
+    if 'SERVICE_REQUEST' not in transfer_targets(actor,'INCIDENT',t):s.fail('INVALID_STATE','지금 단계에서는 서비스 요청으로 전환할 수 없습니다.',409)
+    return t
+
 @login_required
 def catalog_listing(request):
     from . import catalog
     try:
         c=context(request)
-        qs=catalog.latest_versions(c['actor'])
+        source=converting(c['actor'],request.GET.get('from_incident'))
+        qs=catalog.latest_versions(source.requested_by if source else c['actor'])
+        c['from_incident']=source
         q=request.GET.get('q','')[:200]
         if q:
             qs=qs.filter(name__icontains=q)
@@ -178,7 +188,9 @@ def catalog_detail(request,id):
     from .models import Ticket
     try:
         c=context(request)
-        v=catalog.offering(c['actor'],id)
+        source=converting(c['actor'],request.GET.get('from_incident'))
+        v=catalog.offering(source.requested_by if source else c['actor'],id)
+        c['from_incident']=source
         previous=None
         if request.GET.get('resubmission_of'):
             previous=Ticket.objects.filter(id=s.identifier(request.GET['resubmission_of']),organization=c['org'],
@@ -189,7 +201,7 @@ def catalog_detail(request,id):
         fields=[{**f,'value':values.get(f['key'],'')} for f in v.fields]
         from .stage_fields import REGISTER,inputs
         c['stage_fields']=inputs(c['actor'],'SERVICE_REQUEST',REGISTER)
-        if catalog.proxy(c['actor']):c['requesters']=[dict(id=str(x.id),name=x.display_name) for x in Person.objects.filter(organization=c['org'],active=True,user__is_active=True).exclude(id=c['actor'].id).select_related('profile','department')]
+        if catalog.proxy(c['actor']) and not source:c['requesters']=[dict(id=str(x.id),name=x.display_name) for x in Person.objects.filter(organization=c['org'],active=True,user__is_active=True).exclude(id=c['actor'].id).select_related('profile','department')]
         c.update(offering=catalog.catalog_data(v),form_fields=fields,resubmission_of=str(previous.id) if previous else '')
         if v.workflow_version_id:
             from .screen_layout import visible_groups
@@ -214,6 +226,12 @@ def catalog_manage(request):
                  people=Person.objects.filter(organization=c['org'],active=True,user__is_active=True),
                  versions=CatalogVersion.objects.filter(organization=c['org']).select_related('item').order_by('item__code','-version'),
                  version_map={v.item.code:v.version for v in catalog.latest_versions(c['actor'],False)})
+        from . import catalog_rules as rules
+        from .itsm_rules import lowest
+        from .policies import on
+        for v in c['versions']:v.category_name=rules.CATEGORIES.get(v.category,'—')
+        c.update(categories=rules.CATEGORIES,priorities=range(1,lowest(c['org'],'SERVICE_REQUEST')+1),review_on=on(c['org'],'catalog.review'),
+                 proposals=[dict(data=rules.proposal_data(x),changes=rules.describe(x),can_decide=x.requested_by_id!=c['actor'].id) for x in rules.waiting(c['org'])])
         from .process_views import versions as process_versions
         from .models import ProcessBinding
         c.update(workflow_versions=process_versions(c['actor'],'WORKFLOW'),workflow_binding=ProcessBinding.objects.filter(organization=c['org'],menu_key='service-request').select_related('version__definition').first())

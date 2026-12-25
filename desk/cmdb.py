@@ -106,7 +106,7 @@ def _set(ci, attribute, value, owner):
 
 def ci_data(p, ci, detail=False):
     data = {'id': str(ci.id), 'ci_no': ci.ci_no, 'name': ci.name, 'type': ci.type, 'status': ci.status,
-            'serial_number': ci.serial_number, 'source': ci.source, 'portal_visible': ci.portal_visible,
+            'serial_number': ci.serial_number, 'source': ci.source, 'portal_visible': ci.portal_visible, 'critical': ci.critical,
             'asset_id': str(ci.asset_id) if ci.asset_id else None, 'version': ci.row_version, 'owner_group': {'id': str(ci.owner_group_id), 'name': ci.owner_group.name} if ci.owner_group_id else None,
             'merged_into': str(ci.merged_into_id) if ci.merged_into_id else None}
     if detail:
@@ -220,12 +220,12 @@ def create_ci(p, data, request_id, target):
 
 
 def update_ci(p, data, request_id, target):
-    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'change_id', 'reason', 'expected_version'], ['expected_version', 'reason'])
+    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'critical', 'owner_group_id', 'change_id', 'reason', 'expected_version'], ['expected_version', 'reason'])
     ci = get_ci(p, target, lock=True)
     s.version(ci, data)
     if ci.status == 'MERGED': s.fail('INVALID_STATE', '병합된 CI는 수정할 수 없습니다.', 409)
     change = _allowed(p, ci, data)
-    before = {'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE},
+    before = {'status': ci.status, **({'critical': ci.critical} if 'critical' in data else {}), 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE},
               **{k: ci.attributes.get(k) for k in (data.get('attributes') or {})}}
     for key, limit in (('name', 200), ('type', 80)):
         if key in data: _set(ci, key, s.text(data, key, limit), MANUAL)
@@ -238,6 +238,9 @@ def update_ci(p, data, request_id, target):
     if 'portal_visible' in data:
         if type(data['portal_visible']) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
         ci.portal_visible = data['portal_visible']
+    if 'critical' in data:
+        if type(data['critical']) is not bool: s.fail('INVALID_FIELD', '핵심 서비스 여부는 참/거짓입니다.')
+        ci.critical = data['critical']
     values = _attributes(data.get('attributes'))
     if values or ci.type != before['type']:
         from .ci_attributes import check
@@ -248,7 +251,7 @@ def update_ci(p, data, request_id, target):
     for key, value in values.items(): _set(ci, key, value, MANUAL)
     s.bump(ci); ci.save()
     s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={
-        'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE}, **{k: ci.attributes.get(k) for k in values},
+        'status': ci.status, **({'critical': ci.critical} if 'critical' in data else {}), 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE}, **{k: ci.attributes.get(k) for k in values},
         'reason': s.text(data, 'reason', 500), **({'change': change.number} if change else {})})
     return ci_data(p, ci, True), 200
 
@@ -259,7 +262,7 @@ def _allowed(p, ci, data):
     controlled = {k for k in ('type', 'status', 'serial_number') if k in data and data[k] != getattr(ci, k)}
     given = data.get('attributes') if isinstance(data.get('attributes'), dict) else {}
     controlled |= {k for k, v in given.items() if k not in rules.OWN and v != ci.attributes.get(k)}
-    if not manager(p) and (controlled or {'asset_id', 'portal_visible', 'owner_group_id'} & set(data)):
+    if not manager(p) and (controlled or {'asset_id', 'portal_visible', 'critical', 'owner_group_id'} & set(data)):
         s.fail('FORBIDDEN', '담당 그룹은 이름·위치·설명만 고칠 수 있습니다.', 403)
     if controlled and rules.change_only(p.organization) or data.get('change_id'): return rules.under_change(p, data.get('change_id'), [ci])
     return None

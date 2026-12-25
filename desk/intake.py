@@ -16,6 +16,7 @@ All writes go through the normal business commands with the acting person's own 
 import hashlib
 import re
 import secrets
+from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Q
@@ -25,6 +26,7 @@ from . import services as s
 from .models import (IntakeChannel, IntakeMessage, Person, Ticket, ConfigurationItem, Organization,
                      INTAKE_KINDS, INTAKE_SEVERITIES)
 
+BUNDLED = '이벤트 묶음'  # start of the note of an event kept on the incident that stands for a storm (ADR-073)
 KIND_LABELS = {'EMAIL': '메일 접수', 'EVENT': '이벤트 수신'}
 SEVERITY = {'CRITICAL': (1, 1), 'MAJOR': (1, 2), 'MINOR': (2, 2), 'WARNING': (2, 3), 'INFO': (3, 3)}
 SEVERITY_LABELS = {'CRITICAL': '치명', 'MAJOR': '주요', 'MINOR': '경미', 'WARNING': '경고', 'INFO': '정보'}
@@ -193,7 +195,8 @@ def _create(c, actor, external_id, title, description, impact, urgency, request_
     payload = dict(title=title[:200] or '(제목 없음)', description=description or title or '(내용 없음)', impact=impact, urgency=urgency)
     if resources: payload['resources'] = list(resources)
     from .stage_fields import unattended
-    with unattended():  # a mail or an event cannot answer the questions of the 등록 stage
+    from .incident_rules import arriving
+    with unattended(), arriving({'EMAIL': 'MAIL'}.get(c.kind, 'EVENT')):  # a mail or an event cannot answer the questions of the 등록 stage
         result, _ = s.execute(actor, 'create', payload, _key(c, external_id, 'create'), request_id)
     return Ticket.objects.get(id=s.identifier(result['id']))
 
@@ -222,12 +225,33 @@ def _email(c, data, request_id):
                 return _log(c, external_id, 'COMMENTED', t, '보낸 사람의 기존 장애에 댓글로 추가', **log), 201
             except s.BusinessError:
                 pass  # no right to comment: handled as a new mail below
+    from .incident_rules import channel_open
+    if not channel_open(c.organization, 'MAIL'):
+        return _log(c, external_id, 'REJECTED', note='메일 접수를 사용하지 않는 설정', **log), 200
     if not person and not c.accept_unknown:
         return _log(c, external_id, 'REJECTED', note='등록되지 않은 보낸 사람', **log), 200
     actor = person if _usable(person) else c.run_as
     description = f'{body}\n\n[메일 접수] 보낸 사람: {sender}'.strip()
     t = _create(c, actor, external_id, subject, description, c.impact, c.urgency, request_id)
     return _log(c, external_id, 'CREATED', t, '보낸 사람 확인' if person else '등록되지 않은 보낸 사람 · 실행 계정으로 등록', **log), 201
+
+
+def _storm(c, given):
+    """The incident that stands for all of them once more events than the policy allows came within its minutes (INC-18)."""
+    if not given['count']: return None
+    recent = IntakeMessage.objects.filter(organization=c.organization, channel__kind='EVENT', ticket__isnull=False, created_at__gte=timezone.now() - timedelta(minutes=given['minutes']))
+    recent = recent.filter(Q(outcome='CREATED') | Q(outcome='COMMENTED', note__startswith=BUNDLED))
+    if recent.count() < given['count']: return None
+    rows = recent.filter(ticket__status__in=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']).select_related('ticket').order_by('created_at')
+    row = rows.filter(outcome='COMMENTED').last() or rows.first()
+    return row and Ticket.objects.get(id=row.ticket_id)
+
+
+def _tell_recovery(t, summary):
+    from .models import Membership
+    from .process_marks import tell
+    people = [t.assignee] if t.assignee_id else [m.person for m in Membership.objects.filter(group=t.group, person__active=True, person__user__is_active=True).select_related('person')]
+    tell('INCIDENT', t, people, '복구 이벤트', f'{summary}\n모니터링에서 복구를 알려 왔습니다. 장애는 자동으로 끝나지 않으므로 확인한 뒤 처리완료하십시오.')
 
 
 def _event(c, data, request_id):
@@ -242,8 +266,11 @@ def _event(c, data, request_id):
     previous = IntakeMessage.objects.filter(channel=c, external_id=external_id).select_related('ticket').first()
     if previous: return {**message_data(previous), 'duplicate': True}, 200
     log = dict(alert_key=alert_key, severity=severity, subject=summary)
-    open_ = (IntakeMessage.objects.filter(channel=c, alert_key=alert_key, outcome='CREATED', ticket__isnull=False)
-             .exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED']).select_related('ticket').order_by('-created_at').first())
+    from .incident_rules import channel_open
+    from .policies import values
+    given = values(c.organization, 'incident.events')
+    open_ = (IntakeMessage.objects.filter(channel=c, alert_key=alert_key, outcome__in=('CREATED', 'COMMENTED'), ticket__isnull=False)
+             .exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED']).select_related('ticket').order_by('-created_at').first())
     actor = c.run_as
     if open_:
         t = Ticket.objects.get(id=open_.ticket_id)
@@ -252,11 +279,18 @@ def _event(c, data, request_id):
             _comment(c, actor, t, external_id, f'[{label}] {summary}\n{detail}'.strip(), request_id)
         except s.BusinessError as exc:
             return _log(c, external_id, 'IGNORED', t, f'기존 장애에 기록하지 못함: {exc.code}', **log), 200
+        if status == 'OK' and given['recovery'] == 'ON': _tell_recovery(t, summary)
         return _log(c, external_id, 'CLEARED' if status == 'OK' else 'COMMENTED', t, '같은 경보 키의 열린 장애에 기록', **log), 201
     if status == 'OK':
         return _log(c, external_id, 'IGNORED', note='해소 이벤트 · 열린 장애 없음', **log), 200
+    if not channel_open(c.organization, 'EVENT'):
+        return _log(c, external_id, 'IGNORED', note='이벤트 접수를 사용하지 않는 설정', **log), 200
     if INTAKE_SEVERITIES.index(severity) > INTAKE_SEVERITIES.index(c.min_severity):
         return _log(c, external_id, 'IGNORED', note=f'최소 심각도({SEVERITY_LABELS[c.min_severity]}) 미만', **log), 200
+    leading = _storm(c, given)
+    if leading:
+        _comment(c, actor, leading, external_id, f'[이벤트 묶음 · {SEVERITY_LABELS[severity]}] {summary}\n경보 키: {alert_key}\n{detail}'.strip(), request_id)
+        return _log(c, external_id, 'COMMENTED', leading, f'{BUNDLED} · {given["minutes"]}분에 {given["count"]}건을 넘음', **log), 201
     resources, note = [], ''
     if ci_ref:
         ci = s.resources_query(actor, ConfigurationItem).filter(Q(ci_no=ci_ref) | Q(name=ci_ref)).exclude(status='MERGED').order_by('ci_no').first()

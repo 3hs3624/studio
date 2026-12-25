@@ -149,6 +149,8 @@ def designations(group):
     """Where the settings in force name this group. Deactivating it would leave that work without anyone."""
     org, ident, out = group.organization, str(group.id), []
     if group.triage: out.append('장애 기본 접수 그룹')
+    from .secret_incidents import only_group
+    if only_group(group): out.append('보안 사고를 볼 수 있는 유일한 보안 그룹')
     for v in _catalog(org):
         if v.fulfillment_group_id == group.id: out.append(f'서비스 "{v.name}"의 처리 그룹')
         if v.audiences.filter(group=group).exists(): out.append(f'서비스 "{v.name}"의 신청 대상')
@@ -239,7 +241,7 @@ def delete(actor, group, successor_id, reason, request_id):
         _move(actor, key, obj, successor, f'그룹 삭제에 따른 인계: {group.name}. {reason}', request_id)
         s.bump(obj)
     group.successor = successor or next(iter(successors(group)), None)
-    group.active, group.triage, group.deleted_at = False, False, timezone.now()
+    group.active, group.triage, group.security, group.deleted_at = False, False, False, timezone.now()
     group.row_version += 1
     group.save()
     for model in (Membership, GroupDepartment, ScopedRoleGrant): model.objects.filter(organization=actor.organization, group=group).delete()

@@ -216,6 +216,8 @@ def reopened(p, key, t, reason):
     """N-73: from the n-th time the managers of the group hear about it."""
     from .policies import value
     from .process_marks import tell
+    from .incident_rules import family_reopened
+    family_reopened(p, key, t)
     start, times = value(t, 'record.rework', 'notice_from'), _reopenings(t).count()
     if start and times >= start: tell(key, t, leads(t), '재처리 되풀이', f'{times}번째 재처리입니다.\n사유: {reason}', skip=p.id)
 

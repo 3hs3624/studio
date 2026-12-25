@@ -16,7 +16,7 @@ import uuid
 from django.db.models import Q
 from django.utils import timezone
 
-from . import knowledge_rules as rules, services as s
+from . import knowledge_rules as rules, secret_incidents, services as s
 from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
@@ -225,6 +225,7 @@ def register(p, data, request_id, target):
     s.check_fields(data, [*FIELDS, 'expected_version'], ['title', 'resolution', 'expected_version'])
     s.version(obj, data)
     require(p, key, obj, 'KB_REGISTER')
+    secret_incidents.stay(key, obj)
     if not writer(p): s.fail('FORBIDDEN', '지식을 작성할 권한이 없습니다.', 403)
     if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
     confirm(p, key, obj, 'KB_REGISTER', request_id)
@@ -369,6 +370,7 @@ def recipients(p, group_ids, person_ids):
 
 def send_broadcast(p, t, message, groups, chosen, people, point, request_id):
     """Announces an incident to `people` (id -> person) and keeps who was told. `point`: RECEIVE, PROGRESS or RECOVERY."""
+    people = {x.id: x for x in secret_incidents.audience(t, people.values())}
     if not people: s.fail('NO_RECIPIENT', '전파 대상(작업그룹 또는 사용자)을 1개 이상 선택하십시오.')
     title = POINTS[point]
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],

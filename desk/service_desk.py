@@ -494,6 +494,9 @@ def notify_assigned(t, group, assignee, why, skip=None, reason=''):
     people = [assignee] if assignee else [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person')]
     from .itsm_flow import record_key, url
     object_key = record_key(t)
+    if object_key == 'INCIDENT':
+        from .secret_incidents import audience
+        people = audience(t, people)
     link = url(object_key, t.id)
     label = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경'}[object_key]
     subject = f'[{label} 배정] {t.number} {t.title}'[:200]

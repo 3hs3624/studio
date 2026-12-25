@@ -7,6 +7,7 @@ count, as the screen writes it), note, fields, and
 - count: organization -> records the policy is about now,
 - replay: (organization, values, since) -> what the new values would have done in the last 30 days,
 - check: values -> why they do not fit together,
+- ready: (organization, values) -> what has to be set up before the values can come into force,
 - applied: (organization, now) -> run when a version comes into force,
 - owner: the permission of the people who hear about a new value (standard: service.manage).
 
@@ -14,7 +15,8 @@ A field: label and either options, or min, max and unit; default is the value wi
 """
 from django.db.models import Count, F, OuterRef, Subquery
 
-from .models import (ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
+from .catalog_rules import CATEGORIES
+from .models import (CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
                      SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
 
 SWITCH = {'ON': '사용', 'OFF': '사용 안 함'}
@@ -44,6 +46,11 @@ def ended(t): return _entered(t, 'CLOSED')
 def reopened_at(t):
     from .record_rules import last_reopened
     return last_reopened(t)
+
+
+def declared_at(t):
+    """A major incident keeps the values of the moment it was declared."""
+    return MajorIncident.objects.filter(ticket=t).values_list('created_at', flat=True).first()
 
 
 def observed_from(pr):
@@ -113,7 +120,29 @@ def replay_work(o, given, since):
     return f"작업지시가 있는 변경 {len(rows)}건 가운데 {sum(1 for r in rows if r['n'] > given['max_orders'])}건은 새 한도를 넘습니다."
 
 
+def replay_self(o, given, since):
+    rows = StatusHistory.objects.filter(ticket__organization=o, ticket__type='SERVICE_REQUEST', to_status='IN_PROGRESS', from_status='APPROVED', created_at__gte=since, actor=F('ticket__requested_by'))
+    return f"요청자 본인이 접수한 요청이 {rows.values('ticket').distinct().count()}건 있었습니다."
+
+
+def replay_channels(o, given, since):
+    rows = Incident.objects.filter(ticket__organization=o, ticket__created_at__gte=since)
+    return ', '.join(f"{label} {rows.filter(channel=code).count()}건" for code, label in (('PHONE', '전화'), ('MAIL', '메일'), ('EVENT', '이벤트'))) + '이 접수되었습니다.'
+
+
+def replay_major(o, given, since):
+    return f"등록한 장애 가운데 P{given['priority']} 이상은 {Incident.objects.filter(ticket__organization=o, ticket__created_at__gte=since, priority__lte=given['priority']).count()}건이고, 주요 장애로 {MajorIncident.objects.filter(organization=o, created_at__gte=since).count()}건을 지정했습니다."
+
+
+def replay_events(o, given, since):
+    return f"이벤트로 등록한 장애가 {Incident.objects.filter(ticket__organization=o, ticket__created_at__gte=since, channel='EVENT').count()}건 있었습니다."
+
+
 # ---------------------------------------------------------------- checks
+
+def security_ready(organization, v):
+    if v['use'] == 'ON' and not Group.objects.filter(organization=organization, security=True, active=True).exists(): return '보안 그룹이 없습니다. 그룹 관리에서 보안 그룹을 먼저 지정하십시오.'
+
 
 def _notice_first(v):
     if v['survey_days'] and v['survey_notice_days'] >= v['survey_days']: return '알림은 자동 종료보다 먼저여야 합니다. 알림 일수를 자동 종료 기간보다 작게 입력하십시오.'
@@ -203,6 +232,26 @@ POLICIES = {
     'notice.mail': dict(no='C-42', area='공통', label='알림 메일의 양과 실패', control='NOW', effect='즉시', note='앱 알림은 항상 바로 갑니다. 메일만 묶거나 업무 시간까지 미룹니다. 재시도는 1분, 5분, 30분 뒤입니다.',
                         fields={'attempts': dict(_number('보내는 횟수', 1, 10, None, '회'), none='시스템 속성의 값'), 'bundle_minutes': _number('배정·댓글 메일 묶음(0은 묶지 않음)', 0, 60, 0, '분'),
                                 'after_hours': dict(label='업무 시간 밖', options={'SEND': '모두 바로 보냄', 'URGENT': 'P1·P2 장애와 긴급 변경만 바로 보냄'}, default='SEND')}, count=lambda o: 0),
+    'priority.adjust': dict(no='C-13', area='공통', label='우선순위 수동 조정', control='REVIEW', effect='즉시', note='그룹 매니저와 서비스 관리자가 조정하며 사유와 바꾸기 전후의 값이 남습니다. 목표 시간을 넘긴 건의 우선순위는 이 설정과 관계없이 낮출 수 없습니다.',
+                            fields={'use': _switch('수동 조정'), 'by': dict(label='바꾸는 값', options={'VALUE': '우선순위를 직접 선택', 'LEVELS': '영향도·긴급도로 다시 계산'}, default='VALUE')}, count=lambda o: _incidents(o, 'ASSIGNED', 'IN_PROGRESS', 'PENDING').count()),
+    'assist.recommend': dict(no='C-41', area='공통', label='추천', control='REVIEW', effect='즉시', note='분류, 담당자, 비슷한 건, 지식, 답변 초안을 제안합니다. 확정은 사람이 하며 승인, 변경 등급, 우선순위에는 쓰지 않습니다. 제품 안의 규칙으로만 계산하고 밖으로 보내지 않습니다.',
+                             fields={'use': dict(label='추천', options={'OFF': '사용 안 함', 'HIDDEN': '화면에 표시하지 않음(연계에서만 사용)', 'ON': '사용'}, default='HIDDEN')}, count=lambda o: _incidents(o).count() + _requests(o, 'APPROVED', 'IN_PROGRESS', 'PENDING').count()),
+    'catalog.review': dict(no='SR-01', area='서비스 요청', label='요청 항목 게시 승인', control='REVIEW', effect='다음 게시부터', note='요청 항목의 양식, 승인, 처리 그룹, 우선순위, 목표 시간을 바꾸면 다른 서비스 관리자가 승인한 뒤 게시합니다. 이름과 설명만 바꾸면 바로 게시합니다.',
+                           fields={'use': dict(_switch('게시 승인'), default='OFF')}, count=lambda o: CatalogProposal.objects.filter(organization=o, status='REVIEW').count()),
+    'request.self': dict(no='SR-16', area='서비스 요청', label='본인 요청 처리 금지', control='REVIEW', effect='즉시', note='사용하면 계정·권한 분류의 요청은 요청자 본인이 접수하거나 처리할 수 없습니다. 다른 분류는 고른 것만 금지하고, 금지하지 않은 분류는 이력에 본인 처리로 표시합니다.',
+                         fields={'use': dict(_switch('계정·권한 분류 금지'), default='OFF'), **{k.lower(): dict(_switch(f'{v} 분류 금지'), default='OFF') for k, v in CATEGORIES.items() if k != 'ACCOUNT'}},
+                         count=lambda o: _requests(o, 'APPROVED', 'IN_PROGRESS', 'PENDING').count(), replay=replay_self),
+    'incident.channels': dict(no='INC-02', area='장애', label='접수 경로', control='NOW', effect='즉시', note='화면은 항상 사용합니다. 끈 경로로 들어온 메일과 이벤트는 장애로 등록하지 않고 수신 이력에만 남깁니다.',
+                              fields={'phone': _switch('전화'), 'mail': _switch('메일'), 'event': _switch('모니터링 이벤트')}, count=lambda o: 0, replay=replay_channels),
+    'incident.major': dict(no='INC-06', area='장애', label='주요 장애 지정', control='REVIEW', effect='새 지정부터', note='후보는 표시만 하고 사람이 지정합니다. 책임자에게 경영진 보고를 요청하고, 종료 뒤 기한까지 검토 보고서를 적게 합니다. 0이면 알리지 않습니다.',
+                           fields={'priority': _number('후보로 표시할 우선순위(P1부터)', 1, 5, 1, ''), 'critical': dict(_switch('핵심 서비스가 연결된 장애만 후보'), default='OFF'),
+                                   'by': dict(label='지정하는 사람', options={'GROUP': '그룹 매니저와 서비스 관리자', 'MANAGER': '서비스 관리자'}, default='GROUP'),
+                                   'report_minutes': _number('보고 간격', 0, 1440, 0, '분'), 'review_days': _number('검토 보고서 기한(종료 뒤 영업일)', 0, 30, 0, '일')},
+                           at=declared_at, count=lambda o: MajorIncident.objects.filter(organization=o, ended_at__isnull=True).count(), replay=replay_major),
+    'incident.events': dict(no='INC-18', area='장애', label='이벤트 묶기와 복구 이벤트', control='NOW', effect='즉시', note='정한 시간에 정한 건수를 넘으면 장애를 따로 등록하지 않고 대표 장애 한 건에 기록합니다. 복구 이벤트가 와도 장애는 자동으로 끝나지 않습니다. 0이면 묶지 않습니다.',
+                            fields={'count': _number('묶기 시작하는 건수', 0, 1000, 0, '건'), 'minutes': _number('세는 시간', 1, 60, 10, '분'), 'recovery': dict(_switch('복구 이벤트를 담당자에게 알림'), default='OFF')}, count=lambda o: 0, replay=replay_events),
+    'incident.security': dict(no='INC-19', area='장애', label='보안 사고', control='REVIEW', effect='즉시', note='분류가 보안 사고인 장애는 보안 그룹과 등록한 사람만 볼 수 있고, 목록, 검색, 보고서, 알림에서 내용을 가립니다. 보안 그룹은 그룹 관리에서 지정합니다. 끄더라도 이미 보안 사고로 정한 건은 계속 가립니다.',
+                              fields={'use': dict(_switch(), default='OFF')}, count=lambda o: SecurityIncident.objects.filter(organization=o).count(), ready=security_ready),
     'attachment': dict(no='C-19', area='공통', label='첨부', control='NOW', effect='새로 올리는 파일부터', note='실행 파일은 설정과 관계없이 올릴 수 없습니다. 개수는 한 건에 연결하는 문서 수이며 0이면 제한하지 않습니다.',
                        fields={'size': _number('파일당 크기', 1, 50, 10, 'MB'), 'count': _number('건마다 개수', 0, 100, 0, '개'), 'types': dict(label='종류', options={'ANY': '실행 파일만 금지', 'DOCS': '문서·그림·압축 파일만'}, default='ANY')}, count=lambda o: 0),
 }

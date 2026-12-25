@@ -10,7 +10,8 @@
 - Delegation (대결): during an active Delegation the delegate sees and works the delegator's assigned records.
   Every step a delegate takes is recorded with the represented person.
 - Process transfer (프로세스 이관): service request -> incident or change, incident -> change or problem,
-  problem -> change. The source stays open and is linked to the new record. A service request can only be
+  problem -> change. The source stays open and is linked to the new record. An incident that turns out to be a request
+  (incident -> service request, ADR-073) ends as 이관 and the request takes over. A service request can only be
   fulfilled after the records it was transferred to are finished; their result is written back to it.
 """
 import uuid
@@ -18,14 +19,14 @@ import uuid
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
+from . import secret_incidents, services as s
 from .access_cache import cached
 from .models import (Comment, Delegation, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
                      WorkAssignment)
 
 LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스'}
 API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROBLEM', 'changes': 'CHANGE', 'releases': 'RELEASE'}
-ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE'], 'CHANGE': ['INCIDENT'], 'RELEASE': ['INCIDENT']}
+ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM', 'SERVICE_REQUEST'], 'PROBLEM': ['CHANGE'], 'CHANGE': ['INCIDENT'], 'RELEASE': ['INCIDENT']}
 # statuses in which the owner may change at all; the stages of reassignment and transfers are operator settings
 # (stage_actions, ADR-063)
 ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS', 'PENDING'],
@@ -36,8 +37,10 @@ RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], '
 # inputs of [접수] that an assignment mode does not ask (work_groups.MODES, ADR-069)
 UNASKED = {'BOTH': (), 'STRICT': (), 'GROUP': ('assignee_id',), 'PERSON': ('group_id',)}
 RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for the others
+# transfers that end the source as 이관
+ENDING_TRANSFERS = {('SERVICE_REQUEST', 'INCIDENT'), ('INCIDENT', 'SERVICE_REQUEST')}
 # a transferred record is finished in these statuses (its outcome is written back to the source)
-FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
+FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
 
 
 def url(key, ident):
@@ -178,12 +181,14 @@ def receive(p, key, obj, data, request_id):
     """Settles the group and the person when the record is received; part of the action that moves the status.
     A named group without a person is a choice: the record waits in the queue of that group. Without either (an API
     caller or the workflow) the record stays with its assignee, or with the person who receives it."""
+    from .catalog_rules import check_handler
     from .work_groups import check_queue, group_for, mode
     asks, raw, chosen = mode(obj, key), data.get('assignee_id') or None, data.get('group_id') or None
     refused = next((n for n in UNASKED[asks] if data.get(n)), None)
     if refused: s.fail('ASSIGN_MODE', '이 업무의 배정 방식은 ' + ('"그룹만"이므로 담당자를' if asks == 'GROUP' else '"담당자만"이므로 처리그룹을') + ' 지정하지 않습니다.')
     before = (obj.group, obj.assignee)
     group = _group(p, chosen, obj.group_id) if chosen else group_for(p, key, obj, raw) if raw and asks == 'PERSON' else obj.group
+    if key == 'INCIDENT': secret_incidents.check_group(obj, group)
     if asks == 'STRICT' and not raw: s.fail('ASSIGNEE_REQUIRED', '처리그룹과 담당자를 모두 선택하십시오.')
     if raw: person = _member(p, key, group, raw)
     elif asks == 'GROUP' or chosen: person = None
@@ -191,6 +196,7 @@ def receive(p, key, obj, data, request_id):
         person = obj.assignee or (p if _eligible(p, key, obj) else None)
         if person is None: s.fail('ASSIGNEE_REQUIRED', '이 작업그룹의 처리자가 아니므로 담당자를 선택해야 합니다.')
     if person is None: check_queue(group)
+    if key == 'SERVICE_REQUEST': check_handler(obj, person)
     if (group, person) == before: return
     ids = lambda g, x: {'group_id': str(g.id), 'assignee_id': str(x.id) if x else None}
     WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind='GROUP' if person is None else 'TAKE' if person.id == p.id else 'PERSON',
@@ -237,7 +243,11 @@ def assign(p, key, data, request_id, target):
     if workflow_managed(key, obj): s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
     if not _can_work(p, key, obj): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     group = _group(p, data['group_id'], obj.group_id)
+    if key == 'INCIDENT': secret_incidents.check_group(obj, group)
     person = _member(p, key, group, data.get('assignee_id'))
+    if key == 'SERVICE_REQUEST':
+        from .catalog_rules import check_handler
+        check_handler(obj, person)
     if group.id == obj.group_id and (person.id if person else None) == obj.assignee_id and not (key == 'INCIDENT' and obj.status == 'NEW'):
         s.fail('NO_CHANGE', '현재 담당과 같습니다.')
     take = is_take(p, obj, group, person)
@@ -314,7 +324,7 @@ def _new_incident(p, src_key, src, data, request_id):
     t = Ticket.objects.create(organization=p.organization, number='INC-' + uuid.uuid4().hex.upper(), title=s.text(data, 'title', 200, False) or src.title[:200],
                               description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
     from .itsm_rules import priority
-    Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))
+    Incident.objects.create(ticket=t, channel='TRANSFER', impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))
     if src_key in ('CHANGE', 'RELEASE'):
         for ci in _cis(src_key, src): TicketResource.objects.create(organization=p.organization, ticket=t, ci_id=ci)
     else:
@@ -340,6 +350,30 @@ def _new_change(p, src_key, src, data, request_id):
     return ChangeRequest.objects.get(id=result['id'])
 
 
+def can_become_request(p, t):
+    """[서비스 요청으로 전환]: not for an event, which nobody asked for, nor for a security incident."""
+    from .process_marks import automatic_record
+    return t.incident.channel != 'EVENT' and not automatic_record('INCIDENT', t) and not secret_incidents.secret(t)
+
+
+def _new_request(p, src_key, src, data, request_id):
+    """The request of the person who registered the incident, for the chosen service: it starts at 접수, or at 요청승인
+    when the service needs an approval."""
+    from .catalog import submit
+    from .models import DocumentLink, StatusHistory
+    if not can_become_request(p, src): s.fail('INVALID_TRANSFER', '이벤트로 등록된 장애와 보안 사고는 서비스 요청으로 전환할 수 없습니다.', 409)
+    if not data.get('catalog_version_id'): s.fail('SERVICE_REQUIRED', '전환할 요청 항목을 선택하십시오.')
+    from .stage_fields import unattended
+    with unattended(): result, _ = submit(p, {'catalog_version_id': data['catalog_version_id'], 'values': data.get('values') or {}}, request_id, requester=src.requested_by)
+    t = Ticket.objects.get(id=result['id'])
+    t.title, t.description = s.text(data, 'title', 200, False) or src.title[:200], f'{_source_text(src_key, src)}\n장애 등록 시각: {timezone.localtime(src.created_at):%Y-%m-%d %H:%M}'
+    t.save(update_fields=['title', 'description'])
+    for link in DocumentLink.objects.filter(organization=p.organization, kind=src_key, object_id=src.id):
+        DocumentLink.objects.create(organization=p.organization, document=link.document, kind='SERVICE_REQUEST', object_id=t.id, created_by=p)
+    for r in TicketResource.objects.filter(ticket=src): TicketResource.objects.create(organization=p.organization, ticket=t, asset_id=r.asset_id, ci_id=r.ci_id)
+    return t
+
+
 def _new_problem(p, src_key, src, data, request_id):
     from . import change_control as cc
     from .models import Problem
@@ -350,10 +384,11 @@ def _new_problem(p, src_key, src, data, request_id):
 
 
 def transfer(p, key, data, request_id, target):
-    s.check_fields(data, ['to', 'title', 'group_id', 'change_type', 'impact', 'urgency', 'reason', 'expected_version'], ['to', 'reason', 'expected_version'])
+    s.check_fields(data, ['to', 'title', 'group_id', 'change_type', 'impact', 'urgency', 'catalog_version_id', 'values', 'reason', 'expected_version'], ['to', 'reason', 'expected_version'])
     src = _load(p, key, target, True)
     _writable(p, key, src)
     s.version(src, data)
+    secret_incidents.stay(key, src)
     to = data['to']
     from .itsm_rules import route
     rule = route(p.organization, key, to) if isinstance(to, str) else None  # operator settings (ADR-030)
@@ -368,24 +403,32 @@ def transfer(p, key, data, request_id, target):
     reason = s.text(data, 'reason', 2000)
     from . import change_control as cc
     if to in ('CHANGE', 'PROBLEM') and not cc.staff(p): s.fail('FORBIDDEN', '문제·변경 관리 권한이 필요합니다.', 403)
-    closing = key == 'SERVICE_REQUEST' and to == 'INCIDENT'  # the incident takes over, the request is finished as 이관
-    if closing and open_transfers(key, src).exists(): s.fail('TRANSFER_OPEN', '이관한 건이 끝나지 않은 요청은 장애로 이관할 수 없습니다.', 409)
+    closing = (key, to) in ENDING_TRANSFERS  # the new record takes over, this one is finished as 이관
+    if closing and open_transfers(key, src).exists(): s.fail('TRANSFER_OPEN', f'이관한 건이 끝나지 않은 건은 {LABELS[to]}(으)로 옮길 수 없습니다.', 409)
     confirm(p, key, src, to, request_id)
-    new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem}[to](p, key, src, data, request_id)
+    new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem, 'SERVICE_REQUEST': _new_request}[to](p, key, src, data, request_id)
     from .stage_fields import carry
     carry(p, key, src, to, new, request_id)
     rep = represented(p, src.assignee_id)
     link = ProcessLink.objects.create(organization=p.organization, source_key=key, source_id=src.id, source_number=src.number, target_key=to,
-                                      target_id=new.id, target_number=new.number, reason=reason, actor=p, on_behalf_of_id=rep)
+                                      target_id=new.id, target_number=new.number, reason=reason, actor=p, on_behalf_of_id=rep,
+                                      **(dict(finished_at=timezone.now(), outcome='TRANSFERRED') if to == 'SERVICE_REQUEST' else {}))
     if closing:
         old, src.status = src.status, 'TRANSFERRED'
     s.bump(src)
     if closing:
-        from .change_work import cancel_open_work
-        cancel_open_work(p, src, request_id, '장애 이관')
-        s.history(p, src, old, note(p, src, f'장애 {new.number}(으)로 이관. {reason}'))
+        name, was = ('장애', '요청은') if to == 'INCIDENT' else ('서비스 요청', '장애는')
+        if key == 'SERVICE_REQUEST':
+            from .change_work import cancel_open_work
+            cancel_open_work(p, src, request_id, '장애 이관')
+        else:
+            from .models import IncidentParent
+            from .sla import transition
+            transition(src, 'CANCEL', p)
+            IncidentParent.objects.filter(Q(child=src) | Q(parent=src)).delete()
+        s.history(p, src, old, note(p, src, f'{name} {new.number}(으)로 이관. {reason}'))
         from .process_marks import tell
-        tell(key, src, [src.requested_by], '장애 이관', f'장애 {new.number}(으)로 옮겨 처리합니다. 요청은 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
+        tell(key, src, [src.requested_by], f'{name} 이관' if to == 'INCIDENT' else '서비스 요청으로 전환', f'{name} {new.number}(으)로 옮겨 처리합니다. {was} 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
     s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
     if key in ('INCIDENT', 'SERVICE_REQUEST'):
         Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
@@ -456,6 +499,9 @@ def transfer_items(p, key, obj):
         outgoing = x.source_key == key and x.source_id == obj.id
         other_key, other_id, other_no = (x.target_key, x.target_id, x.target_number) if outgoing else (x.source_key, x.source_id, x.source_number)
         state = (f"종료 · {x.outcome}" if x.finished_at else '진행 중') if outgoing else None
+        if outgoing and other_key == 'SERVICE_REQUEST':
+            from .templatetags.desk_tags import state_label
+            state = state_label(Ticket.objects.filter(id=other_id).values_list('status', flat=True).first())
         title = f"{LABELS.get(other_key, other_key)} {other_no}" + (f"(으)로 이관 · {state}" if outgoing else '에서 이관됨')
         actor = x.actor.display_name + (f' (대결: {x.on_behalf_of.display_name})' if x.on_behalf_of_id else '')
         items.append(dict(title=title, at=x.created_at.isoformat(), actor=actor, text=x.reason, link=dict(url=url(other_key, other_id), label='이관 건 보기 →')))
@@ -517,7 +563,8 @@ def transfer_targets(p, key, obj):
     from .decision_tables import transfer_allowed
     out = []
     for to in ROUTES[key]:
-        if permitted(p, key, obj, to) and (to == 'INCIDENT' or cc.staff(p)) and transfer_allowed(p.organization, key, obj, to)[0]: out.append(to)
+        if to == 'SERVICE_REQUEST' and not can_become_request(p, obj): continue
+        if permitted(p, key, obj, to) and (to in ('INCIDENT', 'SERVICE_REQUEST') or cc.staff(p)) and transfer_allowed(p.organization, key, obj, to)[0]: out.append(to)
     return out
 
 
@@ -545,13 +592,16 @@ def screen_commands(key):
              fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
                      dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
     ]
+    levels = [dict(value='3', label='낮음'), dict(value='2', label='보통'), dict(value='1', label='높음')]
     if key != 'CHANGE':
         commands.append(dict(key='itsm_priority', label='우선순위 조정', title='우선순위 조정', dialog=True, url=f'{base}/priority', version=True, when=lambda p, d: d.get('can_adjust_priority'),
-                             choices=lambda p, obj: {'itsm_priorities': _priorities(p, key)}, note='영향도와 긴급도로 계산한 우선순위를 사유와 함께 바꿉니다. 바꾸기 전과 뒤의 값이 이력에 남습니다.',
-                             fields=[dict(key='priority', label='우선순위', type='select', choices='itsm_priorities', required=True, number=True), dict(reason, label='조정 사유 (필수)')]))
-    levels = [dict(value='3', label='낮음'), dict(value='2', label='보통'), dict(value='1', label='높음')]
+                             choices=lambda p, obj: {'itsm_priorities': _priorities(p, key)}, note='우선순위를 사유와 함께 바꿉니다. 목표 시간을 넘긴 건은 낮출 수 없습니다. 바꾸기 전과 뒤의 값이 이력에 남습니다.',
+                             fields=[dict(key='priority', label='우선순위', type='select', choices='itsm_priorities', required=True, number=True, when='adjust_by_value'),
+                                     dict(key='impact', label='영향도', type='select', options=levels, required=True, number=True, when='adjust_by_levels', default='adjust_impact'),
+                                     dict(key='urgency', label='긴급도', type='select', options=levels, required=True, number=True, when='adjust_by_levels', default='adjust_urgency'), dict(reason, label='조정 사유 (필수)')]))
     change_types = [dict(value='NORMAL', label='일반'), dict(value='EMERGENCY', label='긴급')] + ([] if key == 'INCIDENT' else [dict(value='STANDARD', label='단순')])
     for to in ROUTES.get(key, []):
+        if to == 'SERVICE_REQUEST': continue  # a link to the catalog: the service decides what is asked (_with_itsm)
         fields = [dict(key='title', label='제목 · 비우면 원 건 제목', type='text')]
         if to == 'INCIDENT':
             fields += [dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
@@ -592,8 +642,9 @@ def screen_data(p, key, obj, d):
     d['itsm_group'] = str(obj.group_id)
     d['itsm_receiver'] = str(obj.assignee_id or (p.id if waiting and _eligible(p, key, obj) else '')) or None
     d['itsm_transfers'] = transfer_targets(p, key, obj)
-    from .incident_rules import can_adjust
+    from .incident_rules import adjust_data, can_adjust
     d['can_adjust_priority'] = can_adjust(p, key, obj)
+    if d['can_adjust_priority']: d.update(adjust_data(key, obj))
     from .stage_actions import screen_rules
     d['stage_rules'] = screen_rules(key, obj)
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
@@ -655,7 +706,7 @@ def decide(p, key, data, request_id, target):
 
 
 # commands on one kind of record (ADR-070): 주요 장애, 부모·자식, 우선순위 조정, 연결 장애 일괄 처리
-RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM'],
+RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM'], 'itsm_security': ['INCIDENT'],
               'itsm_duplicate': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_hold': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_rework': ['INCIDENT', 'SERVICE_REQUEST'],  # ADR-072
               'itsm_correct': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE'], 'itsm_correction': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE']}
 CORRECTIONS = ('itsm_correct', 'itsm_correction')  # done by administrators and managers, not by the people who work the record
@@ -668,6 +719,7 @@ def _run(p, op, key, data, request_id, target):
     if op not in CORRECTIONS: _writable(p, key, obj)
     if op in record_rules.OPS: return record_rules.OPS[op](p, key, obj, data, request_id)
     if op == 'itsm_major': return incident_rules.major(p, obj, data, request_id)
+    if op == 'itsm_security': return secret_incidents.hand_over(p, obj, data, request_id)
     if op == 'itsm_children': return incident_rules.family(p, obj, data, request_id)
     if op == 'itsm_finish': return problem_rules.finish_incidents(p, obj, data, request_id)
     return incident_rules.adjust(p, key, obj, data, request_id)
@@ -682,6 +734,7 @@ def replay(p, op, data, result, target):
     still needs the processing right (an expired delegation no longer replays the cached reason and links)."""
     key = data.get('object')
     if key not in API.values(): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
+    if op == 'itsm_security': return result  # the record may be out of the sight of the person who sent it; the result holds no content
     obj = _load(p, key, target)
     if op in CORRECTIONS: return result  # its own rights are checked when it runs; the result holds no content of the record
     _writable(p, key, obj)

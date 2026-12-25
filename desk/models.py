@@ -6,7 +6,7 @@ from django.utils import timezone
 
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED']
-STATUSES = ['RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
+STATUSES = ['TRANSFERRED', 'RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
 
 class Base(models.Model):
@@ -58,6 +58,7 @@ class Group(Base):
     name = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
     triage = models.BooleanField(default=False)
+    security = models.BooleanField(default=False, db_default=False)  # handles security incidents, which nobody else sees (ADR-073)
     row_version = models.PositiveIntegerField(default=1)
     # A deleted group stays as a row: finished records and the history show its name (ADR-069). Its records in progress
     # went to `successor`, which also receives a finished record that is reopened later.
@@ -127,6 +128,7 @@ class ConfigurationItem(Base):
     merged_into = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='merged_from')
     # keeps the name, place and description of the CI itself (ADR-070)
     owner_group = models.ForeignKey('Group', null=True, on_delete=models.PROTECT, related_name='+')
+    critical = models.BooleanField(default=False, db_default=False)  # 핵심 서비스: a P1 on it is a candidate for 주요 장애 (ADR-073)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True, null=True)
     class Meta:
@@ -156,6 +158,9 @@ class Ticket(Base):
                    # newest-first queues and lists of one ticket type (L1 load test, ADR-047)
                    models.Index(fields=['organization', 'type', '-created_at', '-id'], name='ticket_org_type_recent')]
 
+INCIDENT_CHANNELS = ['SCREEN', 'PHONE', 'MAIL', 'EVENT', 'TRANSFER']
+
+
 class Incident(models.Model):
     ticket = models.OneToOneField(Ticket, primary_key=True, on_delete=models.PROTECT)
     impact = models.PositiveSmallIntegerField()
@@ -163,8 +168,10 @@ class Incident(models.Model):
     priority = models.PositiveSmallIntegerField()
     pending_reason = models.TextField(blank=True)
     resolution = models.TextField(blank=True)
+    channel = models.CharField(max_length=10, default='SCREEN', db_default='SCREEN')  # how it was registered (INCIDENT_CHANNELS)
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(impact__range=(1,3)), name='impact_range'),
+        constraints = [models.CheckConstraint(condition=Q(channel__in=INCIDENT_CHANNELS), name='incident_channel'),
+                       models.CheckConstraint(condition=Q(impact__range=(1,3)), name='impact_range'),
                        models.CheckConstraint(condition=Q(urgency__range=(1,3)), name='urgency_range'),
                        models.CheckConstraint(condition=Q(priority__range=(1,5)), name='priority_range')]
 
@@ -339,6 +346,9 @@ class CatalogVersion(Base):
     available = models.BooleanField(default=True)
     fields = models.JSONField(default=list)
     asset_action = models.CharField(max_length=10, default='NONE', db_default='NONE')  # the request is fulfilled once this was done (ADR-070)
+    category = models.CharField(max_length=10, default='', db_default='', blank=True)  # catalog.CATEGORIES; '' before ADR-073
+    priority = models.PositiveSmallIntegerField(null=True)  # of every request for this item
+    target_minutes = models.PositiveIntegerField(null=True)  # instead of the target of the timeliness policy
     class Meta:
         constraints = [models.UniqueConstraint(fields=['item','version'],name='catalog_version_unique'),
             models.CheckConstraint(condition=Q(asset_action__in=['NONE','ISSUE','RETURN']),name='catalog_asset_action'),
@@ -1057,7 +1067,7 @@ class TimelinessPolicy(Base):
     published_by = models.ForeignKey(Person,on_delete=models.PROTECT)
     reason = models.CharField(max_length=500)
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['organization','ticket_type','version'],name='timeliness_policy_version'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
+        constraints=[models.UniqueConstraint(fields=['organization','ticket_type','version'],name='timeliness_policy_version'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','STAGE','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
 
 class TimelinessTarget(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
@@ -1065,6 +1075,8 @@ class TimelinessTarget(Base):
     policy = models.ForeignKey(TimelinessPolicy,null=True,on_delete=models.PROTECT)
     snapshot = models.JSONField()
     received_at = models.DateTimeField()
+    stage_at = models.DateTimeField(null=True)  # the receiving stage began, for the basis STAGE
+    item_minutes = models.PositiveIntegerField(null=True)  # the target of the catalog item, instead of the policy's
     agreed_start_at = models.DateTimeField(null=True)
     requested_due_at = models.DateTimeField(null=True)
     agreed_due_at = models.DateTimeField(null=True)
@@ -2541,6 +2553,29 @@ class IncidentBroadcast(Base):
         indexes = [models.Index(fields=['organization', 'ticket', 'created_at'])]
 
 
+class CatalogProposal(Base):
+    """A catalog version that waits for another service manager (policy catalog.review, ADR-073)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    data = models.JSONField()
+    status = models.CharField(max_length=10, default='REVIEW')
+    requested_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    reason = models.TextField(blank=True, default='')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['REVIEW', 'APPROVED', 'REJECTED']), name='catalog_proposal_status'),
+                       models.CheckConstraint(condition=Q(decided_by__isnull=True) | ~Q(decided_by=models.F('requested_by')), name='catalog_proposal_two_people'),
+                       models.UniqueConstraint(fields=['organization', 'code'], condition=Q(status='REVIEW'), name='catalog_proposal_open_once')]
+
+
+class SecurityIncident(Base):
+    """Marks an incident only the security groups and its requester may open (ADR-073)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='secret')
+    marked_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+
+
 class MajorIncident(Base):
     """An incident with a person in charge and a review of its own (주요 장애, ADR-070)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
@@ -3324,7 +3359,7 @@ class InstalledPackage(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='installed_package_code')]
 
 
-RECOMMENDATION_KINDS = ['SIMILAR', 'KNOWLEDGE', 'ASSIGNEE']
+RECOMMENDATION_KINDS = ['SIMILAR', 'KNOWLEDGE', 'ASSIGNEE', 'CATEGORY', 'GROUP', 'DRAFT']
 RECOMMENDATION_OUTCOMES = ['ADOPTED', 'DISMISSED']
 
 

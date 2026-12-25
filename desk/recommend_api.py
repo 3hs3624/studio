@@ -14,6 +14,13 @@ def recommendations(request, id):
 
 
 @endpoint(['GET'])
+def at_registration(request):
+    """Similar records and knowledge for the text typed on a registration screen (U-04)."""
+    params = query(request, ['object', 'text'])
+    return rec.at_registration(request.actor, params.get('object') or 'INCIDENT', (params.get('text') or '').strip()[:2000])
+
+
+@endpoint(['GET'])
 def stats(request):
     params = query(request, ['days'])
     try: days = int(params.get('days') or 90)
