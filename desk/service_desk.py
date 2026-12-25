@@ -31,7 +31,7 @@ STAGES = {
     'SERVICE_REQUEST': [('REGISTER', '등록', []), ('APPROVE', '요청승인', ['PENDING_APPROVAL']), ('RECEIVE', '접수', ['APPROVED']),
                         ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']), ('CONFIRM', '요청자 확인', ['FULFILLED']), ('CLOSE', '종료', ['CLOSED'])],
     'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR', 'RESOLVED']),
-                ('CLOSE', '종료', ['CLOSED'])],
+                ('CLOSE', '종료', ['CLOSED', 'CLOSING'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('POST_APPROVE', '사후 결재', ['POST_APPROVAL']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
     'RELEASE': [('REGISTER', '등록', []), ('PLAN', '계획', ['PLANNING']), ('BUILD', '빌드', ['BUILD']), ('TEST', '시험', ['TESTING']), ('APPROVE', '배포 승인', ['DEPLOY_APPROVAL']),
@@ -46,7 +46,7 @@ STAGES = {
 }
 # stages a setting of the workflow switches on: process -> status -> setting (shown on a record that went through them)
 SWITCHED = {'RELEASE': RELEASE_SWITCHES, 'KNOWLEDGE': {'REVIEW': 'kb_review'}, 'ASSET': {'IN_REPAIR': 'repair', 'RETURNED': 'return_check'}, 'SLA_CONTRACT': {'APPLYING': 'apply_approval'}}
-RETIRED = {'INCIDENT': {'RESOLVED'}}  # statuses no record enters any more
+RETIRED = {'INCIDENT': {'RESOLVED'}, 'PROBLEM': {'CLOSING'}}  # statuses without a node in the workflow: no record enters it any more, or a policy opens it
 WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
 
@@ -77,7 +77,7 @@ def stage_names(organization, key):
 
 def stage_label(key, status, names):
     at = stage_index(key, status)
-    return _label(key, status) if at is None else names[STAGES[key][at][0]] + (f' · {WAIT_LABEL}' if status == 'PENDING' else ' · 재발 관찰' if key == 'PROBLEM' and status == 'RESOLVED' else '')
+    return _label(key, status) if at is None else names[STAGES[key][at][0]] + (f' · {WAIT_LABEL}' if status == 'PENDING' else ' · 재발 관찰' if key == 'PROBLEM' and status == 'RESOLVED' else ' · 확인 중' if status == 'CLOSING' else '')
 
 
 def status_order(key):
@@ -154,7 +154,7 @@ def stage_people(key, obj, out, line):
         if i is not None: entered[STAGES[key][i][0]] = (actor, at)
         last = i
     done = {**left, 'REGISTER': line[0][1:]}
-    if 'CLOSE' in entered: done['CLOSE'] = entered['CLOSE']
+    if 'CLOSE' in entered: done['CLOSE'] = line[-1][1:] if line[-1][0] == 'CLOSED' else entered['CLOSE']
     stopped = line[-1] if obj.status in STOPPED else None
     for step in out:
         if step['state'] == 'stopped' and stopped: step.update(who=f'{stopped[1].display_name}', at=stopped[2].isoformat())
@@ -197,6 +197,7 @@ def _handler(key, obj):
         waiting = obj.approvals.filter(round=current_round(obj), decision='PENDING').select_related('approver').order_by('created_at')
         names = [a.approver.display_name for a in waiting]
         if names: return ', '.join(names) + ' (승인자)'
+    if obj.status == 'CLOSING': return '문제 관리자'
     if obj.status == 'FULFILLED': return f'{obj.requested_by.display_name} (요청자)'
     if obj.status == 'RETURNED':
         from .process_marks import owner

@@ -58,7 +58,8 @@ TRANSITIONS = {
     'PROBLEM': {
         'START': (['NEW'], 'ANALYSIS', '접수'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '원인분석완료'),
         'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '해결'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '재분석'),
-        'CLOSE': (['RESOLVED'], 'CLOSED', '관찰 종료'), 'RECUR': (['RESOLVED'], 'ANALYSIS', '재발'), 'GIVE_UP': (['ANALYSIS'], 'CLOSED', '원인 미확인 종료'),
+        'CLOSE': (['RESOLVED'], 'CLOSED', '관찰 종료'), 'RECUR': (['RESOLVED'], 'ANALYSIS', '재발'), 'GIVE_UP': (['ANALYSIS'], 'CLOSED', '원인 미확인'),
+        'ACCEPT_RISK': (['KNOWN_ERROR'], 'CLOSING', '위험 수용'), 'CONFIRM': (['CLOSING'], 'CLOSED', '종료 확인'), 'REANALYSE': (['CLOSING'], 'ANALYSIS', '다시 분석'),
         'CANCEL': (['NEW', 'ANALYSIS', 'RETURNED'], 'CANCELLED', '취소'),
         'RETURN': (['NEW'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'NEW', '다시 등록'),
     },

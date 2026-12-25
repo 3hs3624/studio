@@ -103,7 +103,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         act = lambda action, code=None, **x: self.call(self.agent, 'prb_action', {'action': action, 'expected_version': pr['version'], **x}, uuid.UUID(pr['id']), code)
         self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'START': '접수', 'RETURN': '접수 반려'})
         pr = act('START')
-        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'KNOWN_ERROR': '원인분석완료', 'GIVE_UP': '원인 미확인 종료'})
+        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'KNOWN_ERROR': '원인분석완료', 'GIVE_UP': '원인 미확인'})
         act('RESOLVE', 'INVALID_TRANSITION', resolution='x')
         pr = act('KNOWN_ERROR', root_cause='누수', workaround='재시작')
         self.assertEqual([x['label'] for x in self.steps(self.agent, pr['id'], 'PROBLEM')], ['등록', '접수', '원인 분석', '해결', '종료'])

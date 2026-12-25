@@ -40,7 +40,7 @@ RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for t
 # transfers that end the source as 이관
 ENDING_TRANSFERS = {('SERVICE_REQUEST', 'INCIDENT'), ('INCIDENT', 'SERVICE_REQUEST')}
 # a transferred record is finished in these statuses (its outcome is written back to the source)
-FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
+FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSING', 'CLOSED', 'CANCELLED']}
 
 
 def url(key, ident):
@@ -706,7 +706,7 @@ def decide(p, key, data, request_id, target):
 
 
 # commands on one kind of record (ADR-070): 주요 장애, 부모·자식, 우선순위 조정, 연결 장애 일괄 처리
-RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM'], 'itsm_security': ['INCIDENT'],
+RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM'], 'itsm_risk': ['PROBLEM'], 'itsm_security': ['INCIDENT'],
               'itsm_duplicate': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_hold': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_rework': ['INCIDENT', 'SERVICE_REQUEST'],  # ADR-072
               'itsm_correct': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE'], 'itsm_correction': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE']}
 CORRECTIONS = ('itsm_correct', 'itsm_correction')  # done by administrators and managers, not by the people who work the record
@@ -719,6 +719,9 @@ def _run(p, op, key, data, request_id, target):
     if op not in CORRECTIONS: _writable(p, key, obj)
     if op in record_rules.OPS: return record_rules.OPS[op](p, key, obj, data, request_id)
     if op == 'itsm_major': return incident_rules.major(p, obj, data, request_id)
+    if op == 'itsm_risk':
+        from .problem_rules import review_risk
+        return review_risk(p, obj, data, request_id)
     if op == 'itsm_security': return secret_incidents.hand_over(p, obj, data, request_id)
     if op == 'itsm_children': return incident_rules.family(p, obj, data, request_id)
     if op == 'itsm_finish': return problem_rules.finish_incidents(p, obj, data, request_id)

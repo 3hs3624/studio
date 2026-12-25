@@ -1058,7 +1058,8 @@ def _problem():
             return dict(kind='pairs', pairs=[('현상 · 영향', d['description']), ('근본 원인', d['root_cause'] or '—'),
                                              ('임시 해결책', d['workaround'] or '—'), ('해결 내용', d['resolution'] or '—'),
                                              *([('해결 구분', d['resolution_kind_label'])] if d.get('resolution_kind') else []),
-                                             *([('재발 관찰 종료 예정', d['observed_until'][:10])] if d.get('observed_until') else [])])
+                                             *([('재발 관찰 종료 예정', d['observed_until'][:10])] if d.get('observed_until') else []),
+                                             *([('위험 수용 재검토일', d['review_on'])] if d.get('review_on') else [])])
 
         def incidents(p, obj, params):
             return dict(kind='timeline', empty='연결된 장애가 없습니다.',
@@ -1099,7 +1100,7 @@ def _problem():
         links=[('/work/changes', '변경 관리 →')], list_title='문제 목록', empty='등록된 문제가 없습니다.', page_scope='problem_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.problem_data(p, o), get=get,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED', 'CANCELLED'],
+        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSING', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.')],
         list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
         value_labels={'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
@@ -1673,16 +1674,25 @@ def _with_standard(key, build):
                 d = serialize(o, p)
                 d['ask_levels'], d['ask_known_error'] = inc.levels_pending(key, o), inc.setting(o, key, 'known_error') == 'ASK'
                 if d['ask_levels']: d['levels_pending'] = True
-                d['finish_text'], d['kind_default'] = d.get('resolution') or d.get('workaround'), 'PERMANENT'
+                d['finish_text'], d['kind_default'] = d.get('resolution') or d.get('workaround'), d.get('resolution_kind') or 'PERMANENT'
+                if d.get('risk_button'): d['review_default'] = prb.review_date(o).isoformat()
                 return d
             reason = lambda label: [dict(key='reason', label=label, type='textarea', required=True)]
-            kinds = [dict(value=k, label=v) for k, v in prb.KINDS.items() if k != 'UNKNOWN']
+            kinds, choices = [dict(value=k, label=v) for k, v in prb.KINDS.items() if k != 'UNKNOWN'], sc['choices']
+            # [위험 수용] is a button of its own while the policy is on
+            sc['choices'] = lambda p, obj: {**choices(p, obj), 'solution_kinds': [k for k in kinds if k['value'] != 'RISK_ACCEPTED' or not prb.can_accept_risk(obj)]}
             known = dict(key='known_error', label='알려진 오류 여부 · 예이면 담당자용 지식으로 등록', type='select', options=yes_no('예', '아니오'), when='ask_known_error', required=True)
-            solution = [dict(key='resolution_kind', label='해결 구분', type='select', options=kinds, required=True, default='kind_default', no_blank=True)]
+            solution = [dict(key='resolution_kind', label='해결 구분', type='select', choices='solution_kinds', required=True, default='kind_default', no_blank=True)]
             spec['inputs'] = {**inputs, 'START': ask + inputs['START'], 'KNOWN_ERROR': inputs['KNOWN_ERROR'][:2] + [known] + inputs['KNOWN_ERROR'][2:],
-                              'RESOLVE': inputs['RESOLVE'][:1] + solution + inputs['RESOLVE'][1:], 'RECUR': reason('재발 내용'), 'GIVE_UP': reason('원인을 찾지 못한 경위와 판단')}
-            spec['labels'] = {**labels, 'CLOSE': '관찰 종료', 'RECUR': '재발', 'GIVE_UP': '원인 미확인 종료'}
-            spec['notes'] = {**(spec.get('notes') or {}), 'RECUR': lambda d: '관찰하는 동안 같은 장애가 다시 생겼을 때 원인 분석으로 되돌립니다.', 'GIVE_UP': lambda d: '해결 구분을 "원인 미확인"으로 남기고 종료합니다.',
+                              'RESOLVE': inputs['RESOLVE'][:1] + solution + inputs['RESOLVE'][1:], 'RECUR': [dict(key='incident', label='재발한 장애 번호', type='text')] + reason('재발 내용'), 'GIVE_UP': reason('분석한 내용과 근거'),
+                              'ACCEPT_RISK': [dict(key='reason', label='고치지 않는 사유', type='textarea', required=True), dict(key='workaround', label='우회 방법', type='textarea', required=True, default='workaround'),
+                                              dict(key='review_on', label='재검토일', type='date', required=True, default='review_default')],
+                              'CONFIRM': [dict(key='resolution_kind', label='해결 구분', type='select', options=[dict(value=k, label=v) for k, v in prb.KINDS.items()], required=True, default='kind_default', no_blank=True),
+                                          dict(key='review_on', label='재검토일 · 위험 수용일 때', type='date', default='review_on'), dict(key='reason', label='확인 의견', type='textarea')],
+                              'REANALYSE': reason('다시 분석할 내용')}
+            spec['labels'] = {**labels, 'CLOSE': '관찰 종료', 'RECUR': '재발', 'GIVE_UP': '원인 미확인', 'ACCEPT_RISK': '위험 수용', 'CONFIRM': '종료 확인', 'REANALYSE': '다시 분석'}
+            spec['notes'] = {**(spec.get('notes') or {}), 'RECUR': lambda d: '관찰하는 동안 같은 장애가 다시 생겼을 때 원인 분석으로 되돌립니다.', 'GIVE_UP': lambda d: '해결 구분을 "원인 미확인"으로 남기고 종료 단계로 보냅니다.',
+                             'ACCEPT_RISK': lambda d: '재발 관찰 없이 종료 단계로 보냅니다. 재검토일에 문제 관리자에게 알립니다.', 'REANALYSE': lambda d: '해결 구분을 받아들이지 않고 원인 분석으로 되돌립니다.',
                              'CLOSE': lambda d: '관찰 기간을 채우지 않고 종료합니다.'}
             sc['commands'] = list(sc['commands']) + [
                 dict(key='finish_incidents', label='연결 장애 처리완료', title='연결 장애 처리완료', dialog=True, url='/api/v1/itsm/problems/{id}/finish', version=True, when=lambda p, d: d.get('can_finish_incidents'),
@@ -1690,6 +1700,10 @@ def _with_standard(key, build):
                      note='고른 장애를 이 문제의 해결 내용으로 함께 처리완료합니다.',
                      fields=[dict(key='incident_ids', label='장애 (복수 선택)', type='multiselect', choices='finish_rows', required=True),
                              dict(key='resolution', label='조치 내용', type='textarea', required=True, default='finish_text')])]
+            sc['commands'].append(
+                dict(key='risk_review', label='위험 수용 재검토', title='위험 수용 재검토', dialog=True, url='/api/v1/itsm/problems/{id}/risk', version=True, when=lambda p, d: d.get('can_review_risk'),
+                     note='계속 받아들이면 다음 재검토일을 적습니다. 비우면 재검토를 끝냅니다. 고치기로 하면 새 문제로 등록합니다.',
+                     fields=[dict(key='reason', label='재검토 의견', type='textarea', required=True), dict(key='review_on', label='다음 재검토일', type='date')]))
             priority = sc['value_labels']['priority']
             sc['value_labels'] = {**sc['value_labels'], 'priority': lambda v, d: '접수에서 확정' if d.get('levels_pending') else priority(v, d)}
         sc['serialize'] = ser
@@ -2619,8 +2633,8 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
-BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'CANCEL')  # sending back and cancelling stand at the right end
-SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', *BACK_ACTIONS}  # buttons that do not complete the current stage
+BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'CANCEL')  # sending back and cancelling stand at the right end
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', *BACK_ACTIONS}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'links:record'},

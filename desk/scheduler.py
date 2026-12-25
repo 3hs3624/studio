@@ -71,13 +71,13 @@ def _request_surveys():
 
 
 def _problem_observation():
-    from .problem_rules import close_observed
-    return close_observed()
+    from .problem_rules import close_observed, deadlines
+    return close_observed() + deadlines()
 
 
 def _knowledge_expiry():
-    from .knowledge_rules import expiry_notices
-    return expiry_notices()
+    from .knowledge_rules import expiry_notices, known_error_checks
+    return expiry_notices() + known_error_checks()
 
 
 def _incident_progress():
@@ -170,14 +170,14 @@ JOBS = {
     'WORKFLOW_WAITS': ('워크플로우 시간 대기', _workflow_waits, 2),
     'POLICY_VALUES': ('정책 값 예약 적용', _policy_values, 60),
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
-    'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료', _problem_observation, 600),
+    'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료와 기한 안내', _problem_observation, 600),
     'CHANGE_POST_APPROVAL': ('긴급 변경 사후 결재 기한 알림', _post_approval, 600),
     'RETURNED_RECORDS': ('반려된 건 알림·자동 취소', _returned_records, 3600),
     'APPROVAL_REMINDERS': ('결재 다시 알림·기한 초과', _approval_reminders, 3600),
     'HOLD_RESUME': ('보류 재개 예정 알림', _hold_resume, 3600),
     'HOLD_LIMITS': ('보류 한도와 답변 다시 요청', _hold_limits, 3600),
     'JOB_WATCH': ('자동 처리 감시', _job_watch, 300),
-    'KNOWLEDGE_EXPIRY': ('지식 유효 기간 확인 요청', _knowledge_expiry, 3600),
+    'KNOWLEDGE_EXPIRY': ('지식 유효 기간·알려진 오류 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내·주요 장애 보고 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),
     'SLM_MONTHLY': ('SLA 월 실적 집계 · 월 평가 시작', _slm_monthly, 600),

@@ -9,7 +9,7 @@ from . import services as s, itsm_flow
 @endpoint(['POST'])
 def command(request, kind, id, action):
     ops = {'assign': 'itsm_assign', 'transfer': 'itsm_transfer', 'decisions': 'itsm_decide', 'knowledge': 'kb_register', 'knowledge-links': 'kb_link',
-           'major': 'itsm_major', 'children': 'itsm_children', 'priority': 'itsm_priority', 'finish': 'itsm_finish', 'security': 'itsm_security',
+           'major': 'itsm_major', 'children': 'itsm_children', 'priority': 'itsm_priority', 'finish': 'itsm_finish', 'risk': 'itsm_risk', 'security': 'itsm_security',
            'duplicate': 'itsm_duplicate', 'hold': 'itsm_hold', 'rework': 'itsm_rework', 'correct': 'itsm_correct', 'correction': 'itsm_correction'}
     if kind not in itsm_flow.API or action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     data = body(request)

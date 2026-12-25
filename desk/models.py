@@ -1544,7 +1544,7 @@ class ObjectImport(Base):
 
 
 # --- Change control: problem, change, release (roadmap phase B, ADR-006) ---------------------------
-PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
+PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSING','CLOSED','CANCELLED']
 CHANGE_TYPES = ['STANDARD','NORMAL','EMERGENCY']
 CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','POST_APPROVAL','REVIEW','CLOSED','REJECTED','CANCELLED']
 CHANGE_APPROVAL_PARTS = ['APPROVER','MANAGER','CAB','BOTH','OPERATION','FINAL']
@@ -1571,6 +1571,7 @@ class Problem(Base):
     urgency = models.PositiveSmallIntegerField(null=True)
     known_error = models.BooleanField(null=True)  # asked when the workflow says so; yes registers the known error
     resolution_kind = models.CharField(max_length=20,blank=True,default='')
+    review_on = models.DateField(null=True)  # an accepted risk is looked at again (ADR-074)
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:

@@ -141,7 +141,8 @@ def action(p, data, request_id, target):
     if act == 'CONFIRM':
         a.confirmed_at, a.expiry_notified_at = timezone.now(), None
         s.bump(a)
-        s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': rules.valid_until(a).isoformat(), 'reason': reason})
+        until = rules.valid_until(a)
+        s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': until.isoformat() if until else None, 'reason': reason})
         return data_(p, a), 200
     if act == 'REVISE' and rules.setting(a.organization, 'kb_revision') == 'COPY':
         copy = rules.new_revision(p, a)

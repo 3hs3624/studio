@@ -258,12 +258,13 @@ def problem_actions(p, pr):
     from .process_marks import can_resubmit, can_return
     from .service_desk import reopenable
     worker, manager = can_work(p, pr), change_manager(p)
-    from .problem_rules import can_give_up
+    from .problem_rules import can_accept_risk, can_give_up
     # CLOSE ends the observation of a resolved problem early (ADR-070)
     rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'RETURN': can_return(p, 'PROBLEM', pr),
              'RESUBMIT': can_resubmit(p, 'PROBLEM', pr), 'KNOWN_ERROR': pr.status == 'ANALYSIS' and worker,
              'RESOLVE': pr.status == 'KNOWN_ERROR' and worker, 'REOPEN': worker and reopenable('PROBLEM', pr),
              'CLOSE': pr.status == 'RESOLVED' and manager, 'RECUR': pr.status == 'RESOLVED' and worker, 'GIVE_UP': worker and can_give_up(pr),
+             'ACCEPT_RISK': worker and can_accept_risk(pr), 'CONFIRM': pr.status == 'CLOSING' and manager, 'REANALYSE': pr.status == 'CLOSING' and manager,
              'CANCEL': pr.status in ('NEW', 'ANALYSIS', 'RETURNED') and manager or can_resubmit(p, 'PROBLEM', pr)}
     return _enabled(p, 'PROBLEM', [a for a, ok in rules.items() if ok and a not in held])
 
@@ -279,10 +280,10 @@ def problem_data(p, pr, detail=False):
             'created_by': _person_data(pr.created_by), 'created_at': _iso(pr.created_at), 'version': pr.row_version,
             'allowed_actions': problem_actions(p, pr), **_marks('PROBLEM', pr)}
     if detail:
-        from .problem_rules import KINDS, can_finish, observed_until
+        from .problem_rules import KINDS, can_accept_risk, can_finish, can_review_risk, observed_until
         until = observed_until(pr)
         data.update(impact=pr.impact, urgency=pr.urgency, known_error=pr.known_error, resolution_kind=pr.resolution_kind, resolution_kind_label=KINDS.get(pr.resolution_kind, ''),
-                    observed_until=_iso(until), can_finish_incidents=can_finish(p, pr))
+                    observed_until=_iso(until), can_finish_incidents=can_finish(p, pr), review_on=_iso(pr.review_on), risk_button=can_accept_risk(pr), can_review_risk=can_review_risk(p, pr))
         data.update(description=pr.description, root_cause=pr.root_cause, workaround=pr.workaround, resolution=pr.resolution,
                     # Linked incidents are filtered by the reader's own incident visibility (group/data policies).
                     incidents=[{'id': str(l.ticket_id), 'number': l.ticket.number, 'title': l.ticket.title, 'status': l.ticket.status}
@@ -525,7 +526,7 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'title', 'description', 'impact', 'urgency', 'known_error', 'resolution_kind', 'expected_version'],
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'title', 'description', 'impact', 'urgency', 'known_error', 'resolution_kind', 'review_on', 'incident', 'expected_version'],
                    ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
@@ -539,7 +540,7 @@ def problem_action(p, data, request_id, target):
     if action == 'RETURN': marks.check_return('PROBLEM', pr)
     if action not in problem_actions(p, pr): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
     from . import problem_rules as rules
-    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL', 'RETURN', 'RECUR', 'GIVE_UP'))
+    reason = s.text(data, 'reason', 10000, action in ('REOPEN', 'CANCEL', 'RETURN', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE'))
     if action in ('RETURN', 'RESUBMIT'):
         if action == 'RESUBMIT': marks.edit_registration('PROBLEM', pr, data)
         _send_back(p, 'PROBLEM', pr, action, request_id, reason)
@@ -564,16 +565,24 @@ def problem_action(p, data, request_id, target):
         if linked.exists() and not linked.filter(status='CLOSED', outcome='SUCCESSFUL').exists():
             s.fail('CHANGE_NOT_COMPLETED', '연결된 변경 중 성공적으로 종료된 건이 있어야 해결할 수 있습니다.', 409)
         pr.resolution_kind = rules.resolution_kind(data)
+        if pr.resolution_kind == 'RISK_ACCEPTED' and rules.can_accept_risk(pr): s.fail('USE_RISK_BUTTON', '위험을 받아들이려면 [위험 수용]을 누르십시오.')
         return _problem_move(p, pr, rules.after_resolution(pr), request_id, reason)
     if action == 'GIVE_UP':
         from .stage_actions import without_requirements
         pr.resolution, pr.resolution_kind = reason, 'UNKNOWN'
-        with without_requirements(): return _problem_move(p, pr, 'CLOSED', request_id, reason)
-    if action in ('REOPEN', 'RECUR'):
-        pr.resolution_kind = ''
+        with without_requirements(): return _problem_move(p, pr, rules.ending(pr), request_id, reason)
+    if action == 'ACCEPT_RISK':
+        rules.accept_risk(pr, data, reason)
+        return _problem_move(p, pr, rules.ending(pr), request_id, reason)
+    if action == 'CONFIRM':
+        rules.confirm(pr, data)
+        return _problem_move(p, pr, 'CLOSED', request_id, reason)
+    if action in ('REOPEN', 'RECUR', 'REANALYSE'):
+        if action == 'RECUR': reason = rules.recurred(p, pr, data, request_id) + reason
+        pr.resolution_kind, pr.review_on = '', None
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
     if action == 'CLOSE':
-        return _problem_move(p, pr, 'CLOSED', request_id, reason)
+        return _problem_move(p, pr, rules.ending(pr), request_id, reason)
     return _problem_move(p, pr, 'CANCELLED', request_id, reason)
 
 
@@ -593,6 +602,9 @@ def _problem_move(p, pr, status, request_id, reason):
     if status == 'CLOSED':
         from .problem_rules import closed_notice
         closed_notice(p, pr)
+    elif status == 'CLOSING':
+        from .problem_rules import ask_confirmation
+        ask_confirmation(p, pr)
     return problem_data(p, pr, True), 200
 
 
