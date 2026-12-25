@@ -156,7 +156,7 @@ def _catalog(organization):
             name=v.name, description=v.description, fulfillment_group='@group:' + v.fulfillment_group.code, approval_required=v.approval_required,
             approver='@user:' + v.approver.user.username if v.approver_id else None, public_to_org=v.public_to_org, available=v.available, fields=v.fields,
             audience_groups=sorted('@group:' + a.group.code for a in v.audiences.select_related('group')),
-            workflow=_binding_ref(v.workflow_version) if v.workflow_version_id else None)))
+            workflow=_binding_ref(v.workflow_version) if v.workflow_version_id else None, **({'asset_action': v.asset_action} if v.asset_action != 'NONE' else {}))))
     return out
 
 
@@ -304,7 +304,7 @@ def _catalog_item(actor, key, data, run):
     latest = CatalogVersion.objects.filter(organization=actor.organization, item__code=key).order_by('-version').values_list('version', flat=True).first()
     payload = {name: data[name] for name in ('name', 'description', 'approval_required', 'public_to_org', 'available', 'fields')}
     payload.update(code=key, fulfillment_group_id=_ref(actor, data['fulfillment_group']), approver_id=_ref(actor, data['approver']),
-                   audience_group_ids=[_ref(actor, g) for g in data['audience_groups']], expected_version=latest or 0)
+                   audience_group_ids=[_ref(actor, g) for g in data['audience_groups']], expected_version=latest or 0, asset_action=data.get('asset_action', 'NONE'))
     if data.get('workflow'): payload['workflow_version_id'] = str(definition_version(actor, data['workflow']).id)
     run('catalog_publish', None, payload)
 

@@ -31,6 +31,8 @@ STATUS_ACTIONS = {
         'VERIFY': ('asset_action', 'action', ('location', 'reason'), ('location', 'reason')),
         'MOVE': ('asset_action', 'action', ('location', 'reason'), ('location', 'reason')),
         'RETIRE': ('asset_action', 'action', ('reason',), ('reason',)),
+        'REPAIR': ('asset_action', 'action', ('reason', 'vendor'), ('reason',)), 'REPAIRED': ('asset_action', 'action', ('reason', 'vendor', 'cost'), ('reason',)),
+        'CHECK': ('asset_action', 'action', ('condition', 'location', 'reason'), ('condition', 'reason')),
     },
     'PURCHASE_REQUISITION': {
         'APPROVE': ('buy_decide', 'decision', ('reason',), ()), 'REJECT': ('buy_decide', 'decision', ('reason',), ('reason',)),
@@ -72,12 +74,12 @@ INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
                 'outcome_notes': '결과 설명', 'test_result': '시험 결과(PASS·FAIL)', 'test_notes': '시험 내용', 'actual_end': '실제 작업 종료', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
                 'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용', 'impact': '영향도', 'urgency': '긴급도',
-                'broadcast': '전파 여부', 'broadcast_message': '전파 내용', 'broadcast_reason': '전파하지 않는 사유', 'known_error': '알려진 오류 여부', 'resolution_kind': '해결 구분',
+                'condition': '확인한 상태', 'vendor': '수리 업체', 'cost': '비용', 'broadcast': '전파 여부', 'broadcast_message': '전파 내용', 'broadcast_reason': '전파하지 않는 사유', 'known_error': '알려진 오류 여부', 'resolution_kind': '해결 구분',
                 'type': '변경 유형', 'pre_approved_id': '허용된 작업(단순 변경)', 'emergency_reason': '긴급 사유(긴급 변경)', 'start_report': '착수 보고 · 누구에게, 언제(긴급 변경)'}
 LEVELS = [('1', '높음'), ('2', '보통'), ('3', '낮음')]
 YES_NO = [('Y', '예'), ('N', '아니오')]
 
-INPUT_CHOICES = {'type': [('NORMAL', '일반'), ('EMERGENCY', '긴급'), ('STANDARD', '단순')], 'impact': LEVELS, 'urgency': LEVELS, 'broadcast': [('Y', '전파함'), ('N', '전파 안 함')], 'known_error': YES_NO,
+INPUT_CHOICES = {'condition': [('GOOD', '정상'), ('DAMAGED', '파손'), ('UNUSABLE', '사용 불가')], 'type': [('NORMAL', '일반'), ('EMERGENCY', '긴급'), ('STANDARD', '단순')], 'impact': LEVELS, 'urgency': LEVELS, 'broadcast': [('Y', '전파함'), ('N', '전파 안 함')], 'known_error': YES_NO,
                  'resolution_kind': [('PERMANENT', '영구 해결'), ('RISK_ACCEPTED', '위험 수용')],
                  'hold_reason': list(HOLD_REASONS.items()), 'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
                  'satisfaction': [('5', '5 · 매우 만족'), ('4', '4 · 만족'), ('3', '3 · 보통'), ('2', '2 · 불만족'), ('1', '1 · 매우 불만족')]}

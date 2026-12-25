@@ -61,6 +61,23 @@
 
 [ADR-020](adr/020-knowledge-and-incident-broadcast.md) 참고. 화면 `/knowledge`, API `GET/POST /api/v1/knowledge`(q·kind·status), `GET /api/v1/knowledge/<id>`, `POST /api/v1/knowledge/<id>/update·actions`(PUBLISH·REVISE·RETIRE), `GET/POST /api/v1/incidents/<id>/broadcasts`(message·group_ids·person_ids). 장애 `transitions`(RESOLVE)와 문제 `actions`(KNOWN_ERROR·RESOLVE)는 `register_knowledge: true`를 받습니다.
 
+### 검토 · 개정 · 공개 그룹 · 유효 기간 · 평가 (2026-12-25, [ADR-070](adr/070-standard-process.md) 결정 39~42)
+
+표준 워크플로우 `ITSM_KNOWLEDGE`의 단계 설정으로 켭니다. 규칙은 `desk/knowledge_rules.py`, 시험은 `desk/test_resource_knowledge_standard.py`입니다.
+
+| 설정 | 단계 | 기본값 | 표준 패키지 |
+|---|---|---|---|
+| 증상(`kb_symptom`) | 작성 | 선택 | 작성을 마칠 때 필수 |
+| 검토(`kb_review`) | 검토 | 사용 안 함. 관리자가 바로 게시 | 전체 공개는 필수, 나머지는 작성자가 선택 |
+| 공개 뒤 수정(`kb_revision`) | 공개 | 게시를 내리고 초안으로 | 이전 판을 보여 주고 개정본을 따로 작성 |
+| 유효 기간(`valid_months`) | 공개 | 0(확인하지 않음), 최대 36개월 | 12개월 |
+| 평가와 조회 수(`kb_rating`) | 공개 | 사용 안 함 | 사용 |
+
+- 동작은 SUBMIT(검토 요청), APPROVE(공개 승인), REJECT(승인 반려, 사유 필수), PUBLISH(게시), REVISE(개정), CONFIRM(유효 확인), RETIRE(폐기, 사유 필수)입니다. 검토자는 작성자와 마지막 수정자가 아닌 서비스·변경 관리자이고, 검토할 지식은 결재함에 나타납니다.
+- 공개 범위는 내부용, 지정한 작업그룹만(`GROUP`, `group_ids` 1~10개), 전체 공개입니다.
+- 개정본은 `<번호>-R<판>`이고 승인하면 원래 번호가 새 판이 됩니다. 이전 판은 목록과 검색에서 빠지고 지식 상세의 "판 이력"에서 엽니다.
+- 유효 기간은 예약 작업 `KNOWLEDGE_EXPIRY`가 확인합니다. `POST /api/v1/knowledge/<id>/ratings {helpful: "Y"|"N"}`로 평가합니다.
+
 ## 결정 테이블 (ADR-036)
 
 우선순위, 자동 할당, 프로세스 이관 허용은 결정 테이블로도 정할 수 있습니다. 같은 객체·용도에 사용 중인 테이블이 있으면 위의 고정 규칙보다 먼저 적용됩니다. 할당은 FIXED, ROUND_ROBIN, LEAST_LOADED 방식을 지원합니다. API: `GET/POST /api/v1/decision-tables`, `GET/PATCH /api/v1/decision-tables/<id>`, `POST /api/v1/decision-tables/import`, `GET /api/v1/decision-tables/<id>/simulate?record=<번호|UUID>`. 상세는 [ADR-036](adr/036-decision-tables.md).

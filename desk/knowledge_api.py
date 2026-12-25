@@ -20,7 +20,7 @@ def article(request, id):
 
 @endpoint(['POST'])
 def article_command(request, id, action):
-    ops = {'update': 'kb_update', 'actions': 'kb_action'}
+    ops = {'update': 'kb_update', 'actions': 'kb_action', 'ratings': 'kb_rate'}
     if action not in ops: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     return command(request, ops[action], id)
 

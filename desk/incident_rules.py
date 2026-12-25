@@ -16,7 +16,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import services as s
-from .models import (IncidentBroadcast, IncidentParent, MajorIncident, Notification, Organization, Person, RequestPriority, Ticket)
+from .models import (ConfigurationItem, IncidentBroadcast, IncidentParent, MajorIncident, Notification, Organization, Person, RequestPriority, Ticket)
 
 LEVELS_AT = {'REGISTER': '등록할 때 입력', 'RECEIVE': '접수할 때 확정'}
 SWITCH = {'OFF': '사용 안 함', 'ON': '사용'}
@@ -139,8 +139,9 @@ def answer_broadcast(p, t, data, request_id):
         return
     from .knowledge import recipients, send_broadcast
     groups, people, everyone = recipients(p, data.get('broadcast_groups'), data.get('broadcast_people'))
-    if not groups and not people:  # nobody chosen: the group that handles it, and for the highest priority the service managers
-        groups, people, everyone = recipients(p, [str(t.group_id)], [str(x.id) for x in _managers(t.organization)] if t.incident.priority == 1 else [])
+    if not groups and not people:  # nobody chosen: the group that handles it, the owner groups of its configuration items, and for the highest priority the service managers
+        owners = {str(x) for x in ConfigurationItem.objects.filter(ticketresource__ticket=t, owner_group__active=True).values_list('owner_group_id', flat=True)}
+        groups, people, everyone = recipients(p, list({str(t.group_id), *owners}), [str(x.id) for x in _managers(t.organization)] if t.incident.priority == 1 else [])
     decide(p, 'INCIDENT', t, 'BROADCAST', True, request_id)
     send_broadcast(p, t, s.text(data, 'broadcast_message', 4000) if data.get('broadcast_message') else draft(t), groups, people, everyone, 'RECEIVE', request_id)
 

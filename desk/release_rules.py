@@ -28,12 +28,6 @@ def following(r):
     return next(st for st in PATH[PATH.index(r.status) + 1:] if uses(r.organization, st))
 
 
-def left_out(r, line):
-    """Statuses of stages the stepper leaves out: switched off and never visited."""
-    been = {st for st, _, _ in line} | {r.status}
-    return {st for st in SWITCH_OF if st not in been and not uses(r.organization, st)}
-
-
 def approver(p, r):
     """A change manager who does not run the release (본인 승인 금지)."""
     from .change_control import change_manager

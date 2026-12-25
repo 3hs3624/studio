@@ -1,7 +1,8 @@
 """Knowledge management (FAQ · KEDB · guides) and incident broadcast (ADR-020).
 
 - Workers (service.work or change.manage) write articles; a service manager or change manager publishes and
-  retires them. Requesters see published PUBLIC articles only (FAQ search on the portal).
+  retires them. Requesters see published articles for everyone or for a group of theirs (FAQ search on the portal).
+  Review, revisions, validity and rating are settings of the workflow (knowledge_rules, ADR-070).
 - Incident, service request and problem screens list the linked articles. "지식 검색" (dialog with suggestions and a
   FAQ/KEDB search, "이 건에 연결") and "지식 등록" (dialog prefilled from the record, saved as a DRAFT for the publisher)
   are stage actions (ADR-063). Resolving an incident or problem can still create the draft directly.
@@ -15,12 +16,12 @@ import uuid
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
+from . import knowledge_rules as rules, services as s
 from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
-KIND_LABELS = {'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
-STATUS_LABELS = {'DRAFT': '초안', 'PUBLISHED': '게시', 'RETIRED': '폐기'}
+KIND_LABELS = {'HOWTO': '사용 방법', 'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
+STATUS_LABELS = {'DRAFT': '초안', 'REVIEW': '검토 중', 'PUBLISHED': '게시', 'RETIRED': '폐기'}
 
 
 def _cc():
@@ -39,8 +40,7 @@ def publisher(p):
 def query(p):
     from .object_security import row_filter
     qs = KnowledgeArticle.objects.filter(organization=p.organization).select_related('created_by', 'published_by')
-    if not writer(p): qs = qs.filter(status='PUBLISHED', audience='PUBLIC')
-    return row_filter(p, 'KNOWLEDGE', qs)
+    return row_filter(p, 'KNOWLEDGE', rules.readable(p, qs, writer(p), publisher(p)))
 
 
 def get(p, ident, lock=False):
@@ -52,13 +52,9 @@ def get(p, ident, lock=False):
 
 
 def actions(p, a):
-    acts = []
-    if a.status == 'DRAFT' and publisher(p): acts.append('PUBLISH')
-    if a.status == 'PUBLISHED' and writer(p): acts.append('REVISE')
-    if a.status == 'PUBLISHED' and publisher(p): acts.append('RETIRE')
     from .statemachine import disabled
     off = disabled(p.organization, 'KNOWLEDGE')
-    return [x for x in acts if x not in off]
+    return [x for x in rules.actions(p, a, writer(p), publisher(p)) if x not in off]
 
 
 def _source_url(p, a):
@@ -71,8 +67,14 @@ def data(p, a, detail=False):
     d = dict(id=str(a.id), number=a.number, kind=a.kind, title=a.title, category=a.category, keywords=a.keywords, audience=a.audience,
              status=a.status, published_at=a.published_at.isoformat() if a.published_at else None, updated_at=a.updated_at.isoformat(),
              created_at=a.created_at.isoformat(), version=a.row_version, allowed_actions=actions(p, a),
-             can_edit=writer(p) and a.status == 'DRAFT')
+             revision=a.revision, can_edit=writer(p) and a.status == 'DRAFT')
     if detail:
+        from .process_marks import open_return
+        back, until = open_return('KNOWLEDGE', a), rules.valid_until(a)
+        d.update(groups=[dict(id=str(x.group_id), name=x.group.name) for x in a.audiences.select_related('group').order_by('group__name')],
+                 returned=dict(kind=back.kind, actor=back.actor.display_name, reason=back.reason) if back else None, valid_until=until.isoformat() if until else None,
+                 can_rate=rules.can_rate(p, a), rating=rules.score(p, a) if rules.setting(a.organization, 'kb_rating') == 'ON' else None,
+                 revises=dict(id=str(a.revises_id), number=a.revises.number) if a.revises_id else None, edited_by=s.person_data(a.edited_by) if a.edited_by_id else None)
         d.update(symptom=a.symptom, cause=a.cause, resolution=a.resolution, created_by=s.person_data(a.created_by),
                  published_by=s.person_data(a.published_by) if a.published_by_id else None)
         if writer(p) and a.source_id:
@@ -82,11 +84,11 @@ def data(p, a, detail=False):
 
 def _fields(a, data, create):
     if 'kind' in data or create:
-        if data.get('kind') not in KNOWLEDGE_KINDS: s.fail('INVALID_KIND', '지식 유형은 FAQ·KEDB·GUIDE 중 하나입니다.')
+        if data.get('kind') not in KNOWLEDGE_KINDS: s.fail('INVALID_KIND', '지식 유형은 HOWTO·FAQ·GUIDE·KEDB 중 하나입니다.')
         a.kind = data['kind']
     if 'audience' in data or create:
         audience = data.get('audience', 'INTERNAL')
-        if audience not in ('PUBLIC', 'INTERNAL'): s.fail('INVALID_FIELD', '공개 범위를 확인하십시오.')
+        if audience not in rules.AUDIENCES: s.fail('INVALID_FIELD', '공개 범위를 확인하십시오.')
         a.audience = audience
     if 'title' in data or create: a.title = s.text(data, 'title', 200)
     if 'resolution' in data or create: a.resolution = s.text(data, 'resolution', 20000)
@@ -94,15 +96,17 @@ def _fields(a, data, create):
         if key in data: setattr(a, key, s.text(data, key, size, False))
 
 
-FIELDS = ['kind', 'title', 'symptom', 'cause', 'resolution', 'keywords', 'category', 'audience']
+FIELDS = ['kind', 'group_ids', 'title', 'symptom', 'cause', 'resolution', 'keywords', 'category', 'audience']
 
 
 def create(p, data, request_id, target):
     s.check_fields(data, FIELDS, ['kind', 'title', 'resolution'])
     if not writer(p): s.fail('FORBIDDEN', '지식 등록 권한이 없습니다.', 403)
-    a = KnowledgeArticle(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', created_by=p)
+    a = KnowledgeArticle(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', created_by=p, edited_by=p)
     _fields(a, data, True)
     a.save()
+    rules.set_groups(p, a, data.get('group_ids'))
+    _cc().history(p, 'KNOWLEDGE', a, '')
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'kind': a.kind})
     return data_(p, a), 201
 
@@ -114,11 +118,16 @@ def update(p, data, request_id, target):
     s.check_fields(data, [*FIELDS, 'expected_version'], ['expected_version'])
     a = get(p, target, True); s.version(a, data)
     if not (writer(p) and a.status == 'DRAFT'): s.fail('INVALID_STATE', '초안 상태에서만 수정할 수 있습니다. 게시된 지식은 [개정]으로 초안으로 돌립니다.', 409)
-    before = {k: getattr(a, k) for k in FIELDS}
+    before = {k: getattr(a, k) for k in rules.CONTENT}
     _fields(a, data, False)
+    rules.set_groups(p, a, data.get('group_ids'))
+    a.edited_by = p
     s.bump(a)
-    s.record(p, a, 'KNOWLEDGE_UPDATED', request_id, before=before, after={k: getattr(a, k) for k in FIELDS})
+    s.record(p, a, 'KNOWLEDGE_UPDATED', request_id, before=before, after={k: getattr(a, k) for k in rules.CONTENT})
     return data_(p, a), 200
+
+
+NEXT = {'SUBMIT': 'REVIEW', 'PUBLISH': 'PUBLISHED', 'APPROVE': 'PUBLISHED', 'REJECT': 'DRAFT', 'REVISE': 'DRAFT', 'CONFIRM': 'PUBLISHED', 'RETIRE': 'RETIRED'}
 
 
 def action(p, data, request_id, target):
@@ -126,16 +135,53 @@ def action(p, data, request_id, target):
     a = get(p, target, True); s.version(a, data)
     act = data['action']
     if act not in actions(p, a): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
+    reason = s.text(data, 'reason', 2000, act in ('RETIRE', 'REJECT'))
+    if act in ('SUBMIT', 'PUBLISH') and rules.setting(a.organization, 'kb_symptom') == 'REQUIRED' and not a.symptom:
+        s.fail('REQUIRED_FIELD', '증상을 입력하십시오.')
+    if act == 'CONFIRM':
+        a.confirmed_at, a.expiry_notified_at = timezone.now(), None
+        s.bump(a)
+        s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': rules.valid_until(a).isoformat(), 'reason': reason})
+        return data_(p, a), 200
+    if act == 'REVISE' and rules.setting(a.organization, 'kb_revision') == 'COPY':
+        copy = rules.new_revision(p, a)
+        _cc().history(p, 'KNOWLEDGE', copy, '', reason)
+        s.record(p, copy, 'KNOWLEDGE_REVISION', request_id, after={'number': copy.number, 'revises': a.number, 'reason': reason})
+        return data_(p, copy), 201
+    if act in ('PUBLISH', 'APPROVE'):
+        if a.published_at and not a.revises_id: a.revision += 1  # revised in place
+        a.published_by, a.published_at, a.confirmed_at, a.expiry_notified_at = p, timezone.now(), None, None
+        if a.revises_id: return _replace(p, a, act, reason, request_id), 200
+    if act == 'RETIRE' and a.status == 'DRAFT': rules.discard(a)
     old = a.status
-    if act == 'PUBLISH':
-        a.status, a.published_by, a.published_at = 'PUBLISHED', p, timezone.now()
-    elif act == 'REVISE':
-        a.status = 'DRAFT'
-    else:
-        a.status = 'RETIRED'
-    s.bump(a)
-    s.record(p, a, f'KNOWLEDGE_{act}', request_id, before={'status': old}, after={'status': a.status, 'reason': s.text(data, 'reason', 2000, act == 'RETIRE')})
+    _cc().move(p, 'KNOWLEDGE', a, NEXT[act], request_id, reason, f'KNOWLEDGE_{act}')
+    _tell(p, a, act, old, reason)
     return data_(p, a), 200
+
+
+def _replace(p, copy, act, reason, request_id):
+    """An approved revision: the article shows the new version, the copy closes as the earlier one."""
+    author = copy.created_by
+    a = rules.take_over(p, copy)
+    s.bump(a)
+    _cc().history(p, 'KNOWLEDGE', a, 'PUBLISHED', f'{a.revision}판 공개' + (f' · {reason}' if reason else ''))
+    s.record(p, a, 'KNOWLEDGE_REVISED', request_id, before={'revision': copy.revision}, after={'revision': a.revision, 'reason': reason})
+    _cc().move(p, 'KNOWLEDGE', copy, 'RETIRED', request_id, f'{a.number} {a.revision}판으로 바뀜', f'KNOWLEDGE_{act}')
+    from .process_marks import tell
+    if act == 'APPROVE': tell('KNOWLEDGE', a, [author], '지식 공개 승인', f'{p.display_name}님이 개정본을 승인했습니다.', skip=p.id)
+    return data_(p, a)
+
+
+def _tell(p, a, act, old, reason):
+    from .permissions import people_with
+    from .process_marks import record_return, tell
+    if act == 'SUBMIT':
+        people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(a.organization, code)}
+        tell('KNOWLEDGE', a, [x for x in people.values() if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
+    elif act == 'REJECT':
+        record_return(p, 'KNOWLEDGE', a, 'APPROVAL', old, reason)
+        tell('KNOWLEDGE', a, [a.created_by, a.edited_by], '지식 검토 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
+    elif act == 'APPROVE': tell('KNOWLEDGE', a, [a.created_by, a.edited_by], '지식 공개 승인', f'{p.display_name}님이 공개를 승인했습니다.', skip=p.id)
 
 
 def draft_values(key, obj):
@@ -182,10 +228,12 @@ def register(p, data, request_id, target):
     if not writer(p): s.fail('FORBIDDEN', '지식을 작성할 권한이 없습니다.', 403)
     if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
     confirm(p, key, obj, 'KB_REGISTER', request_id)
-    a = KnowledgeArticle(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', created_by=p,
+    a = KnowledgeArticle(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', created_by=p, edited_by=p,
                          source_key=key, source_id=obj.id, source_number=obj.number)
     _fields(a, {'kind': draft_values(key, obj)['kind'], **{k: v for k, v in data.items() if k != 'expected_version'}}, True)
     a.save()
+    rules.set_groups(p, a, data.get('group_ids'))
+    _cc().history(p, 'KNOWLEDGE', a, '')
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': obj.number})
     return data_(p, a), 201
 
@@ -215,9 +263,10 @@ def from_record(p, key, obj, request_id):
     if existing: return existing
     values = draft_values(key, obj)
     values['resolution'] = values['resolution'] or '(해결 내용 보완 필요)'
-    a = KnowledgeArticle.objects.create(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', keywords='', created_by=p, **values,
+    a = KnowledgeArticle.objects.create(organization=p.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', keywords='', created_by=p, edited_by=p, **values,
                                         source_key=key, source_id=obj.id, source_number=obj.number)
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': obj.number})
+    _cc().history(p, 'KNOWLEDGE', a, '')
     return a
 
 
@@ -269,7 +318,7 @@ def suggest(p, key, obj, limit=8):
 
 
 def search(p, q, kind=None):
-    qs = query(p)
+    qs = rules.current_only(query(p))
     if kind: qs = qs.filter(kind=kind)
     for w in WORD.findall(q or '')[:6]:
         qs = qs.filter(Q(title__icontains=w) | Q(keywords__icontains=w) | Q(symptom__icontains=w) | Q(resolution__icontains=w))
@@ -368,7 +417,7 @@ def broadcast_targets(row):
 # ---------------------------------------------------------------- command plumbing
 
 def authorize(p, op, target):
-    if op in ('kb_create', 'kb_update', 'kb_action', 'kb_register', 'kb_link', 'brd_send'): return
+    if op in ('kb_create', 'kb_update', 'kb_action', 'kb_rate', 'kb_register', 'kb_link', 'brd_send'): return
     s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
 
 
@@ -383,10 +432,11 @@ def replay(p, op, data, result, target):
         get(p, result.get('id'))
     else:
         get(p, target or result.get('id'))
+        if op == 'kb_rate': return result
         if not writer(p): s.fail('FORBIDDEN', '지식 관리 권한이 없습니다.', 403)
     return result
 
 
 def mutate(p, op, data, request_id, target):
-    handlers = {'kb_create': create, 'kb_update': update, 'kb_action': action, 'kb_register': register, 'kb_link': link, 'brd_send': broadcast}
+    handlers = {'kb_create': create, 'kb_update': update, 'kb_action': action, 'kb_rate': rules.rate, 'kb_register': register, 'kb_link': link, 'brd_send': broadcast}
     return handlers[op](p, data, request_id, target)

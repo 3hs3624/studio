@@ -224,6 +224,7 @@ OBJECTS = {
               ('model', '모델', 'text', lambda a: a.model), ('location', '위치', 'text', lambda a: a.location),
               ('manufacturer', '제조사', 'text', lambda a: a.manufacturer), ('serial_number', '일련번호', 'text', lambda a: a.serial_number),
               ('status', '상태', 'text', lambda a: a.status), ('custodian', '사용자', 'person', lambda a: _id(a.custodian_id)),
+              ('department', '사용 부서', 'text', lambda a: a.department.name if a.department_id else ''),
               ('created_at', '등록 시각', 'datetime', lambda a: _iso(a.created_at)), ('updated_at', '변경 시각', 'datetime', lambda a: _iso(a.updated_at))],
         people={'custodian': 'custodian_id'}),
     'CI': dict(label='구성항목', model=ConfigurationItem, filter={}, get=_ci_get, write=_ci_write, url=lambda o: f'/cis/{o.id}',
@@ -231,6 +232,7 @@ OBJECTS = {
         query=_ci_query, natural='ci_no', search=['ci_no', 'name'],
         base=[('ci_no', 'CI 번호', 'text', lambda c: c.ci_no), ('name', '이름', 'text', lambda c: c.name),
               ('type', '유형', 'text', lambda c: c.type), ('status', '상태', 'text', lambda c: c.status),
+              ('owner_group', '담당 그룹', 'text', lambda c: c.owner_group.name if c.owner_group_id else ''),
               ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         people={}),
     'PURCHASE_REQUISITION': dict(label='구매 요청', model=PurchaseRequisition, filter={}, get=_requisition_get, write=_buyer,
@@ -520,7 +522,7 @@ def values(organization, key, obj, relations=False):
     return result
 
 
-STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')  # objects with a standard workflow (stage_actions.SPEC)
+STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'KNOWLEDGE', 'ASSET', 'CI')  # objects with a standard workflow (stage_actions.SPEC)
 
 
 def hidden_keys(person, key, obj=None, data=None):

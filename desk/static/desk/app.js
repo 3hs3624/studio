@@ -124,7 +124,7 @@ document.querySelectorAll('.api-form').forEach(form => {
         fulfillment_group_id:inputs.get('fulfillment_group_id'), approval_required:inputs.get('approval_required')==='on',
         approver_id:inputs.get('approval_required')==='on' ? inputs.get('approver_id') : null,
         public_to_org:inputs.get('public_to_org')==='on', audience_group_ids:inputs.getAll('audience_group_ids'),
-        available:inputs.get('available')==='on',expected_version:number('expected_version'), fields:[]});
+        asset_action:inputs.get('asset_action')||'NONE',available:inputs.get('available')==='on',expected_version:number('expected_version'), fields:[]});
       form.querySelectorAll('.catalog-field-row').forEach(row=>{
         const value=key=>row.querySelector('[data-field="'+key+'"]').value;
         const field={key:value('key'),label:value('label'),type:value('type'),required:row.querySelector('[data-field="required"]').checked};

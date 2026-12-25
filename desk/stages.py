@@ -32,7 +32,7 @@ AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that t
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
 # 재발 관찰, 사후 결재: a record run by a workflow is never in them (problem_rules, change_rules)
 UNUSED = {'PROBLEM': {'RESOLVED'}, 'CHANGE': {'POST_APPROVAL'}}
-UNDRIVEN = ('RELEASE',)  # its stages follow the settings only (release_rules); an executable workflow cannot move it
+UNDRIVEN = ('RELEASE', 'KNOWLEDGE', 'ASSET', 'CI')  # its stages follow the settings only (release_rules); an executable workflow cannot move it
 EDGES = ('next', 'true', 'false', 'reject', 'timeout')
 
 

@@ -235,5 +235,5 @@ def tell(key, obj, people, what, body, skip=None, dispatch=None):
         link = f'/portal/incidents/{obj.id}' if key == 'INCIDENT' and person.id == asked else url(key, obj.id)
         name = getattr(obj, 'title', None) or getattr(obj, 'name', '')
         Notification.objects.create(organization_id=obj.organization_id, recipient=person, ticket=obj if isinstance(obj, Ticket) else None, kind='RECORD_NOTICE',
-                                    subject=f'[{what}] {getattr(obj, "number", "")} {name}'[:200], body=body, link=link, object_key=key, object_id=obj.id,
+                                    subject=f'[{what}] {getattr(obj, "number", None) or getattr(obj, "asset_no", "")} {name}'[:200], body=body, link=link, object_key=key, object_id=obj.id,
                                     dispatch_key=(dispatch or uuid.uuid4().hex)[:40])

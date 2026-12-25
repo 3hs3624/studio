@@ -75,6 +75,11 @@ def _problem_observation():
     return close_observed()
 
 
+def _knowledge_expiry():
+    from .knowledge_rules import expiry_notices
+    return expiry_notices()
+
+
 def _incident_progress():
     from .incident_rules import progress_reminders
     return progress_reminders()
@@ -131,6 +136,7 @@ JOBS = {
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
     'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료', _problem_observation, 600),
     'CHANGE_POST_APPROVAL': ('긴급 변경 사후 결재 기한 알림', _post_approval, 600),
+    'KNOWLEDGE_EXPIRY': ('지식 유효 기간 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),
     'SLM_MONTHLY': ('SLA 월 실적 집계', _slm_monthly, 600),

@@ -13,8 +13,9 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, SPEC, _node_defaults, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.3.0'
-NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우'}
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.4.0'
+NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
+         'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
 CODES_OF = {
@@ -29,6 +30,7 @@ CODES_OF = {
                                   ('EXTERNAL', '외부 서비스'), ('USER', '사용자 실수'), ('PROCEDURE', '절차 미비'), ('OTHER', '기타')]),
     'STD_CHANGE_CLASS': ('변경 요청분류', [('INSTALL', '설치·폐기'), ('CONFIG', '설정 변경'), ('DEPLOY', '배포'), ('START_STOP', '기동·중지'), ('INQUIRY', '문의')]),
     'STD_REVIEW_RESULT': ('사후검토 결과', [('GOOD', '적합'), ('FOLLOW_UP', '후속 조치 필요'), ('BAD', '부적합')]),
+    'STD_ASSET_TYPE': ('자산 유형', [('PC', 'PC'), ('LAPTOP', '노트북'), ('MONITOR', '모니터'), ('SERVER', '서버'), ('NETWORK', '네트워크 장비'), ('MOBILE', '모바일 기기'), ('PERIPHERAL', '주변기기')]),
     'STD_RELEASE_ENV': ('배포 환경', [('PRODUCTION', '운영'), ('STAGING', '검증(스테이징)'), ('RECOVERY', '재해복구')]),
 }
 # "대상 서비스": the configuration items of the type SERVICE that the person may see
@@ -72,7 +74,11 @@ FIELDS = {
         ('build_notes', '빌드 기록', 'textarea', None, {'BUILD': I}),
         ('improvement', '개선 사항', 'textarea', None, {'REVIEW': I}),
     ],
+    'CI': [],
+    'ASSET': [('asset_type', '자산 유형', 'text', 'STD_ASSET_TYPE', {'REGISTER': R}), ('purchased_on', '구입일', 'date', None, {'REGISTER': I}), ('warranty_until', '보증 만료일', 'date', None, {'REGISTER': I})],
+    'KNOWLEDGE': [],
 }
+OPEN = ('CI', 'ASSET', 'KNOWLEDGE')  # records without an end: what registration asks for stays editable afterwards
 # process -> status -> settings that differ from the product's own standard (stage_actions.SETTINGS)
 SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
@@ -83,6 +89,9 @@ SETTINGS = {
     'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}},
     'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED'}, 'TESTING': {'test_stage': 'ON'},
                 'DEPLOY_APPROVAL': {'release_approval': 'ON'}, 'DEPLOYMENT': {'button': '배포완료'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
+    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY'}, 'RETIRED': {'retire_check': 'SERVICE'}},
+    'ASSET': {'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}},
+    'KNOWLEDGE': {'DRAFT': {'kb_symptom': 'REQUIRED'}, 'REVIEW': {'kb_review': 'ASK'}, 'PUBLISHED': {'kb_revision': 'COPY', 'valid_months': 12, 'kb_rating': 'ON'}},
 }
 # steps of the emergency change: no approval before the work, 사후 결재 and 사후검토 after it
 EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수', active=True, workflow=None,
@@ -101,6 +110,7 @@ TARGETS = {1: (15, 240, ALWAYS), 2: (30, 480, OFFICE), 3: (240, 1080, OFFICE), 4
 
 def _spread(key, given):
     """The rule of every stage: hidden before the first stage that asks for the attribute, read-only after it."""
+    if key in OPEN: return dict(given)
     out, asked = {}, False
     for code, _, _ in STAGES[key]:
         asked = asked or code in given
@@ -114,14 +124,16 @@ def workflow(key):
     code_of = {st[0]: code for code, _, st in STAGES[key] if st}
     path = statuses(key)
 
-    def fields(code): return {name: rules[code] for name, rules in asked.items()}
-    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), fields=fields('REGISTER'))]
+    def fields(code):
+        given = {name: rules[code] for name, rules in asked.items() if code in rules}
+        return dict(fields=given) if given else {}
+    nodes = [dict(key='start', label='등록', type='START', next=path[0].lower(), **fields('REGISTER'))]
     for i, status in enumerate(path):
         base = _node_defaults(key, status)
         node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
                     stage_actions={a: {**standard(a), **(WORK.get((key, status), {}) if a == 'WORK_ORDER' else {})} for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
                     settings={**base['settings'], **SETTINGS.get(key, {}).get(status, {})})
-        if status in code_of: node['fields'] = fields(code_of[status])
+        if status in code_of: node.update(fields(code_of[status]))
         nodes.append(node)
     # the last four keys are what saving a workflow adds: with them an untouched installation compares as equal
     return dict(object_key=key, stage_only=True, start='start', fields=[], catalog_only=False, close_on_complete=False, ticket_assignee_field='', positions={},
@@ -154,7 +166,7 @@ def components():
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
                             '변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())

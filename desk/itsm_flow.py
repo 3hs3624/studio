@@ -42,7 +42,7 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED'
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'CI': '/cis/{}'}[key].format(ident)
 
 
 def record_key(obj):
@@ -598,9 +598,11 @@ def screen_data(p, key, obj, d):
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
     if key == 'SERVICE_REQUEST':
         from .change_work import open_work
+        from .resource_rules import ASSET_ACTIONS, asset_done
         left = open_work(obj).count()
         if d['itsm_open_transfers']: d['fulfill_blocked'] = f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다."
         elif left: d['fulfill_blocked'] = f'완료되지 않은 작업지시가 {left}건 있습니다.'
+        elif not asset_done(obj): d['fulfill_blocked'] = f'이 서비스는 {ASSET_ACTIONS[obj.service_request.catalog_version.asset_action]} 처리가 끝나야 완료할 수 있습니다.'
     return d
 
 

@@ -5,7 +5,7 @@ from django.db.models import Q, F
 from django.utils import timezone
 
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE']
-ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
+ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED']
 STATUSES = ['RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
 
@@ -98,13 +98,17 @@ class Asset(Base):
     serial_number = models.CharField(max_length=200, blank=True)
     status = models.CharField(max_length=20, default='UNVERIFIED')
     custodian = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='held_assets')
+    department = models.ForeignKey('Department', null=True, on_delete=models.PROTECT, related_name='held_assets')  # issued to a department instead of a person
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'asset_no'], name='asset_org_number'),
             models.UniqueConstraint(fields=['organization','manufacturer','serial_number'],condition=~Q(serial_number=''),name='asset_serial_unique'),
             models.CheckConstraint(condition=Q(status__in=ASSET_STATUSES),name='asset_status'),
-            models.CheckConstraint(condition=(Q(status='IN_USE',custodian__isnull=False)|(~Q(status='IN_USE')&Q(custodian__isnull=True))),name='asset_custodian_state')]
+            # one holder while in use; a repair may start from the stock or from a holder, who keeps the asset on record (ADR-070)
+            models.CheckConstraint(condition=(Q(status='IN_USE',custodian__isnull=False,department__isnull=True)|Q(status='IN_USE',custodian__isnull=True,department__isnull=False)|
+                (Q(status='IN_REPAIR')&(Q(custodian__isnull=True)|Q(department__isnull=True)))|
+                (~Q(status__in=['IN_USE','IN_REPAIR'])&Q(custodian__isnull=True,department__isnull=True))),name='asset_custodian_state')]
         indexes = [models.Index(fields=['organization','status','-created_at']),models.Index(fields=['organization','custodian'])]
 
 class ConfigurationItem(Base):
@@ -121,6 +125,8 @@ class ConfigurationItem(Base):
     attribute_sources = models.JSONField(default=dict, blank=True)
     source = models.CharField(max_length=40, default='MANUAL')
     merged_into = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='merged_from')
+    # keeps the name, place and description of the CI itself (ADR-070)
+    owner_group = models.ForeignKey('Group', null=True, on_delete=models.PROTECT, related_name='+')
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True, null=True)
     class Meta:
@@ -309,7 +315,7 @@ class Notification(Base):
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
                 Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','ASSET'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -332,8 +338,10 @@ class CatalogVersion(Base):
     public_to_org = models.BooleanField(default=True)
     available = models.BooleanField(default=True)
     fields = models.JSONField(default=list)
+    asset_action = models.CharField(max_length=10, default='NONE', db_default='NONE')  # the request is fulfilled once this was done (ADR-070)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['item','version'],name='catalog_version_unique'),
+            models.CheckConstraint(condition=Q(asset_action__in=['NONE','ISSUE','RETURN']),name='catalog_asset_action'),
             models.CheckConstraint(condition=(Q(approval_required=True,approver__isnull=False)|Q(approval_required=False,approver__isnull=True)),name='catalog_approval_config')]
 
 class CatalogAudience(Base):
@@ -373,7 +381,8 @@ class ApprovalDecision(Base):
 class AssetCustody(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     asset = models.ForeignKey(Asset, on_delete=models.PROTECT, related_name='custodies')
-    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT)
+    department = models.ForeignKey('Department', null=True, on_delete=models.PROTECT, related_name='+')
     issued_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='issued_custodies')
     issue_request = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT)
     issue_location = models.CharField(max_length=200)
@@ -384,6 +393,7 @@ class AssetCustody(Base):
     return_reason = models.TextField(blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['asset'],condition=Q(returned_at__isnull=True),name='asset_single_active_custody'),
+            models.CheckConstraint(condition=(Q(person__isnull=False,department__isnull=True)|Q(person__isnull=True,department__isnull=False)),name='asset_custody_holder'),
             models.CheckConstraint(condition=(Q(returned_at__isnull=True,returned_by__isnull=True)|Q(returned_at__isnull=False,returned_by__isnull=False)),name='asset_return_fields')]
         indexes = [models.Index(fields=['organization','person','-created_at'])]
 
@@ -398,7 +408,7 @@ class AssetHistory(Base):
     before_data = models.JSONField(default=dict)
     after_data = models.JSONField()
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE']),name='asset_history_kind')]
+        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK']),name='asset_history_kind')]
         indexes = [models.Index(fields=['asset','-created_at','-id'])]
 
 class Supplier(Base):
@@ -1707,7 +1717,7 @@ class ChangeHistory(Base):
     to_status = models.CharField(max_length=20)
     reason = models.TextField(blank=True)
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(object_key__in=['PROBLEM','CHANGE','RELEASE']),name='change_history_object')]
+        constraints = [models.CheckConstraint(condition=Q(object_key__in=['PROBLEM','CHANGE','RELEASE','KNOWLEDGE']),name='change_history_object')]
         indexes = [models.Index(fields=['organization','object_key','object_id','created_at'])]
 
 
@@ -2450,8 +2460,9 @@ class ChangeCIUpdate(Base):
 
 # ---- knowledge management and incident broadcast (ADR-020) ----
 
-KNOWLEDGE_KINDS = ['FAQ', 'KEDB', 'GUIDE']
-KNOWLEDGE_STATUSES = ['DRAFT', 'PUBLISHED', 'RETIRED']
+KNOWLEDGE_KINDS = ['HOWTO', 'FAQ', 'GUIDE', 'KEDB']
+KNOWLEDGE_STATUSES = ['DRAFT', 'REVIEW', 'PUBLISHED', 'RETIRED']
+KNOWLEDGE_AUDIENCES = ['PUBLIC', 'INTERNAL', 'GROUP']
 
 
 class KnowledgeArticle(Base):
@@ -2465,7 +2476,7 @@ class KnowledgeArticle(Base):
     resolution = models.TextField()
     keywords = models.CharField(max_length=300, blank=True)
     category = models.CharField(max_length=100, blank=True)
-    audience = models.CharField(max_length=10, default='INTERNAL')  # PUBLIC: requesters see it once published
+    audience = models.CharField(max_length=10, default='INTERNAL')  # PUBLIC: requesters see it once published; GROUP: the members of the groups of KnowledgeAudience
     status = models.CharField(max_length=10, default='DRAFT')
     source_key = models.CharField(max_length=40, blank=True)
     source_id = models.UUIDField(null=True)
@@ -2473,14 +2484,43 @@ class KnowledgeArticle(Base):
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     published_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
     published_at = models.DateTimeField(null=True)
+    # Review and revisions (ADR-070). A revision is a second row that names the article it will replace. When it is
+    # published the two rows trade their contents, so the article keeps its id, number and links and the second row
+    # becomes the retired earlier version.
+    edited_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    revises = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='revisions')
+    revision = models.PositiveIntegerField(default=1, db_default=1)
+    confirmed_at = models.DateTimeField(null=True)  # last time a reviewer found it still valid
+    expiry_notified_at = models.DateTimeField(null=True)
+    views = models.PositiveIntegerField(default=0, db_default=0)
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(kind__in=KNOWLEDGE_KINDS), name='knowledge_kind'),
                        models.CheckConstraint(condition=Q(status__in=KNOWLEDGE_STATUSES), name='knowledge_status'),
-                       models.CheckConstraint(condition=Q(audience__in=['PUBLIC', 'INTERNAL']), name='knowledge_audience'),
+                       models.CheckConstraint(condition=Q(audience__in=KNOWLEDGE_AUDIENCES), name='knowledge_audience'),
+                       models.UniqueConstraint(fields=['revises'], condition=Q(status__in=['DRAFT', 'REVIEW']), name='knowledge_open_revision'),
                        models.CheckConstraint(condition=~Q(status='PUBLISHED') | Q(published_at__isnull=False), name='knowledge_published_at')]
         indexes = [models.Index(fields=['organization', 'status', 'kind']), models.Index(fields=['organization', 'source_key', 'source_id'])]
+
+
+class KnowledgeAudience(Base):
+    """A work group that may read an article with the audience GROUP."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    article = models.ForeignKey(KnowledgeArticle, on_delete=models.CASCADE, related_name='audiences')
+    group = models.ForeignKey(Group, on_delete=models.PROTECT)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['article', 'group'], name='knowledge_audience_once')]
+
+
+class KnowledgeRating(Base):
+    """Whether an article helped one reader; the latest answer counts."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    article = models.ForeignKey(KnowledgeArticle, on_delete=models.CASCADE, related_name='ratings')
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    helpful = models.BooleanField()
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['article', 'person'], name='knowledge_rating_once')]
 
 
 class IncidentBroadcast(Base):

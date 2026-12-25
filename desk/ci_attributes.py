@@ -58,7 +58,9 @@ def check(org, ci_type, values, creating, current=None):
 def section(ci):
     """Rows for the CI screen: defined items first (with blanks), in definition order."""
     defs = definitions(ci.organization, ci.type)
-    return [(d.label + (' *' if d.required else ''), ci.attributes.get(d.key)) for d in defs]
+    rows = [(d.label + (' *' if d.required else ''), ci.attributes.get(d.key)) for d in defs]
+    shown = {d.key for d in defs}
+    return rows + [(label, ci.attributes[k]) for k, label in (('location', '위치'), ('description', '설명')) if k not in shown and ci.attributes.get(k)]
 
 
 def _fields(p, d, payload, creating):
