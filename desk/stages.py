@@ -255,11 +255,15 @@ def completion_inputs(run, node, edge='next'):
     nodes = {n['key']: n for n in run.graph['nodes']}
     rows = stages(run.organization, run.object_key)
     moves, out = transitions(run.organization, run.object_key), {}
+    from .itsm_flow import UNASKED, RECEIVING
+    from .work_groups import mode
+    unasked = UNASKED[mode(run.organization, run.object_key)] if run.object_key in RECEIVING else ()
     for following in ahead(nodes, node[edge]):
         if following['stage'] == node['stage']: continue
         for move in between(moves, rows, node['stage'], following['stage'])[:1]:
             for field in move['inputs']:
                 if field['key'] in DESIGNATES and not _asks(following, DESIGNATES[field['key']]): continue  # the workflow names them itself
+                if field['key'] in unasked: continue
                 out.setdefault(field['key'], dict(field))
     return list(out.values())
 
@@ -274,7 +278,7 @@ def _asks(node, role):
     return selector.get('kind') == 'RECORD' and role in selector['ids']
 
 
-def task_inputs(run, node, decision_edges=('next', 'reject')):
+def task_inputs(run, node, decision_edges=('next', 'reject'), actor=None):
     """The same inputs for the screen of an open step: one list, each with the decisions that use it. What the record
     already holds is left out unless it is required."""
     if not run.graph.get('staged'): return []
@@ -283,12 +287,17 @@ def task_inputs(run, node, decision_edges=('next', 'reject')):
     for edge in decision_edges:
         for field in completion_inputs(run, node, edge):
             if field['key'] == 'reason': continue  # the comment of the decision
-            if not field['required'] and field['key'] != 'assignee_id' and getattr(obj, field['key'], None): continue
+            if not field['required'] and field['key'] not in ('group_id', 'assignee_id') and getattr(obj, field['key'], None): continue
             item = out.setdefault(field['key'], dict(field, edges=[]))
             item['edges'].append(edge)
             if field['key'] == 'assignee_id':
-                from .models import Person
-                item['options'] = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(id__in=record_people(run, 'GROUP'), organization=run.organization)]
+                from .work_groups import mode, receive_choices
+                item['options'] = [dict(id=o['value'], name=o['label'], groups=o['groups']) for o in receive_choices(actor or run.started_by, run.object_key, obj)[1]]
+                if mode(run.organization, run.object_key) == 'BOTH': item.update(filter='group_id', blank='그룹 작업함으로 보냄')
+            elif field['key'] == 'group_id':
+                from .work_groups import receive_choices
+                item['options'] = [dict(id=o['value'], name=o['label'], selected=o['value'] == str(obj.group_id)) for o in receive_choices(actor or run.started_by, run.object_key, obj)[0]]
+                item['chosen'] = True
             elif field['key'] in DESIGNATES:
                 from .permissions import people_with
                 item['multiple'] = True
@@ -592,7 +601,7 @@ def record_people(run, role):
     if not run or not run.object_id: return []
     obj, key = bound(run), run.object_key
     group = getattr(obj, 'group_id', None)
-    members = Membership.objects.filter(organization=run.organization, group_id=group, group__active=True, person__active=True, person__user__is_active=True)
+    members = Membership.objects.filter(organization=run.organization, group_id=group, person__active=True, person__user__is_active=True)
     if role == 'GROUP': return list(members.values_list('person_id', flat=True)) if group else []
     if role == 'GROUP_MANAGER': return list(members.filter(manager=True).values_list('person_id', flat=True)) if group else []
     if is_custom(key): return [v for v in [values(run.organization, key, obj).get(role)] if v]

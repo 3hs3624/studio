@@ -65,11 +65,10 @@ class RequestChangeStageTests(CatalogFixtures, TestCase):
         survey = next(x for x in self.screen(self.employee, r['id'], 'SERVICE_REQUEST')['sections'] if x['title'] == '만족도 조사')
         self.assertEqual(survey['related']['pairs'][0], ('만족도', '4점 / 5점'))
 
-    def test_manager_receives_a_request_for_a_colleague(self):
+    def test_member_receives_a_request_for_a_colleague(self):
         self.teammate()
         r = self.decide(self.peer, self.request())
-        self.act(self.agent, r, 'START', 'FORBIDDEN', assignee_id=str(self.other_agent.id))
-        r = self.act(self.manager, r, 'START', assignee_id=str(self.other_agent.id))
+        r = self.act(self.agent, r, 'START', assignee_id=str(self.other_agent.id))
         self.assertEqual(r['assignee']['id'], str(self.other_agent.id))
 
     def test_unresolved_request_goes_back_to_processing(self):

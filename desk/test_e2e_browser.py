@@ -233,6 +233,47 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
         self.assert_clean()
 
+    def test_02b_groups_from_creation_to_deletion(self):
+        """조직·권한 > 그룹 (ADR-069): add, member, receive to its queue, deactivate, delete with a handover."""
+        from desk.models import Group, Ticket
+        incident_id = self.create_incident()
+        self.login('orgadmin')
+        def confirm(dialog, **fields):
+            for name, value in {'reason': 'E2E 시험', **fields}.items():
+                field = self.page.locator(f'{dialog} [name={name}]')
+                (field.select_option if name.endswith('_id') else field.fill)(value)
+            with self.page.expect_navigation(): self.page.click(f'{dialog} button.primary')
+        for name in ('E2E 서버팀', 'E2E 네트워크팀'):
+            self.page.goto(self.url('/console/groups/new'))
+            self.page.fill('[name=name]', name)
+            self.page.select_option('[name=role_key]', 'AGENT')
+            confirm('main')
+        self.page.click('[data-dialog-open=group-add]')
+        self.page.locator('#group-add label', has_text='agent').first.locator('input').check()
+        confirm('#group-add')
+        expect(self.page.locator('main')).to_contain_text('담당자 1명')
+        team, taker = Group.objects.get(name='E2E 네트워크팀'), Group.objects.get(name='E2E 서버팀')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        self.page.click('[data-dialog-open=stage-START]')
+        dialog = self.page.locator('dialog[data-action=START]')
+        dialog.locator('[name=group_id]').select_option(str(team.id))
+        expect(dialog.locator('[name=assignee_id] option:not([hidden])')).to_have_count(2)  # the queue, and its one member
+        dialog.locator('[name=assignee_id]').select_option('')
+        with self.page.expect_navigation(): dialog.locator('button.primary').click()
+        self.assertEqual((Ticket.objects.get(id=incident_id).group_id, Ticket.objects.get(id=incident_id).assignee_id), (team.id, None))
+        self.login('orgadmin')
+        self.page.goto(self.url(f'/console/groups/{team.id}'))
+        self.page.click('[data-dialog-open=group-active]')
+        confirm('#group-active')
+        expect(self.page.locator('main')).to_contain_text('비활성')
+        self.page.click('[data-dialog-open=group-delete]')
+        confirm('#group-delete', successor_id=str(taker.id))
+        expect(self.page).to_have_url(self.url('/console/groups'))
+        expect(self.page.locator('main')).not_to_contain_text('E2E 네트워크팀')
+        self.assertEqual(Ticket.objects.get(id=incident_id).group_id, taker.id)
+        self.assert_clean()
+
     def test_incident_resources_link_and_unlink_on_the_table(self):
         incident_id = self.create_incident()
         self.login('manager')

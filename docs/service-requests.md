@@ -30,7 +30,7 @@
 |---|---|---|
 | PENDING_APPROVAL | APPROVE→APPROVED 또는 REJECT→REJECTED | 접수 시 지정 승인자만, 반려 사유 필수 |
 | PENDING_APPROVAL/APPROVED | CANCEL→CANCELLED | 신청자만, 취소 사유 필수 |
-| APPROVED | START→IN_PROGRESS (담당자 확정) | 그룹의 활성 AGENT 본인, 또는 `assignee_id`로 구성원을 고르는 그룹 매니저·서비스 관리자 |
+| APPROVED | START→IN_PROGRESS (담당자 확정) | 그룹의 활성 AGENT, 그룹 매니저, 서비스 관리자. `group_id`·`assignee_id`로 처리그룹과 담당자를 정함([배정 방식](itsm-process-handling.md)) |
 | IN_PROGRESS | FULFILL→FULFILLED | 배정된 본인 담당자 또는 서비스 관리자, 처리 내용 필수 |
 | FULFILLED | CLOSE→CLOSED | 신청자, `satisfaction`(1~5) 필수, `comment` 선택 |
 | FULFILLED | REOPEN→IN_PROGRESS | 신청자, 사유 필수 |

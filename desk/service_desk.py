@@ -426,14 +426,19 @@ def auto_assign(p, key, t, request_id):
 
 
 def _notify(t, name, group, assignee, source):
+    notify_assigned(t, group, assignee, f'{source} "{name}"에 따라')
+
+
+def notify_assigned(t, group, assignee, why, skip=None):
+    """Tells the assignee, or everyone in the group whose queue has the record."""
     people = [assignee] if assignee else [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person')]
     from .itsm_flow import url
     link = url('INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', t.id)
     subject = f"[{'장애' if t.type == 'INCIDENT' else '서비스 요청'} 배정] {t.number} {t.title}"[:200]
     key = uuid.uuid4().hex
-    for person in {x.id: x for x in people}.values():
+    for person in {x.id: x for x in people if x.id != skip}.values():
         Notification.objects.create(organization=t.organization, recipient=person, ticket=t, kind='WORK_ASSIGNED', subject=subject,
-                                    body=f'{source} "{name}"에 따라 {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.',
+                                    body=f'{why} {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.',
                                     link=link, object_key='INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST', object_id=t.id, dispatch_key=key)
 
 

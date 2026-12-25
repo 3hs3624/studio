@@ -325,7 +325,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertIn('itsm_dispatch', self.keys(manager))
         receive = next(a for a in manager.context['actions'] if a['action'] == 'START')
         self.assertEqual(receive['label'], '접수')
-        self.assertIn(str(self.agent.id), [o['value'] for o in receive['inputs'][0]['options']])
+        self.assertIn(str(self.agent.id), [o['value'] for o in receive['inputs'][1]['options']])
         r = self.call(self.manager, 'req_assign', {'assignee_id': str(self.agent.id), 'expected_version': r['version']}, r['id'])
         r = self.call(self.agent, 'req_action', {'action': 'START', 'reason': '시작', 'expected_version': r['version']}, r['id'])
         self.call(self.agent, 'req_comment', {'body': '내부-메모-비밀', 'visibility': 'INTERNAL', 'expected_version': r['version']}, r['id'])
@@ -404,7 +404,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
         self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_dispatch', 'kb_search', 'broadcast'])  # service manager is staff
         start = next(a for a in manager.context['stage_buttons'] if a['action'] == 'START')
-        self.assertEqual((start['label'], start['inputs'][0]['key'], start['inputs'][0]['value']), ('접수', 'assignee_id', str(self.manager.id)))  # a manager may appoint
+        self.assertEqual((start['label'], [i['key'] for i in start['inputs']], start['inputs'][1]['value']), ('접수', ['group_id', 'assignee_id'], str(self.manager.id)))
         option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_dispatch')['inputs'][0]['options'][0]
         self.assertEqual(set(option['extra']), {'group_id', 'assignee_id'})
         t = self.write(self.manager, f"/api/v1/incidents/{t['id']}/assign", {'group_id': str(self.group.id), 'assignee_id': str(self.agent.id), 'expected_version': t['version']})

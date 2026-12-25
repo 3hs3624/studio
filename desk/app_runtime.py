@@ -503,7 +503,7 @@ def _service_request():
 
     def choices(p, obj):
         from .assets import query as asset_query
-        members = Membership.objects.filter(group=obj.group, group__active=True, person__active=True, person__user__is_active=True).select_related('person')
+        members = Membership.objects.filter(group=obj.group, person__active=True, person__user__is_active=True).select_related('person')
         stock = asset_query(p).filter(status='STOCK')
         if 'STOCK_MANAGER' not in s.roles(p): stock = stock.filter(stock_record__isnull=True)
         return {'assignees': [dict(value=str(m.person.id), label=m.person.display_name) for m in members if 'AGENT' in s.roles(m.person)],
@@ -1178,15 +1178,23 @@ def _with_itsm(key, build):
         sc['tabs'] = lambda: {**tabs(), 'transfers': itsm.transfers_section(key), 'assignments': itsm.assignments_section(key)}
         sections = list(sc['sections'])
         sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers'), dict(title='담당 이력', related='assignments')] + sections[-1:]
-        sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + itsm.screen_commands(key)
-        sc['actions'] = dict(sc['actions'], buttons=True)  # the stage buttons beside the title (ADR-064)
+        moving = ('itsm_dispatch', 'itsm_assign')  # the record may go to a group whose work this person cannot open
+        sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + [dict(c, leave=sc['base']) if c['key'] in moving else c for c in itsm.screen_commands(key)]
+        sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])  # the stage buttons beside the title (ADR-064)
         if key in itsm.RECEIVING:
             receive = itsm.RECEIVE_ACTION.get(key, 'START')
             choices = sc['choices']
-            sc['choices'] = lambda p, obj: {**choices(p, obj), 'itsm_receivers': itsm.receivers(p, key, obj)}
+            def with_receivers(p, obj):
+                from .work_groups import receive_choices
+                groups, people = receive_choices(p, key, obj) if itsm.receiving(key, obj) else ([], [])
+                return {**choices(p, obj), 'itsm_receive_groups': groups, 'itsm_receivers': people}
+            sc['choices'] = with_receivers
+            person = dict(key='assignee_id', label='담당자', type='select', choices='itsm_receivers', default='itsm_receiver')
             sc['actions']['inputs'] = {**sc['actions']['inputs'], receive: [
-                dict(key='assignee_id', label='담당자', type='select', choices='itsm_receivers', when='itsm_can_appoint', default='itsm_receiver', required=True)]}
-            sc['actions']['notes'] = {**(sc['actions'].get('notes') or {}), receive: lambda d: '담당자를 정하고 접수합니다.' if d.get('itsm_can_appoint') else '내가 담당자가 되어 접수합니다.'}
+                dict(key='group_id', label='처리그룹', type='select', choices='itsm_receive_groups', when='itsm_ask_group', default='itsm_group', required=True, no_blank=True),
+                dict(person, when='itsm_ask_person', filter='group_id', blank='그룹 작업함으로 보냄'), dict(person, when='itsm_need_person', required=True)]}
+            sc['actions']['notes'] = {**(sc['actions'].get('notes') or {}), receive: lambda d: '처리할 담당자를 고르고 접수합니다.' if d.get('itsm_need_person') else '처리그룹과 담당자를 고르고 접수합니다. 담당자를 비우면 그룹 작업함으로 가고, 그룹의 담당자가 가져갑니다.' if d.get('itsm_ask_person')
+                                      else '처리그룹을 고르고 접수합니다. 그룹 작업함에서 담당자가 가져갑니다.'}
         sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
         sc.pop('filter', None)
         sc['links'] = list(sc.get('links') or []) + [('/processes#delegation', '부재 · 대결 설정')]
@@ -2113,7 +2121,7 @@ def detail_page(person, key, ident, params, mode=None):
             note = (spec.get('notes') or {}).get(action)
             label = over.get('label') or stage_buttons.get(action) or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             route = decision if action in decisions else spec
-            actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'],
+            actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec.get('leave'),
                                 blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
                                 note=over['note'] if 'note' in over else note and note(data)))
     commands = []

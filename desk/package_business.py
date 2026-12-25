@@ -78,7 +78,7 @@ def _organization(organization):
     out = []
     for d in Department.objects.filter(organization=organization).select_related('parent').order_by('code'):
         out.append(('department', d.code, '', dict(name=d.name, description=d.description, active=d.active, parent='@dept:' + d.parent.code if d.parent_id else None)))
-    for g in Group.objects.filter(organization=organization).order_by('code'):
+    for g in Group.objects.filter(organization=organization, deleted_at__isnull=True).order_by('code'):
         out.append(('group', g.code, '', dict(name=g.name, description=g.description, active=g.active)))
     for r in RoleDefinition.objects.filter(organization=organization, system=False).order_by('code'):
         out.append(('role', r.code, '', dict(name=r.name, description=r.description, permissions=sorted(r.permissions), active=r.active)))
@@ -193,7 +193,7 @@ def _department(actor, key, data, run):
 
 def _group(actor, key, data, run):
     from .models import Group
-    row = Group.objects.filter(organization=actor.organization, code=key).first()
+    row = Group.objects.filter(organization=actor.organization, code=key, deleted_at__isnull=True).first()
     run('manage_group_save', _target(row), dict(code=key, name=data['name'], description=data.get('description', ''), active=data['active'], expected_version=_version(row)))
 
 

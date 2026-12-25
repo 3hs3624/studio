@@ -225,7 +225,7 @@ def evaluate_due(at=None,limit=500):
 def visible_notifications(p):
     from . import services as s
     from .catalog import request_query
-    tickets=Q(ticket__requested_by=p) | (Q(ticket__group_id__in=s.group_ids(p)) & ~Q(ticket__status='NEW'))
+    tickets=Q(ticket__requested_by=p) | (Q(ticket__group_id__in=s.group_ids(p)) if s.receives_new(p) else Q(ticket__group_id__in=s.group_ids(p)) & ~Q(ticket__status='NEW'))
     qs=Notification.objects.filter(organization=p.organization,recipient=p)
     # TEMPLATE notifications were addressed to this recipient by an operator-configured rule; the
     # message itself only carries what the template rendered, and the link still checks visibility.
