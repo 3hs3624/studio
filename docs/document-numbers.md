@@ -39,4 +39,4 @@
 | 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼 (최종 통합본 2026-11-18).docx](https://drive.google.com/file/d/1aPNDrOig8774mAVsJwQ_BTZiYJORYPdH/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼 (최종 통합본 2026-11-18).docx](https://drive.google.com/file/d/1aovhpGFswpLAN_IyjkhY44su_P_0CRBp/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/1wP9tXUj0kXp0wbilauYjQRUtYCNjpyPL/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1qvQJUFiPrUeD7A4ZzT5ESC8FwQd6pnJt/view) | 프로세스 매뉴얼 |  |
+| 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1u-K_zJwdpGkqsGtjM3b9AWPwS-bDp9Gm/view) | 프로세스 매뉴얼 |  |
