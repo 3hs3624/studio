@@ -1019,7 +1019,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(node.locator('[data-p=selectorIds] option:checked')).to_have_text('승인자')
         node.locator('[data-p=label]').fill('CAB 승인')
         node.locator('[data-p=timeout_minutes]').fill('1440')
-        node.locator('[data-p=timeout]').select_option('refused')
+        node.locator('[data-p=timeout]').select_option('step_2')  # a refusal goes back to the plan (ADR-070)
         self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
         self.shot('change-designer')
         self.page.fill('#process-editor [name=reason]', 'E2E')
@@ -1028,7 +1028,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         draft = ProcessDefinition.objects.get(code='E2E_CHANGE_FLOW')
         self.assertEqual(draft.validation_errors, [])
         approval = next(n for n in draft.draft['nodes'] if n['label'] == 'CAB 승인')
-        self.assertEqual((approval['type'], approval['selector']['ids'], 'version_id' in approval, approval['timeout_minutes'], approval['timeout']), ('APPROVAL', ['approver'], False, 1440, 'refused'))
+        self.assertEqual((approval['type'], approval['selector']['ids'], 'version_id' in approval, approval['timeout_minutes'], approval['timeout']), ('APPROVAL', ['approver'], False, 1440, 'step_2'))
         version = process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
         ObjectProcessBinding.objects.create(organization=manager.organization, object_key='CHANGE', version=version, auto_start=True, active=True, updated_by=operator, reason='E2E')
         start, group = timezone.now() + timedelta(days=40), Membership.objects.filter(person=agent, group__active=True).first().group_id

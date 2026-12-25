@@ -266,7 +266,7 @@ class StagedIncidentTests(StagedHelpers, TestCase):
         # the workflow gives the group its first step although the triage queue is the service manager's
         self.act(self.agent, run, inputs={'assignee_id': str(self.agent.id)})
         t.refresh_from_db(); self.assertEqual((t.status, t.assignee_id, self.open(run)), ('IN_PROGRESS', self.agent.id, ['handle']))
-        self.transition(self.agent, t.id, 'WAIT', reason='부품'); self.assertEqual(self.open(run), ['handle'])
+        self.transition(self.agent, t.id, 'WAIT', reason='부품', hold_reason='PARTS', resume_on='2099-12-31'); self.assertEqual(self.open(run), ['handle'])
         self.assertEqual(self.act(self.agent, run, 409, inputs={'resolution': '교체'})['error']['code'], 'NO_TRANSITION')
         self.transition(self.agent, t.id, 'RESUME')
         self.transition(self.agent, t.id, 'RESOLVE', resolution='교체')
@@ -332,7 +332,7 @@ class StagedRequestTests(StagedHelpers, TestCase):
 
     def test_first_draft_follows_the_stages_and_the_buttons_still_work(self):
         graph = self.default()
-        self.assertEqual([(n['type'], n.get('stage')) for n in graph['nodes']], [('START', None), ('APPROVAL', 'APPROVE'), ('TASK', 'RECEIVE'), ('TASK', 'PROCESS'), ('TASK', 'CONFIRM'), ('END', 'CLOSE'), ('END', 'REJECTED')])
+        self.assertEqual([(n['type'], n.get('stage')) for n in graph['nodes']], [('START', None), ('APPROVAL', 'APPROVE'), ('TASK', 'RECEIVE'), ('TASK', 'PROCESS'), ('TASK', 'CONFIRM'), ('END', 'CLOSE'), ('END', 'RETURNED')])
         self.bind(self.publish(graph))
         t = self.request(self.service()); run = self.run_of(t.id)
         self.assertEqual((t.status, run.tasks.get().person_ids), ('PENDING_APPROVAL', [str(self.manager.id)]))
@@ -386,7 +386,10 @@ class StagedRequestTests(StagedHelpers, TestCase):
         self.bind(self.publish(self.default()))
         t = self.request(self.service()); run = self.run_of(t.id)
         self.command(self.manager, t, 'decision', decision='REJECT', reason='불필요')
-        run.refresh_from_db(); self.assertEqual((t.status, run.status), ('REJECTED', 'COMPLETED'))
+        run.refresh_from_db(); self.assertEqual((t.status, run.status), ('RETURNED', 'COMPLETED'))
+        self.command(self.employee, t, 'actions', action='RESUBMIT', reason='', values=t.service_request.values)
+        again = ProcessRun.objects.filter(object_id=t.id).order_by('created_at').last()
+        self.assertEqual((t.status, self.open(again)), ('PENDING_APPROVAL', ['step_1']))  # the same number starts the flow again
         t = self.request(self.service(code='MAIL', approval_required=False, approver_id=None))
         self.assertEqual((t.status, self.open(self.run_of(t.id))), ('APPROVED', ['step_2']))
 
@@ -447,7 +450,7 @@ class StagedChangeTests(StagedHelpers, TestCase):
     def test_approval_steps_of_the_workflow_and_a_new_round(self):
         graph = stages.default_graph(self.org, 'CHANGE'); nodes = {n['key']: n for n in graph['nodes']}
         nodes['step_3'].update(selector=dict(kind='USER', ids=[str(self.peer.id)]), next='cab')
-        graph['nodes'].append(dict(key='cab', label='변경자문위원회', type='APPROVAL', stage='APPROVE', selector=dict(kind='USER', ids=[str(self.manager.id)]), mode='ALL', next='step_4', reject='refused'))
+        graph['nodes'].append(dict(key='cab', label='변경자문위원회', type='APPROVAL', stage='APPROVE', selector=dict(kind='USER', ids=[str(self.manager.id)]), mode='ALL', next='step_4', reject='step_2'))
         self.bind(self.publish(graph))
         c = self.change(impact=3, likelihood=3); run = self.run_of(c.id); self.assertEqual(c.risk, 'HIGH')
         self.act(self.agent, run); self.act(self.agent, run)  # no approvers to name
@@ -458,12 +461,13 @@ class StagedChangeTests(StagedHelpers, TestCase):
         self.act(self.peer, run, decision='APPROVE'); self.act(self.manager, run, decision='APPROVE'); c.refresh_from_db()
         self.assertEqual((c.status, self.open(run), c.approvals.filter(round=2, decision='APPROVED').count()), ('SCHEDULED', ['step_4'], 2))
 
-    def test_refused_change(self):
+    def test_refused_change_goes_back_to_planning(self):
         self.bind(self.publish(stages.default_graph(self.org, 'CHANGE')))
         c = self.change(); run = self.run_of(c.id)
         self.act(self.agent, run); self.act(self.agent, run, inputs={'approver_ids': str(self.manager.id)})
         self.act(self.manager, run, decision='REJECT', reason='위험'); c.refresh_from_db()
-        self.assertEqual((c.status, run.status, c.approvals.get().decision), ('REJECTED', 'COMPLETED', 'REJECTED'))
+        run.refresh_from_db()
+        self.assertEqual((c.status, run.status, self.open(run), c.approvals.get().decision), ('ASSESSMENT', 'ACTIVE', ['step_2'], 'REJECTED'))
 
     def test_each_type_has_its_own_flow_also_when_open_changes_switch_over(self):
         from .models import ProcessVariant

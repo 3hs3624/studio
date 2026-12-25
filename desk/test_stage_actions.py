@@ -38,8 +38,8 @@ class StageActionTests(CatalogFixtures, TestCase):
         self.assertEqual(c['INCIDENT']['ASSIGN'], ['IN_PROGRESS', 'PENDING'])  # 처리; the receiving stage has [접수]
         self.assertEqual(c['INCIDENT']['CHANGE'], ['IN_PROGRESS', 'PENDING'])
         self.assertEqual(c['INCIDENT']['PROBLEM'], ['IN_PROGRESS', 'PENDING'])
-        self.assertEqual(c['SERVICE_REQUEST']['INCIDENT'], ['APPROVED', 'IN_PROGRESS'])
-        self.assertEqual(c['SERVICE_REQUEST']['CHANGE'], ['IN_PROGRESS'])
+        self.assertEqual(c['SERVICE_REQUEST']['INCIDENT'], ['APPROVED', 'IN_PROGRESS', 'PENDING'])
+        self.assertEqual(c['SERVICE_REQUEST']['CHANGE'], ['IN_PROGRESS', 'PENDING'])
         for key, actions in sa.SPEC.items():
             for action, (possible, default) in actions.items():
                 self.assertLessEqual(set(default), set(possible))

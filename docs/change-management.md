@@ -16,7 +16,7 @@
 ## 상태
 
 - 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [해결]을 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 재분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
-- 변경: 접수(DRAFT) → 변경계획(ASSESSMENT) → 변경 승인(APPROVAL, 선택) → 처리(SCHEDULED, 첫 작업지시를 시작하면 IMPLEMENTING) → 사후검토(REVIEW) → 종료(CLOSED). 반려(REJECTED), 취소(CANCELLED). 승인 단계가 없는 변경은 [계획완료] 뒤 바로 처리 단계입니다([ADR-064](adr/064-process-stages.md)).
+- 변경: 접수(DRAFT) → 변경계획(ASSESSMENT) → 변경 승인(APPROVAL, 선택) → 처리(SCHEDULED, 첫 작업지시를 시작하면 IMPLEMENTING) → 사후검토(REVIEW) → 종료(CLOSED). 취소(CANCELLED). 승인 반려는 변경계획으로, 접수 반려는 등록(RETURNED)으로 돌아갑니다([ADR-070](adr/070-standard-process.md)). REJECTED는 이전 버전에서 반려로 끝난 건입니다. 승인 단계가 없는 변경은 [계획완료] 뒤 바로 처리 단계입니다([ADR-064](adr/064-process-stages.md)).
 - 릴리스: 계획(PLANNING) → 빌드(BUILD) → 배포(DEPLOYMENT) → 종료(CLOSED), 취소.
 
 규칙 세부(위험도, 승인자 수, 동결·충돌, 작업 시작 시각, 사후 검토, 해결·배포 게이트)는 ADR-006 결정 4~9를 따르되, 시작 시각은 착수 대신 [처리완료]에서 검사합니다.

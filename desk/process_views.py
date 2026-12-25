@@ -73,7 +73,7 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
             c['configuration_impact']=process_impact(value)
         if value and value.draft.get('stage_only'):
             from .stage_actions import current_draft,designer
-            c['stage_designer']=designer(value.draft['object_key']);c['process_draft']=current_draft(value)
+            c['stage_designer']=designer(value.draft['object_key'],c['org']);c['process_draft']=current_draft(value)
         if value and value.draft.get('staged') and value.draft.get('object_key'):
             from .stages import designer as flow_designer
             c['stage_flow']=flow_designer(actor.organization,value.draft['object_key'])

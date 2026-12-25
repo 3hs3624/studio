@@ -72,16 +72,16 @@ def due(instance,goal):
     return instance.response_due_at if goal=='RESPONSE' else instance.resolution_due_at
 
 def paused(instance,goal):
-    return goal=='RESOLUTION' and instance.paused_at is not None and instance.resolved_at is None
+    return instance.paused_at is not None and not completed(instance,goal)
 
 def advance(instance,at):
     if at<instance.accounted_at:
         raise CalendarError('이전 처리보다 과거인 시각으로 평가할 수 없습니다.')
-    if not instance.response_completed_at or (not instance.resolved_at and not instance.paused_at):
+    if not instance.paused_at and not (instance.response_completed_at and instance.resolved_at):
         amount=business_microseconds(instance.accounted_at,at,instance.snapshot['calendar'])
         if not instance.response_completed_at:
             instance.response_elapsed_us+=amount
-        if not instance.resolved_at and not instance.paused_at:
+        if not instance.resolved_at:
             instance.resolution_elapsed_us+=amount
     instance.accounted_at=at
 
@@ -148,7 +148,8 @@ def apply_to_new_ticket(t,actor):
     instance.save()
     clock_event(instance,'APPLIED',t.created_at,actor)
 
-def transition(t,action,actor,at=None):
+def transition(t,action,actor,at=None,stops=True):
+    """`stops`: whether the reason of a hold (WAIT) stops the clock. A record sent back to its requester always does."""
     instance=SLAInstance.objects.filter(ticket=t).first()
     if not instance:
         return
@@ -159,9 +160,9 @@ def transition(t,action,actor,at=None):
         evaluate_instance(instance,at)
     if action=='START' and not instance.response_completed_at:
         instance.response_completed_at=at
-    if action=='WAIT' and instance.snapshot['pause_on_pending']:
+    if action=='WAIT' and stops and instance.snapshot['pause_on_pending'] or action=='RETURN':
         instance.paused_at=at
-    if action in ('RESUME','REOPEN'):
+    if action in ('RESUME','REOPEN','RESUBMIT'):
         if action=='REOPEN':
             instance.resolved_at=None
         was_paused=instance.paused_at is not None
@@ -170,8 +171,13 @@ def transition(t,action,actor,at=None):
             remaining=budget(instance,'RESOLUTION')-instance.resolution_elapsed_us
             if remaining>0:
                 instance.resolution_due_at=add_business_microseconds(at,remaining,instance.snapshot['calendar'])
+            left=budget(instance,'RESPONSE')-instance.response_elapsed_us
+            if not instance.response_completed_at and left>0:
+                instance.response_due_at=add_business_microseconds(at,left,instance.snapshot['calendar'])
     if action=='RESOLVE':
         instance.resolved_at=at
+    if action=='CANCEL':  # no target any more; its time stays as it was
+        instance.paused_at=at
     evaluate_instance(instance,at)
     schedule(instance,at)
     instance.save()
@@ -238,13 +244,13 @@ def visible_notifications(p):
         from .slm import query as slm_query
         qs=qs.exclude(Q(kind='SLM_ALERT') & ~Q(object_id__in=slm_query(p).values('id')))  # contract hidden from this manager now
         return qs.exclude(kind='CONTRACT_EXPIRY') if not s.has_permission(p,'procurement.manage') else qs
-    return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
+    return qs.filter(Q(kind__in=['TEMPLATE','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'])|contract|(Q(ticket__type='INCIDENT') & tickets)|Q(ticket_id__in=request_query(p).values('id')))
 
 def notification_data(n):
     labels={'APPROVAL_REQUESTED':'승인 요청','APPROVAL_DECIDED':'승인 결과','REQUEST_READY':'처리 대기',
             'REQUEST_FULFILLED':'서비스 처리 완료','REQUEST_CANCELLED':'요청 취소'}
-    if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED','SLM_ALERT'):
-        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파','WORK_ASSIGNED':'업무 배정','SLM_ALERT':'SLA KPI 경보'}.get(n.kind,n.subject),
+    if n.kind in ('TEMPLATE','CONTRACT_EXPIRY','REPORT_READY','INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE','SLM_ALERT'):
+        return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파','WORK_ASSIGNED':'업무 배정','RECORD_NOTICE':'처리 안내','SLM_ALERT':'SLA KPI 경보'}.get(n.kind,n.subject),
                 'ticket_url':n.link,'goal':'TEMPLATE','level':'INFO','body':n.body,'created_at':n.created_at.isoformat(),'read_at':n.read_at.isoformat() if n.read_at else None}
     sla=n.kind=='SLA'
     label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+('기한 초과' if n.alert.level=='BREACH' else '기한 임박')) if sla else labels[n.kind]

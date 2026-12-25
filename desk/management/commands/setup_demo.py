@@ -42,7 +42,7 @@ class Command(BaseCommand):
             CIRelation.objects.create(organization=org,source=source,target=target,type=kind)
         calendar=BusinessCalendar.objects.create(organization=org,name='평일 업무시간',timezone='Asia/Seoul',
                     weekdays=[0,1,2,3,4],starts_at='09:00',ends_at='18:00',holidays=[])
-        for priority,response,resolution in [(1,15,60),(2,30,240),(3,60,480),(4,120,1440),(5,240,2400)]:
+        for priority,response,resolution in [(1,15,240),(2,30,480),(3,240,1080),(4,480,2700),(5,480,2700)]:
             SLAPolicy.objects.create(organization=org,calendar=calendar,name=f'장애 P{priority}',priority=priority,
                     version=1,response_minutes=response,resolution_minutes=resolution)
         from desk.services import execute

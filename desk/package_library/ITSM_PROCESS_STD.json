@@ -1,0 +1,1869 @@
+{
+ "format": "studio-package",
+ "version": 1,
+ "package_code": "ITSM_PROCESS_STD",
+ "package_version": "1.0.0",
+ "name": "ITSM 표준 프로세스",
+ "description": "서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "components": [
+  {
+   "kind": "code_group",
+   "key": "STD_INC_CATEGORY",
+   "object_key": "",
+   "data": {
+    "code": "STD_INC_CATEGORY",
+    "name": "장애 분류",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "OUTAGE",
+      "label": "기능 불가",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "ERROR",
+      "label": "단순 오류",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "SLOW",
+      "label": "성능 저하",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "DEFECT",
+      "label": "결함",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_INC_TARGET",
+   "object_key": "",
+   "data": {
+    "code": "STD_INC_TARGET",
+    "name": "장애 대상 구분",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "HARDWARE",
+      "label": "하드웨어",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "SOFTWARE",
+      "label": "소프트웨어",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "NETWORK",
+      "label": "네트워크",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "DATABASE",
+      "label": "데이터베이스",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "EXTERNAL",
+      "label": "외부 서비스",
+      "description": "",
+      "sort_order": 50,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_RESOLUTION_CODE",
+   "object_key": "",
+   "data": {
+    "code": "STD_RESOLUTION_CODE",
+    "name": "해결 코드",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "GUIDE",
+      "label": "안내·사용법",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "CONFIG",
+      "label": "설정 변경",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "PATCH",
+      "label": "소프트웨어 수정·패치",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "REPAIR",
+      "label": "수리·교체",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "RESTART",
+      "label": "재기동",
+      "description": "",
+      "sort_order": 50,
+      "active": true
+     },
+     {
+      "code": "WORKAROUND",
+      "label": "임시 조치",
+      "description": "",
+      "sort_order": 60,
+      "active": true
+     },
+     {
+      "code": "NO_FAULT",
+      "label": "이상 없음",
+      "description": "",
+      "sort_order": 70,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_FIX_KIND",
+   "object_key": "",
+   "data": {
+    "code": "STD_FIX_KIND",
+    "name": "임시·영구 구분",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "TEMPORARY",
+      "label": "임시",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "PERMANENT",
+      "label": "영구",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_INTAKE_PATH",
+   "object_key": "",
+   "data": {
+    "code": "STD_INTAKE_PATH",
+    "name": "접수 경로",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "SCREEN",
+      "label": "화면",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "PHONE",
+      "label": "전화",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "MAIL",
+      "label": "메일",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_PROBLEM_CATEGORY",
+   "object_key": "",
+   "data": {
+    "code": "STD_PROBLEM_CATEGORY",
+    "name": "문제 범주",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "MAJOR",
+      "label": "원인을 모르는 중요 장애",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "REPEATED",
+      "label": "반복 장애",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "SERVICE",
+      "label": "서비스 개선",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "PROCESS",
+      "label": "프로세스 개선",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_CAUSE_CLASS",
+   "object_key": "",
+   "data": {
+    "code": "STD_CAUSE_CLASS",
+    "name": "원인 분류",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "SOFTWARE",
+      "label": "소프트웨어 결함",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "HARDWARE",
+      "label": "하드웨어 고장",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "CONFIG",
+      "label": "설정 오류",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "CAPACITY",
+      "label": "용량 부족",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "CHANGE",
+      "label": "변경 영향",
+      "description": "",
+      "sort_order": 50,
+      "active": true
+     },
+     {
+      "code": "EXTERNAL",
+      "label": "외부 서비스",
+      "description": "",
+      "sort_order": 60,
+      "active": true
+     },
+     {
+      "code": "USER",
+      "label": "사용자 실수",
+      "description": "",
+      "sort_order": 70,
+      "active": true
+     },
+     {
+      "code": "PROCEDURE",
+      "label": "절차 미비",
+      "description": "",
+      "sort_order": 80,
+      "active": true
+     },
+     {
+      "code": "OTHER",
+      "label": "기타",
+      "description": "",
+      "sort_order": 90,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_CHANGE_CLASS",
+   "object_key": "",
+   "data": {
+    "code": "STD_CHANGE_CLASS",
+    "name": "변경 요청분류",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "INSTALL",
+      "label": "설치·폐기",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "CONFIG",
+      "label": "설정 변경",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "DEPLOY",
+      "label": "배포",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "START_STOP",
+      "label": "기동·중지",
+      "description": "",
+      "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "INQUIRY",
+      "label": "문의",
+      "description": "",
+      "sort_order": 50,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "code_group",
+   "key": "STD_REVIEW_RESULT",
+   "object_key": "",
+   "data": {
+    "code": "STD_REVIEW_RESULT",
+    "name": "사후검토 결과",
+    "description": "표준 프로세스",
+    "active": true,
+    "items": [
+     {
+      "code": "GOOD",
+      "label": "적합",
+      "description": "",
+      "sort_order": 10,
+      "active": true
+     },
+     {
+      "code": "FOLLOW_UP",
+      "label": "후속 조치 필요",
+      "description": "",
+      "sort_order": 20,
+      "active": true
+     },
+     {
+      "code": "BAD",
+      "label": "부적합",
+      "description": "",
+      "sort_order": 30,
+      "active": true
+     }
+    ]
+   }
+  },
+  {
+   "kind": "domain",
+   "key": "STD_SERVICE",
+   "object_key": "CI",
+   "data": {
+    "name": "대상 서비스",
+    "type": "TABLE",
+    "active": true,
+    "definition": {
+     "object": "CI",
+     "value_attribute": "name",
+     "label_attribute": "name",
+     "condition": {
+      "field": "type",
+      "op": "eq",
+      "value": "SERVICE"
+     }
+    }
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.service",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "service",
+    "label": "대상 서비스",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {
+     "domain": "STD_SERVICE"
+    },
+    "position": 10
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.occurred_at",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "occurred_at",
+    "label": "발생 일시",
+    "type": "datetime",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.category",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "category",
+    "label": "분류",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30,
+    "code_group_id": "@code:STD_INC_CATEGORY"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.target_kind",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "target_kind",
+    "label": "대상 구분",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 40,
+    "code_group_id": "@code:STD_INC_TARGET"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.resolution_code",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "resolution_code",
+    "label": "해결 코드",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50,
+    "code_group_id": "@code:STD_RESOLUTION_CODE"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.fix_kind",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "fix_kind",
+    "label": "임시·영구 구분",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 60,
+    "code_group_id": "@code:STD_FIX_KIND"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.cause",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "cause",
+    "label": "원인",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 70
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.prevention",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "prevention",
+    "label": "재발 방지",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 80
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "SERVICE_REQUEST.intake_path",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "key": "intake_path",
+    "label": "접수 경로",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 10,
+    "code_group_id": "@code:STD_INTAKE_PATH"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "SERVICE_REQUEST.desired_date",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "key": "desired_date",
+    "label": "희망 완료일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.service",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "service",
+    "label": "대상 서비스",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {
+     "domain": "STD_SERVICE"
+    },
+    "position": 10
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.category",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "category",
+    "label": "문제 범주",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20,
+    "code_group_id": "@code:STD_PROBLEM_CATEGORY"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.target_date",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "target_date",
+    "label": "목표일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.cause_class",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "cause_class",
+    "label": "원인 분류",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 40,
+    "code_group_id": "@code:STD_CAUSE_CLASS"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CHANGE.service",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "service",
+    "label": "대상 서비스",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {
+     "domain": "STD_SERVICE"
+    },
+    "position": 10
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CHANGE.desired_date",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "desired_date",
+    "label": "희망 일정",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CHANGE.request_class",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "request_class",
+    "label": "요청분류",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30,
+    "code_group_id": "@code:STD_CHANGE_CLASS"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CHANGE.outage",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "outage",
+    "label": "서비스 중단 여부",
+    "type": "boolean",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 40
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CHANGE.review_result",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "review_result",
+    "label": "검토 결과",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50,
+    "code_group_id": "@code:STD_REVIEW_RESULT"
+   }
+  },
+  {
+   "kind": "sla_policy",
+   "key": "P1",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "장애 P1 표준 목표",
+    "response_minutes": 15,
+    "resolution_minutes": 240,
+    "warning_percent": 80,
+    "pause_on_pending": true,
+    "calendar": {
+     "name": "24시간 365일",
+     "timezone": "Asia/Seoul",
+     "weekdays": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ],
+     "starts_at": "00:00",
+     "ends_at": "24:00",
+     "holidays": []
+    }
+   }
+  },
+  {
+   "kind": "sla_policy",
+   "key": "P2",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "장애 P2 표준 목표",
+    "response_minutes": 30,
+    "resolution_minutes": 480,
+    "warning_percent": 80,
+    "pause_on_pending": true,
+    "calendar": {
+     "name": "표준 업무시간",
+     "timezone": "Asia/Seoul",
+     "weekdays": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "starts_at": "09:00",
+     "ends_at": "18:00",
+     "holidays": []
+    }
+   }
+  },
+  {
+   "kind": "sla_policy",
+   "key": "P3",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "장애 P3 표준 목표",
+    "response_minutes": 240,
+    "resolution_minutes": 1080,
+    "warning_percent": 80,
+    "pause_on_pending": true,
+    "calendar": {
+     "name": "표준 업무시간",
+     "timezone": "Asia/Seoul",
+     "weekdays": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "starts_at": "09:00",
+     "ends_at": "18:00",
+     "holidays": []
+    }
+   }
+  },
+  {
+   "kind": "sla_policy",
+   "key": "P4",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "장애 P4 표준 목표",
+    "response_minutes": 480,
+    "resolution_minutes": 2700,
+    "warning_percent": 80,
+    "pause_on_pending": true,
+    "calendar": {
+     "name": "표준 업무시간",
+     "timezone": "Asia/Seoul",
+     "weekdays": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "starts_at": "09:00",
+     "ends_at": "18:00",
+     "holidays": []
+    }
+   }
+  },
+  {
+   "kind": "timeliness_policy",
+   "key": "SERVICE_REQUEST",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "name": "서비스 요청 표준 목표",
+    "basis": "RECEIPT",
+    "target_minutes": 540,
+    "calendar": {
+     "name": "표준 업무시간",
+     "timezone": "Asia/Seoul",
+     "weekdays": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "starts_at": "09:00",
+     "ends_at": "18:00",
+     "holidays": []
+    }
+   }
+  },
+  {
+   "kind": "priority_matrix",
+   "key": "INCIDENT",
+   "object_key": "INCIDENT",
+   "data": {
+    "matrix": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      2,
+      3,
+      4
+     ],
+     [
+      3,
+      4,
+      4
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "priority_matrix",
+   "key": "SERVICE_REQUEST",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "matrix": [
+     [
+      1,
+      2,
+      3
+     ],
+     [
+      2,
+      3,
+      4
+     ],
+     [
+      3,
+      4,
+      4
+     ]
+    ]
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_INCIDENT",
+   "object_key": "INCIDENT",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "장애 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "INCIDENT",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "new",
+       "fields": {
+        "service": "REQUIRED",
+        "occurred_at": "INPUT",
+        "category": "INPUT",
+        "target_kind": "HIDDEN",
+        "resolution_code": "HIDDEN",
+        "fix_kind": "HIDDEN",
+        "cause": "HIDDEN",
+        "prevention": "HIDDEN"
+       }
+      },
+      {
+       "key": "new",
+       "label": "접수",
+       "type": "STAGE",
+       "next": "assigned",
+       "status": "NEW",
+       "stage_actions": {
+        "BROADCAST": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "접수",
+        "assign": "BOTH"
+       },
+       "fields": {
+        "service": "READ",
+        "occurred_at": "INPUT",
+        "category": "REQUIRED",
+        "target_kind": "INPUT",
+        "resolution_code": "HIDDEN",
+        "fix_kind": "HIDDEN",
+        "cause": "HIDDEN",
+        "prevention": "HIDDEN"
+       }
+      },
+      {
+       "key": "assigned",
+       "label": "접수 · 배정됨",
+       "type": "STAGE",
+       "next": "in_progress",
+       "status": "ASSIGNED",
+       "stage_actions": {
+        "BROADCAST": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {}
+      },
+      {
+       "key": "in_progress",
+       "label": "처리",
+       "type": "STAGE",
+       "next": "pending",
+       "status": "IN_PROGRESS",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "PROBLEM": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "BROADCAST": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "처리완료"
+       },
+       "fields": {
+        "service": "READ",
+        "occurred_at": "READ",
+        "category": "INPUT",
+        "target_kind": "INPUT",
+        "resolution_code": "REQUIRED",
+        "fix_kind": "REQUIRED",
+        "cause": "INPUT",
+        "prevention": "INPUT"
+       }
+      },
+      {
+       "key": "pending",
+       "label": "보류",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "PENDING",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "PROBLEM": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "hold_requester": "STOP",
+        "hold_agreed_time": "STOP",
+        "hold_linked_change": "STOP",
+        "hold_vendor": "RUN",
+        "hold_parts": "RUN",
+        "hold_other": "RUN"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {
+        "KB_REGISTER": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "reopen_days": 7
+       },
+       "fields": {
+        "service": "READ",
+        "occurred_at": "READ",
+        "category": "READ",
+        "target_kind": "READ",
+        "resolution_code": "READ",
+        "fix_kind": "READ",
+        "cause": "READ",
+        "prevention": "READ"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_REQUEST",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "서비스 요청 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "SERVICE_REQUEST",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "pending_approval",
+       "fields": {
+        "intake_path": "INPUT",
+        "desired_date": "INPUT"
+       }
+      },
+      {
+       "key": "pending_approval",
+       "label": "요청승인",
+       "type": "STAGE",
+       "next": "approved",
+       "status": "PENDING_APPROVAL",
+       "stage_actions": {},
+       "settings": {
+        "button": "승인",
+        "approval": "OPTIONAL"
+       },
+       "fields": {
+        "intake_path": "READ",
+        "desired_date": "READ"
+       }
+      },
+      {
+       "key": "approved",
+       "label": "접수",
+       "type": "STAGE",
+       "next": "in_progress",
+       "status": "APPROVED",
+       "stage_actions": {
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "접수",
+        "assign": "BOTH"
+       },
+       "fields": {
+        "intake_path": "READ",
+        "desired_date": "READ"
+       }
+      },
+      {
+       "key": "in_progress",
+       "label": "처리",
+       "type": "STAGE",
+       "next": "pending",
+       "status": "IN_PROGRESS",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "처리완료"
+       },
+       "fields": {
+        "intake_path": "READ",
+        "desired_date": "READ"
+       }
+      },
+      {
+       "key": "pending",
+       "label": "보류",
+       "type": "STAGE",
+       "next": "fulfilled",
+       "status": "PENDING",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "hold_requester": "STOP",
+        "hold_agreed_time": "STOP",
+        "hold_linked_change": "STOP",
+        "hold_vendor": "RUN",
+        "hold_parts": "RUN",
+        "hold_other": "RUN"
+       }
+      },
+      {
+       "key": "fulfilled",
+       "label": "요청자 확인",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "FULFILLED",
+       "stage_actions": {
+        "KB_REGISTER": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "만족도조사완료",
+        "survey_days": 7,
+        "survey_notice_days": 2
+       },
+       "fields": {
+        "intake_path": "READ",
+        "desired_date": "READ"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {
+        "KB_REGISTER": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {},
+       "fields": {
+        "intake_path": "READ",
+        "desired_date": "READ"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_PROBLEM",
+   "object_key": "PROBLEM",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "문제 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "PROBLEM",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "new",
+       "fields": {
+        "service": "REQUIRED",
+        "category": "INPUT",
+        "target_date": "HIDDEN",
+        "cause_class": "HIDDEN"
+       }
+      },
+      {
+       "key": "new",
+       "label": "접수",
+       "type": "STAGE",
+       "next": "analysis",
+       "status": "NEW",
+       "stage_actions": {
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "접수",
+        "assign": "BOTH"
+       },
+       "fields": {
+        "service": "READ",
+        "category": "INPUT",
+        "target_date": "REQUIRED",
+        "cause_class": "HIDDEN"
+       }
+      },
+      {
+       "key": "analysis",
+       "label": "원인 분석",
+       "type": "STAGE",
+       "next": "known_error",
+       "status": "ANALYSIS",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "원인분석완료"
+       },
+       "fields": {
+        "service": "READ",
+        "category": "READ",
+        "target_date": "READ",
+        "cause_class": "REQUIRED"
+       }
+      },
+      {
+       "key": "known_error",
+       "label": "해결",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "KNOWN_ERROR",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "해결"
+       },
+       "fields": {
+        "service": "READ",
+        "category": "READ",
+        "target_date": "READ",
+        "cause_class": "READ"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {
+        "KB_REGISTER": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "reopen_days": 0
+       },
+       "fields": {
+        "service": "READ",
+        "category": "READ",
+        "target_date": "READ",
+        "cause_class": "READ"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "ITSM_CHANGE",
+   "object_key": "CHANGE",
+   "data": {
+    "kind": "WORKFLOW",
+    "name": "변경 표준 워크플로우",
+    "active": true,
+    "graph": {
+     "object_key": "CHANGE",
+     "stage_only": true,
+     "start": "start",
+     "fields": [],
+     "catalog_only": false,
+     "close_on_complete": false,
+     "ticket_assignee_field": "",
+     "positions": {},
+     "nodes": [
+      {
+       "key": "start",
+       "label": "등록",
+       "type": "START",
+       "next": "draft",
+       "fields": {
+        "service": "REQUIRED",
+        "desired_date": "REQUIRED",
+        "request_class": "INPUT",
+        "outage": "HIDDEN",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
+       "key": "draft",
+       "label": "접수",
+       "type": "STAGE",
+       "next": "assessment",
+       "status": "DRAFT",
+       "stage_actions": {},
+       "settings": {
+        "button": "접수",
+        "assign": "BOTH"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "INPUT",
+        "outage": "HIDDEN",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
+       "key": "assessment",
+       "label": "변경계획",
+       "type": "STAGE",
+       "next": "approval",
+       "status": "ASSESSMENT",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "계획완료"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "INPUT",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
+       "key": "approval",
+       "label": "변경 승인",
+       "type": "STAGE",
+       "next": "scheduled",
+       "status": "APPROVAL",
+       "stage_actions": {
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "승인",
+        "approval": "OPTIONAL"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
+       "key": "scheduled",
+       "label": "처리",
+       "type": "STAGE",
+       "next": "implementing",
+       "status": "SCHEDULED",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "처리완료"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "HIDDEN"
+       }
+      },
+      {
+       "key": "implementing",
+       "label": "처리 · 작업 중",
+       "type": "STAGE",
+       "next": "review",
+       "status": "IMPLEMENTING",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
+        "WORK_ORDER": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {}
+      },
+      {
+       "key": "review",
+       "label": "사후검토",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "REVIEW",
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "검토완료"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "REQUIRED"
+       }
+      },
+      {
+       "key": "closed",
+       "label": "종료",
+       "type": "STAGE",
+       "next": "end",
+       "status": "CLOSED",
+       "stage_actions": {},
+       "settings": {},
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "READ"
+       }
+      },
+      {
+       "key": "end",
+       "label": "끝",
+       "type": "END"
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

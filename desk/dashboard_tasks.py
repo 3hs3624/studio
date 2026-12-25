@@ -62,7 +62,7 @@ def dashboard(actor,request):
         legacy=request_query(actor).filter(process_run__isnull=True).exclude(id__in=flows)
         approvals=legacy.filter(status='PENDING_APPROVAL',request_approval__status='PENDING',request_approval__approver__active=True,request_approval__approver__user__is_active=True).exclude(requested_by_id=F('request_approval__approver_id'))
         approvals=scoped_people(approvals,actor,scope,'request_approval__approver')
-        assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
+        assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
         requests=(approvals|assigned).distinct();counts['requests']=requests.count()
         for ticket in requests.order_by('-created_at','-id')[:10]:
             rows.append(dict(title=ticket.title,step='승인 대기' if ticket.status=='PENDING_APPROVAL' else '접수' if ticket.status=='APPROVED' else '처리',type='서비스 요청',created_at=ticket.created_at,url='/portal/requests/'+str(ticket.id)))
@@ -71,6 +71,6 @@ def dashboard(actor,request):
         incidents=scoped_people(incidents.exclude(id__in=flows).filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()
         counts['incidents']=incidents.count()
         for ticket in incidents.order_by('-created_at','-id')[:10]:
-            rows.append(dict(title=ticket.title,step={'ASSIGNED':'접수','IN_PROGRESS':'처리','PENDING':'대기'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))
+            rows.append(dict(title=ticket.title,step={'ASSIGNED':'접수','IN_PROGRESS':'처리','PENDING':'보류'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))
     rows.sort(key=lambda row:(row['created_at'],row['url'],row['step']),reverse=True)
     return dict(todo_scope=scope,todo_tabs=tabs,todo_total=sum(counts.values()),todo_counts=counts,todo_rows=rows[:10],todo_department_missing=scope=='department' and not actor.department_id)

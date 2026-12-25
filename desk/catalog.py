@@ -8,7 +8,8 @@ from . import services as s
 from .models import (CatalogItem, CatalogVersion, CatalogAudience, ServiceRequest, RequestApproval,
     ApprovalDecision, Ticket, Person, Group, Membership, RoleGrant, Notification, Comment)
 
-WORK_STATES = ['APPROVED','IN_PROGRESS','FULFILLED','CLOSED']
+WORK_STATES = ['APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','TRANSFERRED']
+REQUEST_ACTIONS = ('START','RETURN','RESUBMIT','FULFILL','WAIT','RESUME','CLOSE','EXPIRE','REOPEN','CANCEL')
 FIELD_TYPES = ['text','textarea','integer','choice','date','boolean']
 
 def require_manager(p):
@@ -194,7 +195,12 @@ def request_query(p,scope='visible'):
         return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))).distinct()
+
+def registered_for_others(p):
+    """Requests this person registered on behalf of somebody else (proxy registration, ADR-070)."""
+    from .models import ProxyRegistration
+    return ProxyRegistration.objects.filter(registered_by=p).values('ticket_id')
 
 def own_flow(v):
     """A workflow that runs the request by itself (before ADR-065); one that moves its stages leaves the request commands in place."""
@@ -223,17 +229,22 @@ def approval_for(t):
 def allowed_actions(p,t):
     from .stages import blocked,engine_moves
     if engine_moves('SERVICE_REQUEST',t.id):  # the transition fixes the source; only the requester rates the service
-        return ['START','FULFILL','EXPIRE','REOPEN','CANCEL']+(['CLOSE'] if t.requested_by_id==p.id else [])
+        return ['START','FULFILL','WAIT','RESUME','RETURN','RESUBMIT','EXPIRE','REOPEN','CANCEL']+(['CLOSE'] if t.requested_by_id==p.id else [])
     if own_flow(t.service_request.catalog_version):return []
     actions=[]
     owner=t.requested_by_id==p.id
-    if owner and t.status in ('PENDING_APPROVAL','APPROVED'):
-        actions.append('CANCEL')
+    from . import process_marks as marks
+    if marks.can_resubmit(p,'SERVICE_REQUEST',t):
+        actions.append('RESUBMIT')
     from .itsm_flow import acts_for,can_receive
     if can_receive(p,'SERVICE_REQUEST',t):
         actions.append('START')
-    if t.status=='IN_PROGRESS' and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)):
-        actions.append('FULFILL')
+        if marks.can_return(p,'SERVICE_REQUEST',t):actions.append('RETURN')
+    working=t.status in ('IN_PROGRESS','PENDING') and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p))
+    if working:
+        actions+=['FULFILL','WAIT'] if t.status=='IN_PROGRESS' else ['RESUME']
+    if working or owner and t.status in ('PENDING_APPROVAL','APPROVED','RETURNED'):
+        actions.append('CANCEL')
     if t.status=='FULFILLED' and owner:
         actions+=['CLOSE','REOPEN']
     if t.status=='FULFILLED' and s.manager(p):
@@ -250,9 +261,11 @@ def request_data(p,t,detail=True):
         'created_at':t.created_at.isoformat(),'updated_at':t.updated_at.isoformat(),
         'catalog_name':sr.snapshot['name'],'catalog_version':sr.snapshot['version'],
         'group':{'id':str(t.group_id),'name':t.group.name},'assignee':s.person_data(t.assignee) if t.assignee else None}
+    from .process_marks import data as marks
+    result.update(marks('SERVICE_REQUEST',t))
     if not detail:
         return result
-    decision=ApprovalDecision.objects.filter(approval=approval).first() if approval else None
+    decision=ApprovalDecision.objects.filter(approval=approval).order_by('-created_at').first() if approval and approval.status!='PENDING' else None
     from .itsm_flow import can_assign,can_take
     result.update(requested_by=s.person_data(t.requested_by),catalog_item_id=sr.snapshot['id'],
         fields=sr.snapshot['fields'],values=sr.values,resubmission_of=str(sr.resubmission_of_id) if sr.resubmission_of_id else None,
@@ -312,7 +325,8 @@ def replay(p,op,data,result,target):
         if op=='req_action':
             action=data.get('action')
             from .itsm_flow import acts_for
-            allowed=(t.requested_by_id==p.id) if action in ('CANCEL','CLOSE','REOPEN') else s.manager(p) if action=='EXPIRE' else (request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p)))
+            worker=request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p))
+            allowed=(t.requested_by_id==p.id) if action in ('CLOSE','REOPEN','RESUBMIT') else (t.requested_by_id==p.id or worker) if action=='CANCEL' else s.manager(p) if action=='EXPIRE' else worker
             if not allowed:
                 s.fail('FORBIDDEN','현재 처리 권한이 없습니다.',403)
         current=request_data(p,t)
@@ -342,11 +356,13 @@ def mutate(p,op,data,request_id,target):
         c=Comment.objects.create(organization=p.organization,ticket=t,author=p,body=s.text(data,'body'),visibility=visibility)
         s.bump(t)
         s.record(p,t,'REQUEST_COMMENT_ADDED',request_id,after={'comment_id':str(c.id),'visibility':visibility})
+        from .process_marks import answered
+        answered(p,t,visibility)
         return {**s.comment_data(c),'ticket_version':t.row_version},201
     if op=='req_assign':
         s.check_fields(data,['assignee_id','expected_version'],['assignee_id','expected_version'])
         s.version(t,data)
-        if t.status not in ('APPROVED','IN_PROGRESS'):
+        if t.status not in ('APPROVED','IN_PROGRESS','PENDING'):
             s.fail('INVALID_STATE','승인된 처리 단계에서만 배정할 수 있습니다.',409)
         person=Person.objects.filter(id=s.identifier(data['assignee_id']),organization=p.organization,active=True,user__is_active=True).first()
         if not person or 'AGENT' not in s.roles(person) or not Membership.objects.filter(group=t.group,person=person).exists():
@@ -360,10 +376,11 @@ def mutate(p,op,data,request_id,target):
         s.record(p,t,'REQUEST_ASSIGNED',request_id,{'assignee_id':old},{'assignee_id':str(person.id)})
         notify_reassigned(p,t,owner)
         return request_data(p,t),200
-    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','group_id','assignee_id','satisfaction','comment','expected_version'],
+    s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','group_id','assignee_id','satisfaction','comment','hold_reason','resume_on','values','expected_version'],
                    ['decision','expected_version'] if op=='req_decision' else ['action','expected_version'])
     s.version(t,data)
     old=t.status
+    from . import process_marks as marks
     if op=='req_decision':
         approval=approval_for(t)
         if t.status!='PENDING_APPROVAL' or approval.status!='PENDING':
@@ -375,18 +392,20 @@ def mutate(p,op,data,request_id,target):
         from .stages import decide
         if decide(p,'SERVICE_REQUEST',t,decision,reason,request_id):
             t.refresh_from_db();return request_data(p,t),200
-        approval.status=t.status='APPROVED' if decision=='APPROVE' else 'REJECTED'
+        approval.status='APPROVED' if decision=='APPROVE' else 'REJECTED'
+        t.status='APPROVED' if decision=='APPROVE' else marks.RETURNED  # 승인 반려: back to the requester, the record stays open
         approval.closed_at=timezone.now()
         approval.save()
         ApprovalDecision.objects.create(organization=p.organization,approval=approval,actor=p,decision=decision,reason=reason)
         action='APPROVAL_DECIDED'
     else:
         action=data['action']
-        if not isinstance(action,str) or action not in ('START','FULFILL','CLOSE','EXPIRE','REOPEN','CANCEL'):
+        if not isinstance(action,str) or action not in REQUEST_ACTIONS:
             s.fail('INVALID_ACTION','지원하지 않는 요청 동작입니다.')
+        if action=='RETURN':marks.check_return('SERVICE_REQUEST',t)
         if action not in allowed_actions(p,t):
             s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
-        reason=s.text(data,'reason',required=action in ('FULFILL','EXPIRE','REOPEN','CANCEL'))
+        reason=s.text(data,'reason',required=action in ('FULFILL','EXPIRE','REOPEN','CANCEL','RETURN'))
         from .itsm_flow import open_transfers, note, receive
         if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
             numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
@@ -404,8 +423,13 @@ def mutate(p,op,data,request_id,target):
         if action=='REOPEN':
             from .work_groups import restore_owner
             restore_owner(p,'SERVICE_REQUEST',t,request_id)
+        if action=='WAIT':reason=marks.hold_text(marks.hold(p,'SERVICE_REQUEST',t,data))
+        if action=='RESUBMIT' and 'values' in data:
+            marks.keep_corrected('SERVICE_REQUEST',t,values=t.service_request.values)
+            t.service_request.values=validate_values(t.service_request.catalog_version.fields,{k:v for k,v in data['values'].items() if v is not None} if isinstance(data['values'],dict) else data['values']);t.service_request.save(update_fields=['values'])
         reason=note(p,t,reason)
-        t.status={'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED'}[action]
+        t.status=ask_again(t) if action=='RESUBMIT' else {'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED',
+                                                         'WAIT':'PENDING','RESUME':'IN_PROGRESS','RETURN':marks.RETURNED}[action]
         if action=='CANCEL':
             approval=approval_for(t)
             if approval and approval.status=='PENDING':
@@ -414,7 +438,9 @@ def mutate(p,op,data,request_id,target):
     s.bump(t)
     s.history(p,t,old,reason)
     event=s.record(p,t,action,request_id,{'status':old},{'status':t.status,'version':t.row_version})
+    if op=='req_action':marks.after(p,'SERVICE_REQUEST',t,data['action'],old,reason)
     if action=='APPROVAL_DECIDED':
+        if t.status==marks.RETURNED:marks.record_return(p,'SERVICE_REQUEST',t,'APPROVAL',old,reason)
         notify(p,t,event,'APPROVAL_DECIDED',[t.requested_by_id])
         if t.status=='APPROVED':
             notify(p,t,event,'REQUEST_READY',ready_recipients(t))
@@ -425,7 +451,19 @@ def mutate(p,op,data,request_id,target):
     elif action=='REQUEST_CANCEL':
         approval=approval_for(t)
         notify(p,t,event,'REQUEST_CANCELLED',[approval.approver_id] if approval else ready_recipients(t))
+    elif action=='REQUEST_RESUBMIT':
+        run=marks.restart_flow(p,'SERVICE_REQUEST',t);t.refresh_from_db()
+        if not run and t.status=='PENDING_APPROVAL':notify(p,t,event,'APPROVAL_REQUESTED',[approval_for(t).approver_id])
     return request_data(p,t),200
+
+def ask_again(t):
+    """[다시 등록]: the approval starts over under the same number; without one the request goes to the group again."""
+    approval=approval_for(t)
+    if not approval:return 'APPROVED'
+    if not approval.approver.active or not approval.approver.user.is_active:
+        s.fail('INVALID_APPROVER','승인자가 활성 상태가 아닙니다. 서비스 관리자에게 문의하십시오.')
+    approval.status='PENDING';approval.closed_at=None;approval.save()
+    return 'PENDING_APPROVAL'
 
 def rating(value):
     if isinstance(value,str) and value in ('1','2','3','4','5'):value=int(value)
@@ -452,8 +490,9 @@ def close_unanswered(now=None,limit=100):
     waiting=Ticket.objects.filter(type='SERVICE_REQUEST',status='FULFILLED').filter(without_own_flow('service_request__catalog_version__'))
     entered=StatusHistory.objects.filter(ticket=OuterRef('pk'),to_status='FULFILLED').order_by('-created_at')
     for org in Organization.objects.filter(id__in=waiting.values('organization_id')):
-        days=profile(org,'SERVICE_REQUEST')['survey_days']
+        given=profile(org,'SERVICE_REQUEST');days=given['survey_days']
         if not days:continue
+        remind_unanswered(waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])),days,given['survey_notice_days'],now)
         due=waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])).filter(since__lte=now-timedelta(days=days))
         for ident in list(due.order_by('since').values_list('id',flat=True)[:limit-closed]):
             with transaction.atomic():
@@ -472,8 +511,32 @@ def close_unanswered(now=None,limit=100):
         if closed>=limit:break
     return closed
 
+def remind_unanswered(rows,days,before,now,limit=100):
+    """Tells the requester once, `before` days ahead, that the request will close by itself."""
+    from datetime import timedelta
+    from .process_marks import tell
+    if not 0<before<days:return
+    for t in rows.filter(since__lte=now-timedelta(days=days-before),since__gt=now-timedelta(days=days)).order_by('since')[:limit]:
+        key=uuid.uuid5(t.id,f'survey:{t.since.isoformat()}').hex
+        if Notification.objects.filter(ticket=t,dispatch_key=key).exists():continue
+        closes=timezone.localtime(t.since+timedelta(days=days))
+        tell('SERVICE_REQUEST',t,[t.requested_by],'확인 요청',f'처리 결과를 확인해 주십시오. {closes:%Y-%m-%d}까지 답이 없으면 자동으로 종료됩니다.',dispatch=key)
+
+def proxy(p):
+    """Agents and service managers register for somebody who asked by phone, mail or in person."""
+    return s.manager(p) or 'AGENT' in s.roles(p)
+
+def requester_of(p,data):
+    raw=data.get('requested_for_id')
+    if raw in (None,'',str(p.id)):return p
+    if not proxy(p):s.fail('FORBIDDEN','대리 등록은 처리 담당자와 서비스 관리자만 할 수 있습니다.',403)
+    person=Person.objects.filter(organization=p.organization,id=s.identifier(raw),active=True,user__is_active=True).first()
+    if not person:s.fail('INVALID_REQUESTER','요청자를 찾을 수 없습니다.')
+    return person
+
 def submit(p,data,request_id):
-    s.check_fields(data,['catalog_version_id','values','resubmission_of'],['catalog_version_id','values'])
+    actor,p=p,requester_of(p,data)  # from here on `p` is the person the request is for; `actor` typed it
+    s.check_fields(data,['catalog_version_id','values','resubmission_of','requested_for_id'],['catalog_version_id','values'])
     v=CatalogVersion.objects.filter(id=s.identifier(data['catalog_version_id']),organization=p.organization).select_related('item','approver','fulfillment_group').first()
     if not v:
         s.fail('NOT_FOUND','서비스를 찾을 수 없습니다.',404)
@@ -509,12 +572,18 @@ def submit(p,data,request_id):
         start_run(p,workflow,t.title,{key:val for key,val in values.items() if key in keys},ticket=t);t.refresh_from_db()
     if needs_approval:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=v.approver)
-    s.history(p,t,'')
+    if actor.id!=p.id:
+        from .models import ProxyRegistration
+        ProxyRegistration.objects.create(organization=p.organization,ticket=t,registered_by=actor)
+    s.history(actor,t,'','' if actor.id==p.id else f'{actor.display_name}님이 대리 등록')
     if not own:  # workflow-bound requests are routed by their workflow
         from .service_desk import auto_assign
-        auto_assign(p,'SERVICE_REQUEST',t,request_id)
-    event=s.record(p,t,'SERVICE_REQUEST_CREATED',request_id,after={'status':t.status,'catalog_version_id':str(v.id),
-            'resubmission_of':str(previous.id) if previous else None})
+        auto_assign(actor,'SERVICE_REQUEST',t,request_id)
+    event=s.record(actor,t,'SERVICE_REQUEST_CREATED',request_id,after={'status':t.status,'catalog_version_id':str(v.id),
+            'resubmission_of':str(previous.id) if previous else None,**({'requested_for':str(p.id)} if actor.id!=p.id else {})})
+    if actor.id!=p.id:
+        from .process_marks import tell
+        tell('SERVICE_REQUEST',t,[p],'대리 등록',f'{actor.display_name}님이 요청을 대신 등록했습니다.')
     run=None
     if not own:
         from .objects import created
@@ -522,10 +591,10 @@ def submit(p,data,request_id):
     if own or run:
         pass  # the steps of the workflow notify their people
     elif needs_approval:
-        notify(p,t,event,'APPROVAL_REQUESTED',[v.approver_id])
+        notify(actor,t,event,'APPROVAL_REQUESTED',[v.approver_id])
     else:
-        notify(p,t,event,'REQUEST_READY',ready_recipients(t))
-    return request_data(p,t),201
+        notify(actor,t,event,'REQUEST_READY',ready_recipients(t))
+    return request_data(actor,t),201
 
 
 def pending_approval_requests(actor):

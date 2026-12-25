@@ -123,7 +123,7 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(c['status'], 'CLOSED')
         self.assertTrue(AuditEvent.objects.filter(action='CHANGE_APPROVAL_DECIDED').count() == 2)
 
-    def test_submit_requires_plans_and_reject_ends_change(self):
+    def test_submit_requires_plans_and_reject_goes_back_to_planning(self):
         c = self.new_change(test_plan='')
         c = self.act(self.agent, c, 'SUBMIT')
         window = dict(approver_ids=[str(self.cab.id)], planned_start=iso(1), planned_end=iso(2))
@@ -133,7 +133,7 @@ class ChangeControlTests(Fixtures, TestCase):
         self.assertEqual(c['test_plan'], '확인')
         self.decide(self.cab, c, 'REJECT', 422)
         c = self.decide(self.cab, c, 'REJECT', reason='영향 분석 부족')
-        self.assertEqual(c['status'], 'REJECTED')
+        self.assertEqual((c['status'], c['mark'], c['returned']['reason']), ('ASSESSMENT', '반려됨', '영향 분석 부족'))
 
     def test_high_risk_needs_two_approvers_and_many_cis_raise_risk(self):
         c = self.new_change(impact=3, likelihood=2)

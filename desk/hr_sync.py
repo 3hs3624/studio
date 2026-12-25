@@ -90,7 +90,7 @@ def _department(org, code):
 def _open_work(person):
     from .models import RequestApproval, PurchaseRequisition
     notes = []
-    if Ticket.objects.filter(assignee=person).exclude(status__in=['CLOSED', 'REJECTED', 'CANCELLED']).exists(): notes.append('열린 배정 건')
+    if Ticket.objects.filter(assignee=person).exclude(status__in=['CLOSED', 'REJECTED', 'CANCELLED', 'TRANSFERRED']).exists(): notes.append('열린 배정 건')
     if RequestApproval.objects.filter(approver=person, status='PENDING').exists() or PurchaseRequisition.objects.filter(approver=person, status='PENDING').exists():
         notes.append('대기 중인 승인')
     return notes

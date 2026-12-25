@@ -321,9 +321,14 @@ def enter(actor, run, node):
     from .object_actions import change_status
     rows, obj = stages(run.organization, run.object_key), bound(run)
     status = record_status(run.organization, run.object_key, obj)
+    moves_known = transitions(run.organization, run.object_key)
+    if stage not in [r['code'] for r in rows] and not any(m['to'] == stage for m in moves_known):
+        # an END of a flow published before ADR-070 names the former 반려 status: it means "refused", so REJECT decides
+        refusal = next((m['to'] for m in moves_known if m['action'] == 'REJECT'), stage)
+        stage = stage_of(rows, refusal)
     if status in statuses_of(rows, stage): return
     there = statuses_of(rows, stage)
-    moves = [m for m in transitions(run.organization, run.object_key) if status in m['sources'] and m['to'] in there]
+    moves = [m for m in moves_known if status in m['sources'] and m['to'] in there]
     given = dict(run.inputs or {})
     if automatic(): given.setdefault('reason', f'워크플로우 자동 진행: {node["label"]}')
     def ready(m): return all(given.get(f['key']) for f in m['inputs'] if f['required'] and f['key'] not in DESIGNATES)
@@ -672,7 +677,9 @@ def default_graph(organization, key):
         node = dict(key=names[i], label=r['label'], type='TASK', stage=r['code'], selector=people(i == 0, r['code']), mode='ANY', next=names[i + 1])
         if len(decisions) == 2 and 'approver' in roles:
             refused = decisions['REJECT']['to']
-            node.update(type='APPROVAL', mode='ALL', reject='refused')
+            back = next((n for n, r2 in enumerate(path) if refused in r2['statuses']), None)  # sent back to an earlier step
+            node.update(type='APPROVAL', mode='ALL', reject=names[back] if back is not None else 'refused')
+            if back is not None: refused = None
             if i and between(moves, rows, path[i - 1]['code'], path[i + 1]['code']) and NEEDS_APPROVAL in spec(key, organization).get('live', {}):
                 nodes[-1]['next'] = 'needs_approval'
                 data = [dict(key=NEEDS_APPROVAL, label='승인 필요', type='boolean', required=False)]

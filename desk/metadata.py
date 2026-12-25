@@ -26,7 +26,7 @@ from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, Me
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 12  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 13  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',

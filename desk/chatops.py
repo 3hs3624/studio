@@ -44,9 +44,9 @@ MAX_AGE = 300
 CODE_MINUTES = 10
 CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 KEYS = ('INCIDENT', 'SERVICE_REQUEST')
-OPEN = {'INCIDENT': ('ASSIGNED', 'IN_PROGRESS', 'PENDING'), 'SERVICE_REQUEST': ('APPROVED', 'IN_PROGRESS')}
+OPEN = {'INCIDENT': ('ASSIGNED', 'IN_PROGRESS', 'PENDING'), 'SERVICE_REQUEST': ('APPROVED', 'IN_PROGRESS', 'PENDING')}
 HELP = ('명령: help · link <코드> · unlink · mine(내 담당 진행 건) · show <번호> · take <번호>(담당 접수) · comment <번호> <내용>(내부 댓글)')
-STATUS_LABELS = {'NEW': '접수', 'ASSIGNED': '접수 · 배정됨', 'IN_PROGRESS': '처리', 'PENDING': '대기', 'RESOLVED': '해결', 'CLOSED': '종료',
+STATUS_LABELS = {'NEW': '접수', 'ASSIGNED': '접수 · 배정됨', 'IN_PROGRESS': '처리', 'PENDING': '보류', 'RETURNED': '반려됨', 'RESOLVED': '해결', 'CLOSED': '종료',
                  'PENDING_APPROVAL': '요청승인', 'APPROVED': '접수', 'FULFILLED': '요청자 확인', 'REJECTED': '반려', 'CANCELLED': '취소', 'TRANSFERRED': '이관'}
 
 

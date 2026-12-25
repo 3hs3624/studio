@@ -211,6 +211,7 @@ def validate(actor,kind,raw):
     if stage_only:
         # Standard workflow of an ITSM process (ADR-063): stages of the business record, never executed.
         from .stage_actions import SPEC as stage_spec
+        from .stage_fields import validate as stage_fields
         if object_key not in stage_spec or raw.get('fields') or raw.get('screen_version_id'):s.fail('INVALID_GRAPH','표준 워크플로우의 대상 업무를 확인하십시오. 데이터 항목과 화면은 사용하지 않습니다.')
     common_screen=version(actor,raw['screen_version_id'],'SCREEN',True) if raw.get('screen_version_id') else None
     fields=fields_validate(raw.get('fields',common_screen.graph['fields'] if common_screen else []),actor);nodes=raw['nodes'];start=raw['start']
@@ -221,7 +222,7 @@ def validate(actor,kind,raw):
     result={}
     for value in nodes:
         if not isinstance(value,dict):s.fail('INVALID_NODE','노드 설정을 확인하십시오.')
-        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions','settings','stage','complete_label'],['key','label','type'])
+        s.check_fields(value,['key','label','type','next','reject','true','false','branches','join','selector','mode','condition','wait_seconds','version_id','action','field','value','field_keys','approval_version_id','approval_timing','screen_version_id','screen','field_modes','field_roles','group_modes','group_roles','required_fields','count','count_field','input_mapping','output_mapping','api_version_id','attribute','status_action','inputs','timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout','status','stage_actions','settings','fields','stage','complete_label'],['key','label','type'])
         key=s.text(value,'key',40);type_=value['type']
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or '__' in key or key in result or type_ not in KINDS:s.fail('INVALID_NODE','노드 식별자와 종류를 확인하십시오.')
         node=dict(key=key,label=s.text(value,'label',150),type=type_)
@@ -243,10 +244,16 @@ def validate(actor,kind,raw):
             if action=='REASSIGN':node['timeout_selector']=selector(actor,value.get('timeout_selector'),object_key)
             if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if (type_=='STAGE')!=stage_only and type_ not in ('START','END'):s.fail('INVALID_NODE','업무 단계 노드는 표준 워크플로우에서만, 표준 워크플로우에는 업무 단계만 사용합니다.')
+        if value.get('fields') and type_ not in ('START','STAGE') or value.get('fields') and not stage_only:s.fail('INVALID_STAGE_FIELD','단계별 입력 항목은 표준 워크플로우의 등록·업무 단계에서만 정합니다.')
+        if stage_only and type_=='START' and value.get('fields'):node['fields']=stage_fields(actor.organization,object_key,value['fields'])
         if type_=='STAGE':
             from .stage_actions import validate_node,validate_settings
             node.update(status=value.get('status'),stage_actions=validate_node(object_key,value.get('status'),value.get('stage_actions',{})))
             if 'settings' in value:node['settings']=validate_settings(object_key,node['status'],value['settings'])
+            if value.get('fields'):
+                from .service_desk import STAGES
+                if node['status'] not in {st[0] for _,_,st in STAGES[object_key] if st}:s.fail('INVALID_STAGE_FIELD','입력 항목은 단계의 첫 상태 노드에서 정합니다.')
+                node['fields']=stage_fields(actor.organization,object_key,value['fields'])
             if any(n.get('status')==node['status'] for n in result.values()):s.fail('DUPLICATE_STAGE','같은 업무 상태의 단계가 두 개 있습니다.')
         if type_=='PARALLEL':
             branches=value.get('branches')

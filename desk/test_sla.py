@@ -82,6 +82,8 @@ class SLATests(Fixtures,TestCase):
         data={'action':action,'expected_version':t.row_version}
         if action in ('WAIT','REOPEN'):
             data['reason']='reason'
+        if action=='WAIT':
+            data.update(hold_reason='REQUESTER',resume_on='2099-12-31')
         if action=='RESOLVE':
             data['resolution']='fixed'
         result=self.command(actor or self.agent,'transition',data,at,t.id)

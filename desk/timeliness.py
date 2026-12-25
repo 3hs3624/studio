@@ -22,7 +22,9 @@ def deadline(target):
     if basis in ('REQUESTED_DUE','AGREED_DUE'):return target.requested_due_at if basis=='REQUESTED_DUE' else target.agreed_due_at
     anchor=target.received_at if basis=='RECEIPT' else target.agreed_start_at
     if not anchor:return None
-    return add_business_microseconds(anchor,spec['target_minutes']*60_000_000,spec['calendar']) if spec.get('calendar') else anchor+timedelta(minutes=spec['target_minutes'])
+    from .process_marks import stopped_time
+    calendar=spec.get('calendar');amount=spec['target_minutes']*60_000_000+(stopped_time(target.ticket,calendar) if target.pk else 0)  # ADR-070
+    return add_business_microseconds(anchor,amount,calendar) if calendar else anchor+timedelta(microseconds=amount)
 
 def ensure(ticket):
     existing=TimelinessTarget.objects.filter(ticket=ticket).first()
@@ -44,11 +46,18 @@ def track(sender,instance,created,raw=False,**kwargs):
     old=target.status_observed;current=instance.status
     if old==current:return
     completed=current in ('FULFILLED','RESOLVED') or current=='CLOSED' and old not in ('FULFILLED','RESOLVED')
-    reopened=current not in ('FULFILLED','RESOLVED','CLOSED','CANCELLED','REJECTED','TRANSFERRED') and old in ('FULFILLED','RESOLVED','CLOSED')
+    reopened=current not in ('RETURNED','FULFILLED','RESOLVED','CLOSED','CANCELLED','REJECTED','TRANSFERRED') and old in ('FULFILLED','RESOLVED','CLOSED')
     if completed and not target.completed_at:target.completed_at=timezone.now();target.completion_source='STATUS_TRANSITION'
     if reopened:target.completed_at=None;target.completion_source=''
     target.status_observed=current;target.row_version+=1;target.save()
     TimelinessEvent.objects.create(organization=instance.organization,target=target,action='REOPENED' if reopened else 'COMPLETED' if completed else 'STATUS_CHANGED',details={'from':old,'to':current})
+
+def clock_resumed(ticket):
+    """A hold or a return that stopped the clock ended: the deadline moves by that time."""
+    target=ensure(ticket);due=deadline(target)
+    if due!=target.due_at:
+        before=target.due_at;target.due_at=due;target.row_version+=1;target.save()
+        TimelinessEvent.objects.create(organization=ticket.organization,target=target,action='STATUS_CHANGED',details={'due_from':before.isoformat() if before else None,'due_to':due.isoformat() if due else None})
 
 def handoff_complete(ticket):
     target=ensure(ticket)
@@ -121,15 +130,17 @@ def calculate(actor,starts,ends,cohort='COMPLETION'):
     tickets=visible_tickets(actor)
     for ticket in tickets.filter(timelinesstarget__isnull=True).iterator():ensure(ticket)
     targets=TimelinessTarget.objects.filter(organization=actor.organization,ticket_id__in=tickets.values('id')).select_related('ticket')
+    from .process_marks import stopped_tickets
+    standing=stopped_tickets(actor.organization)  # their clock does not run now
     targets=targets.filter(completed_at__gte=begin,completed_at__lt=finish) if cohort=='COMPLETION' else targets.filter(due_at__gte=begin,due_at__lt=finish)
     rows=[];totals={'eligible':0,'on_time':0,'late_completed':0,'overdue_open':0,'not_due_open':0,'unscored':0,'excluded':0}
     for target in targets:
         completed=target.completed_at if target.completed_at and target.completed_at<=asof else None
-        if target.ticket.status in ('CANCELLED','REJECTED'):result='EXCLUDED';totals['excluded']+=1
+        if target.ticket.status in ('CANCELLED','REJECTED') or target.ticket.status=='TRANSFERRED' and not completed:result='EXCLUDED';totals['excluded']+=1
         elif not target.due_at:result='UNSCORED';totals['unscored']+=1
         elif completed:
             totals['eligible']+=1;result='ON_TIME' if completed<=target.due_at else 'LATE';totals['on_time' if result=='ON_TIME' else 'late_completed']+=1
-        elif target.due_at<asof:totals['eligible']+=1;totals['overdue_open']+=1;result='OVERDUE_OPEN'
+        elif target.due_at<asof and target.ticket_id not in standing:totals['eligible']+=1;totals['overdue_open']+=1;result='OVERDUE_OPEN'
         else:totals['not_due_open']+=1;result='NOT_DUE'
         rows.append(dict(ticket_id=str(target.ticket_id),number=target.ticket.number,ticket_type=target.ticket.type,policy_name=target.snapshot['name'],policy_version=target.snapshot['version'],basis=target.snapshot['basis'],received_at=target.received_at.isoformat(),due_at=target.due_at.isoformat() if target.due_at else None,completed_at=completed.isoformat() if completed else None,result=result,source=target.completion_source))
     totals['percentage']=round(totals['on_time']*100/totals['eligible'],2) if totals['eligible'] else None

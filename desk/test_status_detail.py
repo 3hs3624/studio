@@ -67,9 +67,9 @@ class StatusDetailTests(Fixtures, TestCase):
         self.assertEqual([o['value'] for o in detail_input['options']], ['WAIT_CUSTOMER', 'WAIT_VENDOR'])
         self.assertNotIn('status_detail', [f['key'] for a in page.context['actions'] if a['action'] == 'RESOLVE' for f in a['inputs']])
         # a detail value of another status is refused and nothing changes
-        self.act(t, 'WAIT', 422, reason='대기', status_detail='NOPE')
+        self.act(t, 'WAIT', 422, reason='대기', hold_reason='REQUESTER', resume_on='2099-12-31', status_detail='NOPE')
         self.assertEqual(Ticket.objects.get(id=t['id']).status, 'IN_PROGRESS')
-        t = self.act(t, 'WAIT', reason='고객 회신 대기', status_detail='WAIT_CUSTOMER')
+        t = self.act(t, 'WAIT', reason='고객 회신 대기', hold_reason='REQUESTER', resume_on='2099-12-31', status_detail='WAIT_CUSTOMER')
         ticket = Ticket.objects.get(id=t['id'])
         self.assertEqual((ticket.status, status_detail.value_of('INCIDENT', ticket)), ('PENDING', 'WAIT_CUSTOMER'))
         self.assertTrue(AuditEvent.objects.filter(action='STATUS_DETAIL_CHANGED', entity_id=ticket.id).exists())
@@ -94,7 +94,7 @@ class StatusDetailTests(Fixtures, TestCase):
         transition('TO_VENDOR', dict(from_values=['PENDING', 'WAIT_CUSTOMER'], to_value='WAIT_VENDOR', roles=['SERVICE_MANAGER']))
         # the business guard ignores detail transitions, even with role limits
         t = self.in_progress()
-        t = self.act(t, 'WAIT', reason='대기', status_detail='WAIT_CUSTOMER')
+        t = self.act(t, 'WAIT', reason='대기', hold_reason='REQUESTER', resume_on='2099-12-31', status_detail='WAIT_CUSTOMER')
         url = f"/api/v1/objects/INCIDENT/{t['id']}/transitions"
         self.assertEqual(self.write(self.agent, url, dict(action='TO_VENDOR'), 403)['error']['code'], 'TRANSITION_FORBIDDEN')
         page = self.get(self.manager, f"/work/incidents/{t['id']}")

@@ -157,7 +157,9 @@ TRANSITIONS = {
     'START': (('NEW','ASSIGNED'),'IN_PROGRESS'), 'WAIT': (('IN_PROGRESS',),'PENDING'),
     'RESUME': (('PENDING',),'IN_PROGRESS'), 'RESOLVE': (('IN_PROGRESS',),'CLOSED'),
     # CLOSE only finishes a record an earlier version left in RESOLVED (ADR-064)
-    'CLOSE': (('RESOLVED',),'CLOSED'), 'REOPEN': (('CLOSED',),'IN_PROGRESS')}
+    'CLOSE': (('RESOLVED',),'CLOSED'), 'REOPEN': (('CLOSED',),'IN_PROGRESS'),
+    # 접수 반려 goes back to the requester, who registers again or cancels (ADR-070)
+    'RETURN': (('NEW','ASSIGNED'),'RETURNED'), 'RESUBMIT': (('RETURNED',),'NEW'), 'CANCEL': (('NEW','ASSIGNED','RETURNED'),'CANCELLED')}
 
 def can_transition(p, t, action):
     expected = TRANSITIONS.get(action)
@@ -175,6 +177,11 @@ def can_transition(p, t, action):
         return action=='CLOSE' or reopenable('INCIDENT',t)
     from .itsm_flow import acts_for, can_receive
     if action=='START': return staff(p,t) and can_receive(p,'INCIDENT',t)
+    if action in ('RETURN','RESUBMIT','CANCEL'):
+        from .process_marks import can_resubmit, can_return
+        if action=='RESUBMIT': return can_resubmit(p,'INCIDENT',t)
+        if action=='RETURN': return staff(p,t) and can_return(p,'INCIDENT',t)
+        return t.requested_by_id==p.id or staff(p,t) and can_receive(p,'INCIDENT',t)
     return staff(p,t) and (acts_for(p,t.assignee_id) or manager(p))
 
 def ticket_data(p, t, detail=True):
@@ -202,6 +209,8 @@ def ticket_data(p, t, detail=True):
              resources=links, allowed_actions=actions)
     if staff(p,t):
         d['pending_reason'] = inc.pending_reason
+    from .process_marks import data as marks
+    d.update(marks('INCIDENT',t))
     return d
 
 def comment_data(c):
@@ -437,6 +446,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         command_signature(p,operation,data,target)
         from .statemachine import guard, COMMANDS as STATUS_COMMANDS
         guard(p,operation,data,target)
+        from .stage_fields import take
+        data,stage_fields=take(p,operation,data)  # attributes the workflow asks for in this stage (ADR-070)
         status_detail=None
         if operation in STATUS_COMMANDS and isinstance(data,dict) and 'status_detail' in data:
             # detail status chosen in a status action dialog (R3, ADR-057): not part of the business command
@@ -449,7 +460,7 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 current=get_ticket(p,target)
                 action=data.get('action')
                 from .itsm_flow import acts_for
-                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN') else (staff(p,current) and (acts_for(p,current.assignee_id) or manager(p)))
+                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN','RESUBMIT','CANCEL') else (staff(p,current) and (acts_for(p,current.assignee_id) or manager(p)))
                 if not permitted:
                     fail('FORBIDDEN','현재 상태 변경 권한이 없습니다.',403)
             from .privacy import restore_value
@@ -547,7 +558,12 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 if c.visibility == 'INTERNAL' and not staff(p,c.ticket):
                     fail('FORBIDDEN','현재 댓글 접근 권한이 없습니다.',403)
             return result, previous.response_code
+        from .stage_fields import CREATES, created as stage_created, save as save_fields
+        if stage_fields is not None and target:
+            save_fields(p,operation,data,target,stage_fields,request_id)
         result, status = mutate(p,operation,data,request_id,target,subtarget)
+        if operation in CREATES:
+            stage_created(p,operation,result['id'],stage_fields,request_id)
         if status_detail is not None:
             from .status_detail import after_command
             after_command(p,operation,status_detail,target,request_id)
@@ -735,7 +751,7 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op == 'assign':
         check_fields(data,['group_id','assignee_id','expected_version'],['group_id','assignee_id','expected_version'])
         version(t,data)
-        if t.status == 'CLOSED':
+        if t.status in ('CLOSED','CANCELLED'):
             fail('INVALID_STATE','종료된 장애는 배정할 수 없습니다.',409)
         group = Group.objects.filter(id=identifier(data['group_id']),organization=p.organization).filter(Q(active=True)|Q(id=t.group_id)).first()
         assignee = Person.objects.filter(id=identifier(data['assignee_id']),organization=p.organization,
@@ -758,7 +774,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         return ticket_data(p,t),200
 
     if op == 'transition':
-        check_fields(data,['action','reason','resolution','group_id','assignee_id','register_knowledge','expected_version'],['action','expected_version'])
+        check_fields(data,['action','reason','resolution','group_id','assignee_id','register_knowledge','hold_reason','resume_on','title','description','expected_version'],['action','expected_version'])
         version(t,data)
         from .knowledge import wants
         register = wants(data)
@@ -767,22 +783,26 @@ def mutate(p, op, data, request_id, target, subtarget):
             fail('INVALID_ACTION','지원하지 않는 동작입니다.')
         if t.status not in TRANSITIONS[action][0]:
             fail('INVALID_STATE','현재 상태에서 실행할 수 없습니다.',409)
+        from . import process_marks as marks
+        if action=='RETURN': marks.check_return('INCIDENT',t)
         if action=='REOPEN':
             from .service_desk import reopen_days, reopenable
             if (t.requested_by_id==p.id or manager(p)) and not reopenable('INCIDENT',t):
                 fail('REOPEN_EXPIRED',f'재처리는 종료 후 {reopen_days(p.organization,"INCIDENT")}일 안에만 요청할 수 있습니다. 새 장애로 접수하십시오.',409)
         if not can_transition(p,t,action):
             fail('FORBIDDEN','상태 변경 권한이 없습니다.',403)
-        reason = text(data,'reason',required=action in ('WAIT','REOPEN'))
+        reason = text(data,'reason',required=action in ('REOPEN','RETURN','CANCEL'))
         resolution = text(data,'resolution',required=action=='RESOLVE')
         old = t.status
         if action=='START':
             from .itsm_flow import receive
             receive(p,'INCIDENT',t,data,request_id)
-        t.status=TRANSITIONS[action][1]
+        t.status=marks.resubmitted_status('INCIDENT',t) if action=='RESUBMIT' else TRANSITIONS[action][1]
         inc = t.incident
         if action=='WAIT':
-            inc.pending_reason=reason
+            held=marks.hold(p,'INCIDENT',t,data)
+            inc.pending_reason=reason=marks.hold_text(held)
+        if action=='RESUBMIT': marks.edit_registration('INCIDENT',t,data)
         if action in ('RESUME','REOPEN'):
             inc.pending_reason=''
         if action=='RESOLVE':
@@ -797,11 +817,14 @@ def mutate(p, op, data, request_id, target, subtarget):
         history(p,t,old,note(p,t,reason or resolution))
         status_changed(p,'INCIDENT',t)
         record(p,t,'INCIDENT_'+action,request_id,{'status':old},{'status':t.status,'version':t.row_version})
+        marks.after(p,'INCIDENT',t,action,old,reason)
         if register and action=='RESOLVE':
             from .knowledge import from_record
             from_record(p,'INCIDENT',t,request_id)
         from .sla import transition
-        transition(t,action,p)
+        transition(t,action,p,stops=action!='WAIT' or held.stops_clock)
+        if action=='RESUBMIT':
+            marks.restart_flow(p,'INCIDENT',t);t.refresh_from_db()
         return ticket_data(p,t),200
 
     if op == 'comment':
@@ -815,13 +838,15 @@ def mutate(p, op, data, request_id, target, subtarget):
         c=Comment.objects.create(organization=p.organization,ticket=t,author=p,visibility=visibility,body=text(data,'body'))
         bump(t)
         record(p,t,'COMMENT_ADDED',request_id,after={'comment_id':str(c.id),'visibility':visibility})
+        from .process_marks import answered
+        answered(p,t,visibility)
         return {**comment_data(c),'ticket_version':t.row_version},201
 
     if op in ('attach','detach'):
         check_fields(data,['resource_type','resource_id','expected_version'] if op=='attach' else ['expected_version'],
                      ['resource_type','resource_id','expected_version'] if op=='attach' else ['expected_version'])
         version(t,data)
-        if t.status=='CLOSED':
+        if t.status in ('CLOSED','CANCELLED'):
             fail('INVALID_STATE','종료된 장애는 변경할 수 없습니다.',409)
         if op=='attach':
             link=attach(p,t,{k:v for k,v in data.items() if k!='expected_version'})
@@ -857,7 +882,7 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
                     fail('ADMIN_PROTECTED','본인 계정을 중지할 수 없습니다.',409)
                 if 'ORG_ADMIN' in roles(member) and not RoleGrant.objects.filter(organization=p.organization,role='ORG_ADMIN',person__active=True,person__user__is_active=True).exclude(person=member).exists():
                     fail('ADMIN_PROTECTED','마지막 활성 관리자를 중지할 수 없습니다.',409)
-                if Ticket.objects.filter(assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED']).exists():
+                if Ticket.objects.filter(assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED']).exists():
                     fail('OPEN_ASSIGNMENTS','열린 배정 건을 먼저 재배정하십시오.',409)
                 from .models import RequestApproval, PurchaseRequisition
                 if RequestApproval.objects.filter(approver=member,status='PENDING').exists() or PurchaseRequisition.objects.filter(approver=member,status='PENDING').exists():
@@ -915,7 +940,7 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
                                          person__user__is_active=True).exclude(person=member)
         if member.id==p.id or not others.exists():
             fail('ADMIN_PROTECTED','자기 관리자 권한 또는 마지막 관리자는 제거할 수 없습니다.',409)
-    if 'AGENT' in old and 'AGENT' not in desired and Ticket.objects.filter(assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED']).exists():
+    if 'AGENT' in old and 'AGENT' not in desired and Ticket.objects.filter(assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED']).exists():
         fail('OPEN_ASSIGNMENTS','열린 배정 건을 먼저 재배정하십시오.',409)
     RoleGrant.objects.filter(person=member).delete()
     for role in desired:

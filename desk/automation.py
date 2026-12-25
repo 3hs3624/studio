@@ -432,7 +432,7 @@ def delegation_mutate(actor, operation, data, request_id, target):
         s.fail('INVALID_PERIOD', '위임 기간은 ISO 8601 시각으로 입력하십시오.')
     if timezone.is_naive(starts): starts = timezone.make_aware(starts)
     if timezone.is_naive(ends): ends = timezone.make_aware(ends)
-    if ends <= starts or ends - starts > timedelta(days=180) or ends <= timezone.now(): s.fail('INVALID_PERIOD', '위임 기간은 미래를 포함하는 180일 이내여야 합니다.')
+    if ends <= starts or ends - starts > timedelta(days=90) or ends <= timezone.now(): s.fail('INVALID_PERIOD', '위임 기간은 미래를 포함하는 90일 이내여야 합니다.')
     row = Delegation.objects.create(organization=actor.organization, person=person, delegate=delegate, starts_at=starts, ends_at=ends, reason=s.text(data, 'reason', 500), created_by=actor)
     s.record(actor, row, 'DELEGATION_CREATED', request_id, after={'person_id': str(person.id), 'delegate_id': str(delegate.id), 'starts_at': starts.isoformat(), 'ends_at': ends.isoformat()})
     return {'id': str(row.id), 'version': 1}, 201

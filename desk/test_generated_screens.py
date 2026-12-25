@@ -317,7 +317,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         r = self.submit(remote=False, quantity=0)
         approver = self.get(self.peer, f"/portal/requests/{r['id']}")
         self.assertEqual(self.keys(approver), ['comment'])
-        self.assertEqual([a['label'] for a in approver.context['stage_buttons']], ['승인', '반려'])
+        self.assertEqual([a['label'] for a in approver.context['stage_buttons']], ['승인', '승인 반려'])
         answers = dict(next(s for s in approver.context['sections'] if s['title'] == '신청 내용')['related']['pairs'])
         self.assertEqual((answers['원격 근무'], answers['수량'], answers['희망일']), ('아니오', 0, '—'))
         r = self.call(self.peer, 'req_decision', {'decision': 'APPROVE', 'reason': '확인', 'expected_version': r['version']}, r['id'])
@@ -331,7 +331,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.call(self.agent, 'req_comment', {'body': '내부-메모-비밀', 'visibility': 'INTERNAL', 'expected_version': r['version']}, r['id'])
         agent = self.get(self.agent, f"/portal/requests/{r['id']}")
         self.assertContains(agent, '내부-메모-비밀')
-        self.assertEqual([a['label'] for a in agent.context['actions']], ['처리완료'])
+        self.assertEqual([a['label'] for a in agent.context['actions']], ['처리완료', '보류', '취소'])
         issue = next(c for c in agent.context['commands'] if c['key'] == 'issue')
         self.assertEqual(issue['url_template'], '/api/v1/assets/{id}/actions')
         self.assertIn('"service_request_id"', issue['constants'])
@@ -411,7 +411,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/transitions", {'action': 'START', 'expected_version': t['version']})
         t = self.write(self.agent, f"/api/v1/incidents/{t['id']}/resources", {'resource_type': 'ASSET', 'resource_id': str(self.asset.id), 'expected_version': t['version']})
         agent = self.get(self.agent, f"/work/incidents/{t['id']}")
-        self.assertEqual([(a['action'], a['label'], a['main']) for a in agent.context['stage_buttons']], [('RESOLVE', '처리완료', True), ('WAIT', '대기', False)])
+        self.assertEqual([(a['action'], a['label'], a['main']) for a in agent.context['stage_buttons']], [('RESOLVE', '처리완료', True), ('WAIT', '보류', False)])
         # the stage tab shows only the stages, with who handled each one and when; input panels are in the main column
         stages = next(s for s in agent.context['side_tabs'] if s['key'] == 'progress')['related']['steps']
         current = next(st for st in stages if st['state'] == 'current')
@@ -490,7 +490,7 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.cab.user)
         page = self.client.get(f"/work/changes/{c['id']}")
         self.assertEqual([(a['action'], a['label'], a['url'], a['field']) for a in page.context['stage_buttons'] if a['action'] in ('APPROVE', 'REJECT')],
-                         [(x, label, f"/api/v1/changes/{c['id']}/decision", 'decision') for x, label in (('APPROVE', '승인'), ('REJECT', '반려'))])
+                         [(x, label, f"/api/v1/changes/{c['id']}/decision", 'decision') for x, label in (('APPROVE', '승인'), ('REJECT', '승인 반려'))])
         self.assertContains(page, '승인 현황')
         self.assertContains(page, self.ci.name)
         self.client.force_login(self.agent.user)
