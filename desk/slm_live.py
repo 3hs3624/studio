@@ -37,7 +37,7 @@ def _risk(contract, groups, now):
     """(at risk, breached) open incident clocks in the given work groups ({None} = whole organization),
     each clock counted once however many scopes contain it."""
     qs = SLAInstance.objects.filter(organization=contract.organization, resolved_at__isnull=True, paused_at__isnull=True, ticket__type='INCIDENT')
-    qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED'])
+    qs = qs.exclude(ticket__status__in=['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'])
     if None not in groups: qs = qs.filter(ticket__group_id__in=groups)
     # the process status board counts the same way (process_status.py)
     breached = qs.filter(resolution_due_at__lte=now).count()
@@ -76,7 +76,7 @@ def snapshot(contract, now=None):
             value = last.value if last else None
             row['source'] = f'수기 · {last.period_end:%Y-%m}' if last else '수기 · 미입력'
         sc, level = slm.score(line, value, scoring)
-        row.update(value=slm._dec(value), score=slm._dec(sc), level=level, level_label=slm.LEVEL_LABELS[level])
+        row.update(value=slm.shown(kpi, value), score=slm._dec(sc), level=level, level_label=slm.LEVEL_LABELS[level])
         if sc is not None:
             acc += sc * line.weight; acc_w += line.weight
         lines.append(row)
@@ -95,13 +95,13 @@ def active(p):
 
 
 def board(p, now=None):
-    slm.require(p)
+    slm.require_read(p)
     now = now or timezone.now()
     return {'as_of': now.isoformat(), 'warn_hours': WARN_HOURS, 'items': [snapshot(c, now) for c in active(p)]}
 
 
 def contract_live(p, ident, now=None):
-    slm.require(p)
+    slm.require_read(p)
     c = slm.get(p, ident)
     if c.status != 'ACTIVE': s.fail('INVALID_STATE', '적용 중인 계약만 실시간 현황을 봅니다.', 409)
     return snapshot(c, now)

@@ -56,8 +56,9 @@ def put_before(w, rows):
 
 
 def waiting_for(w):
-    """Numbers of the predecessors that are still open."""
-    return [x.before.number for x in w.predecessors.all() if x.before.status in ('OPEN', 'IN_PROGRESS')]
+    """Numbers of the predecessors that are still open, or failed and wait for a decision."""
+    from .change_work import failed_open
+    return [x.before.number for x in w.predecessors.all() if x.before.status in ('OPEN', 'IN_PROGRESS') or failed_open(x.before)]
 
 
 def room(obj, count):

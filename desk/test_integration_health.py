@@ -55,6 +55,7 @@ class IntegrationHealthTests(Bridge, CatalogFixtures, TestCase):
         self.assertEqual(kinds, {'GROUPWARE', 'NOTIFICATION', 'OUTBOX'})
         self.client.force_login(self.admin.user)
         page = self.client.get('/console/integration-health')
+        self.assertContains(page, 'data-health-jobs'); self.assertContains(page, '자동 처리')
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'ops-hook')
         self.assertContains(page, '다시 보내기')

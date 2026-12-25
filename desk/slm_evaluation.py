@@ -114,7 +114,7 @@ def measured(e):
         r = SlaKpiResult.objects.filter(contract_kpi=line, period_start=period[0]).select_related('recorded_by').first()
         level = r.level if r else 'HELD'
         out.append(dict(line_id=str(line.id), service=line.service.name, kpi=line.kpi.name, code=line.kpi.code, unit=line.kpi.unit, measure=line.kpi.measure,
-                        target=slm._dec(line.target), minimum=slm._dec(line.minimum), weight=slm._dec(line.weight), value=slm._dec(r.value) if r else None,
+                        target=slm._dec(line.target), minimum=slm._dec(line.minimum), weight=slm._dec(line.weight), value=slm.shown(line.kpi, r.value) if r else None,
                         numerator=slm._dec(r.numerator) if r else None, denominator=slm._dec(r.denominator) if r else None, score=slm._dec(r.score) if r else None,
                         level=level, excluded=r.excluded if r else '', evidence=r.evidence if r else '', note=r.note if r else '',
                         by=str(r.recorded_by_id) if r and r.recorded_by_id and r.source == 'MANUAL' else None))
@@ -153,21 +153,20 @@ def entered(e, rows=None):
 
 
 def approves(p, e): return slm.can_manage(p) and str(p.id) not in entered(e)
-def finalizes(p, e): return slm.can_manage(p) and p.id != e.requested_by_id
+def finalizes(p, e): return slm.confirms(p) and p.id != e.requested_by_id
 
 
 def actions(p, e):
-    if not slm.can_manage(p): return []
+    manages = slm.can_manage(p)
     from .statemachine import disabled
     off = disabled(e.organization, KEY)
-    acts = {'COLLECT': ['SUBMIT'], 'RESULT_APPROVAL': ['APPROVE', 'REJECT'] if e.status == 'RESULT_APPROVAL' and approves(p, e) else [], 'EVALUATE': ['REQUEST'],
-            'FINALIZE': ['FINALIZE', 'SEND_BACK'] if finalizes(p, e) else [], 'REPORT': ['COMPLETE'], 'CLOSED': []}[e.status]
+    acts = {'COLLECT': ['SUBMIT'] if manages else [], 'RESULT_APPROVAL': ['APPROVE', 'REJECT'] if e.status == 'RESULT_APPROVAL' and approves(p, e) else [], 'EVALUATE': ['REQUEST'] if manages else [],
+            'FINALIZE': ['FINALIZE', 'SEND_BACK'] if finalizes(p, e) else [], 'REPORT': ['COMPLETE'] if manages else [], 'CLOSED': []}[e.status]
     return [a for a in acts if a not in off]
 
 
 def waiting(p):
     """Evaluations this person may approve or confirm now."""
-    if not slm.can_manage(p): return SlaEvaluation.objects.none()
     rows = query(p).filter(status__in=['RESULT_APPROVAL', 'FINALIZE'])
     return rows.filter(id__in=[e.id for e in rows if (approves if e.status == 'RESULT_APPROVAL' else finalizes)(p, e)])
 
@@ -182,8 +181,8 @@ def data(p, e, detail=False):
              score=slm._dec(score), grade=slm.grade(score), held=len(held(rows)), missed=len(missed(rows)) if scored(e) else None, latest=latest, created_at=e.created_at.isoformat(),
              updated_at=e.updated_at.isoformat(), finalized_at=e.finalized_at.isoformat() if e.finalized_at else None, summary=e.summary, customer_opinion=e.customer_opinion,
              correction_reason=e.correction_reason, version=e.row_version, allowed_actions=actions(p, e), mark=marks.mark(KEY, e),
-             can_enter=manages and e.status == 'COLLECT', can_improve=manages and e.status == 'REPORT' and bool(missed(rows)),
-             can_correct=manages and e.finalized_at is not None and latest)
+             can_enter=slm.enters(p) and e.status == 'COLLECT', can_manage=manages, can_improve=manages and e.status == 'REPORT' and bool(missed(rows)),
+             can_correct=slm.confirms(p) and e.finalized_at is not None and latest)
     returned = marks.open_return(KEY, e)
     if returned: d['returned'] = dict(kind=returned.kind, reason=returned.reason, actor=returned.actor.display_name, at=returned.created_at.isoformat())
     if detail:
@@ -224,7 +223,7 @@ def _collect(p, payload, target):
 
 
 def result(p, payload, request_id, target):
-    slm.require(p)
+    slm.require_entry(p)
     s.check_fields(payload, ['line_id', 'value', 'note', 'evidence', 'expected_version'], ['line_id', 'value', 'expected_version'])
     e = _collect(p, payload, target)
     slm.enter(p, e.contract, payload, *period_of(e), request_id)
@@ -295,7 +294,7 @@ def _complete(p, e):
 
 
 def action(p, payload, request_id, target):
-    slm.require(p)
+    slm.require_read(p)
     s.check_fields(payload, ['action', 'reason', 'summary', 'customer_opinion', 'expected_version'], ['action', 'expected_version'])
     e = get(p, target, True); s.version(e, payload)
     act, old = payload['action'], e.status
@@ -310,6 +309,8 @@ def action(p, payload, request_id, target):
     elif act == 'COMPLETE':
         _complete(p, e)
         e.customer_opinion = s.text(payload, 'customer_opinion', 10000, False) or e.customer_opinion
+        from .slm_report import close
+        close(p, e)
     from .change_control import move
     move(p, KEY, e, NEXT[act], request_id, reason, f'SLA_EVALUATION_{act}', {'score': slm._dec(e.score)} if act in ('APPROVE', 'FINALIZE') else None)
     _tell(p, e, act, old, reason)
@@ -325,14 +326,14 @@ def _tell(p, e, act, old, reason):
     people, why = slm.managers(e.organization), f'\n사유: {reason}' if reason else ''
     if act in ('REJECT', 'SEND_BACK'): record_return(p, KEY, e, 'APPROVAL', old, reason)
     if act == 'SUBMIT': tell(KEY, e, [x for x in people if approves(x, e)], '실적 승인 요청', f'{p.display_name}님이 {e.month:%Y-%m} 실적의 승인을 요청했습니다.{why}')
-    elif act == 'REQUEST': tell(KEY, e, [x for x in people if finalizes(x, e)], '평가 확정 요청', f'{p.display_name}님이 평가 확정을 요청했습니다. 점수 {slm._dec(e.score) or "없음"}{why}')
+    elif act == 'REQUEST': tell(KEY, e, [x for x in slm.owners(e.organization) if finalizes(x, e)], '평가 확정 요청', f'{p.display_name}님이 평가 확정을 요청했습니다. 점수 {slm._dec(e.score) or "없음"}{why}')
     elif act in ('APPROVE', 'REJECT'): tell(KEY, e, [e.submitted_by], '실적 승인' if act == 'APPROVE' else '실적 승인 반려', f'{p.display_name}님이 처리했습니다.{why}', skip=p.id)
     elif act in ('FINALIZE', 'SEND_BACK'): tell(KEY, e, [e.requested_by], '평가 확정' if act == 'FINALIZE' else '평가 확정 반려', f'{p.display_name}님이 처리했습니다.{why}', skip=p.id)
 
 
 def correct(p, payload, request_id, target):
     """[정정]: the next revision of a confirmed evaluation, from 실적 수집 on. The confirmed one stays as it is."""
-    slm.require(p)
+    if not slm.confirms(p): s.fail('FORBIDDEN', '확정한 평가는 서비스 책임자가 정정합니다.', 403)
     s.check_fields(payload, ['reason', 'expected_version'], ['reason', 'expected_version'])
     e = get(p, target, True); s.version(e, payload)
     if e.finalized_at is None or current(e.contract, e.month).id != e.id: s.fail('INVALID_STATE', '확정한 마지막 평가만 정정할 수 있습니다.', 409)
@@ -399,6 +400,11 @@ def improved(p, payload, request_id, target):
     return data(p, e, True), 200
 
 
+def write_report(p, payload, request_id, target):
+    from .slm_report import write
+    return write(p, payload, request_id, target)
+
+
 # ---------------------------------------------------------------- worker
 
 def notices(now=None):
@@ -418,8 +424,9 @@ def notices(now=None):
                      f'{c.ends_on.isoformat()}에 끝납니다. 계속하려면 다음 차수를 만드십시오.', f'expiry-{c.ends_on.isoformat()}')
     for i in SlaImprovement.objects.filter(done_at__isnull=True, due_on__lte=today, organization__active=True).select_related('evaluation__contract', 'owner', 'contract_kpi__kpi'):
         sent += once(KEY, i.evaluation, [i.owner], '개선 조치 기한', f'{i.contract_kpi.kpi.name} 개선 조치의 기한({i.due_on.isoformat()})입니다. 결과를 적으십시오.\n{i.plan}', f'improve-{i.id.hex}')
-    return sent
+    from .slm_report import remind
+    return sent + remind(once, now)
 
 
 OPS = {'slm_eval_start': start, 'slm_eval_action': action, 'slm_eval_result': result, 'slm_eval_aggregate': aggregate, 'slm_eval_exclude': exclude,
-       'slm_eval_correct': correct, 'slm_eval_improve': improve, 'slm_eval_improved': improved}
+       'slm_eval_correct': correct, 'slm_eval_improve': improve, 'slm_eval_improved': improved, 'slm_eval_report': write_report}

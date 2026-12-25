@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
+from desk import slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -190,7 +190,7 @@ urlpatterns = [
     path('work/cmdb',cmdb_views.home),path('work/cmdb/cis/<uuid:id>',cmdb_views.ci_detail),path('work/cmdb/baselines/<uuid:id>',cmdb_views.baseline),
     path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
     path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/collectors',cmdb_api.collectors),path('api/v1/cmdb/collectors/<uuid:id>',cmdb_api.collectors),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
-    path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),
+    path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),path('api/v1/cmdb/cis/<uuid:id>/check',cmdb_api.check),path('api/v1/cmdb/review',cmdb_api.review),
     path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('reports/<uuid:id>/runs/<uuid:run>.xlsx',sam_views.report_xlsx),path('console/hr',sam_views.hr),
     path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),
     path('api/v1/sam/entitlements',sam_api.entitlements),path('api/v1/sam/entitlements/<uuid:id>',sam_api.entitlement),path('api/v1/sam/assignments',sam_api.assignments),
@@ -213,13 +213,13 @@ urlpatterns = [
     path('api/v1/work-orders/<uuid:id>/<str:action>',change_api.work_order_command),
     path('api/v1/process-variants',change_api.process_variants),path('api/v1/process-variants/<uuid:id>',change_api.process_variants),
     path('api/v1/work-templates',change_api.work_templates),path('api/v1/work-templates/<uuid:id>',change_api.work_templates),
-    path('api/v1/pre-approved-changes',change_api.pre_approved),path('api/v1/pre-approved-changes/<uuid:id>',change_api.pre_approved),
+    path('api/v1/cab-members',change_api.cab_members),path('api/v1/cab-members/<uuid:id>',change_api.cab_members),path('api/v1/pre-approved-changes',change_api.pre_approved),path('api/v1/pre-approved-changes/<uuid:id>',change_api.pre_approved),
     path('api/v1/change-freezes',change_api.freezes),path('api/v1/change-freezes/<uuid:id>',change_api.freezes),
     path('api/v1/releases',change_api.releases),path('api/v1/releases/<uuid:id>',change_api.release),
     path('api/v1/releases/<uuid:id>/<str:action>',change_api.release_command),
     path('work/incidents',metadata_views.system_list,{'key':'INCIDENT','mode':'work'}),
     path('work/incidents/<uuid:id>',metadata_views.system_record,{'key':'INCIDENT','mode':'work'}),
-    path('assets',metadata_views.system_list,{'key':'ASSET'}),path('assets/new',metadata_views.system_new,{'key':'ASSET'}),path('assets/<uuid:id>',metadata_views.system_record,{'key':'ASSET'}),
+    path('assets',metadata_views.system_list,{'key':'ASSET'}),path('assets/import',asset_views.bulk),path('assets/import/template',asset_views.template),path('assets/new',metadata_views.system_new,{'key':'ASSET'}),path('assets/<uuid:id>',metadata_views.system_record,{'key':'ASSET'}),
     path('my-assets',asset_views.mine),
     path('cis',metadata_views.system_list,{'key':'CI'}),path('cis/<uuid:id>',metadata_views.system_record,{'key':'CI'}),path('admin/access',views.admin_access),
     path('api/v1/me',api.me),path('api/v1/incidents',api.incidents),
@@ -230,7 +230,7 @@ urlpatterns = [
     path('api/v1/vuln-feeds',vuln_feed_api.feeds),path('api/v1/vuln-feeds/<uuid:id>',vuln_feed_api.feeds),path('api/v1/vuln-findings',vuln_feed_api.findings),
     path('api/v1/chatops/connectors',chatops_api.connectors),path('api/v1/chatops/connectors/<uuid:id>',chatops_api.connectors),
     path('api/v1/chatops/links',chatops_api.links),path('api/v1/chatops/links/<uuid:id>/revoke',chatops_api.revoke),
-    path('api/v1/recommendations/stats',recommend_api.stats),path('api/v1/recommendations/<uuid:id>',recommend_api.recommendations),
+    path('api/v1/recommendations/stats',recommend_api.stats),path('api/v1/recommendations/similar',recommend_api.at_registration),path('api/v1/recommendations/<uuid:id>',recommend_api.recommendations),
     path('api/v1/knowledge',knowledge_api.articles),path('api/v1/knowledge/<uuid:id>',knowledge_api.article),
     path('api/v1/knowledge/<uuid:id>/<str:action>',knowledge_api.article_command),
     path('api/v1/requests/<uuid:id>/priority',service_desk_api.request_priority),
@@ -251,6 +251,9 @@ urlpatterns = [
     path('api/v1/slm/contracts',slm_api.contracts),path('api/v1/slm/contracts/<uuid:id>',slm_api.contract),
     path('api/v1/slm/contracts/<uuid:id>/scores',slm_api.scores),path('api/v1/slm/live',slm_api.live_board),path('api/v1/slm/contracts/<uuid:id>/live',slm_api.live),path('slm/live',sam_views.slm_live),path('api/v1/slm/contracts/<uuid:id>/<str:action>',slm_api.contract_command),
     path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),
+    path('slm/scores',slm_views.scores),path('slm/services',slm_views.services),path('slm/kpis',slm_views.kpis),
+    path('slm/evaluations/<uuid:id>/report',slm_views.report),path('slm/evaluations/<uuid:id>/report.<slug:kind>',slm_views.report),
+    path('notices',notices.page),path('api/v1/notices',notices.api),path('api/v1/notices/<uuid:id>',notices.api),
     path('slm/contracts',metadata_views.system_list,{'key':'SLA_CONTRACT'}),path('slm/contracts/new',metadata_views.system_new,{'key':'SLA_CONTRACT'}),
     path('slm/contracts/<uuid:id>',metadata_views.system_record,{'key':'SLA_CONTRACT'}),
     path('api/v1/slm/evaluations',slm_api.evaluations),path('api/v1/slm/evaluations/<uuid:id>',slm_api.evaluation),
@@ -278,7 +281,7 @@ urlpatterns = [
     path('work/requests',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'work'}),path('approvals',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'approvals'}),
     path('portal/requests/<uuid:id>',metadata_views.system_record,{'key':'SERVICE_REQUEST'}),
     path('api/v1/catalog/items',api.catalog_items),path('api/v1/catalog/items/<uuid:id>',api.catalog_items),
-    path('api/v1/catalog/versions',api.catalog_versions),path('api/v1/requests',api.service_requests),
+    path('api/v1/catalog/versions',api.catalog_versions),path('api/v1/catalog/proposals/<uuid:id>',api.catalog_proposal),path('api/v1/requests',api.service_requests),
     path('api/v1/requests/<uuid:id>',api.service_request),path('api/v1/requests/<uuid:id>/assign',api.request_assignment),
     path('api/v1/requests/<uuid:id>/work-orders',change_api.request_work,{'action':'work-orders'}),
     path('api/v1/requests/<uuid:id>/work-templates',change_api.request_work,{'action':'work-templates'}),

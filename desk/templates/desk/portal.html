@@ -1,4 +1,5 @@
 {% extends 'desk/base.html' %}{% block content %}
+{% include 'desk/service-notices.html' %}
 <div class="section-heading portal-section-heading"><div><h2>업무 시스템</h2><p class="muted">각 시스템의 현황과 업무 메뉴로 바로 연결됩니다.</p></div><span class="subtle-label">통합 업무 공간</span></div>
 <div class="system-cards">{% for app in systems %}<a class="system-card {{ app.key }}" href="{{ app.url }}"><span class="system-icon" aria-hidden="true">{% if app.key == 'service' %}↗{% elif app.key == 'asset' %}▦{% else %}⌘{% endif %}</span><p class="system-number">SYSTEM {{ app.icon }}</p><h2>{{ app.name }}</h2><div class="system-features">{% if app.key == 'service' %}<span>서비스 요청</span><span>장애 · 승인</span><span>SLA</span>{% elif app.key == 'asset' %}<span>자산 대장</span><span>구매 · 계약</span><span>재고</span>{% else %}<span>소스 변경</span><span>빌드 현황</span><span>배포 현황</span>{% endif %}</div></a>{% endfor %}</div>
 {% include 'desk/dashboard-tasks.html' %}

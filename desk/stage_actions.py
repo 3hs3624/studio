@@ -30,10 +30,11 @@ from . import services as s
 from .change_rules import ALLOWED_LIST, CAB_REVIEW, FREEZE, LINE, NO_SELF, POST, REVIEWER, TYPE_AT
 from .incident_rules import LEVELS_AT, SWITCH
 from .problem_rules import ASK
-from .change_work import SCHEDULE
-from .release_rules import USED, WINDOW
+from .change_steps import CI_PARTIAL, ORDER as CAB_ORDER, REASON as CAB_REASON
+from .change_work import RESULT as WORK_RESULT, SCHEDULE
+from .release_rules import GATE as RELEASE_GATE, USED, WINDOW
 from .knowledge_rules import REVIEW, REVISION, SYMPTOM
-from .resource_rules import CI_EDIT, ISSUE_TO, RETIRE_CHECK
+from .resource_rules import ASSET_LINK, ASSET_RETIRE, CI_EDIT, ISSUE_TO, RECEIPT, RETIRE_CHECK
 from .slm import EVIDENCE as SLM_EVIDENCE, SCORING as SLM_SCORING
 from .slm_evaluation import IMPROVE as SLM_IMPROVE, SWITCH as SLM_SWITCH
 from .work_groups import MODES as ASSIGN_MODES
@@ -42,9 +43,9 @@ from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
 from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
-LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관',
+LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관', 'SERVICE_REQUEST': '서비스 요청으로 전환',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
-TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM')
+TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM', 'SERVICE_REQUEST')
 CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
 RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목', 'SLA_CONTRACT': 'SLA 계약', 'SLA_EVALUATION': 'SLA 월 평가'}  # processes without tickets
 ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
@@ -57,6 +58,7 @@ SPEC = {
         'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'CHANGE': (['ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'PROBLEM': (['ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['IN_PROGRESS', 'PENDING']),
+        'SERVICE_REQUEST': (['NEW', 'ASSIGNED'], []),  # off until the workflow turns it on (ADR-073)
         'BROADCAST': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['NEW', 'ASSIGNED', 'IN_PROGRESS']),
         'KB_SEARCH': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']),
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
@@ -95,23 +97,24 @@ SETTINGS = {
                  'IN_PROGRESS': {'button': ('RESOLVE', '처리완료'), 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0},
                  'PENDING': dict(HOLD_SETTINGS), 'CLOSED': {'reopen_days': 3}},
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
-                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL'}, 'PENDING': dict(HOLD_SETTINGS),
+                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'}, 'PENDING': dict(HOLD_SETTINGS),
                         'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
     'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
-                'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0}, 'CLOSED': {'reopen_days': 3}},
+                'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0, 'recur_incident': 'OPTIONAL'}, 'CLOSED': {'close_confirm': 'OFF', 'reopen_days': 3}},
     'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'allowed_list': 'OFF'},
                'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY', 'work_schedule': 'OPTIONAL'},
-               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'cab_review': 'AUTO', 'self_approval': 'REQUESTER'},
-               'SCHEDULED': {'button': ('COMPLETE', '처리완료')}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
+               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'cab_review': 'AUTO', 'cab_order': 'TOGETHER', 'cab_reason': 'OPTIONAL', 'self_approval': 'REQUESTER'},
+               'SCHEDULED': {'button': ('COMPLETE', '처리완료'), 'replan': 'OFF', 'work_result': 'TEXT', 'ci_partial': 'ALL'}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
                'REVIEW': {'button': ('CLOSE', '검토완료'), 'reviewer': 'ANY'}},
-    'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL'},
-                'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF'},
-                'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료')}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
+    'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'},
+                'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF', 'release_gate': 'APPROVED'},
+                'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료'), 'change_results': 'OFF'}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
     'KNOWLEDGE': {'DRAFT': {'button': ('SUBMIT', '검토 요청'), 'kb_symptom': 'OPTIONAL'}, 'REVIEW': {'button': ('APPROVE', '공개 승인'), 'kb_review': 'OFF'},
                   'PUBLISHED': {'kb_revision': 'DRAFT', 'valid_months': 0, 'kb_rating': 'OFF'}},
-    'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인')}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
-              'IN_REPAIR': {'button': ('REPAIRED', '수리 완료'), 'repair': 'OFF'}, 'RETURNED': {'button': ('CHECK', '반납 확인'), 'return_check': 'OFF'}},
-    'CI': {'ACTIVE': {'ci_edit': 'OPEN'}, 'RETIRED': {'retire_check': 'OFF'}},
+    'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인'), 'receipt': 'DIRECT'}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
+              'IN_REPAIR': {'button': ('REPAIRED', '수리 완료'), 'repair': 'OFF'}, 'RETURNED': {'button': ('CHECK', '반납 확인'), 'return_check': 'OFF'},
+              'RETIRED': {'asset_retire': 'OFF'}},
+    'CI': {'ACTIVE': {'ci_edit': 'OPEN', 'asset_link': 'MANY'}, 'RETIRED': {'retire_check': 'OFF', 'asset_days': 0}},
     'SLA_CONTRACT': {'DRAFT': {'button': ('APPLY', '적용 요청')}, 'APPLYING': {'button': ('ACTIVATE', '적용'), 'apply_approval': 'OFF'}, 'ACTIVE': {'expiry_days': 0}},
     'SLA_EVALUATION': {'COLLECT': {'button': ('SUBMIT', '승인 요청'), 'monthly_evaluation': 'OFF', 'evidence': 'OPTIONAL'}, 'RESULT_APPROVAL': {'button': ('APPROVE', '승인')},
                        'EVALUATE': {'button': ('REQUEST', '확정 요청'), 'scoring': 'LEVEL'}, 'FINALIZE': {'button': ('FINALIZE', '확정')},
@@ -123,21 +126,24 @@ APPLIES = {'ALL': '진행 중인 건에도 바로', 'NEW': '새로 등록하는 
 ENDING = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')
 for _key in ENDING: SETTINGS[_key] = {REGISTER: {'applies_to': 'ALL'}, **SETTINGS[_key]}
 ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
-PERIODS = {'expiry_days': '계약이 끝나기 며칠 전에 서비스 관리자에게 알림(일) · 0이면 알리지 않음', 'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
+PERIODS = {'asset_days': '구성항목을 폐기한 뒤 자산 관리자가 연결된 자산을 처리할 기한(일) · 0이면 할 일을 만들지 않음', 'expiry_days': '계약이 끝나기 며칠 전에 서비스 관리자에게 알림(일) · 0이면 알리지 않음', 'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
            'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
            'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
 LIMITS = {'expiry_days': 365, 'valid_months': 36, 'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
-PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK),
+PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK), 'recur_incident': ('재발 장애 번호', {'OPTIONAL': '선택', 'REQUIRED': '필수'}), 'close_confirm': ('문제 관리자의 종료 확인 · 해결 구분을 확인한 뒤 종료', SWITCH),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
          'approval_line': ('승인선', LINE), 'cab_review': ('CAB 심의 여부', CAB_REVIEW), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
+         'cab_order': ('CAB 심의 순서', CAB_ORDER), 'cab_reason': ('CAB 심의를 "아니오"로 고르는 사유', CAB_REASON), 'replan': ('승인 뒤 [계획 변경] · 작업을 시작하기 전까지', USED),
+         'work_result': ('작업지시의 결과 · 실패하면 다음 작업을 멈춤', WORK_RESULT), 'ci_partial': ('부분 성공한 변경의 구성 정보', CI_PARTIAL),
+         'release_gate': ('배포를 올릴 수 있는 변경', RELEASE_GATE), 'change_results': ('배포완료 때 포함 변경마다 결과 입력', USED),
          'work_schedule': ('작업지시의 시작·종료 예정 일시', SCHEDULE), 'release_window': ('배포 시작·종료 예정 일시', WINDOW), 'test_stage': ('시험 단계', USED),
          'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED),
          'kb_symptom': ('증상 입력', SYMPTOM), 'kb_review': ('검토 단계 · 작성자와 마지막 수정자가 아닌 관리자가 승인', REVIEW), 'kb_revision': ('공개한 지식을 고치는 방식', REVISION), 'kb_rating': ('평가와 조회수', USED),
          'issue_to': ('지급 대상', ISSUE_TO), 'repair': ('수리 단계', USED), 'return_check': ('반납 확인 단계 · 상태를 확인한 뒤 재고로', USED),
-         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK),
+         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK), 'asset_link': ('자산 연결', ASSET_LINK), 'asset_retire': ('폐기 조건', ASSET_RETIRE), 'receipt': ('자산 등록', RECEIPT),
          'apply_approval': ('계약 적용 단계 · 작성자가 아닌 서비스 관리자가 적용', USED), 'monthly_evaluation': ('월 평가', SLM_SWITCH), 'evidence': ('수기 실적의 증빙', SLM_EVIDENCE),
          'scoring': ('점수 계산 · 구간표가 있는 지표는 구간표를 따름', SLM_SCORING), 'improvement': ('개선 조치', SLM_IMPROVE)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
@@ -167,8 +173,8 @@ def standard_settings(key, status):
 def standard(action):
     """Built-in rule of one action: transfers, broadcast and work orders ask Y/N first; reassignment and the knowledge
     buttons do not."""
-    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES)}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
-    return dict(ask=action != 'ASSIGN' and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
+    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES), 'SERVICE_REQUEST': list(ROLES)}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
+    return dict(ask=action not in ('ASSIGN', 'SERVICE_REQUEST') and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
 
 
 def statuses(key):

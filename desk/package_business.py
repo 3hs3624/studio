@@ -79,7 +79,7 @@ def _organization(organization):
     for d in Department.objects.filter(organization=organization).select_related('parent').order_by('code'):
         out.append(('department', d.code, '', dict(name=d.name, description=d.description, active=d.active, parent='@dept:' + d.parent.code if d.parent_id else None)))
     for g in Group.objects.filter(organization=organization, deleted_at__isnull=True).order_by('code'):
-        out.append(('group', g.code, '', dict(name=g.name, description=g.description, active=g.active)))
+        out.append(('group', g.code, '', dict(name=g.name, description=g.description, active=g.active, **({'security': True} if g.security else {}))))
     for r in RoleDefinition.objects.filter(organization=organization, system=False).order_by('code'):
         out.append(('role', r.code, '', dict(name=r.name, description=r.description, permissions=sorted(r.permissions), active=r.active)))
     links = {}
@@ -156,7 +156,7 @@ def _catalog(organization):
             name=v.name, description=v.description, fulfillment_group='@group:' + v.fulfillment_group.code, approval_required=v.approval_required,
             approver='@user:' + v.approver.user.username if v.approver_id else None, public_to_org=v.public_to_org, available=v.available, fields=v.fields,
             audience_groups=sorted('@group:' + a.group.code for a in v.audiences.select_related('group')),
-            workflow=_binding_ref(v.workflow_version) if v.workflow_version_id else None, **({'asset_action': v.asset_action} if v.asset_action != 'NONE' else {}))))
+            workflow=_binding_ref(v.workflow_version) if v.workflow_version_id else None, **({'asset_action': v.asset_action} if v.asset_action != 'NONE' else {}), **{name: getattr(v, name) for name in ('category', 'priority', 'target_minutes') if getattr(v, name)})))
     return out
 
 
@@ -196,6 +196,8 @@ def _group(actor, key, data, run):
     from .models import Group
     row = Group.objects.filter(organization=actor.organization, code=key, deleted_at__isnull=True).first()
     run('manage_group_save', _target(row), dict(code=key, name=data['name'], description=data.get('description', ''), active=data['active'], expected_version=_version(row)))
+    row = Group.objects.get(organization=actor.organization, code=key, deleted_at__isnull=True)
+    if data.get('security') and not row.security: run('manage_group_security', str(row.id), dict(security=True, expected_version=row.row_version))
 
 
 def _role(actor, key, data, run):
@@ -306,7 +308,9 @@ def _catalog_item(actor, key, data, run):
     payload.update(code=key, fulfillment_group_id=_ref(actor, data['fulfillment_group']), approver_id=_ref(actor, data['approver']),
                    audience_group_ids=[_ref(actor, g) for g in data['audience_groups']], expected_version=latest or 0, asset_action=data.get('asset_action', 'NONE'))
     if data.get('workflow'): payload['workflow_version_id'] = str(definition_version(actor, data['workflow']).id)
-    run('catalog_publish', None, payload)
+    payload.update({name: data.get(name) for name in ('category', 'priority', 'target_minutes')})
+    from .catalog_rules import reviewed
+    with reviewed(): run('catalog_publish', None, payload)  # another person reviewed the package
 
 
 def _assignment_rule(actor, key, data, run):

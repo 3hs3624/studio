@@ -214,7 +214,7 @@ def watch(now=None):
         mails = NotificationDelivery.objects.filter(organization=org, status='FAILED', created_at__gte=since).exclude(notification__object_key='SYSTEM').count()
         if mails: lines.append(('mail', 'NOTIFICATIONS', f'최근 하루 동안 보내지 못한 알림이 {mails}건입니다. 발송 이력에서 확인하십시오.', org.id))
         jobs = IntegrationJob.objects.filter(organization=org, status__in=('FAILED', 'MAPPING_FAILED'), created_at__gte=since).count()
-        if jobs: lines.append(('integration', 'INTEGRATION_JOBS', f'최근 하루 동안 실패한 연계 실행이 {jobs}건입니다. 연계 운영 현황에서 확인하십시오.', org.id))
+        if jobs: lines.append(('integration', 'INTEGRATION_JOBS', f'최근 하루 동안 실패한 연계 실행이 {jobs}건입니다. 연계 · 자동 처리 현황에서 확인하십시오.', org.id))
         for what, code, text, ident in lines:
             key = uuid.uuid5(org.id, f'{what}:{code}:{today}').hex
             if not admins or Notification.objects.filter(organization=org, dispatch_key=key).exists(): continue

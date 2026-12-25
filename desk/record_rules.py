@@ -16,7 +16,7 @@ from datetime import date
 from django.utils import timezone
 
 from . import services as s
-from .models import (ChangeHistory, Membership, Person, RecordCorrection, RecordDuplicate, ReworkCause, StatusHistory, Ticket, WorkAssignment)
+from .models import (ChangeHistory, Membership, Person, Problem, RecordCorrection, RecordDuplicate, ReworkCause, StatusHistory, Ticket, WorkAssignment)
 
 LIVE = {'INCIDENT': ('NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'), 'SERVICE_REQUEST': ('APPROVED', 'IN_PROGRESS', 'PENDING')}
 DONE = ('FULFILLED', 'RESOLVED', 'CLOSED')
@@ -29,13 +29,18 @@ APPROVING = ('PENDING_APPROVAL', 'APPROVAL', 'POST_APPROVAL', 'RETURNED', 'PENDI
 def key_of(t): return 'INCIDENT' if t.type == 'INCIDENT' else 'SERVICE_REQUEST'
 
 
+def _process_managers(organization, ticket, problem=False):
+    from .duties import people
+    from .permissions import people_with
+    return people_with(organization, 'service.manage') if ticket else people(organization, 'PROBLEM' if problem else 'CHANGE')
+
+
 def leads(obj, *without):
     """The managers of the group that has the record, or the managers of the process when the group has none."""
     rows = Membership.objects.filter(group_id=obj.group_id, manager=True, person__active=True, person__user__is_active=True).select_related('person__user')
     found = {m.person_id: m.person for m in rows if m.person_id not in without}
     if not found:
-        from .permissions import people_with
-        found = {x.id: x for x in people_with(obj.organization, 'service.manage' if isinstance(obj, Ticket) else 'change.manage') if x.id not in without}
+        found = {x.id: x for x in _process_managers(obj.organization, isinstance(obj, Ticket), isinstance(obj, Problem)) if x.id not in without}
     return list(found.values())
 
 
@@ -216,6 +221,8 @@ def reopened(p, key, t, reason):
     """N-73: from the n-th time the managers of the group hear about it."""
     from .policies import value
     from .process_marks import tell
+    from .incident_rules import family_reopened
+    family_reopened(p, key, t)
     start, times = value(t, 'record.rework', 'notice_from'), _reopenings(t).count()
     if start and times >= start: tell(key, t, leads(t), '재처리 되풀이', f'{times}번째 재처리입니다.\n사유: {reason}', skip=p.id)
 
@@ -251,8 +258,8 @@ def _administrator(p): return 'ORG_ADMIN' in s.roles(p)
 
 
 def _manages(p, key):
-    from .change_control import change_manager
-    return s.manager(p) if key in LIVE else change_manager(p)
+    from .duties import may
+    return s.manager(p) if key in LIVE else may(p, key)
 
 
 def _status_name(obj, key, status):
@@ -303,8 +310,7 @@ def request_correction(p, key, obj, data, request_id):
     else:
         name = (lambda v: KINDS[v]) if item == 'CLOSE_KIND' else (lambda v: _status_name(obj, key, v))
         before, after = dict(value=obj.status, label=name(obj.status)), dict(value=new, label=name(new))
-    from .permissions import people_with
-    people = [x for x in people_with(p.organization, 'service.manage' if key in LIVE else 'change.manage') if x.id != p.id]
+    people = [x for x in _process_managers(p.organization, key in LIVE, key == 'PROBLEM') if x.id != p.id]
     if not people: s.fail('NO_APPROVER', '교정을 승인할 다른 업무 관리자가 없습니다.', 409)
     row = RecordCorrection.objects.create(organization=p.organization, object_key=key, object_id=obj.id, item=item, before=before, after=after, reason=s.text(data, 'reason', 4000), requested_by=p)
     s.record(p, obj, 'CORRECTION_REQUESTED', request_id, before, dict(after, item=item, reason=row.reason))

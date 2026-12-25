@@ -31,7 +31,7 @@ def _incidents(p, params):
 
 def _incident_aging(p, params):
     now, buckets = timezone.now(), Counter()
-    for created in s.ticket_query(p, True).exclude(status__in=['RESOLVED', 'CLOSED', 'CANCELLED']).values_list('created_at', flat=True)[:50000]:
+    for created in s.ticket_query(p, True).exclude(status__in=['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED']).values_list('created_at', flat=True)[:50000]:
         days = (now - created).days
         buckets['0-1일' if days < 1 else '1-3일' if days < 3 else '3-7일' if days < 7 else '7일 이상'] += 1
     return ['경과', '건수'], [[k, buckets[k]] for k in ['0-1일', '1-3일', '3-7일', '7일 이상']]
@@ -97,7 +97,7 @@ def _tickets_by_ci(p, params):
     since, cis = _since(params), ci_query(p)
     incidents = Counter(dict(TicketResource.objects.filter(ticket__in=s.ticket_query(p, True).filter(created_at__gte=since), ci__in=cis)
                              .order_by().values_list('ci_id').annotate(n=Count('ticket_id', distinct=True))))
-    open_ = Counter(dict(TicketResource.objects.filter(ticket__in=s.ticket_query(p, True).filter(created_at__gte=since).exclude(status__in=['RESOLVED', 'CLOSED', 'CANCELLED']), ci__in=cis)
+    open_ = Counter(dict(TicketResource.objects.filter(ticket__in=s.ticket_query(p, True).filter(created_at__gte=since).exclude(status__in=['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED']), ci__in=cis)
                          .order_by().values_list('ci_id').annotate(n=Count('ticket_id', distinct=True))))
     changes = Counter(dict(ChangeCI.objects.filter(change__in=change_query(p).filter(created_at__gte=since), ci__in=cis)
                            .order_by().values_list('ci_id').annotate(n=Count('change_id', distinct=True))))

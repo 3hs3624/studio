@@ -13,18 +13,18 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.7.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.12.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
 # common code groups: code -> (name, [(code, label)])
 CODES_OF = {
-    'STD_INC_CATEGORY': ('장애 분류', [('OUTAGE', '기능 불가'), ('ERROR', '단순 오류'), ('SLOW', '성능 저하'), ('DEFECT', '결함')]),
+    'STD_INC_CATEGORY': ('장애 분류', [('OUTAGE', '기능 불가'), ('ERROR', '단순 오류'), ('SLOW', '성능 저하'), ('DEFECT', '결함'), ('SECURITY', '보안 사고')]),
     'STD_INC_TARGET': ('장애 대상 구분', [('HARDWARE', '하드웨어'), ('SOFTWARE', '소프트웨어'), ('NETWORK', '네트워크'), ('DATABASE', '데이터베이스'), ('EXTERNAL', '외부 서비스')]),
     'STD_RESOLUTION_CODE': ('해결 코드', [('GUIDE', '안내·사용법'), ('CONFIG', '설정 변경'), ('PATCH', '소프트웨어 수정·패치'), ('REPAIR', '수리·교체'),
                                       ('RESTART', '재기동'), ('WORKAROUND', '임시 조치'), ('NO_FAULT', '이상 없음')]),
     'STD_FIX_KIND': ('임시·영구 구분', [('TEMPORARY', '임시'), ('PERMANENT', '영구')]),
-    'STD_INTAKE_PATH': ('접수 경로', [('SCREEN', '화면'), ('PHONE', '전화'), ('MAIL', '메일')]),
+    'STD_INTAKE_PATH': ('접수 경로', [('SCREEN', '화면'), ('PHONE', '전화'), ('MAIL', '메일'), ('TRANSFER', '이관')]),
     'STD_PROBLEM_CATEGORY': ('문제 범주', [('MAJOR', '원인을 모르는 중요 장애'), ('REPEATED', '반복 장애'), ('SERVICE', '서비스 개선'), ('PROCESS', '프로세스 개선')]),
     'STD_CAUSE_CLASS': ('원인 분류', [('SOFTWARE', '소프트웨어 결함'), ('HARDWARE', '하드웨어 고장'), ('CONFIG', '설정 오류'), ('CAPACITY', '용량 부족'), ('CHANGE', '변경 영향'),
                                   ('EXTERNAL', '외부 서비스'), ('USER', '사용자 실수'), ('PROCEDURE', '절차 미비'), ('OTHER', '기타')]),
@@ -84,14 +84,14 @@ OPEN = ('CI', 'ASSET', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION')  # records
 SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
                  'CLOSED': {'reopen_days': 7}},
-    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14}, 'CLOSED': {'reopen_days': 0}},
+    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14, 'recur_incident': 'REQUIRED'}, 'CLOSED': {'close_confirm': 'ON', 'reopen_days': 0}},
     'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
-               'APPROVAL': {'approval_line': 'RISK', 'cab_review': 'ASK', 'self_approval': 'BOTH'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
-    'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED'}, 'FULFILLED': {'button': '확인 완료'}},
-    'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED'}, 'TESTING': {'test_stage': 'ON'},
-                'DEPLOY_APPROVAL': {'release_approval': 'ON'}, 'DEPLOYMENT': {'button': '배포완료'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
-    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY'}, 'RETIRED': {'retire_check': 'SERVICE'}},
-    'ASSET': {'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}},
+               'APPROVAL': {'approval_line': 'RISK', 'cab_review': 'ASK', 'cab_order': 'AFTER', 'cab_reason': 'REQUIRED', 'self_approval': 'BOTH'}, 'SCHEDULED': {'replan': 'ON', 'work_result': 'OUTCOME', 'ci_partial': 'PICK'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
+    'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'FULFILLED': {'button': '확인 완료'}},
+    'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'TESTING': {'test_stage': 'ON'},
+                'DEPLOY_APPROVAL': {'release_approval': 'ON', 'release_gate': 'PROCESS'}, 'DEPLOYMENT': {'button': '배포완료', 'change_results': 'ON'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
+    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY', 'asset_link': 'ONE'}, 'RETIRED': {'retire_check': 'SERVICE', 'asset_days': 14}},
+    'ASSET': {'UNVERIFIED': {'receipt': 'CHECK'}, 'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}, 'RETIRED': {'asset_retire': 'CI'}},
     'KNOWLEDGE': {'DRAFT': {'kb_symptom': 'REQUIRED'}, 'REVIEW': {'kb_review': 'ASK'}, 'PUBLISHED': {'kb_revision': 'COPY', 'valid_months': 12, 'kb_rating': 'ON'}},
     'SLA_CONTRACT': {'APPLYING': {'apply_approval': 'ON'}, 'ACTIVE': {'expiry_days': 60}},
     'SLA_EVALUATION': {'COLLECT': {'monthly_evaluation': 'ON', 'evidence': 'REQUIRED'}, 'EVALUATE': {'scoring': 'RATIO'}, 'REPORT': {'improvement': 'REQUIRED'}},
@@ -108,9 +108,10 @@ COLUMNS = {
 # steps of the emergency change: no approval before the work, 사후 결재 and 사후검토 after it
 EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사후 결재 → 사후검토 → 종료. 긴급 사유와 착수 보고 필수', active=True, workflow=None,
                  approval=False, full_plan=False, work_orders=True, expedite=True, review_required=True, ci_required=True)
+SECURITY = dict(name='보안 그룹', description='보안 사고로 분류한 장애를 보고 처리하는 사람들. 설치한 뒤 구성원을 등록', active=True, security=True)
 CAB = dict(name='변경자문위원회(CAB)', description='위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록', active=True)
 # process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
-OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED']}, 'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
+OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED'], 'SERVICE_REQUEST': ['NEW', 'ASSIGNED']}, 'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
 # work orders: needed before a normal or emergency change is completed and before a deployment is, free elsewhere
 WORK = {('CHANGE', st): dict(types={'NORMAL': mode, 'EMERGENCY': mode, 'STANDARD': 'OPTIONAL'}) for st, mode in
         (('ASSESSMENT', 'OPTIONAL'), ('APPROVAL', 'OPTIONAL'), ('SCHEDULED', 'REQUIRED'), ('IMPLEMENTING', 'REQUIRED'))} | {('RELEASE', 'DEPLOYMENT'): dict(required=True)}
@@ -165,8 +166,56 @@ POLICY_VALUES = {
     'record.correction': dict(stage='ON', close_kind='ON', assignee='ON'),
     'notice.mail': dict(attempts=4, bundle_minutes=10, after_hours='URGENT'),  # the first mail and three retries
     'record.rework': dict(notice_from=2, cause_from=3),
+    'priority.adjust': dict(use='ON', by='LEVELS'),
+    'assist.recommend': dict(use='OFF'),
+    'catalog.review': dict(use='ON'),
+    'request.self': dict(use='ON', device='OFF', network='OFF', software='OFF', inquiry='OFF'),
+    'menu.resources': dict(shown='STAFF'),
+    'sla.report': dict(days=5),
+    'request.response': dict(minutes=240),
+    'incident.channels': dict(phone='ON', mail='ON', event='ON'),
+    'incident.major': dict(priority=1, critical='ON', by='MANAGER', report_minutes=60, review_days=5),
+    'incident.events': dict(count=50, minutes=10, recovery='ON'),
+    'incident.security': dict(use='ON'),
+    'problem.due': dict(days=3),
+    'problem.risk': dict(use='ON', months=6),
+    'knowledge.known_error': dict(mode='DIRECT', days=3),
+    'change.allowed': dict(review='ON'),
+    'change.freeze': dict(mode='BLOCK'),
+    'change.cab': dict(cab_review='ASK', cab_order='AFTER'),
+    'change.cab_members': dict(review='ON'),
+    'change.emergency': dict(use='ON', incident='ON', security='ON', legal='ON', percent=10),
+    'change.backout': dict(use='REQUIRED'),
     'attachment': dict(size=10, count=20, types='DOCS'),
+    'ci.review': dict(months='3', days=14),
+    'ci.collect': dict(apply='LIST'),
+    'asset.return_notice': dict(days=1),
+    'asset.reassign': dict(use='ON'),
+    'asset.lost': dict(use='ON', days=30),
 }
+
+
+# menu entries per area: group -> [entry or (entry, label)] (menu_layout.ITEMS)
+TODO = ('나의 할일', [('my-requests', '나의 요청현황'), ('my-work', '나의 처리현황'), 'my-approvals', 'notifications'])
+MENUS = {
+    'HOME': [TODO, ('자산관리', ['my-assets']), ('보고·공지', ['reports', 'notices'])],
+    'SERVICE': [TODO,
+                ('서비스요청', [('request-open', '요청현황'), ('request-all', '요청목록'), ('catalog', '요청 신청')]),
+                ('장애관리', [('incident-open', '장애현황'), ('incident-all', '장애목록'), 'incident-new', 'cti']),
+                ('문제관리', [('problem-open', '문제현황'), ('problem-all', '문제목록'), ('kedb', '알려진 오류')]),
+                ('변경관리', [('change-open', '변경현황'), ('change-all', '변경목록'), 'change-calendar', ('change-tasks-open', '작업현황'), ('change-tasks', '작업목록'), ('releases', '릴리스목록')]),
+                ('구성관리', [('ci', '구성조회'), ('cmdb', '관계·영향, 대사·기준선')]),
+                ('지식관리', [('knowledge', '지식 검색')]),
+                ('서비스수준관리', ['sla-scores', ('sla-evaluations', '실적관리'), ('sla-contracts', 'SLA 계약관리'), 'sla-services', 'kpi-pool', 'sla-live']),
+                ('보고·공지', ['reports', 'notices', 'documents', 'feedback'])],
+    'ASSET': [('자산관리', [('asset-home', '자산현황'), ('assets', '자산목록'), 'my-assets']),
+              ('구매·재고', ['requisitions', 'orders', 'contracts', 'costs', 'inventory', 'movements', 'counts', 'licenses'])],
+}
+
+
+def menu_groups(area):
+    entry = lambda x: dict(key=x) if isinstance(x, str) else dict(key=x[0], label=x[1])
+    return [dict(title=title, items=[entry(x) for x in rows]) for title, rows in MENUS[area]]
 
 
 def components():
@@ -177,6 +226,7 @@ def components():
     out.append(('domain', SERVICE, 'CI', dict(name='대상 서비스', type='TABLE', active=True, definition=dict(
         object='CI', value_attribute='name', label_attribute='name', condition=dict(field='type', op='eq', value='SERVICE')))))
     out.append(('group', 'CAB', '', CAB))
+    out.append(('group', 'SECURITY', '', SECURITY))
     out.append(('process_variant', 'CHANGE.type.EMERGENCY', 'CHANGE', EMERGENCY))
     for key, rows in FIELDS.items():
         for n, (name, label, kind, source, _) in enumerate(rows, 1):
@@ -187,20 +237,24 @@ def components():
     for priority, (response, resolution, calendar) in TARGETS.items():
         out.append(('sla_policy', f'P{priority}', 'INCIDENT', dict(name=f'장애 P{priority} 표준 목표', response_minutes=response, resolution_minutes=resolution,
                                                                    warning_percent=80, pause_on_pending=True, calendar=calendar)))
-    out.append(('timeliness_policy', 'SERVICE_REQUEST', 'SERVICE_REQUEST', dict(name='서비스 요청 표준 목표', basis='RECEIPT', target_minutes=540, calendar=OFFICE)))
+    out.append(('timeliness_policy', 'SERVICE_REQUEST', 'SERVICE_REQUEST', dict(name='서비스 요청 표준 목표', basis='STAGE', target_minutes=540, calendar=OFFICE)))
+    from .slm_metrics import STANDARD
+    out += [('slm_kpi', code, 'INCIDENT', dict(name=f'{label} (표준)', description='', formula=formula, measure='AUTO', metric=code, unit=unit, direction=direction, period='MONTHLY', active=True))
+            for code, (label, unit, direction, _, formula) in STANDARD.items()]
     out += [('priority_matrix', key, key, dict(matrix=MATRIX)) for key in ('INCIDENT', 'SERVICE_REQUEST')]
     out += [('process', CODES[key], key, dict(kind='WORKFLOW', name=NAMES[key], active=True, graph=workflow(key))) for key in FIELDS]
     for key, (title, name, owners, own) in COLUMNS.items():
         out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
                                           list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))
     out += [('policy', key, '', dict(values=given)) for key, given in POLICY_VALUES.items()]
+    out += [('menu_layout', area, '', dict(groups=menu_groups(area))) for area in MENUS]
     return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
 
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
-                            '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                            '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())
 

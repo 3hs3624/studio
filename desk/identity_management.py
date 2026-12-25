@@ -35,7 +35,7 @@ def group(actor,id):
 def authorize(actor,operation,target):
     if operation.startswith('manage_org_'):
         require(actor,'iam.manage');require_recent(actor);return
-    if operation not in {'manage_user_create','manage_user_save','manage_user_reset','manage_user_invite','manage_user_unlock','manage_user_mfa_reset','manage_user_session','manage_user_erase','manage_role_save','manage_role_grant','manage_role_delete','manage_group_save','manage_group_active','manage_group_members','manage_group_triage','manage_group_delete','manage_policy_save','manage_policy_preview'}:s.fail('INVALID_OPERATION','허용되지 않은 작업입니다.')
+    if operation not in {'manage_user_create','manage_user_save','manage_user_reset','manage_user_invite','manage_user_unlock','manage_user_mfa_reset','manage_user_session','manage_user_erase','manage_role_save','manage_role_grant','manage_role_delete','manage_group_save','manage_group_active','manage_group_members','manage_group_triage','manage_group_security','manage_group_delete','manage_policy_save','manage_policy_preview'}:s.fail('INVALID_OPERATION','허용되지 않은 작업입니다.')
     category=operation.split('_')[1]
     require(actor,'security.manage' if category=='policy' else 'users.manage' if category=='user' else 'iam.manage')
     require_recent(actor)
@@ -92,6 +92,15 @@ def group_command(actor,operation,data,request_id,target,reason):
         if not value.active:s.fail('INACTIVE_GROUP','활성 그룹을 기본 접수 그룹으로 지정하십시오.',409)
         Group.objects.filter(organization=actor.organization,triage=True).update(triage=False)
         value.triage=True;s.bump(value);action='GROUP_TRIAGE_SET'
+    elif operation=='manage_group_security':
+        s.check_fields(data,[*base,'security'],[*base,'security'])
+        if type(data['security']) is not bool:s.fail('INVALID_INPUT','보안 그룹 여부를 확인하십시오.')
+        if data['security']==value.security:s.fail('NO_CHANGE','현재 설정과 같습니다.')
+        if data['security'] and not value.active:s.fail('INACTIVE_GROUP','활성 그룹을 보안 그룹으로 지정하십시오.',409)
+        if not data['security']:
+            from .secret_incidents import only_group
+            if only_group(value):s.fail('SECURITY_GROUP_REQUIRED','보안 사고를 볼 수 있는 유일한 그룹입니다. 다른 보안 그룹을 먼저 지정하십시오.',409)
+        value.security=data['security'];s.bump(value);action='GROUP_SECURITY_SET' if value.security else 'GROUP_SECURITY_CLEARED'
     else:
         s.check_fields(data,[*base,'successor_id'],base)
         moved,successor=work_groups.delete(actor,value,data.get('successor_id'),reason,request_id)
@@ -142,7 +151,7 @@ def mutate(actor,operation,data,request_id,target):
         try:value.delete()
         except ProtectedError:s.fail('IN_USE','사용 이력이 있는 역할은 삭제 대신 사용 중지하십시오.',409)
         return result
-    if operation in ('manage_group_active','manage_group_members','manage_group_triage','manage_group_delete'):
+    if operation in ('manage_group_active','manage_group_members','manage_group_triage','manage_group_security','manage_group_delete'):
         return group_command(actor,operation,data,request_id,target,reason)
     if operation=='manage_group_save':
         s.check_fields(data,['code','name','description','role_key','active','expected_version','reason'],['name','active','expected_version','reason'])

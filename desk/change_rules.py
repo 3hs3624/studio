@@ -61,7 +61,9 @@ def unasked(organization):
     if not listed(organization): out.add('pre_approved_id')
     if not reports_start(organization): out |= {'emergency_reason', 'start_report'}
     if setting(organization, 'approval_line') == 'RISK': out.add('approver_ids')
-    if not asks_cab(organization): out.add('cab_review')
+    if not asks_cab(organization): out |= {'cab_review', 'cab_skip_reason'}
+    from .change_steps import criteria
+    if not criteria(organization): out |= {'emergency_kind', 'emergency_ref'}
     return out
 
 
@@ -72,20 +74,25 @@ def valid_work(organization, day=None):
 
 def work_data(row):
     return dict(id=str(row.id), name=row.name, description=row.description, implementation_plan=row.implementation_plan, backout_plan=row.backout_plan,
-                valid_from=row.valid_from.isoformat(), valid_until=row.valid_until.isoformat(), active=row.active, version=row.row_version)
+                valid_from=row.valid_from.isoformat(), valid_until=row.valid_until.isoformat(), active=row.active, pending=row.pending,
+                proposed_by=row.proposed_by.display_name if row.proposed_by_id else '', version=row.row_version)
 
 
 def save_work(p, data, request_id, target):
     """An entry of the list of 단순 changes; only a change manager."""
     from .change_control import require_manager
     require_manager(p)
-    fields = ['name', 'description', 'implementation_plan', 'backout_plan', 'valid_from', 'valid_until', 'active', 'reason', 'expected_version']
-    s.check_fields(data, fields, ['reason', 'expected_version'] if target else ['name', 'valid_from', 'valid_until', 'reason', 'expected_version'])
+    from .change_steps import decide_proposal, propose, reviewed
+    fields = ['name', 'description', 'implementation_plan', 'backout_plan', 'valid_from', 'valid_until', 'active', 'reason', 'expected_version', *(['decision'] if target else [])]
+    s.check_fields(data, fields, (['decision', 'expected_version'] if 'decision' in data else ['reason', 'expected_version']) if target else ['name', 'valid_from', 'valid_until', 'reason', 'expected_version'])
     if target:
         row = PreApprovedChange.objects.select_for_update().filter(organization=p.organization, id=target).first()
         if not row: s.fail('NOT_FOUND', '허용 목록에 없는 작업입니다.', 404)
         s.version(row, data)
         row.row_version += 1
+        if 'decision' in data:
+            decide_proposal(p, row, data, request_id, _put_work, '단순 변경 허용 목록')
+            return work_data(row), 200
     else:
         if data['expected_version'] != 0: s.fail('INVALID_VERSION', '새 항목은 expected_version 0입니다.')
         row = PreApprovedChange(organization=p.organization)
@@ -98,10 +105,23 @@ def save_work(p, data, request_id, target):
     if 'active' in data:
         if type(data['active']) is not bool: s.fail('INVALID_FIELD', 'active는 참/거짓입니다.')
         row.active = data['active']
+    if reviewed(p.organization, 'change.allowed'):  # the present values stay until another change manager agrees
+        values = {k: v for k, v in work_data(row).items() if k in WORK_FIELDS}
+        if target: row.refresh_from_db(fields=WORK_FIELDS)
+        else: row.active = False
+        propose(p, row, dict(values, reason=s.text(data, 'reason', 500)), request_id, '단순 변경 허용 목록')
+        return work_data(row), 200 if target else 201
     row.updated_by = p
     row.save()
     s.record(p, row, 'PRE_APPROVED_CHANGE_SAVED', request_id, before=before, after=dict(work_data(row), reason=s.text(data, 'reason', 500)))
     return work_data(row), 200 if target else 201
+
+
+WORK_FIELDS = ['name', 'description', 'implementation_plan', 'backout_plan', 'valid_from', 'valid_until', 'active']
+
+
+def _put_work(row, values):
+    for name in WORK_FIELDS: setattr(row, name, _day(values[name]) if name.startswith('valid_') else values[name])
 
 
 def _day(raw):
@@ -147,12 +167,14 @@ def set_type(p, c, kind, data):
         for name, label in (('emergency_reason', '긴급 사유'), ('start_report', '착수 보고(누구에게, 언제)')):
             if data.get(name): setattr(c, name, s.text(data, name, 4000))
             if not getattr(c, name): s.fail('EMERGENCY_RECORD_REQUIRED', f'긴급 변경은 {label}을(를) 적어야 합니다.')
+    from .change_steps import settle_emergency
+    settle_emergency(p, c, data)
 
 
 def change_type(p, c, kind, data):
     """The type corrected in the plan. Once a change manager has settled it, only a change manager changes it, with a reason."""
     if kind == c.type:
-        if any(data.get(n) for n in ('pre_approved_id', 'emergency_reason', 'start_report')): set_type(p, c, kind, data)
+        if any(data.get(n) for n in ('pre_approved_id', 'emergency_reason', 'start_report', 'emergency_kind', 'emergency_ref')): set_type(p, c, kind, data)
         return
     before, settled = c.type, at_receipt(c) and c.status not in ('DRAFT', 'RETURNED')
     if settled:
@@ -178,6 +200,10 @@ def freeze_blocks(p, c, blocked, reason):
     if not blocked:
         c.freeze_override = None
         return False
+    from .change_steps import freeze_warns
+    if freeze_warns(c) and not reason:
+        c.freeze_override = dict(ids=[str(f.id) for f in blocked], names=[f.name for f in blocked], reason='동결 기간과 겹친다는 경고를 보고 진행', by=p.display_name)
+        return False
     if setting(c, 'freeze_exception') != 'MANAGER' or not reason: return True
     from .change_control import require_manager
     require_manager(p)
@@ -188,6 +214,8 @@ def freeze_blocks(p, c, blocked, reason):
 def not_accepted(c, rows):
     """Freeze windows nobody has given a reason for."""
     known = set((c.freeze_override or {}).get('ids', []))
+    from .change_steps import freeze_warns
+    if freeze_warns(c): return []
     return [f for f in rows if str(f.id) not in known]
 
 
@@ -212,11 +240,13 @@ def settle_cab(c, data):
     given = data.get('cab_review') or ''
     if not asks_cab(c):
         if given: s.fail('INVALID_FIELD', 'CAB 심의 여부는 선택하지 않습니다(워크플로우 설정).')
-        c.cab_review = None
+        c.cab_review, c.cab_skip_reason = None, ''
         return ''
     if given not in ('Y', 'N'): s.fail('CAB_REVIEW_REQUIRED', 'CAB 심의 여부를 예 또는 아니오로 선택하십시오.')
     c.cab_review = given == 'Y'
-    return f"CAB 심의: {'예' if c.cab_review else '아니오'}."
+    from .change_steps import skip_reason
+    skip_reason(c, data)
+    return f"CAB 심의: {'예' if c.cab_review else '아니오'}." + (f' 사유: {c.cab_skip_reason}' if c.cab_skip_reason else '')
 
 
 def refused_as_self(p, c):
@@ -236,11 +266,13 @@ def _members(group_ids, c, managers_only=False, without=()):
 
 
 def line(c):
-    """[(person, part)] of the approval by risk."""
+    """[(person, part)] of the approval by risk. With the CAB after the change manager, the CAB is asked by change_steps."""
     managers = {x.id: x for x in _managers(c)}
     if not managers: s.fail('NO_APPROVER', '등록자와 담당자가 아닌 변경 관리자가 없어 승인을 요청할 수 없습니다.', 409)
     if not cab_votes(c): return [(x, 'MANAGER') for x in managers.values()]
-    cab = _cab(c)
+    from .change_steps import cab_asked, in_turn
+    cab = cab_asked(c)
+    if in_turn(c): return [(x, 'MANAGER') for x in managers.values()]
     if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
         return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()]
     return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab]
@@ -248,18 +280,17 @@ def line(c):
 
 def with_cab(c, people):
     """The approvers named by hand, with the CAB when its review was chosen. A named member votes once, as an approver."""
+    from .change_steps import cab_asked, in_turn
     named = {x.id for x in people}
-    return [(x, 'APPROVER') for x in people] + ([(x, 'CAB') for i, x in _cab(c).items() if i not in named] if c.cab_review else [])
+    cab = cab_asked(c) if c.cab_review else {}
+    return [(x, 'APPROVER') for x in people] + [(x, 'CAB') for i, x in cab.items() if i not in named and not in_turn(c)]
 
 
-def _cab(c):
+def cab_group(c):
+    """The members of the CAB work group, without the requester and the assignee."""
     from .metadata import prop
-    code = prop(c.organization, 'change.cab_group')
-    group = Group.objects.filter(organization=c.organization, code=code, active=True).first()
-    cab = {x.id: x for x in _members([group.id], c)} if group else {}
-    if len(cab) < MIN_CAB:
-        s.fail('CAB_TOO_SMALL', f'CAB 심의에는 CAB(작업그룹 {code})에 등록자와 담당자를 뺀 구성원이 {MIN_CAB}명 이상 있어야 합니다.', 409)
-    return cab
+    group = Group.objects.filter(organization=c.organization, code=prop(c.organization, 'change.cab_group'), active=True).first()
+    return {x.id: x for x in _members([group.id], c)} if group else {}
 
 
 def result(c, rows):
@@ -272,6 +303,8 @@ def result(c, rows):
     everybody, half, one = (lambda n: n), (lambda n: n // 2 + 1), (lambda n: min(n, 1))
     if any(r.part in ('MANAGER', 'BOTH') and r.decision == 'REJECTED' for r in rows): return 'REJECTED'
     if any(r.part in ('OPERATION', 'FINAL', 'APPROVER') and r.decision == 'REJECTED' for r in rows): return 'REJECTED'
+    from .change_steps import one_refusal
+    if one_refusal(rows): return 'REJECTED'
     states = [tally(('APPROVER',), everybody), tally(('MANAGER', 'BOTH'), one), tally(('CAB', 'BOTH'), everybody if c.risk == 'HIGH' else half if any(r.part in ('CAB', 'BOTH') for r in rows) else one),
               tally(('OPERATION',), one), tally(('FINAL',), one)]
     return 'REJECTED' if 'REJECTED' in states else 'APPROVED' if all(states) else ''
@@ -389,4 +422,5 @@ def screen_data(p, c, d):
     d['grade'] = GRADES[c.risk]
     d['freeze_by_manager'] = setting(c, 'freeze_exception') == 'MANAGER'
     d['freeze_by_type'] = not d['freeze_by_manager']
-    return d
+    from .change_steps import screen_data as steps
+    return steps(p, c, d)

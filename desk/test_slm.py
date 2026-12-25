@@ -85,7 +85,9 @@ class SlmTests(Fixtures, TestCase):
         # screens
         self.client.force_login(self.manager.user)
         listing = self.client.get('/slm/contracts').content.decode()
-        self.assertIn('KPI Pool', listing); self.assertIn('IT 운영 서비스 (1차)', listing); self.assertIn('90.40점 · 우수', listing)
+        self.assertIn('KPI Pool', self.client.get('/slm/kpis').content.decode()); self.assertIn('IT 운영 서비스', listing)
+        scored = self.client.get('/slm/scores').content.decode()
+        self.assertIn('IT 운영 서비스 (1차)', scored); self.assertIn('90.40 · 우수', scored)
         page = self.client.get(f"/slm/contracts/{c['id']}").content.decode()
         self.assertIn('서비스 카탈로그 · KPI', page); self.assertIn('4.20 · 76.00점', page); self.assertIn('data-command="slm_renew"', page)
         self.client.force_login(self.employee.user)

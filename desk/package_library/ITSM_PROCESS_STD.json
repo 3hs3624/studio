@@ -2,9 +2,9 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.7.0",
+ "package_version": "1.12.0",
  "name": "ITSM 표준 프로세스",
- "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
+ "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
   {
    "kind": "code_group",
@@ -42,6 +42,13 @@
       "label": "결함",
       "description": "",
       "sort_order": 40,
+      "active": true
+     },
+     {
+      "code": "SECURITY",
+      "label": "보안 사고",
+      "description": "",
+      "sort_order": 50,
       "active": true
      }
     ]
@@ -213,6 +220,13 @@
       "label": "메일",
       "description": "",
       "sort_order": 30,
+      "active": true
+     },
+     {
+      "code": "TRANSFER",
+      "label": "이관",
+      "description": "",
+      "sort_order": 40,
       "active": true
      }
     ]
@@ -541,6 +555,17 @@
     "name": "변경자문위원회(CAB)",
     "description": "위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록",
     "active": true
+   }
+  },
+  {
+   "kind": "group",
+   "key": "SECURITY",
+   "object_key": "",
+   "data": {
+    "name": "보안 그룹",
+    "description": "보안 사고로 분류한 장애를 보고 처리하는 사람들. 설치한 뒤 구성원을 등록",
+    "active": true,
+    "security": true
    }
   },
   {
@@ -1067,7 +1092,7 @@
    "object_key": "SERVICE_REQUEST",
    "data": {
     "name": "서비스 요청 표준 목표",
-    "basis": "RECEIPT",
+    "basis": "STAGE",
     "target_minutes": 540,
     "calendar": {
      "name": "표준 업무시간",
@@ -1083,6 +1108,198 @@
      "ends_at": "18:00",
      "holidays": []
     }
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-01",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "응답 준수율 (표준)",
+    "description": "",
+    "formula": "응답 목표 안에 접수한 건 ÷ 기간에 접수한 요청과 장애 × 100 (중복·취소 제외)",
+    "measure": "AUTO",
+    "metric": "K-01",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-02",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "처리 준수율 (표준)",
+    "description": "",
+    "formula": "처리 목표 안에 처리완료한 건 ÷ 기간에 처리완료한 건 × 100 (마지막 처리완료 기준, 중복·취소·이관 제외)",
+    "measure": "AUTO",
+    "metric": "K-02",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-03",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "평균 복구 시간 (표준)",
+    "description": "",
+    "formula": "복구 시계로 잰 시간의 합 ÷ 기간에 처리완료한 장애 건수 (업무 달력 적용, 중복·취소·이관 제외)",
+    "measure": "AUTO",
+    "metric": "K-03",
+    "unit": "시간",
+    "direction": "LOWER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-04",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "재처리율 (표준)",
+    "description": "",
+    "formula": "재처리 요청을 받은 건 ÷ 기간에 처음 처리완료한 요청과 장애 × 100 (중복·취소·이관 제외)",
+    "measure": "AUTO",
+    "metric": "K-04",
+    "unit": "%",
+    "direction": "LOWER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-05",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "만족도 (표준)",
+    "description": "",
+    "formula": "만족도 점수의 합 ÷ 만족도를 입력한 요청 건수 (미응답 종료 제외, 응답률 따로 표시)",
+    "measure": "AUTO",
+    "metric": "K-05",
+    "unit": "점",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-06",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "미응답 종료율 (표준)",
+    "description": "",
+    "formula": "미응답 종료한 요청 ÷ 기간에 끝난 요청 × 100 (중복·취소·이관 제외)",
+    "measure": "AUTO",
+    "metric": "K-06",
+    "unit": "%",
+    "direction": "LOWER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-07",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "변경 성공률 (표준)",
+    "description": "",
+    "formula": "결과가 성공이고 복구하지 않은 변경 ÷ 기간에 처음 처리완료한 변경 × 100 (취소 제외)",
+    "measure": "AUTO",
+    "metric": "K-07",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-08",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "긴급 변경 비율 (표준)",
+    "description": "",
+    "formula": "긴급 변경 ÷ 기간에 접수한 변경 × 100 (취소 제외)",
+    "measure": "AUTO",
+    "metric": "K-08",
+    "unit": "%",
+    "direction": "LOWER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-09",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "사후 결재 기한 준수율 (표준)",
+    "description": "",
+    "formula": "기한 안에 사후 결재가 끝난 긴급 변경 ÷ 기간에 처리완료한 긴급 변경 × 100",
+    "measure": "AUTO",
+    "metric": "K-09",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-10",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "문제 목표일 준수율 (표준)",
+    "description": "",
+    "formula": "목표일 안에 조치완료한 문제 ÷ 기간에 조치완료한 문제 × 100 (취소·위험 수용 제외)",
+    "measure": "AUTO",
+    "metric": "K-10",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-11",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "평균 보류 시간 (표준)",
+    "description": "",
+    "formula": "시계가 멈춘 보류 시간의 합 ÷ 기간에 처리완료한 건 가운데 보류가 있었던 건수 (업무 달력 적용)",
+    "measure": "AUTO",
+    "metric": "K-11",
+    "unit": "시간",
+    "direction": "LOWER",
+    "period": "MONTHLY",
+    "active": true
+   }
+  },
+  {
+   "kind": "slm_kpi",
+   "key": "K-12",
+   "object_key": "INCIDENT",
+   "data": {
+    "name": "구성 정보 정확도 (표준)",
+    "description": "",
+    "formula": "차이가 없던 구성항목 ÷ 기간에 확인한 구성항목 × 100 (수집 실패 제외)",
+    "measure": "AUTO",
+    "metric": "K-12",
+    "unit": "%",
+    "direction": "HIGHER",
+    "period": "MONTHLY",
+    "active": true
    }
   },
   {
@@ -1177,6 +1394,17 @@
        "next": "assigned",
        "status": "NEW",
        "stage_actions": {
+        "SERVICE_REQUEST": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
         "BROADCAST": {
          "ask": true,
          "default": "",
@@ -1223,6 +1451,17 @@
        "next": "in_progress",
        "status": "ASSIGNED",
        "stage_actions": {
+        "SERVICE_REQUEST": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
         "BROADCAST": {
          "ask": true,
          "default": "",
@@ -1575,7 +1814,8 @@
        },
        "settings": {
         "button": "처리완료",
-        "work_schedule": "REQUIRED"
+        "work_schedule": "REQUIRED",
+        "work_result": "OUTCOME"
        },
        "fields": {
         "intake_path": "READ",
@@ -1866,7 +2106,8 @@
        "status": "RESOLVED",
        "stage_actions": {},
        "settings": {
-        "observe_days": 14
+        "observe_days": 14,
+        "recur_incident": "REQUIRED"
        }
       },
       {
@@ -1887,6 +2128,7 @@
         }
        },
        "settings": {
+        "close_confirm": "ON",
         "reopen_days": 0
        },
        "fields": {
@@ -2034,6 +2276,8 @@
         "approval": "OPTIONAL",
         "approval_line": "RISK",
         "cab_review": "ASK",
+        "cab_order": "AFTER",
+        "cab_reason": "REQUIRED",
         "self_approval": "BOTH"
        },
        "fields": {
@@ -2078,7 +2322,10 @@
         }
        },
        "settings": {
-        "button": "처리완료"
+        "button": "처리완료",
+        "replan": "ON",
+        "work_result": "OUTCOME",
+        "ci_partial": "PICK"
        },
        "fields": {
         "service": "READ",
@@ -2292,7 +2539,8 @@
        },
        "settings": {
         "button": "빌드완료",
-        "work_schedule": "REQUIRED"
+        "work_schedule": "REQUIRED",
+        "work_result": "OUTCOME"
        },
        "fields": {
         "environment": "READ",
@@ -2342,7 +2590,8 @@
        "stage_actions": {},
        "settings": {
         "button": "승인",
-        "release_approval": "ON"
+        "release_approval": "ON",
+        "release_gate": "PROCESS"
        },
        "fields": {
         "environment": "READ",
@@ -2372,7 +2621,8 @@
         }
        },
        "settings": {
-        "button": "배포완료"
+        "button": "배포완료",
+        "change_results": "ON"
        },
        "fields": {
         "environment": "READ",
@@ -2469,7 +2719,8 @@
        "status": "ACTIVE",
        "stage_actions": {},
        "settings": {
-        "ci_edit": "CHANGE_ONLY"
+        "ci_edit": "CHANGE_ONLY",
+        "asset_link": "ONE"
        }
       },
       {
@@ -2489,7 +2740,8 @@
        "status": "RETIRED",
        "stage_actions": {},
        "settings": {
-        "retire_check": "SERVICE"
+        "retire_check": "SERVICE",
+        "asset_days": 14
        }
       },
       {
@@ -2538,7 +2790,8 @@
        "status": "UNVERIFIED",
        "stage_actions": {},
        "settings": {
-        "button": "입고 확인"
+        "button": "입고 확인",
+        "receipt": "CHECK"
        }
       },
       {
@@ -2595,7 +2848,9 @@
        "next": "end",
        "status": "RETIRED",
        "stage_actions": {},
-       "settings": {}
+       "settings": {
+        "asset_retire": "CI"
+       }
       },
       {
        "key": "end",
@@ -3137,6 +3392,226 @@
   },
   {
    "kind": "policy",
+   "key": "priority.adjust",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "by": "LEVELS"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "assist.recommend",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "OFF"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "catalog.review",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "request.self",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "device": "OFF",
+     "network": "OFF",
+     "software": "OFF",
+     "inquiry": "OFF"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "menu.resources",
+   "object_key": "",
+   "data": {
+    "values": {
+     "shown": "STAFF"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "sla.report",
+   "object_key": "",
+   "data": {
+    "values": {
+     "days": 5
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "request.response",
+   "object_key": "",
+   "data": {
+    "values": {
+     "minutes": 240
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "incident.channels",
+   "object_key": "",
+   "data": {
+    "values": {
+     "phone": "ON",
+     "mail": "ON",
+     "event": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "incident.major",
+   "object_key": "",
+   "data": {
+    "values": {
+     "priority": 1,
+     "critical": "ON",
+     "by": "MANAGER",
+     "report_minutes": 60,
+     "review_days": 5
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "incident.events",
+   "object_key": "",
+   "data": {
+    "values": {
+     "count": 50,
+     "minutes": 10,
+     "recovery": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "incident.security",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "problem.due",
+   "object_key": "",
+   "data": {
+    "values": {
+     "days": 3
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "problem.risk",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "months": 6
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "knowledge.known_error",
+   "object_key": "",
+   "data": {
+    "values": {
+     "mode": "DIRECT",
+     "days": 3
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.allowed",
+   "object_key": "",
+   "data": {
+    "values": {
+     "review": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.freeze",
+   "object_key": "",
+   "data": {
+    "values": {
+     "mode": "BLOCK"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.cab",
+   "object_key": "",
+   "data": {
+    "values": {
+     "cab_review": "ASK",
+     "cab_order": "AFTER"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.cab_members",
+   "object_key": "",
+   "data": {
+    "values": {
+     "review": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.emergency",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "incident": "ON",
+     "security": "ON",
+     "legal": "ON",
+     "percent": 10
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.backout",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "REQUIRED"
+    }
+   }
+  },
+  {
+   "kind": "policy",
    "key": "attachment",
    "object_key": "",
    "data": {
@@ -3145,6 +3620,332 @@
      "count": 20,
      "types": "DOCS"
     }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "ci.review",
+   "object_key": "",
+   "data": {
+    "values": {
+     "months": "3",
+     "days": 14
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "ci.collect",
+   "object_key": "",
+   "data": {
+    "values": {
+     "apply": "LIST"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.return_notice",
+   "object_key": "",
+   "data": {
+    "values": {
+     "days": 1
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.reassign",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.lost",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "days": 30
+    }
+   }
+  },
+  {
+   "kind": "menu_layout",
+   "key": "HOME",
+   "object_key": "",
+   "data": {
+    "groups": [
+     {
+      "title": "나의 할일",
+      "items": [
+       {
+        "key": "my-requests",
+        "label": "나의 요청현황"
+       },
+       {
+        "key": "my-work",
+        "label": "나의 처리현황"
+       },
+       {
+        "key": "my-approvals"
+       },
+       {
+        "key": "notifications"
+       }
+      ]
+     },
+     {
+      "title": "자산관리",
+      "items": [
+       {
+        "key": "my-assets"
+       }
+      ]
+     },
+     {
+      "title": "보고·공지",
+      "items": [
+       {
+        "key": "reports"
+       },
+       {
+        "key": "notices"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "menu_layout",
+   "key": "SERVICE",
+   "object_key": "",
+   "data": {
+    "groups": [
+     {
+      "title": "나의 할일",
+      "items": [
+       {
+        "key": "my-requests",
+        "label": "나의 요청현황"
+       },
+       {
+        "key": "my-work",
+        "label": "나의 처리현황"
+       },
+       {
+        "key": "my-approvals"
+       },
+       {
+        "key": "notifications"
+       }
+      ]
+     },
+     {
+      "title": "서비스요청",
+      "items": [
+       {
+        "key": "request-open",
+        "label": "요청현황"
+       },
+       {
+        "key": "request-all",
+        "label": "요청목록"
+       },
+       {
+        "key": "catalog",
+        "label": "요청 신청"
+       }
+      ]
+     },
+     {
+      "title": "장애관리",
+      "items": [
+       {
+        "key": "incident-open",
+        "label": "장애현황"
+       },
+       {
+        "key": "incident-all",
+        "label": "장애목록"
+       },
+       {
+        "key": "incident-new"
+       },
+       {
+        "key": "cti"
+       }
+      ]
+     },
+     {
+      "title": "문제관리",
+      "items": [
+       {
+        "key": "problem-open",
+        "label": "문제현황"
+       },
+       {
+        "key": "problem-all",
+        "label": "문제목록"
+       },
+       {
+        "key": "kedb",
+        "label": "알려진 오류"
+       }
+      ]
+     },
+     {
+      "title": "변경관리",
+      "items": [
+       {
+        "key": "change-open",
+        "label": "변경현황"
+       },
+       {
+        "key": "change-all",
+        "label": "변경목록"
+       },
+       {
+        "key": "change-calendar"
+       },
+       {
+        "key": "change-tasks-open",
+        "label": "작업현황"
+       },
+       {
+        "key": "change-tasks",
+        "label": "작업목록"
+       },
+       {
+        "key": "releases",
+        "label": "릴리스목록"
+       }
+      ]
+     },
+     {
+      "title": "구성관리",
+      "items": [
+       {
+        "key": "ci",
+        "label": "구성조회"
+       },
+       {
+        "key": "cmdb",
+        "label": "관계·영향, 대사·기준선"
+       }
+      ]
+     },
+     {
+      "title": "지식관리",
+      "items": [
+       {
+        "key": "knowledge",
+        "label": "지식 검색"
+       }
+      ]
+     },
+     {
+      "title": "서비스수준관리",
+      "items": [
+       {
+        "key": "sla-scores"
+       },
+       {
+        "key": "sla-evaluations",
+        "label": "실적관리"
+       },
+       {
+        "key": "sla-contracts",
+        "label": "SLA 계약관리"
+       },
+       {
+        "key": "sla-services"
+       },
+       {
+        "key": "kpi-pool"
+       },
+       {
+        "key": "sla-live"
+       }
+      ]
+     },
+     {
+      "title": "보고·공지",
+      "items": [
+       {
+        "key": "reports"
+       },
+       {
+        "key": "notices"
+       },
+       {
+        "key": "documents"
+       },
+       {
+        "key": "feedback"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "menu_layout",
+   "key": "ASSET",
+   "object_key": "",
+   "data": {
+    "groups": [
+     {
+      "title": "자산관리",
+      "items": [
+       {
+        "key": "asset-home",
+        "label": "자산현황"
+       },
+       {
+        "key": "assets",
+        "label": "자산목록"
+       },
+       {
+        "key": "my-assets"
+       }
+      ]
+     },
+     {
+      "title": "구매·재고",
+      "items": [
+       {
+        "key": "requisitions"
+       },
+       {
+        "key": "orders"
+       },
+       {
+        "key": "contracts"
+       },
+       {
+        "key": "costs"
+       },
+       {
+        "key": "inventory"
+       },
+       {
+        "key": "movements"
+       },
+       {
+        "key": "counts"
+       },
+       {
+        "key": "licenses"
+       }
+      ]
+     }
+    ]
    }
   }
  ]

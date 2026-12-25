@@ -124,7 +124,7 @@ document.querySelectorAll('.api-form').forEach(form => {
         fulfillment_group_id:inputs.get('fulfillment_group_id'), approval_required:inputs.get('approval_required')==='on',
         approver_id:inputs.get('approval_required')==='on' ? inputs.get('approver_id') : null,
         public_to_org:inputs.get('public_to_org')==='on', audience_group_ids:inputs.getAll('audience_group_ids'),
-        asset_action:inputs.get('asset_action')||'NONE',available:inputs.get('available')==='on',expected_version:number('expected_version'), fields:[]});
+        asset_action:inputs.get('asset_action')||'NONE',category:inputs.get('category')||'',priority:number('priority')||null,target_minutes:number('target_minutes')||null,available:inputs.get('available')==='on',expected_version:number('expected_version'), fields:[]});
       form.querySelectorAll('.catalog-field-row').forEach(row=>{
         const value=key=>row.querySelector('[data-field="'+key+'"]').value;
         const field={key:value('key'),label:value('label'),type:value('type'),required:row.querySelector('[data-field="required"]').checked};
@@ -135,6 +135,7 @@ document.querySelectorAll('.api-form').forEach(form => {
     } else if (kind === 'request-create') {
       payload.catalog_version_id=form.dataset.catalogVersion;
       payload.values={};
+      if(form.dataset.fromIncident)Object.assign(payload,{to:'SERVICE_REQUEST',reason:inputs.get('reason'),expected_version:Number(form.dataset.version)}); // an incident becomes a request (ADR-073)
       if(form.dataset.resubmission)payload.resubmission_of=form.dataset.resubmission;
       if(form.elements.requested_for_id?.value)payload.requested_for_id=form.elements.requested_for_id.value;
       form.querySelectorAll('[data-bag="fields"]').forEach(input=>{ // attributes the workflow asks for at registration
@@ -214,6 +215,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       else if (kind === 'user-create') location.assign('/console/users/'+result.id+'?tab=security');
       else if (kind === 'code-group') location.assign('/console/codes/'+result.id);
       else if (kind === 'entity-save') location.assign((form.dataset.detailBase || '/console/entities') + '/' + result.id);
+      else if (form.dataset.fromIncident) location.assign('/work/incidents/' + form.dataset.fromIncident);
       else if (kind === 'request-create') location.assign('/portal/requests/' + result.id);
       else location.reload();
     } catch (err) {

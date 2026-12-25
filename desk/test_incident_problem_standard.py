@@ -236,14 +236,15 @@ class ProblemStandardTests(Base):
         self.assertEqual((pr.status, out['mark'], out['close_kind'], pr.resolution_kind), ('RESOLVED', '재발 관찰', '', 'RISK_ACCEPTED'))
         page = self.client.get(f'/work/problems/{pr.id}')
         self.assertContains(page, '재발 관찰 중입니다.')
-        self.step(pr, 'RECUR', reason='다시 발생')
+        self.step(pr, 'RECUR', 422, 'INCIDENT_REQUIRED', reason='다시 발생')
+        self.step(pr, 'RECUR', reason='다시 발생', incident=self.dispatched(impact=2, urgency=2).number)
         self.assertEqual((pr.status, pr.resolution_kind), ('ANALYSIS', ''))
         self.step(pr, 'KNOWN_ERROR', root_cause='누수2', workaround='재기동', known_error='N')
         self.step(pr, 'RESOLVE', resolution='교체')
         self.assertEqual(prb.close_observed(timezone.now() + timedelta(days=13)), 0)
         self.assertEqual(prb.close_observed(timezone.now() + timedelta(days=15)), 1)
-        pr.refresh_from_db(); self.assertEqual(pr.status, 'CLOSED')
-        self.assertIn('자동 종료', ChangeHistory.objects.filter(object_id=pr.id).order_by('-created_at').first().reason)
+        pr.refresh_from_db(); self.assertEqual(pr.status, 'CLOSING')  # the problem manager confirms
+        self.assertIn('재발이 없음', ChangeHistory.objects.filter(object_id=pr.id).order_by('-created_at').first().reason)
         self.assertEqual(self.ok(self.client.get(f'/api/v1/problems/{pr.id}'))['allowed_actions'], [])  # no reopening in the standard
 
     def test_analysis_without_a_result(self):

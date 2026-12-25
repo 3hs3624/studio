@@ -17,7 +17,7 @@ def catalog(actor):
     return [dict(key=key,name='기본 사용자' if key=='EVERYONE' else role_label(key),system=True) for key in BUILTIN]+[dict(key=str(role.id),name=role.name,system=False) for role in RoleDefinition.objects.filter(organization=actor.organization,active=True).order_by('name')]
 
 
-GROUP_ACTIONS={'GROUP_DEFINED':'기본정보 저장','GROUP_ACTIVATED':'활성화','GROUP_DEACTIVATED':'비활성화','GROUP_TRIAGE_SET':'기본 접수 그룹 지정','MEMBERSHIP_CHANGED':'담당자 변경'}
+GROUP_ACTIONS={'GROUP_DEFINED':'기본정보 저장','GROUP_ACTIVATED':'활성화','GROUP_DEACTIVATED':'비활성화','GROUP_TRIAGE_SET':'기본 접수 그룹 지정','GROUP_SECURITY_SET':'보안 그룹 지정','GROUP_SECURITY_CLEARED':'보안 그룹 해제','MEMBERSHIP_CHANGED':'담당자 변경'}
 
 
 def group_screen(actor,selected):

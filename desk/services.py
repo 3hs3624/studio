@@ -65,6 +65,8 @@ def receives_new(p):
 
 
 def staff(p, t):
+    from .secret_incidents import cleared
+    if not cleared(p,t): return False
     if manager(p) or ((t.status != 'NEW' or receives_new(p)) and t.group_id in group_ids(p)): return True
     from .itsm_flow import delegators
     return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
@@ -93,7 +95,7 @@ def ticket_query(p, queue=False):
 def get_ticket(p, ident, lock=False):
     q = Ticket.objects.filter(organization=p.organization,type='INCIDENT')
     if lock:
-        q = q.select_for_update()
+        q = q.select_for_update(of=('self',))  # row filters may join other tables
         from .stages import engine_moves
         if engine_moves('INCIDENT',ident):  # the workflow moves the record for whoever completed its step
             return q.get(id=ident)
@@ -347,6 +349,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('meta_'):
         from .metadata import authorize
         authorize(p,operation,target);return
+    if operation.startswith('notice_'):
+        from .notices import authorize
+        authorize(p,operation,target);return
     if operation.startswith('pol_'):
         from .policies import authorize
         authorize(p,operation,target);return
@@ -384,7 +389,7 @@ def authorize_command(p, operation, target):
     elif operation.startswith('asset_'):
         from .assets import authorize
         authorize(p,operation,target)
-    elif operation=='catalog_publish' or operation.startswith('req_'):
+    elif operation in ('catalog_publish','catalog_decide') or operation.startswith('req_'):
         from .catalog import authorize
         authorize(p,operation,target)
     elif operation in ('sla_calendar','sla_policy'):
@@ -548,7 +553,7 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith(('wo_','vrt_')):
                 from .change_work import replay as work_replay
                 result=work_replay(p,operation,data,result,target)
-            if operation=='catalog_publish' or operation.startswith('req_'):
+            if operation in ('catalog_publish','catalog_decide') or operation.startswith('req_'):
                 from .catalog import replay
                 result=replay(p,operation,data,result,target)
             if operation in ('create','assign','transition','attach'):
@@ -679,6 +684,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('notice_'):
+        from .notices import mutate as notice_mutate
+        return notice_mutate(p,op,data,request_id,target)
     if op.startswith('pol_'):
         from .policies import mutate as policy_mutate
         return policy_mutate(p,op,data,request_id,target)
@@ -712,7 +720,7 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('asset_'):
         from .assets import mutate as mutate_asset
         return mutate_asset(p,op,data,request_id,target)
-    if op=='catalog_publish' or op.startswith('req_'):
+    if op in ('catalog_publish','catalog_decide') or op.startswith('req_'):
         from .catalog import mutate as mutate_request
         return mutate_request(p,op,data,request_id,target)
     if op in ('sla_calendar','sla_policy'):
@@ -728,9 +736,10 @@ def mutate(p, op, data, request_id, target, subtarget):
             n.save(update_fields=['read_at'])
         return {'id':str(n.id),'read_at':n.read_at.isoformat()},200
     if op == 'create':
-        check_fields(data,['title','description','impact','urgency','resources'],['title','description'])
+        check_fields(data,['title','description','impact','urgency','resources','channel'],['title','description'])
+        from .incident_rules import registered_levels, registered_channel
+        channel = registered_channel(p,data)
         title, description = text(data,'title',200), text(data,'description')
-        from .incident_rules import registered_levels
         impact, urgency = registered_levels(p.organization,data)
         if type(impact) is not int or type(urgency) is not int or impact not in (1,2,3) or urgency not in (1,2,3):
             fail('INVALID_PRIORITY','영향도와 긴급도는 1~3입니다.')
@@ -743,7 +752,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         t = Ticket.objects.create(organization=p.organization,number='INC-'+uuid.uuid4().hex.upper(),
                                   title=title,description=description,requested_by=p,group=group)
         from .itsm_rules import priority as rule_priority  # no-code priority matrix (ADR-030)
-        Incident.objects.create(ticket=t,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))
+        Incident.objects.create(ticket=t,channel=channel,impact=impact,urgency=urgency,priority=rule_priority(p.organization,'INCIDENT',impact,urgency,t))
         for item in links:
             attach(p,t,item)
         history(p,t,'')
@@ -773,6 +782,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         if not manager(p) and group.id != t.group_id:
             fail('FORBIDDEN','다른 그룹 배정은 관리자만 할 수 있습니다.',403)
         from .itsm_flow import check_reassign, notify_reassigned
+        from .secret_incidents import check_group
+        check_group(t,group)
         check_reassign(p,'INCIDENT',t,group,assignee)
         old,owner = t.status,(t.group_id,t.assignee_id)
         before = {'group_id':str(t.group_id),'assignee_id':str(t.assignee_id) if t.assignee_id else None}

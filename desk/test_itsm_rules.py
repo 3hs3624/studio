@@ -85,4 +85,4 @@ class ItsmRuleTests(CatalogFixtures, TestCase):
         page = self.client.get('/console/itsm-rules').content.decode()
         self.assertIn('data-matrix="matrix"', page)
         self.assertIn('ITSM 규칙', page)
-        self.assertEqual(len(rules.routes(self.org)), 7)
+        self.assertEqual(len(rules.routes(self.org)), 8)

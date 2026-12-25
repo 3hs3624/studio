@@ -41,8 +41,8 @@ class AppDialogTests(NoCodeHelpers, Fixtures, TestCase):
                     keys = [f['key'] for f in dialog['inputs']]
                     self.assertEqual(len(keys), len(set(keys)), f'{key} {group}.{name}')
         asset = app_dialogs.defaults('ASSET')
-        self.assertEqual(set(asset['actions']), {'VERIFY', 'ISSUE', 'RETURN', 'MOVE', 'RETIRE', 'REPAIR', 'REPAIRED', 'CHECK'})
-        self.assertEqual([f['key'] for f in asset['actions']['ISSUE']['inputs']], ['person_id', 'department_id', 'location', 'service_request_id', 'reason'])
+        self.assertEqual(set(asset['actions']), {'VERIFY', 'ISSUE', 'RETURN', 'MOVE', 'RETIRE', 'REPAIR', 'REPAIRED', 'CHECK', 'CANCEL', 'REASSIGN', 'ACCEPT', 'LOSE', 'FOUND'})
+        self.assertEqual([f['key'] for f in asset['actions']['ISSUE']['inputs']], ['person_id', 'department_id', 'location', 'return_due', 'service_request_id', 'reason'])
 
     def test_validation_keeps_business_inputs(self):
         def refused(dialogs, code='ASSET'):

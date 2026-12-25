@@ -24,6 +24,7 @@ from django.utils import timezone
 from . import services as s
 from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDefinition, SlaKpiResult, SlaServiceNode,
                      SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
+from .slm_metrics import NOTES, STANDARD
 
 STATUS_LABELS = {'DRAFT': '작성 중', 'APPLYING': '적용 승인 대기', 'ACTIVE': '적용 중', 'CLOSED': '종료'}
 MEASURE_LABELS = {'AUTO': '자동 집계', 'MANUAL': '수기 입력'}
@@ -121,6 +122,7 @@ METRICS = {
     'CHG_SUCCESS': ('변경 성공률', '%', 'HIGHER', _chg_success, '성공 종료 변경 ÷ 결과가 기록된 종료 변경 × 100'),
     'CHG_EMERGENCY_RATIO': ('긴급 변경 비율', '%', 'LOWER', _chg_emergency, '긴급 변경 건수 ÷ 기간 내 등록 변경 건수 × 100'),
 }
+METRICS.update(STANDARD)  # K-01 ~ K-12 of the process standard; the package puts them into the KPI Pool
 MANUAL_DEFAULTS = [('CSAT', '고객 만족도', '점', 'HIGHER', 'QUARTERLY', '만족도 조사 평균 점수(5점 척도)'),
                    ('REPORT_ONTIME', '정기 보고서 적기 제출률', '%', 'HIGHER', 'MONTHLY', '기한 내 제출 보고서 ÷ 제출 대상 보고서 × 100')]
 
@@ -129,6 +131,7 @@ def ensure(org):
     """Seed the KPI Pool with the built-in indicators the first time an organization opens SLM."""
     if SlaKpiDefinition.objects.filter(organization=org).exists(): return
     for code, (label, unit, direction, _, formula) in METRICS.items():
+        if code in STANDARD: continue
         SlaKpiDefinition.objects.create(organization=org, code=code, name=label, measure='AUTO', metric=code, unit=unit, direction=direction, formula=formula)
     for code, label, unit, direction, period, formula in MANUAL_DEFAULTS:
         SlaKpiDefinition.objects.create(organization=org, code=code, name=label, measure='MANUAL', unit=unit, direction=direction, period=period, formula=formula)
@@ -144,10 +147,33 @@ def require(p):
     if not can_manage(p): s.fail('FORBIDDEN', '서비스 수준 관리 권한(서비스 관리자)이 필요합니다.', 403)
 
 
+def confirms(p):
+    """서비스 책임자: applies contracts, confirms and corrects evaluations (ADR-077)."""
+    from .duties import may
+    return may(p, 'SLA_CONFIRM')
+
+
+def enters(p):
+    """실적 입력자 or a service manager types the results of the manual indicators."""
+    return can_manage(p) or s.has_permission(p, 'sla.enter')
+
+
+def reads(p):
+    return enters(p) or s.has_permission(p, 'sla.confirm')
+
+
+def require_read(p):
+    if not reads(p): s.fail('FORBIDDEN', '서비스 수준 관리 권한이 필요합니다.', 403)
+
+
+def require_entry(p):
+    if not enters(p): s.fail('FORBIDDEN', '실적을 입력할 권한이 없습니다.', 403)
+
+
 def query(p):
     from .object_security import row_filter
     qs = SlaContract.objects.filter(organization=p.organization)
-    if not can_manage(p): return qs.none()
+    if not reads(p): return qs.none()
     return row_filter(p, 'SLA_CONTRACT', qs)
 
 
@@ -291,7 +317,8 @@ def aggregate_month(contract, y, m, actor=None):
         if not period or line.kpi.metric not in METRICS: continue
         start, end = max(period[0], contract.starts_on), min(period[1], contract.ends_on)
         lo, hi = _bounds(start, end)
-        out.append(_save_result(line, period[0], period[1], METRICS[line.kpi.metric][3](contract.organization, lo, hi, line.group), 'AUTO', actor))
+        out.append(_save_result(line, period[0], period[1], METRICS[line.kpi.metric][3](contract.organization, lo, hi, line.group), 'AUTO', actor,
+                                NOTES[line.kpi.metric](contract.organization, lo, hi, line.group) if line.kpi.metric in NOTES else ''))
     return out
 
 
@@ -324,6 +351,11 @@ def grade(value):
 def _dec(v): return format(v, 'f') if v is not None else None
 
 
+def shown(kpi, value):
+    """A result as it is read: the indicators of the standard have one decimal."""
+    return _dec(value.quantize(Decimal('0.1'), ROUND_HALF_UP) if value is not None and kpi.metric in STANDARD else value)
+
+
 def kpi_data(k):
     return dict(id=str(k.id), code=k.code, name=k.name, description=k.description, formula=k.formula, measure=k.measure, metric=k.metric,
                 unit=k.unit, direction=k.direction, period=k.period, active=k.active, version=k.row_version)
@@ -335,8 +367,9 @@ def line_data(l):
 
 
 def actions(p, c):
-    if not can_manage(p): return []
-    acts = {'DRAFT': ['APPLY'] if approval_used(c) else ['ACTIVATE'], 'APPLYING': ['ACTIVATE', 'REJECT'] if applies(p, c) else [], 'ACTIVE': ['CLOSE'], 'CLOSED': []}[c.status]
+    manages = can_manage(p)
+    acts = {'DRAFT': [] if not manages else ['APPLY'] if approval_used(c) else ['ACTIVATE'], 'APPLYING': ['ACTIVATE', 'REJECT'] if applies(p, c) else [],
+            'ACTIVE': ['CLOSE'] if manages else [], 'CLOSED': []}[c.status]
     from .statemachine import disabled
     off = disabled(p.organization, 'SLA_CONTRACT')
     return [a for a in acts if a not in off]
@@ -349,12 +382,12 @@ def approval_used(c):
 
 def applies(p, c):
     """The writer of a contract and who asked to apply it do not apply it themselves."""
-    return can_manage(p) and p.id not in (c.created_by_id, c.requested_by_id)
+    return confirms(p) and p.id not in (c.created_by_id, c.requested_by_id)
 
 
 def waiting(p):
     """Contracts this person may apply now."""
-    return query(p).filter(status='APPLYING').exclude(created_by=p).exclude(requested_by=p)
+    return query(p).filter(status='APPLYING' if confirms(p) else '').exclude(created_by=p).exclude(requested_by=p)
 
 
 def can_renew(c):
@@ -370,7 +403,7 @@ def data(p, c, detail=False):
              title=f'{c.name} ({c.degree}차)', previous_id=str(c.previous_id) if c.previous_id else None,
              activated_at=c.activated_at.isoformat() if c.activated_at else None, closed_at=c.closed_at.isoformat() if c.closed_at else None,
              updated_at=c.updated_at.isoformat(), created_at=c.created_at.isoformat(), version=c.row_version,
-             allowed_actions=actions(p, c), can_edit=can_manage(p) and c.status == 'DRAFT', can_measure=can_manage(p) and c.status in ('ACTIVE', 'CLOSED'),
+             allowed_actions=actions(p, c), can_edit=can_manage(p) and c.status == 'DRAFT', can_measure=can_manage(p) and c.status in ('ACTIVE', 'CLOSED'), can_enter=enters(p) and c.status in ('ACTIVE', 'CLOSED'),
              can_renew=can_manage(p) and can_renew(c), kpi_count=len(lines), weight_total=_dec(weight))
     from .slm_evaluation import used
     d['evaluated'] = used(c.organization)
@@ -434,8 +467,14 @@ def managers(organization):
     return list(people_with(organization, 'service.manage'))
 
 
+def owners(organization):
+    """Who is asked to apply a contract or to confirm an evaluation."""
+    from .duties import people
+    return people(organization, 'SLA_CONFIRM')
+
+
 def action(p, payload, request_id, target):
-    require(p)
+    require_read(p)
     from .change_control import history, move
     s.check_fields(payload, ['action', 'reason', 'expected_version'], ['action', 'expected_version'])
     c = get(p, target, True); s.version(c, payload)
@@ -460,7 +499,7 @@ def action(p, payload, request_id, target):
          {'closed_previous': closed})
     from .process_marks import record_return, tell
     if act == 'APPLY':
-        tell('SLA_CONTRACT', c, [x for x in managers(c.organization) if applies(x, c)], '계약 적용 요청', f'{p.display_name}님이 {c.degree}차 계약의 적용을 요청했습니다.')
+        tell('SLA_CONTRACT', c, [x for x in owners(c.organization) if applies(x, c)], '계약 적용 요청', f'{p.display_name}님이 {c.degree}차 계약의 적용을 요청했습니다.')
     if act == 'REJECT': record_return(p, 'SLA_CONTRACT', c, 'APPROVAL', old, reason)
     if old == 'APPLYING': tell('SLA_CONTRACT', c, [c.requested_by], '계약 적용' if act == 'ACTIVATE' else '계약 적용 반려', f'{p.display_name}님이 처리했습니다.' + (f'\n사유: {reason}' if reason else ''), skip=p.id)
     return data(p, c, True), 200
@@ -562,7 +601,7 @@ def _collecting(c, y, m):
 
 
 def record_result(p, payload, request_id, target):
-    require(p)
+    require_entry(p)
     s.check_fields(payload, ['line_id', 'month', 'value', 'note', 'evidence', 'expected_version'], ['line_id', 'month', 'value', 'expected_version'])
     c = _measurable(p, payload, target)
     enter(p, c, payload, *_month(payload['month']), request_id)
@@ -706,11 +745,11 @@ def _ops():
 
 def authorize(p, op, target):
     if op not in _ops(): s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
-    require(p)
+    require_read(p)
 
 
 def replay(p, op, data, result, target):
-    require(p)
+    require_read(p)
     if target and op.startswith('slm_eval') and op != 'slm_eval_start':
         from .slm_evaluation import get as evaluation
         evaluation(p, target)

@@ -51,10 +51,10 @@ STATUS_ACTIONS = {
         'CLOSE': ('prb_action', 'action', ('reason',), ()), 'CANCEL': ('prb_action', 'action', ('reason',), ('reason',)),
     },
     'CHANGE': {
-        'SUBMIT': ('chg_action', 'action', ('type', 'pre_approved_id', 'emergency_reason', 'start_report', 'group_id', 'assignee_id', 'reason'), ()),
+        'SUBMIT': ('chg_action', 'action', ('type', 'pre_approved_id', 'emergency_kind', 'emergency_ref', 'emergency_reason', 'start_report', 'group_id', 'assignee_id', 'reason'), ()),
         'RETURN': ('chg_action', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('chg_action', 'action', ('title', 'description', 'reason'), ()),
-        'REQUEST_APPROVAL': ('chg_action', 'action', ('approver_ids', 'cab_review', *_PLAN, 'reason'), ('approver_ids',)),
-        'SCHEDULE': ('chg_action', 'action', (*_PLAN, 'reason'), ()),
+        'REQUEST_APPROVAL': ('chg_action', 'action', ('approver_ids', 'cab_review', 'cab_skip_reason', *_PLAN, 'decide_by', 'reason'), ('approver_ids',)),
+        'SCHEDULE': ('chg_action', 'action', (*_PLAN, 'decide_by', 'reason'), ()),
         'COMPLETE': ('chg_action', 'action', ('outcome', 'outcome_notes', 'actual_start', 'reason'), ('outcome',)),
         'CLOSE': ('chg_action', 'action', ('review_notes', 'reason'), ()),
         'CANCEL': ('chg_action', 'action', ('reason',), ('reason',)),
@@ -75,15 +75,17 @@ INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '
                 'outcome_notes': '결과 설명', 'test_result': '시험 결과(PASS·FAIL)', 'test_notes': '시험 내용', 'actual_end': '실제 작업 종료', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
                 'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용', 'impact': '영향도', 'urgency': '긴급도',
                 'condition': '확인한 상태', 'vendor': '수리 업체', 'cost': '비용', 'broadcast': '전파 여부', 'broadcast_message': '전파 내용', 'broadcast_reason': '전파하지 않는 사유', 'known_error': '알려진 오류 여부', 'resolution_kind': '해결 구분',
+                'cab_skip_reason': 'CAB 심의를 하지 않는 사유(1·2등급)', 'emergency_kind': '긴급 기준', 'emergency_ref': '장애 번호 또는 근거', 'decide_by': '되돌리기 결정 시각',
                 'cab_review': 'CAB 심의 여부', 'type': '변경 유형', 'pre_approved_id': '허용된 작업(단순 변경)', 'emergency_reason': '긴급 사유(긴급 변경)', 'start_report': '착수 보고 · 누구에게, 언제(긴급 변경)'}
 LEVELS = [('1', '높음'), ('2', '보통'), ('3', '낮음')]
 YES_NO = [('Y', '예'), ('N', '아니오')]
 
 INPUT_CHOICES = {'condition': [('GOOD', '정상'), ('DAMAGED', '파손'), ('UNUSABLE', '사용 불가')], 'type': [('NORMAL', '일반'), ('EMERGENCY', '긴급'), ('STANDARD', '단순')], 'impact': LEVELS, 'urgency': LEVELS, 'broadcast': [('Y', '전파함'), ('N', '전파 안 함')], 'known_error': YES_NO, 'cab_review': YES_NO,
+                 'emergency_kind': [('INCIDENT', 'P1·P2 장애 복구'), ('SECURITY', '보안 취약점 조치'), ('LEGAL', '법규 기한')],
                  'resolution_kind': [('PERMANENT', '영구 해결'), ('RISK_ACCEPTED', '위험 수용')],
                  'hold_reason': list(HOLD_REASONS.items()), 'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
                  'satisfaction': [('5', '5 · 매우 만족'), ('4', '4 · 만족'), ('3', '3 · 보통'), ('2', '2 · 불만족'), ('1', '1 · 매우 불만족')]}
-INPUT_TYPES = {'resume_on': 'date', 'title': 'text', 'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'actual_start': 'datetime-local'}
+INPUT_TYPES = {'resume_on': 'date', 'title': 'text', 'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'decide_by': 'datetime-local', 'actual_start': 'datetime-local'}
 
 # operation -> (object key, payload key that names the action); used to apply signature options to the
 # existing buttons and APIs, not only to no-code actions.

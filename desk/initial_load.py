@@ -284,7 +284,7 @@ class Loader:
 
     def asset(self, v):
         self.need(v, 'asset_no', 'name', 'location')
-        if Asset.objects.filter(organization=self.actor.organization, asset_no=v['asset_no']).exists(): return False
+        if Asset.objects.filter(organization=self.actor.organization, asset_no=v['asset_no']).exclude(status='CANCELLED').exists(): return False
         self.call('asset_create', {'asset_no': v['asset_no'], 'name': v['name'], 'model': v.get('model', ''), 'manufacturer': v.get('manufacturer', ''),
                                    'serial_number': v.get('serial_number', ''), 'location': v['location'],
                                    'portal_visible': self.flag(v.get('portal_visible')), 'reason': self.reason})
@@ -297,7 +297,7 @@ class Loader:
         data = {'ci_no': v['ci_no'], 'name': v['name'], 'type': v['type'], 'status': (v.get('status') or 'ACTIVE').upper(),
                 'serial_number': v.get('serial_number', ''), 'portal_visible': self.flag(v.get('portal_visible')), 'reason': self.reason}
         if v.get('asset_no'):
-            asset = Asset.objects.filter(organization=org, asset_no=v['asset_no']).first()
+            asset = Asset.objects.filter(organization=org, asset_no=v['asset_no']).exclude(status='CANCELLED').first()
             if not asset: s.fail('NOT_FOUND', f'자산 {v["asset_no"]}가 없습니다.')
             data['asset_id'] = str(asset.id)
         self.call('cmdb_ci_create', data)

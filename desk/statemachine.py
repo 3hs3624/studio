@@ -45,7 +45,7 @@ TRANSITIONS = {
     },
     'ASSET': {
         'VERIFY': (['UNVERIFIED'], 'STOCK', '입고 확인'), 'ISSUE': (['STOCK'], 'IN_USE', '지급'), 'RETURN': (['IN_USE', 'IN_REPAIR'], 'STOCK', '반납'),
-        'RETIRE': (['STOCK', 'IN_REPAIR', 'RETURNED'], 'RETIRED', '폐기'), 'REPAIR': (['STOCK', 'IN_USE'], 'IN_REPAIR', '수리 시작'),
+        'CANCEL': (['UNVERIFIED'], 'CANCELLED', '입고 취소'), 'RETIRE': (['STOCK', 'IN_REPAIR', 'RETURNED', 'IN_USE'], 'RETIRED', '폐기'), 'REPAIR': (['STOCK', 'IN_USE'], 'IN_REPAIR', '수리 시작'),
         'REPAIRED': (['IN_REPAIR'], 'STOCK', '수리 완료'), 'CHECK': (['RETURNED'], 'STOCK', '반납 확인'),
     },
     'PURCHASE_REQUISITION': {
@@ -58,7 +58,8 @@ TRANSITIONS = {
     'PROBLEM': {
         'START': (['NEW'], 'ANALYSIS', '접수'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '원인분석완료'),
         'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '해결'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '재분석'),
-        'CLOSE': (['RESOLVED'], 'CLOSED', '관찰 종료'), 'RECUR': (['RESOLVED'], 'ANALYSIS', '재발'), 'GIVE_UP': (['ANALYSIS'], 'CLOSED', '원인 미확인 종료'),
+        'CLOSE': (['RESOLVED'], 'CLOSED', '관찰 종료'), 'RECUR': (['RESOLVED'], 'ANALYSIS', '재발'), 'GIVE_UP': (['ANALYSIS'], 'CLOSED', '원인 미확인'),
+        'ACCEPT_RISK': (['KNOWN_ERROR'], 'CLOSING', '위험 수용'), 'CONFIRM': (['CLOSING'], 'CLOSED', '종료 확인'), 'REANALYSE': (['CLOSING'], 'ANALYSIS', '다시 분석'),
         'CANCEL': (['NEW', 'ANALYSIS', 'RETURNED'], 'CANCELLED', '취소'),
         'RETURN': (['NEW'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'NEW', '다시 등록'),
     },
@@ -68,6 +69,8 @@ TRANSITIONS = {
         'REJECT': (['APPROVAL'], 'ASSESSMENT', '승인 반려'),
         'RETURN': (['DRAFT'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'DRAFT', '다시 등록'),
         'COMPLETE': (['SCHEDULED', 'IMPLEMENTING'], 'REVIEW', '처리완료'), 'CLOSE': (['REVIEW'], 'CLOSED', '검토완료'),
+        'REPLAN': (['APPROVAL', 'SCHEDULED'], 'ASSESSMENT', '계획 변경'),
+        'DECIDE': (['SCHEDULED', 'IMPLEMENTING'], 'IMPLEMENTING', '되돌리기 결정'), 'CONFIRM_CONTINUE': (['SCHEDULED', 'IMPLEMENTING'], 'IMPLEMENTING', '계속 진행 확인'),
         'CANCEL': (['RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '취소'),
     },
     'RELEASE': {
@@ -79,6 +82,7 @@ TRANSITIONS = {
     'WORK_ORDER': {
         'START': (['OPEN'], 'IN_PROGRESS', '작업 시작'), 'DONE': (['IN_PROGRESS'], 'DONE', '작업 완료'),
         'GIVE_BACK': (['OPEN', 'IN_PROGRESS'], 'OPEN', '그룹에 되돌리기'), 'CANCEL': (['OPEN'], 'CANCELLED', '작업지시 취소'),
+        'FOLLOW_UP': (['DONE'], 'DONE', '실패 처리 결정'),
     },
     'KNOWLEDGE': {
         'SUBMIT': (['DRAFT'], 'REVIEW', '검토 요청'), 'APPROVE': (['REVIEW'], 'PUBLISHED', '공개 승인'), 'REJECT': (['REVIEW'], 'DRAFT', '승인 반려'),

@@ -1,7 +1,7 @@
 """Rules of the knowledge process (ADR-070), switched by settings of the workflow stages 작성, 검토 and 공개.
 
 - 검토: with `kb_review` = ASK an article for everyone is always reviewed and the writer chooses for the others; ALWAYS
-  reviews every article. A reviewer is a service or change manager who neither wrote nor last edited the article.
+  reviews every article. A reviewer is a 지식 검토자 (without one a service or change manager, duties.py) who neither wrote nor last edited the article.
 - 개정: with `kb_revision` = COPY the published version stays readable while a copy is edited and reviewed. On approval the
   article takes the new contents under the same number, and the copy keeps the earlier version.
 - 유효 기간: with `valid_months` = n the reviewers are told when an article was not confirmed for n months.
@@ -67,7 +67,7 @@ def actions(p, a, writer, publisher):
         'SUBMIT': a.status == 'DRAFT' and writer and mode != 'OFF', 'PUBLISH': a.status == 'DRAFT' and direct,
         'APPROVE': a.status == 'REVIEW' and reviews(p, a), 'REJECT': a.status == 'REVIEW' and reviews(p, a),
         'REVISE': a.status == 'PUBLISHED' and writer and not pending,
-        'CONFIRM': a.status == 'PUBLISHED' and publisher and valid_until(a) is not None,
+        'CONFIRM': a.status == 'PUBLISHED' and publisher and (valid_until(a) is not None or unchecked(a) and not mine),
         'RETIRE': a.status == 'PUBLISHED' and publisher and not pending or a.status == 'DRAFT' and (publisher or mine),
     }.items() if ok]
 
@@ -152,7 +152,7 @@ def valid_until(a):
 
 def expiry_notices(now=None, limit=200):
     """Scheduled job: once per period, the reviewers are asked whether an article still holds."""
-    from .permissions import people_with
+    from .duties import people
     from .process_marks import tell
     now, sent = now or timezone.now(), 0
     for org in Organization.objects.filter(active=True):
@@ -163,11 +163,43 @@ def expiry_notices(now=None, limit=200):
             with transaction.atomic():
                 a = KnowledgeArticle.objects.select_for_update().get(id=ident)
                 if a.status != 'PUBLISHED' or a.expiry_notified_at or valid_until(a) > now: continue
-                people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(org, code)}
-                tell('KNOWLEDGE', a, list(people.values()), '지식 유효 확인', f'{months}개월 동안 확인하지 않은 지식입니다. 내용이 맞으면 [유효 확인]을, 바뀌었으면 [개정]이나 [폐기]를 누르십시오.')
+                tell('KNOWLEDGE', a, people(org, 'KNOWLEDGE'), '지식 유효 확인', f'{months}개월 동안 확인하지 않은 지식입니다. 내용이 맞으면 [유효 확인]을, 바뀌었으면 [개정]이나 [폐기]를 누르십시오.')
                 KnowledgeArticle.objects.filter(id=a.id).update(expiry_notified_at=now)
                 sent += 1
     return sent
+
+
+# ---------------------------------------------------------------- known errors made from a problem (KB-10, ADR-074)
+
+def unchecked(a):
+    """A known error that went out without a review and that no reviewer has looked at yet."""
+    from .policies import value
+    return (a.status == 'PUBLISHED' and a.source_key == 'PROBLEM' and a.kind == 'KEDB' and a.confirmed_at is None and a.published_by_id == a.created_by_id and a.revision == 1
+            and value(a, 'knowledge.known_error', 'days') > 0)
+
+
+def _reviewers(organization, a):
+    from .duties import people
+    return [x for x in people(organization, 'KNOWLEDGE') if x.id not in (a.created_by_id, a.edited_by_id)]
+
+
+def ask_known_error_check(p, a, given):
+    from .process_marks import tell
+    if a.status == 'REVIEW': tell('KNOWLEDGE', a, _reviewers(a.organization, a), '지식 검토 요청', f'{p.display_name}님이 문제에서 만든 알려진 오류입니다.', skip=p.id)
+    elif given['days']: tell('KNOWLEDGE', a, _reviewers(a.organization, a), '알려진 오류 확인', f"문제에서 만든 알려진 오류를 담당자용으로 공개했습니다. {given['days']}영업일 안에 내용을 확인하고 [유효 확인]을 누르십시오.", skip=p.id)
+
+
+def known_error_checks(now=None):
+    """Scheduled job: a known error that nobody checked in time is shown to the reviewers again, once."""
+    from .incident_rules import _business_days
+    from .policies import value
+    from .record_deadlines import _each, _once
+    now = now or timezone.now()
+
+    def late(a):
+        if not unchecked(a) or _business_days(a.published_at, value(a, 'knowledge.known_error', 'days'), a.organization) > now: return 0
+        return _once('KNOWLEDGE', a, _reviewers(a.organization, a), '알려진 오류 확인 기한 지남', '공개한 뒤 기한까지 확인하지 않은 알려진 오류입니다. 내용을 확인하고 [유효 확인]을 누르십시오.', 'checked', a.published_at.isoformat())
+    return _each(KnowledgeArticle.objects.filter(status='PUBLISHED', source_key='PROBLEM', kind='KEDB', confirmed_at__isnull=True, revision=1).select_related('organization'), late)
 
 
 # ---------------------------------------------------------------- rating and views

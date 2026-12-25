@@ -4,9 +4,10 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER']
-ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED']
-STATUSES = ['RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER',
+         'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER', 'SERVICE_OWNER', 'RESULT_ENTRY']
+ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED','CANCELLED']
+STATUSES = ['TRANSFERRED', 'RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
 
 class Base(models.Model):
@@ -58,6 +59,7 @@ class Group(Base):
     name = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
     triage = models.BooleanField(default=False)
+    security = models.BooleanField(default=False, db_default=False)  # handles security incidents, which nobody else sees (ADR-073)
     row_version = models.PositiveIntegerField(default=1)
     # A deleted group stays as a row: finished records and the history show its name (ADR-069). Its records in progress
     # went to `successor`, which also receives a finished record that is reopened later.
@@ -99,11 +101,15 @@ class Asset(Base):
     status = models.CharField(max_length=20, default='UNVERIFIED')
     custodian = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='held_assets')
     department = models.ForeignKey('Department', null=True, on_delete=models.PROTECT, related_name='held_assets')  # issued to a department instead of a person
+    lost_at = models.DateTimeField(null=True)  # 분실 표시 of an asset in use (ADR-076); it stays on one retired as lost
+    lost_note = models.TextField(blank=True, default='', db_default='')
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'asset_no'], name='asset_org_number'),
-            models.UniqueConstraint(fields=['organization','manufacturer','serial_number'],condition=~Q(serial_number=''),name='asset_serial_unique'),
+        # a cancelled receipt gives its number and serial number back
+        constraints = [models.UniqueConstraint(fields=['organization', 'asset_no'], condition=~Q(status='CANCELLED'), name='asset_org_number'),
+            models.UniqueConstraint(fields=['organization','manufacturer','serial_number'],condition=~Q(serial_number='') & ~Q(status='CANCELLED'),name='asset_serial_unique'),
+            models.CheckConstraint(condition=Q(lost_at__isnull=True)|Q(status__in=['IN_USE','RETIRED']),name='asset_lost'),
             models.CheckConstraint(condition=Q(status__in=ASSET_STATUSES),name='asset_status'),
             # one holder while in use; a repair may start from the stock or from a holder, who keeps the asset on record (ADR-070)
             models.CheckConstraint(condition=(Q(status='IN_USE',custodian__isnull=False,department__isnull=True)|Q(status='IN_USE',custodian__isnull=True,department__isnull=False)|
@@ -127,6 +133,8 @@ class ConfigurationItem(Base):
     merged_into = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='merged_from')
     # keeps the name, place and description of the CI itself (ADR-070)
     owner_group = models.ForeignKey('Group', null=True, on_delete=models.PROTECT, related_name='+')
+    critical = models.BooleanField(default=False, db_default=False)  # 핵심 서비스: a P1 on it is a candidate for 주요 장애 (ADR-073)
+    retired_at = models.DateTimeField(null=True)  # the asset managers decide about its asset from here on (ADR-076)
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True, null=True)
     class Meta:
@@ -156,6 +164,9 @@ class Ticket(Base):
                    # newest-first queues and lists of one ticket type (L1 load test, ADR-047)
                    models.Index(fields=['organization', 'type', '-created_at', '-id'], name='ticket_org_type_recent')]
 
+INCIDENT_CHANNELS = ['SCREEN', 'PHONE', 'MAIL', 'EVENT', 'TRANSFER']
+
+
 class Incident(models.Model):
     ticket = models.OneToOneField(Ticket, primary_key=True, on_delete=models.PROTECT)
     impact = models.PositiveSmallIntegerField()
@@ -163,8 +174,10 @@ class Incident(models.Model):
     priority = models.PositiveSmallIntegerField()
     pending_reason = models.TextField(blank=True)
     resolution = models.TextField(blank=True)
+    channel = models.CharField(max_length=10, default='SCREEN', db_default='SCREEN')  # how it was registered (INCIDENT_CHANNELS)
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(impact__range=(1,3)), name='impact_range'),
+        constraints = [models.CheckConstraint(condition=Q(channel__in=INCIDENT_CHANNELS), name='incident_channel'),
+                       models.CheckConstraint(condition=Q(impact__range=(1,3)), name='impact_range'),
                        models.CheckConstraint(condition=Q(urgency__range=(1,3)), name='urgency_range'),
                        models.CheckConstraint(condition=Q(priority__range=(1,5)), name='priority_range')]
 
@@ -339,6 +352,9 @@ class CatalogVersion(Base):
     available = models.BooleanField(default=True)
     fields = models.JSONField(default=list)
     asset_action = models.CharField(max_length=10, default='NONE', db_default='NONE')  # the request is fulfilled once this was done (ADR-070)
+    category = models.CharField(max_length=10, default='', db_default='', blank=True)  # catalog.CATEGORIES; '' before ADR-073
+    priority = models.PositiveSmallIntegerField(null=True)  # of every request for this item
+    target_minutes = models.PositiveIntegerField(null=True)  # instead of the target of the timeliness policy
     class Meta:
         constraints = [models.UniqueConstraint(fields=['item','version'],name='catalog_version_unique'),
             models.CheckConstraint(condition=Q(asset_action__in=['NONE','ISSUE','RETURN']),name='catalog_asset_action'),
@@ -391,6 +407,10 @@ class AssetCustody(Base):
     returned_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='returned_custodies')
     return_location = models.CharField(max_length=200, blank=True)
     return_reason = models.TextField(blank=True)
+    return_due = models.DateField(null=True)  # 반납 예정일 (ADR-076)
+    accept_asked = models.BooleanField(default=False, db_default=False)  # 사용자 변경: the new holder confirms the hand-over
+    accepted_at = models.DateTimeField(null=True)
+    accepted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
     class Meta:
         constraints = [models.UniqueConstraint(fields=['asset'],condition=Q(returned_at__isnull=True),name='asset_single_active_custody'),
             models.CheckConstraint(condition=(Q(person__isnull=False,department__isnull=True)|Q(person__isnull=True,department__isnull=False)),name='asset_custody_holder'),
@@ -408,7 +428,7 @@ class AssetHistory(Base):
     before_data = models.JSONField(default=dict)
     after_data = models.JSONField()
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK']),name='asset_history_kind')]
+        constraints = [models.CheckConstraint(condition=Q(kind__in=['REGISTER','UPDATE','VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK','CANCEL','REASSIGN','ACCEPT','LOSE','FOUND']),name='asset_history_kind')]
         indexes = [models.Index(fields=['asset','-created_at','-id'])]
 
 class Supplier(Base):
@@ -1057,7 +1077,7 @@ class TimelinessPolicy(Base):
     published_by = models.ForeignKey(Person,on_delete=models.PROTECT)
     reason = models.CharField(max_length=500)
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['organization','ticket_type','version'],name='timeliness_policy_version'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
+        constraints=[models.UniqueConstraint(fields=['organization','ticket_type','version'],name='timeliness_policy_version'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','STAGE','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
 
 class TimelinessTarget(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
@@ -1065,6 +1085,8 @@ class TimelinessTarget(Base):
     policy = models.ForeignKey(TimelinessPolicy,null=True,on_delete=models.PROTECT)
     snapshot = models.JSONField()
     received_at = models.DateTimeField()
+    stage_at = models.DateTimeField(null=True)  # the receiving stage began, for the basis STAGE
+    item_minutes = models.PositiveIntegerField(null=True)  # the target of the catalog item, instead of the policy's
     agreed_start_at = models.DateTimeField(null=True)
     requested_due_at = models.DateTimeField(null=True)
     agreed_due_at = models.DateTimeField(null=True)
@@ -1532,7 +1554,7 @@ class ObjectImport(Base):
 
 
 # --- Change control: problem, change, release (roadmap phase B, ADR-006) ---------------------------
-PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSED','CANCELLED']
+PROBLEM_STATUSES = ['RETURNED','NEW','ANALYSIS','KNOWN_ERROR','RESOLVED','CLOSING','CLOSED','CANCELLED']
 CHANGE_TYPES = ['STANDARD','NORMAL','EMERGENCY']
 CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLEMENTING','POST_APPROVAL','REVIEW','CLOSED','REJECTED','CANCELLED']
 CHANGE_APPROVAL_PARTS = ['APPROVER','MANAGER','CAB','BOTH','OPERATION','FINAL']
@@ -1559,6 +1581,7 @@ class Problem(Base):
     urgency = models.PositiveSmallIntegerField(null=True)
     known_error = models.BooleanField(null=True)  # asked when the workflow says so; yes registers the known error
     resolution_kind = models.CharField(max_length=20,blank=True,default='')
+    review_on = models.DateField(null=True)  # an accepted risk is looked at again (ADR-074)
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
@@ -1654,6 +1677,16 @@ class ChangeRequest(Base):
     freeze_override = models.JSONField(null=True)
     first_completed_at = models.DateTimeField(null=True)  # kept when a refused 사후 결재 sends the change back
     post_due_at = models.DateTimeField(null=True)
+    # ADR-075, change_steps
+    cab_skip_reason = models.TextField(blank=True,default='',db_default='')  # why a change of grade 1 or 2 goes without the CAB
+    emergency_kind = models.CharField(max_length=10,blank=True,default='',db_default='')
+    emergency_ref = models.CharField(max_length=500,blank=True,default='',db_default='')  # the incident number or the evidence
+    decide_by = models.DateTimeField(null=True)  # 되돌리기 결정 시각
+    backout_choice = models.CharField(max_length=10,blank=True,default='',db_default='')
+    backout_reason = models.TextField(blank=True,default='',db_default='')
+    backout_chosen_at = models.DateTimeField(null=True)
+    backout_confirmed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    deploy_outcome = models.CharField(max_length=20,blank=True,default='',db_default='')  # result of its release, written by [배포완료]
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
@@ -1662,6 +1695,9 @@ class ChangeRequest(Base):
                        models.CheckConstraint(condition=Q(risk__in=CHANGE_RISKS),name='change_risk'),
                        models.CheckConstraint(condition=Q(impact__range=(1,3))&Q(likelihood__range=(1,3)),name='change_risk_inputs'),
                        models.CheckConstraint(condition=Q(outcome='')|Q(outcome__in=CHANGE_OUTCOMES),name='change_outcome'),
+                       models.CheckConstraint(condition=Q(emergency_kind__in=['','INCIDENT','SECURITY','LEGAL']),name='change_emergency_kind'),
+                       models.CheckConstraint(condition=Q(backout_choice__in=['','CONTINUE','BACKOUT']),name='change_backout_choice'),
+                       models.CheckConstraint(condition=Q(deploy_outcome='')|Q(deploy_outcome__in=CHANGE_OUTCOMES),name='change_deploy_outcome'),
                        models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='change_window'),
                        models.CheckConstraint(condition=Q(status__in=['RETURNED','DRAFT','ASSESSMENT','APPROVAL','REJECTED','CANCELLED'])|(Q(planned_start__isnull=False)&Q(planned_end__isnull=False)),name='change_scheduled_window')]
         indexes = [models.Index(fields=['organization','status','-created_at']),
@@ -1678,11 +1714,30 @@ class PreApprovedChange(Base):
     valid_from = models.DateField()
     valid_until = models.DateField()
     active = models.BooleanField(default=True)
+    pending = models.JSONField(null=True)  # values that wait for another change manager (policy change.allowed)
+    proposed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
     updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(valid_until__gte=models.F('valid_from')),name='pre_approved_change_period')]
+
+
+class CabMember(Base):
+    """A member of the CAB for a service (empty: every service) and the deputy who votes while the member is away (ADR-075).
+    Without any row the members of the CAB work group vote."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    service = models.CharField(max_length=100,blank=True,default='')
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    deputy = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    active = models.BooleanField(default=True)
+    pending = models.JSONField(null=True)
+    proposed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','service','person'],name='cab_member_unique')]
 
 
 class ChangeCI(Base):
@@ -1755,7 +1810,6 @@ class CIRelation(Base):
     created_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['source', 'target', 'type'], name='ci_relation_unique'),
-                       models.CheckConstraint(condition=Q(type__in=CI_RELATION_TYPES), name='ci_relation_type'),
                        models.CheckConstraint(condition=~Q(source=F('target')), name='ci_relation_not_self')]
 
 
@@ -1782,14 +1836,15 @@ class ReconciliationRun(Base):
     errors = models.JSONField(default=list)
 
 
-RECONCILIATION_KINDS = ['AMBIGUOUS', 'ATTRIBUTE', 'DUPLICATE']
+RECONCILIATION_KINDS = ['AMBIGUOUS', 'ATTRIBUTE', 'DUPLICATE', 'NEW', 'RELATION', 'FAILED', 'MISSING', 'CHECK']
 
 
 class ReconciliationConflict(Base):
     """A discovered value the reconciler would not apply on its own; a configuration manager decides."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
-    run = models.ForeignKey(ReconciliationRun, on_delete=models.PROTECT, related_name='conflicts')
-    source = models.ForeignKey(DiscoverySource, on_delete=models.PROTECT)
+    # a difference found by a person in 구성 정보 확인 has neither a run nor a source (ADR-076)
+    run = models.ForeignKey(ReconciliationRun, null=True, on_delete=models.PROTECT, related_name='conflicts')
+    source = models.ForeignKey(DiscoverySource, null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=12)
     ci = models.ForeignKey(ConfigurationItem, null=True, on_delete=models.PROTECT, related_name='conflicts')
     attribute = models.CharField(max_length=80, blank=True)
@@ -1805,6 +1860,37 @@ class ReconciliationConflict(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(kind__in=RECONCILIATION_KINDS), name='reconciliation_kind'),
                        models.CheckConstraint(condition=Q(status__in=['OPEN', 'ACCEPTED', 'REJECTED']), name='reconciliation_status')]
+
+
+class CIReview(Base):
+    """One periodic check of the registered CIs against the real ones or the collected results (ADR-076)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    period = models.CharField(max_length=20)
+    due_on = models.DateField()
+    total = models.PositiveIntegerField(default=0)
+    closed_at = models.DateTimeField(null=True)
+    closed_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'period'], name='ci_review_period'),
+                       models.UniqueConstraint(fields=['organization'], condition=Q(closed_at__isnull=True), name='ci_review_one_open')]
+
+
+CI_CHECK_RESULTS = ['SAME', 'DIFFERENT', 'MISSING', 'FAILED']
+
+
+class CICheck(Base):
+    """What a check found for one CI: by a person, or by the collection of a source."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    review = models.ForeignKey(CIReview, on_delete=models.PROTECT, related_name='checks')
+    ci = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='checks')
+    result = models.CharField(max_length=10)
+    note = models.TextField(blank=True)
+    source = models.CharField(max_length=40, blank=True)  # blank: checked by a person
+    actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['review', 'ci'], name='ci_check_once'),
+                       models.CheckConstraint(condition=Q(result__in=CI_CHECK_RESULTS), name='ci_check_result')]
 
 
 class CIBaseline(Base):
@@ -2396,11 +2482,16 @@ class ChangeWorkOrder(Base):
     actual_start = models.DateTimeField(null=True)
     actual_end = models.DateTimeField(null=True)
     result = models.TextField(blank=True)
+    # ADR-075: how the work ended, and what the owner of the record decided about a failure
+    outcome = models.CharField(max_length=10, blank=True, default='', db_default='')
+    follow_up = models.CharField(max_length=10, blank=True, default='', db_default='')
+    follow_reason = models.TextField(blank=True, default='', db_default='')
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=WORK_ORDER_STATUSES), name='work_order_status'),
+                       models.CheckConstraint(condition=Q(outcome__in=['', 'SUCCESS', 'FAILED']) & Q(follow_up__in=['', 'REWORK', 'BACKOUT', 'CONTINUE']), name='work_order_outcome'),
                        models.CheckConstraint(condition=Q(change__isnull=False, release__isnull=True, ticket__isnull=True) | Q(change__isnull=True, release__isnull=False, ticket__isnull=True)
                                               | Q(change__isnull=True, release__isnull=True, ticket__isnull=False), name='work_order_parent'),
                        models.CheckConstraint(condition=~Q(status='DONE') | Q(actual_end__isnull=False), name='work_order_done_end')]
@@ -2451,6 +2542,7 @@ class ChangeCIUpdate(Base):
     baseline = models.JSONField(null=True, blank=True)  # value when planned
     proposed = models.JSONField(null=True, blank=True)
     status = models.CharField(max_length=10, default='PENDING')
+    chosen = models.BooleanField(null=True)  # answer of a partly successful [처리완료]; empty when it was not asked (ADR-075)
     applied_at = models.DateTimeField(null=True)
     note = models.CharField(max_length=300, blank=True)
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
@@ -2539,6 +2631,29 @@ class IncidentBroadcast(Base):
         constraints = [models.CheckConstraint(condition=Q(point__in=['RECEIVE', 'PROGRESS', 'RECOVERY']), name='broadcast_point'),
                        models.UniqueConstraint(fields=['ticket'], condition=Q(point='RECEIVE'), name='broadcast_receive_once')]
         indexes = [models.Index(fields=['organization', 'ticket', 'created_at'])]
+
+
+class CatalogProposal(Base):
+    """A catalog version that waits for another service manager (policy catalog.review, ADR-073)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    data = models.JSONField()
+    status = models.CharField(max_length=10, default='REVIEW')
+    requested_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    reason = models.TextField(blank=True, default='')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=['REVIEW', 'APPROVED', 'REJECTED']), name='catalog_proposal_status'),
+                       models.CheckConstraint(condition=Q(decided_by__isnull=True) | ~Q(decided_by=models.F('requested_by')), name='catalog_proposal_two_people'),
+                       models.UniqueConstraint(fields=['organization', 'code'], condition=Q(status='REVIEW'), name='catalog_proposal_open_once')]
+
+
+class SecurityIncident(Base):
+    """Marks an incident only the security groups and its requester may open (ADR-073)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='secret')
+    marked_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
 
 
 class MajorIncident(Base):
@@ -2705,6 +2820,41 @@ class SlaEvaluation(Base):
 
     @property
     def title(self): return f'{self.contract.name} · {self.month:%Y-%m}' + (f' · 정정 {self.revision - 1}차' if self.revision > 1 else '')
+
+
+class SlaReport(Base):
+    """The monthly service report of an evaluation (ADR-077): what the service manager writes, and with the end of the
+    evaluation everything it showed. A closed report never changes; a correction of the evaluation has its own."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    evaluation = models.OneToOneField(SlaEvaluation, on_delete=models.PROTECT, related_name='report')
+    points = models.JSONField(default=list)  # up to three things to watch
+    causes = models.JSONField(default=dict)  # number of a record beyond its target -> reason and measure
+    content = models.JSONField(null=True)  # the closed report
+    closed_at = models.DateTimeField(null=True)
+    updated_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(content__isnull=True, closed_at__isnull=True) | Q(content__isnull=False, closed_at__isnull=False), name='slm_report_closed')]
+
+
+NOTICE_KINDS = ['OUTAGE', 'MAINTENANCE', 'INFO']
+
+
+class ServiceNotice(Base):
+    """공지: an interruption, a maintenance window or other news for everybody of the organization."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=20)
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=NOTICE_KINDS), name='service_notice_kind'),
+                       models.CheckConstraint(condition=Q(ends_at__isnull=True) | Q(ends_at__gte=models.F('starts_at')), name='service_notice_period')]
+        indexes = [models.Index(fields=['organization', '-starts_at'], name='service_notice_recent')]
 
 
 class SlaImprovement(Base):
@@ -3324,7 +3474,7 @@ class InstalledPackage(Base):
         constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='installed_package_code')]
 
 
-RECOMMENDATION_KINDS = ['SIMILAR', 'KNOWLEDGE', 'ASSIGNEE']
+RECOMMENDATION_KINDS = ['SIMILAR', 'KNOWLEDGE', 'ASSIGNEE', 'CATEGORY', 'GROUP', 'DRAFT']
 RECOMMENDATION_OUTCOMES = ['ADOPTED', 'DISMISSED']
 
 

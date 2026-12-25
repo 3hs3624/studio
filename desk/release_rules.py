@@ -38,16 +38,16 @@ def started(r, now=None): return not r.planned_start or (now or timezone.now()) 
 
 
 def actions(p, r):
-    from .change_control import change_manager
-    if not change_manager(p): return []
+    from .change_control import release_manager
+    manager = release_manager(p)
     ahead = following(r) if r.status in PATH[:-1] else ''
     return [a for a, ok in {
+        'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r)}.items() if ok] + [a for a, ok in {
         'BUILD': r.status == 'PLANNING', 'BUILT': r.status == 'BUILD' and ahead != 'DEPLOYMENT', 'TESTED': r.status == 'TESTING',
-        'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r),
         'DEPLOY': r.status == 'BUILD' and ahead == 'DEPLOYMENT', 'DEPLOYED': r.status == 'DEPLOYMENT' and ahead == 'DEPLOY_REVIEW',
         'CLOSE': r.status == 'DEPLOYMENT' and ahead == 'CLOSED', 'FINISH': r.status == 'DEPLOY_REVIEW',
         'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
-    }.items() if ok]
+    }.items() if ok and manager]
 
 
 def begun(r):
@@ -63,10 +63,20 @@ def waiting(p):
 
 # ---------------------------------------------------------------- conditions
 
+GATE = {'APPROVED': '승인된 변경(처리가 끝난 변경도 가능), 긴급 릴리스는 동결 기간에도 진행', 'PROCESS': '모두 처리 단계인 변경, 긴급 릴리스도 동결 기간이면 차단'}
+
+
+def strict(r): return setting(r, 'release_gate') == 'PROCESS'
+
+
 def ready(r):
-    """Every change of the release is approved; needed before the approval of the deployment and the deployment."""
+    """Every change of the release is approved; needed before the approval of the deployment and the deployment.
+    With `release_gate` = PROCESS every change has to be in 처리, whatever its type."""
     from .change_control import APPROVED_CHANGE
     changes = r.changes.all()
+    if strict(r):
+        away = changes.exclude(status__in=['SCHEDULED', 'IMPLEMENTING', 'CANCELLED', 'REJECTED'])
+        if away.exists(): s.fail('CHANGES_NOT_READY', '처리 단계가 아닌 변경이 있습니다: ' + ', '.join(away.values_list('number', flat=True)[:5]), 409)
     pending = changes.exclude(status__in=APPROVED_CHANGE + ['POST_APPROVAL', 'CANCELLED', 'REJECTED'])
     if pending.exists():
         s.fail('CHANGES_NOT_APPROVED', '승인·일정 확정되지 않은 변경이 있습니다: ' + ', '.join(pending.values_list('number', flat=True)[:5]), 409)
@@ -75,9 +85,9 @@ def ready(r):
 
 def not_frozen(r):
     from .change_control import freezes
-    if r.type == 'EMERGENCY' or not r.planned_start or not r.planned_end: return
+    if r.type == 'EMERGENCY' and not strict(r) or not r.planned_start or not r.planned_end: return
     blocked = list(freezes(r.organization, r.planned_start, r.planned_end)[:3])
-    if blocked: s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 배포 일정을 옮기거나 긴급 릴리스로 진행하십시오.', 409)
+    if blocked: s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 배포 일정을 옮기' + ('십시오.' if strict(r) else '거나 긴급 릴리스로 진행하십시오.'), 409)
 
 
 def settled(r):
@@ -148,6 +158,8 @@ def _deployed(p, r, data):
     r.actual_start = start or (first.actual_start if first else min(r.planned_start or now, now))
     r.actual_end = end or (last.actual_end if last else now)
     if r.actual_end > now or r.actual_start > r.actual_end: s.fail('INVALID_WINDOW', '실제 배포 시작·종료 일시를 확인하십시오.')
+    from .change_steps import share_results
+    share_results(r, data)
 
 
 def _finished(p, r, data):
@@ -174,6 +186,12 @@ def after(p, r, action, old, reason, request_id):
         record_return(p, 'RELEASE', r, 'APPROVAL', old, reason)
         tell('RELEASE', r, [r.owner], '배포 승인 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
     elif action == 'APPROVE': tell('RELEASE', r, [r.owner], '배포 승인', f'{p.display_name}님이 배포를 승인했습니다.', skip=p.id)
+    elif r.status == 'TESTING': tell('RELEASE', r, [r.owner], '시험 요청', f'{r.name}의 빌드가 끝났습니다. 시험하고 결과를 등록하십시오.', skip=p.id)
+    elif r.status == 'BUILD' and action == 'TESTED': tell('RELEASE', r, [r.owner], '시험 불합격', f'{r.name}이(가) 빌드로 돌아갔습니다.\n{r.test_notes}', skip=p.id)
+    elif r.status == 'DEPLOY_REVIEW':
+        tell('RELEASE', r, [r.owner], '배포 검토 요청', f'{r.name}의 배포가 끝났습니다. 결과: {OUTCOMES[r.outcome]}. 검토 의견을 등록하십시오.', skip=p.id)
+        for c in r.changes.exclude(deploy_outcome='').select_related('assignee'):
+            tell('CHANGE', c, [c.assignee], '배포 결과', f'릴리스 {r.number}의 배포가 끝났습니다. 이 변경의 결과: {OUTCOMES[c.deploy_outcome]}. 확인하고 처리완료하십시오.', skip=p.id)
     elif r.status == 'CANCELLED':
         from .change_work import cancel_open_work
         cancel_open_work(p, r, request_id, '릴리스 취소')

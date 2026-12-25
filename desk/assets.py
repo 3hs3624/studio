@@ -1,8 +1,8 @@
 """Asset ownership lifecycle; all commands run inside services.execute's transaction."""
 from django.db.models import Q
 from django.utils import timezone
-from . import resource_rules as rules, services as s
-from .models import Asset, AssetCustody, AssetHistory, Department, Person, TicketResource
+from . import resource_rules as rules, resource_steps as steps, services as s
+from .models import Asset, AssetCustody, AssetHistory, TicketResource
 
 def manager(p):
     return 'ASSET_MANAGER' in s.roles(p)
@@ -40,18 +40,23 @@ def data(a,p=None):
     if detail:
         result.update(manufacturer=a.manufacturer,serial_number=a.serial_number,
             custodian=s.person_data(a.custodian) if a.custodian else None,
-            department={'id':str(a.department_id),'name':a.department.name} if a.department_id else None)
+            department={'id':str(a.department_id),'name':a.department.name} if a.department_id else None,
+            lost_at=a.lost_at.isoformat() if a.lost_at and a.status=='IN_USE' else None,lost_note=a.lost_note)
+        custody=steps.custody_of(a) if a.custodian_id or a.department_id else None
+        if custody: result.update(return_due=custody.return_due.isoformat() if custody.return_due else None,waits_accept=custody.accept_asked and not custody.accepted_at)
+        if not manager(p) and steps.holds(p,a): result['allowed_actions']=[x for x in actions(a) if x in steps.HOLDER_ACTIONS]
     if p and manager(p):
         from .statemachine import disabled
         off=disabled(a.organization,'ASSET')
-        result.update(portal_visible=a.portal_visible,allowed_actions=[x for x in actions(a) if x not in off],can_update=a.status!='RETIRED')
+        result.update(portal_visible=a.portal_visible,allowed_actions=[x for x in actions(a) if x not in off and (x!='ACCEPT' or steps.holds(p,a))],
+            can_update=a.status not in ('RETIRED','CANCELLED'))
         from .models import StockAsset
         try: row=a.stock_record
         except StockAsset.DoesNotExist: row=None
         if row:
             result['warehouse_managed']=True
             if 'STOCK_MANAGER' not in s.roles(p):
-                result['allowed_actions']=[x for x in result['allowed_actions'] if x not in ['ISSUE','RETURN','RETIRE']]
+                result['allowed_actions']=[x for x in result['allowed_actions'] if x not in ['ISSUE','RETURN','RETIRE'] or x=='RETIRE' and a.lost_at]
             if row.stockroom_id:
                 result['allowed_actions']=[x for x in result['allowed_actions'] if x!='MOVE']
     return result
@@ -67,7 +72,7 @@ def history_query(p,ident=None,personal=False):
     if ident:
         qs=qs.filter(asset_id=ident)
     if personal or not full_reader(p):
-        qs=qs.filter(custody__person=p,kind__in=['ISSUE','RETURN'])
+        qs=qs.filter(custody__person=p,kind__in=['ISSUE','RETURN','REASSIGN'])
     return qs
 
 def history_data(h,p,personal=False):
@@ -82,6 +87,7 @@ def history_data(h,p,personal=False):
     return result
 
 def authorize(p,op,target):
+    if op=='asset_action' and not manager(p) and steps.holds(p,get_asset(p,target)): return  # mutate() lets a holder confirm or report only
     require_manager(p)
     if op!='asset_create':
         obj=get_asset(p,target,True)
@@ -91,7 +97,7 @@ def authorize(p,op,target):
 def replay(p,op,payload,result):
     a=get_asset(p,s.identifier(result['id']))
     current=data(a,p)
-    result.update(allowed_actions=current.get('allowed_actions',[]),can_update=a.status!='RETIRED')
+    result.update(allowed_actions=current.get('allowed_actions',[]),can_update=manager(p) and a.status not in ('RETIRED','CANCELLED'))
     if payload.get('service_request_id'):
         from .catalog import get_request
         get_request(p,s.identifier(payload['service_request_id']))
@@ -132,7 +138,8 @@ def mutate(p,op,payload,request_id,target):
         validate_identity(manufacturer,serial)
         a=Asset.objects.create(organization=p.organization,asset_no=s.text(payload,'asset_no',80),name=s.text(payload,'name',200),
             manufacturer=manufacturer,model=s.text(payload,'model',200,False),serial_number=serial,
-            location=s.text(payload,'location',200),portal_visible=payload['portal_visible'],status='STOCK')
+            location=s.text(payload,'location',200),portal_visible=payload['portal_visible'],
+            status='UNVERIFIED' if rules.setting(p.organization,'ASSET','receipt')=='CHECK' else 'STOCK')
         log(p,a,'REGISTER',s.text(payload,'reason'),request_id)
         from .objects import created
         created(p,'ASSET',a)
@@ -146,8 +153,8 @@ def mutate(p,op,payload,request_id,target):
         s.check_fields(payload,allowed,['name','portal_visible','reason','expected_version'])
         payload={**{key:getattr(a,key) for key in ('manufacturer','model','serial_number')},**payload}
         s.version(a,payload)
-        if a.status=='RETIRED':
-            s.fail('INVALID_STATE','폐기 처리한 자산은 수정할 수 없습니다.',409)
+        if a.status in ('RETIRED','CANCELLED'):
+            s.fail('INVALID_STATE','폐기하거나 입고를 취소한 자산은 수정할 수 없습니다.',409)
         if type(payload['portal_visible']) is not bool:
             s.fail('INVALID_VISIBILITY','공개 여부는 boolean이어야 합니다.')
         manufacturer=s.text(payload,'manufacturer',200,False)
@@ -161,18 +168,21 @@ def mutate(p,op,payload,request_id,target):
         log(p,a,'UPDATE',s.text(payload,'reason'),request_id,before)
         return data(a,p),200
 
-    s.check_fields(payload,['action','person_id','department_id','location','reason','expected_version','service_request_id','expected_request_version','stockroom_id','condition','vendor','cost'],
+    if payload.get('action')=='ACCEPT': payload={'reason':'',**payload}
+    s.check_fields(payload,['action','person_id','department_id','location','reason','expected_version','service_request_id','expected_request_version','stockroom_id','condition','vendor','cost','return_due','lost_at'],
                    ['action','reason','expected_version'])
     s.version(a,payload)
     action=payload['action']
-    if not isinstance(action,str) or action not in ['VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK']:
+    if not isinstance(action,str) or action not in ['VERIFY','ISSUE','RETURN','MOVE','RETIRE','REPAIR','REPAIRED','CHECK','CANCEL','REASSIGN','ACCEPT','LOSE','FOUND']:
         s.fail('INVALID_ACTION','지원하지 않는 자산 동작입니다.')
     if action not in actions(a):
         s.fail('INVALID_STATE','현재 자산 상태에서 실행할 수 없습니다.',409)
-    extra={'ISSUE':['person_id','department_id','location','service_request_id','expected_request_version'],
+    if not manager(p) and action not in steps.HOLDER_ACTIONS: require_manager(p)
+    extra={'ISSUE':['person_id','department_id','location','service_request_id','expected_request_version','return_due'],
            'RETURN':['location','service_request_id','expected_request_version','stockroom_id'],
            'MOVE':['location'],'VERIFY':['location'],'RETIRE':[],
-           'REPAIR':['vendor'],'REPAIRED':['vendor','cost'],'CHECK':['location','condition']}[action]
+           'REPAIR':['vendor'],'REPAIRED':['vendor','cost'],'CHECK':['location','condition'],'CANCEL':[],
+           'REASSIGN':['person_id','department_id','location','return_due'],'ACCEPT':[],'LOSE':['lost_at'],'FOUND':[]}[action]
     s.check_fields(payload,['action','reason','expected_version']+extra)
     if payload.get('service_request_id') is not None:
         s.identifier(payload['service_request_id'])
@@ -182,27 +192,18 @@ def mutate(p,op,payload,request_id,target):
     held=bool(a.custodian_id or a.department_id)
     if held!=bool(active_custody) or active_custody and (active_custody.person_id,active_custody.department_id)!=(a.custodian_id,a.department_id):
         s.fail('INVALID_CUSTODY','자산 상태와 현재 지급 기록이 일치하지 않습니다.',409)
-    reason=s.text(payload,'reason')
+    reason=s.text(payload,'reason',10000,action!='ACCEPT') or '인수 확인'
     old=a.status
     custody=None;ticket=None;extra=None
     if action=='ISSUE':
-        person=department=None
-        if payload.get('department_id'):
-            if rules.setting(a.organization,'ASSET','issue_to')!='DEPARTMENT': s.fail('INVALID_RECIPIENT','부서 지급을 사용하지 않는 조직입니다. 수령자를 선택하십시오.')
-            if payload.get('person_id'): s.fail('INVALID_RECIPIENT','받는 사람과 부서 중 하나만 고르십시오.')
-            department=Department.objects.filter(id=s.identifier(payload['department_id']),organization=p.organization,active=True).first()
-            if not department: s.fail('INVALID_RECIPIENT','사용 중인 부서를 선택하십시오.')
-        else: person=Person.objects.filter(id=s.identifier(payload.get('person_id')),organization=p.organization,
-                                     active=True,user__is_active=True).first()
-        if not person and not department:
-            s.fail('INVALID_RECIPIENT','같은 조직의 활성 수령자를 선택하십시오.')
+        person,department=steps.recipient(p,a,payload)
         if active_custody:
             s.fail('ASSET_ALREADY_ISSUED','이미 지급된 자산입니다.',409)
         ticket=related_request(p,payload.get('service_request_id'),(person,department),payload.get('expected_request_version'))
         a.location=s.text(payload,'location',200)
         a.status='IN_USE';a.custodian=person;a.department=department
         custody=AssetCustody.objects.create(organization=p.organization,asset=a,person=person,department=department,issued_by=p,
-            issue_request=ticket,issue_location=a.location,issue_reason=reason)
+            issue_request=ticket,issue_location=a.location,issue_reason=reason,return_due=steps.return_date(payload.get('return_due')))
         if ticket:
             TicketResource.objects.get_or_create(organization=p.organization,ticket=ticket,asset=a)
     elif action=='RETURN':
@@ -224,7 +225,18 @@ def mutate(p,op,payload,request_id,target):
     elif action=='RETIRE':
         if payload.get('person_id') or payload.get('service_request_id'):
             s.fail('INVALID_INPUT','이 동작에는 수령자·서비스 요청을 지정할 수 없습니다.')
+        rules.disposable(a)
+        if active_custody:  # lost: nobody can hand it back
+            custody=active_custody
+            steps.close_custody(p,a,custody,'분실 폐기: '+reason)
+            a.custodian=None;a.department=None
         a.status='RETIRED'
+    elif action=='CANCEL':
+        a.status='CANCELLED'
+    elif action=='REASSIGN': custody=steps.reassign(p,a,active_custody,payload,reason)
+    elif action=='ACCEPT': custody=active_custody;steps.accept(p,a,custody)
+    elif action=='LOSE': custody=active_custody;steps.lose(a,payload)
+    elif action=='FOUND': custody=active_custody;steps.found(a)
     elif action=='REPAIR':
         extra={'vendor':s.text(payload,'vendor',200,False)}  # the reason is the symptom
         a.status='IN_REPAIR'
@@ -266,6 +278,7 @@ def cost(raw):
 def announce(p,a,action,custody,reason):
     """The holder learns that the repair ended or that the returned asset was checked."""
     from .process_marks import tell
+    steps.announce(p,a,action,custody,reason)
     if action=='REPAIRED' and a.custodian_id: tell('ASSET',a,[a.custodian],'자산 수리 완료','수리 결과: '+reason,skip=p.id)
     if action=='CHECK' and custody and custody.person_id: tell('ASSET',a,[custody.person],'자산 반납 확인','반납한 자산을 확인했습니다.',skip=p.id)
 

@@ -133,10 +133,13 @@ class KnowledgeTests(Base):
 
 
 class AssetTests(Base):
-    def new_asset(self, expected=201, **data):
+    def new_asset(self, expected=201, verify=True, **data):
         body = dict(dict(asset_no='PC-900', name='노트북', manufacturer='', serial_number='', model='', location='창고', portal_visible=False, reason='입고'), **data)
         out = self.ok(self.post(self.admin, ASSETS, body), expected)
-        return Asset.objects.get(id=out['id']) if expected == 201 else out
+        if expected != 201: return out
+        a = Asset.objects.get(id=out['id'])
+        if a.status == 'UNVERIFIED' and verify: self.act(a, 'VERIFY', location='창고')  # the standard asks for the check of the delivery
+        return a
 
     def act(self, a, action, expected=200, code=None, **data):
         a.refresh_from_db()

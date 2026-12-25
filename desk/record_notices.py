@@ -51,8 +51,12 @@ def record_moved(p, key, obj, old, reason=''):
     """After the history row of a problem or a change."""
     if key not in ('PROBLEM', 'CHANGE'): return
     if obj.status in ('NEW', 'DRAFT') and old in ('', 'RETURNED'):
+        from .duties import people
+        _tell(key, obj, people(obj.organization, key), f'새 {LABELS[key]}', f'접수할 {LABELS[key]}이(가) 있습니다.', skip=p.id)
+    if key == 'CHANGE' and obj.status == 'REVIEW' and old != 'REVIEW':
+        from .change_rules import may_review
         from .permissions import people_with
-        _tell(key, obj, list(people_with(obj.organization, 'change.manage')), f'새 {LABELS[key]}', f'접수할 {LABELS[key]}이(가) 있습니다.', skip=p.id)
+        _tell(key, obj, [x for x in people_with(obj.organization, 'change.manage') if may_review(x, obj)], '사후검토 요청', '변경 처리가 끝났습니다. 결과를 검토하십시오.', skip=p.id)
     if key == 'CHANGE' and obj.status == 'CLOSED' and old != 'CLOSED':
         from .templatetags.desk_tags import change_label
         result = f'변경이 끝났습니다. 결과: {change_label(obj.outcome) if obj.outcome else "—"}'

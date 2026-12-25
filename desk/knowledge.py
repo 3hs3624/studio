@@ -16,7 +16,7 @@ import uuid
 from django.db.models import Q
 from django.utils import timezone
 
-from . import knowledge_rules as rules, services as s
+from . import knowledge_rules as rules, secret_incidents, services as s
 from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
@@ -34,7 +34,8 @@ def writer(p):
 
 
 def publisher(p):
-    return s.manager(p) or _cc().change_manager(p)
+    from .duties import may
+    return may(p, 'KNOWLEDGE')
 
 
 def query(p):
@@ -141,7 +142,8 @@ def action(p, data, request_id, target):
     if act == 'CONFIRM':
         a.confirmed_at, a.expiry_notified_at = timezone.now(), None
         s.bump(a)
-        s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': rules.valid_until(a).isoformat(), 'reason': reason})
+        until = rules.valid_until(a)
+        s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': until.isoformat() if until else None, 'reason': reason})
         return data_(p, a), 200
     if act == 'REVISE' and rules.setting(a.organization, 'kb_revision') == 'COPY':
         copy = rules.new_revision(p, a)
@@ -173,11 +175,10 @@ def _replace(p, copy, act, reason, request_id):
 
 
 def _tell(p, a, act, old, reason):
-    from .permissions import people_with
+    from .duties import people
     from .process_marks import record_return, tell
     if act == 'SUBMIT':
-        people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(a.organization, code)}
-        tell('KNOWLEDGE', a, [x for x in people.values() if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
+        tell('KNOWLEDGE', a, [x for x in people(a.organization, 'KNOWLEDGE') if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
     elif act == 'REJECT':
         record_return(p, 'KNOWLEDGE', a, 'APPROVAL', old, reason)
         tell('KNOWLEDGE', a, [a.created_by, a.edited_by], '지식 검토 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
@@ -225,6 +226,7 @@ def register(p, data, request_id, target):
     s.check_fields(data, [*FIELDS, 'expected_version'], ['title', 'resolution', 'expected_version'])
     s.version(obj, data)
     require(p, key, obj, 'KB_REGISTER')
+    secret_incidents.stay(key, obj)
     if not writer(p): s.fail('FORBIDDEN', '지식을 작성할 권한이 없습니다.', 403)
     if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
     confirm(p, key, obj, 'KB_REGISTER', request_id)
@@ -369,6 +371,7 @@ def recipients(p, group_ids, person_ids):
 
 def send_broadcast(p, t, message, groups, chosen, people, point, request_id):
     """Announces an incident to `people` (id -> person) and keeps who was told. `point`: RECEIVE, PROGRESS or RECOVERY."""
+    people = {x.id: x for x in secret_incidents.audience(t, people.values())}
     if not people: s.fail('NO_RECIPIENT', '전파 대상(작업그룹 또는 사용자)을 1개 이상 선택하십시오.')
     title = POINTS[point]
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],

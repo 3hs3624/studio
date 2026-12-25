@@ -14,6 +14,8 @@ Reconciliation rules (``reconcile``)
    lower than or equal to the owner's; manual edits own with priority 0. Otherwise a differing
    value becomes an ATTRIBUTE conflict. A value a manager already rejected for the same CI,
    attribute and source is not raised again.
+   Where the operators chose to list only (policy ``ci.collect``, ADR-076) nothing is written: a new CI, a value and a
+   relation each become a difference, and a record that could not be read stays as one to look at.
 4. Another active CI with the same serial number -> DUPLICATE conflict (merge or dismiss).
 5. Relations in a record are created when the target CI is known; unknown targets are errors.
 """
@@ -24,7 +26,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import resource_rules as rules, services as s
+from . import resource_rules as rules, resource_steps as steps, services as s
 from .models import (Asset, Group, ChangeCI, CIBaseline, CIRelation, ConfigurationItem, DiscoverySource,
                      ReconciliationConflict, ReconciliationRun, TicketResource, CI_RELATION_TYPES)
 
@@ -58,6 +60,17 @@ def require_reader(p):
 
 
 DEPENDENCY_TYPES = ('RUNS_ON', 'HOSTED_BY', 'DEPENDS_ON')
+RELATION_GROUP = 'CI_RELATION'  # common code group with the kinds an organization adds; they carry an impact like a dependency
+
+
+def relation_types(organization):
+    """{code: label} of the kinds in use: the built-in ones and those of the common code group."""
+    from .models import CommonCodeItem
+    added = CommonCodeItem.objects.filter(organization=organization, group__code=RELATION_GROUP, group__active=True, active=True)
+    return {**RELATION_LABELS, **{x.code: x.label for x in added if len(x.code) <= 20}}
+
+
+def dependency(kind): return kind in DEPENDENCY_TYPES or kind not in CI_RELATION_TYPES
 
 
 def ci_query(p):
@@ -106,7 +119,7 @@ def _set(ci, attribute, value, owner):
 
 def ci_data(p, ci, detail=False):
     data = {'id': str(ci.id), 'ci_no': ci.ci_no, 'name': ci.name, 'type': ci.type, 'status': ci.status,
-            'serial_number': ci.serial_number, 'source': ci.source, 'portal_visible': ci.portal_visible,
+            'serial_number': ci.serial_number, 'source': ci.source, 'portal_visible': ci.portal_visible, 'critical': ci.critical,
             'asset_id': str(ci.asset_id) if ci.asset_id else None, 'version': ci.row_version, 'owner_group': {'id': str(ci.owner_group_id), 'name': ci.owner_group.name} if ci.owner_group_id else None,
             'merged_into': str(ci.merged_into_id) if ci.merged_into_id else None}
     if detail:
@@ -122,7 +135,7 @@ def ci_data(p, ci, detail=False):
 
 
 def relation_data(r):
-    return {'id': str(r.id), 'type': r.type, 'label': RELATION_LABELS.get(r.type, r.type), 'origin': r.origin,
+    return {'id': str(r.id), 'type': r.type, 'label': RELATION_LABELS.get(r.type) or relation_types(r.source.organization).get(r.type, r.type), 'origin': r.origin,
             'source': {'id': str(r.source_id), 'ci_no': r.source.ci_no, 'name': r.source.name},
             'target': {'id': str(r.target_id), 'ci_no': r.target.ci_no, 'name': r.target.name}}
 
@@ -132,7 +145,7 @@ def source_data(row):
 
 
 def conflict_data(c):
-    return {'id': str(c.id), 'kind': c.kind, 'status': c.status, 'source': c.source.code, 'attribute': c.attribute,
+    return {'id': str(c.id), 'kind': c.kind, 'status': c.status, 'source': c.source.code if c.source_id else '직접 확인', 'attribute': c.attribute,
             'ci': {'id': str(c.ci_id), 'ci_no': c.ci.ci_no, 'name': c.ci.name} if c.ci_id else None,
             'current_value': c.current_value, 'incoming_value': c.incoming_value, 'record': c.record,
             'candidates': c.candidates, 'resolution': c.resolution, 'version': c.row_version,
@@ -160,7 +173,7 @@ def replay(p, op, data, result, target):
 def mutate(p, op, data, request_id, target):
     handlers = {'cmdb_ci_create': create_ci, 'cmdb_ci_update': update_ci, 'cmdb_relation': save_relation,
                 'cmdb_source': save_source, 'cmdb_import': import_records, 'cmdb_conflict': resolve_conflict,
-                'cmdb_merge': merge_command, 'cmdb_baseline': create_baseline}
+                'cmdb_merge': merge_command, 'cmdb_baseline': create_baseline, 'cmdb_check': steps.check_ci, 'cmdb_review': steps.round_command}
     from . import ci_attributes
     handlers.update(cmdb_type_attr_create=ci_attributes.create, cmdb_type_attr_update=ci_attributes.update)
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 CMDB 동작입니다.', 400)
@@ -208,9 +221,11 @@ def create_ci(p, data, request_id, target):
     attributes = _attributes(data.get('attributes'))
     from .ci_attributes import check
     check(p.organization, s.text(data, 'type', 80), attributes, True)
+    asset = _asset(p, data.get('asset_id'))
+    rules.linkable(asset)
     ci = ConfigurationItem(organization=p.organization, ci_no=ci_no, name=s.text(data, 'name', 200), type=s.text(data, 'type', 80),
                            status=_status(data.get('status', 'ACTIVE')), serial_number=s.text(data, 'serial_number', 200, False),
-                           asset=_asset(p, data.get('asset_id')), portal_visible=visible, attributes=attributes, source=MANUAL, owner_group=_group(p, data.get('owner_group_id')))
+                           asset=asset, portal_visible=visible, attributes=attributes, source=MANUAL, owner_group=_group(p, data.get('owner_group_id')))
     ci.attribute_sources = {k: MANUAL for k in [*CORE, *attributes]}
     ci.save()
     s.record(p, ci, 'CI_CREATED', request_id, after={'ci_no': ci.ci_no, 'reason': s.text(data, 'reason', 500)})
@@ -220,24 +235,31 @@ def create_ci(p, data, request_id, target):
 
 
 def update_ci(p, data, request_id, target):
-    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'change_id', 'reason', 'expected_version'], ['expected_version', 'reason'])
+    s.check_fields(data, ['name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'critical', 'owner_group_id', 'change_id', 'reason', 'expected_version'], ['expected_version', 'reason'])
     ci = get_ci(p, target, lock=True)
     s.version(ci, data)
     if ci.status == 'MERGED': s.fail('INVALID_STATE', '병합된 CI는 수정할 수 없습니다.', 409)
     change = _allowed(p, ci, data)
-    before = {'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE},
+    before = {'status': ci.status, **({'critical': ci.critical} if 'critical' in data else {}), 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE},
               **{k: ci.attributes.get(k) for k in (data.get('attributes') or {})}}
     for key, limit in (('name', 200), ('type', 80)):
         if key in data: _set(ci, key, s.text(data, key, limit), MANUAL)
     if 'serial_number' in data: _set(ci, 'serial_number', s.text(data, 'serial_number', 200, False), MANUAL)
+    warned, gone = '', False
     if 'status' in data:
-        if _status(data['status']) == 'RETIRED' and ci.status != 'RETIRED': rules.retirable(ci)
+        gone = _status(data['status']) == 'RETIRED' and ci.status != 'RETIRED'
+        if gone: warned = rules.retirable(ci); ci.retired_at = timezone.now()
         ci.status = data['status']
     if 'owner_group_id' in data: ci.owner_group = _group(p, data['owner_group_id'])
-    if 'asset_id' in data: ci.asset = _asset(p, data['asset_id'])
+    if 'asset_id' in data:
+        ci.asset = _asset(p, data['asset_id'])
+        rules.linkable(ci.asset, ci)
     if 'portal_visible' in data:
         if type(data['portal_visible']) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
         ci.portal_visible = data['portal_visible']
+    if 'critical' in data:
+        if type(data['critical']) is not bool: s.fail('INVALID_FIELD', '핵심 서비스 여부는 참/거짓입니다.')
+        ci.critical = data['critical']
     values = _attributes(data.get('attributes'))
     if values or ci.type != before['type']:
         from .ci_attributes import check
@@ -248,8 +270,9 @@ def update_ci(p, data, request_id, target):
     for key, value in values.items(): _set(ci, key, value, MANUAL)
     s.bump(ci); ci.save()
     s.record(p, ci, 'CI_UPDATED', request_id, before=before, after={
-        'status': ci.status, 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE}, **{k: ci.attributes.get(k) for k in values},
-        'reason': s.text(data, 'reason', 500), **({'change': change.number} if change else {})})
+        'status': ci.status, **({'critical': ci.critical} if 'critical' in data else {}), 'owner_group': ci.owner_group.name if ci.owner_group_id else None, **{k: _value(ci, k) for k in CORE}, **{k: ci.attributes.get(k) for k in values},
+        'reason': s.text(data, 'reason', 500), **({'change': change.number} if change else {}), **({'warning': warned} if warned else {})})
+    if gone: steps.retired(p, ci, warned)
     return ci_data(p, ci, True), 200
 
 
@@ -259,7 +282,7 @@ def _allowed(p, ci, data):
     controlled = {k for k in ('type', 'status', 'serial_number') if k in data and data[k] != getattr(ci, k)}
     given = data.get('attributes') if isinstance(data.get('attributes'), dict) else {}
     controlled |= {k for k, v in given.items() if k not in rules.OWN and v != ci.attributes.get(k)}
-    if not manager(p) and (controlled or {'asset_id', 'portal_visible', 'owner_group_id'} & set(data)):
+    if not manager(p) and (controlled or {'asset_id', 'portal_visible', 'critical', 'owner_group_id'} & set(data)):
         s.fail('FORBIDDEN', '담당 그룹은 이름·위치·설명만 고칠 수 있습니다.', 403)
     if controlled and rules.change_only(p.organization) or data.get('change_id'): return rules.under_change(p, data.get('change_id'), [ci])
     return None
@@ -267,7 +290,8 @@ def _allowed(p, ci, data):
 
 def save_relation(p, data, request_id, target):
     s.check_fields(data, ['action', 'source_id', 'target_id', 'type', 'reason', 'change_id'], ['action', 'source_id', 'target_id', 'type', 'reason'])
-    if data['type'] not in CI_RELATION_TYPES: s.fail('INVALID_RELATION', '관계 유형을 확인하십시오: ' + ', '.join(CI_RELATION_TYPES))
+    kinds = relation_types(p.organization)
+    if data['type'] not in kinds and data['action'] != 'REMOVE': s.fail('INVALID_RELATION', '관계 유형을 확인하십시오: ' + ', '.join(kinds))
     source, dest = get_ci(p, data['source_id']), get_ci(p, data['target_id'])
     if source.id == dest.id: s.fail('INVALID_RELATION', '자기 자신과는 관계를 맺을 수 없습니다.')
     if 'MERGED' in (source.status, dest.status): s.fail('INVALID_STATE', '병합된 CI에는 관계를 둘 수 없습니다.', 409)
@@ -277,7 +301,7 @@ def save_relation(p, data, request_id, target):
     existing = CIRelation.objects.filter(source=source, target=dest, type=data['type']).first()
     if data['action'] == 'ADD':
         if existing: s.fail('DUPLICATE_RELATION', '이미 있는 관계입니다.', 409)
-        if data['type'] in DEPENDENCY_TYPES and dest.id in _walk(p.organization, [source.id], 'impacted', MAX_DEPTH)[0]:
+        if dependency(data['type']) and dest.id in _walk(p.organization, [source.id], 'impacted', MAX_DEPTH)[0]:
             s.fail('RELATION_CYCLE', '의존 관계가 순환합니다.', 409)
         row = CIRelation.objects.create(organization=p.organization, source=source, target=dest, type=data['type'], created_by=p)
         s.record(p, row, 'CI_RELATION_ADDED', request_id, after={'source': source.ci_no, 'target': dest.ci_no, 'type': row.type, 'reason': reason})
@@ -323,7 +347,7 @@ def _identify(org, record):
     return []
 
 
-def _clean_record(raw):
+def _clean_record(raw, kinds=CI_RELATION_TYPES):
     if not isinstance(raw, dict): s.fail('INVALID_RECORD', '레코드는 객체여야 합니다.')
     unknown = set(raw) - {'ci_no', 'name', 'type', 'serial_number', 'attributes', 'relations', 'software'}
     if unknown: s.fail('INVALID_RECORD', '알 수 없는 항목: ' + ', '.join(sorted(unknown)))
@@ -339,7 +363,7 @@ def _clean_record(raw):
     relations = raw.get('relations') or []
     if not isinstance(relations, list) or len(relations) > 50: s.fail('INVALID_RECORD', '관계는 최대 50개입니다.')
     for rel in relations:
-        if not isinstance(rel, dict) or rel.get('type') not in CI_RELATION_TYPES or not isinstance(rel.get('target_ci_no'), str):
+        if not isinstance(rel, dict) or rel.get('type') not in kinds or not isinstance(rel.get('target_ci_no'), str):
             s.fail('INVALID_RECORD', '관계는 {"type", "target_ci_no"} 형식입니다.')
     record['relations'] = [{'type': r['type'], 'target_ci_no': r['target_ci_no']} for r in relations]
     if 'software' in raw:  # SAM (phase F): installed software reported by the same discovery source
@@ -349,9 +373,9 @@ def _clean_record(raw):
 
 
 def _conflict(run, ci, kind, record, attribute='', current=None, incoming=None, candidates=()):
-    if kind == 'ATTRIBUTE':
-        same = ReconciliationConflict.objects.filter(ci=ci, kind='ATTRIBUTE', attribute=attribute, source=run.source,
-                                                     status__in=['OPEN', 'REJECTED'], incoming_value=incoming)
+    if kind in ('ATTRIBUTE', 'RELATION', 'NEW'):
+        same = ReconciliationConflict.objects.filter(organization=run.organization, ci=ci, kind=kind, attribute=attribute, source=run.source,
+                                                     status__in=['OPEN', 'REJECTED'], **({'incoming_value__isnull': True} if incoming is None else {'incoming_value': incoming}))
         if same.exists(): return False
     if kind == 'DUPLICATE':
         ids = sorted(candidates)
@@ -360,6 +384,33 @@ def _conflict(run, ci, kind, record, attribute='', current=None, incoming=None, 
     ReconciliationConflict.objects.create(organization=run.organization, run=run, source=run.source, kind=kind, ci=ci, attribute=attribute,
                                           current_value=current, incoming_value=incoming, record=record, candidates=list(candidates))
     return True
+
+
+def list_record(run, record, counts, errors, label):
+    """Compares one cleaned record with the register and writes nothing but the differences (ADR-076)."""
+    org = run.organization
+    def add(ci, kind, *args, **kwargs):
+        if _conflict(run, ci, kind, record, *args, **kwargs): counts['conflicts'] += 1
+    found = _identify(org, record)
+    if len(found) > 1: add(None, 'AMBIGUOUS', candidates=[str(c.id) for c in found]); return
+    if not found: add(None, 'NEW', record.get('ci_no') or record.get('serial_number') or record['name']); return
+    ci, before = found[0], counts['conflicts']
+    values = {**{k: record[k] for k in CORE if k in record}, **record['attributes']}
+    differs = [k for k, v in values.items() if _value(ci, k) != v and not (k in CORE and v in (None, '') and not _value(ci, k))]
+    for key in differs: add(ci, 'ATTRIBUTE', key, _value(ci, key), values[key])
+    for rel in record['relations']:
+        dest = ConfigurationItem.objects.filter(organization=org, ci_no=rel['target_ci_no']).select_related('merged_into').first()
+        dest = _survivor(dest) if dest else None
+        if not dest or dest.id == ci.id:
+            if len(errors) < MAX_ERRORS: errors.append({'row': label, 'code': 'RELATION_TARGET', 'message': f"관계 대상 {rel['target_ci_no']}을(를) 찾을 수 없습니다."})
+        elif not CIRelation.objects.filter(source=ci, target=dest, type=rel['type']).exists():
+            differs.append(rel['type']); add(ci, 'RELATION', rel['type'], None, dest.ci_no)
+    if 'software' in record:
+        from .sam import record_installs
+        counts['software'] = counts.get('software', 0) + record_installs(org, ci, record['software'], run.source.code)
+    if counts['conflicts'] == before: counts['unchanged'] += 1
+    review = None if run.dry_run else steps.open_review(org)
+    if review and ci.status in steps.LIVE: steps.note_check(review, ci, 'DIFFERENT' if differs else 'SAME', source=run.source.code)
 
 
 def apply_record(run, record, ci=None, counts=None, errors=None, label=''):
@@ -413,7 +464,7 @@ def apply_record(run, record, ci=None, counts=None, errors=None, label=''):
         if not dest or dest.id == ci.id:
             if len(errors) < MAX_ERRORS: errors.append({'row': label, 'code': 'RELATION_TARGET', 'message': f"관계 대상 {rel['target_ci_no']}을(를) 찾을 수 없습니다."})
             continue
-        if rel['type'] in DEPENDENCY_TYPES and not CIRelation.objects.filter(source=ci, target=dest, type=rel['type']).exists() \
+        if dependency(rel['type']) and not CIRelation.objects.filter(source=ci, target=dest, type=rel['type']).exists() \
                 and dest.id in _walk(org, [ci.id], 'impacted', MAX_DEPTH)[0]:
             if len(errors) < MAX_ERRORS: errors.append({'row': label, 'code': 'RELATION_CYCLE', 'message': f"{ci.ci_no} → {dest.ci_no} 의존 관계가 순환합니다."})
             continue
@@ -426,18 +477,37 @@ def reconcile(p, source, records, dry_run=False, request_id=None, reason=''):
     run = ReconciliationRun.objects.create(organization=p.organization, source=source, actor=p, dry_run=dry_run)
     counts = dict(records=len(records), created=0, updated=0, unchanged=0, conflicts=0, relations=0, failed=0)
     errors = []
+    listing, kinds = steps.lists_only(p.organization), relation_types(p.organization)
+    review = None if dry_run or listing else steps.open_review(p.organization)
     for index, raw in enumerate(records, start=1):
         try:
             with transaction.atomic():
-                apply_record(run, _clean_record(raw), counts=counts, errors=errors, label=index)
+                record, before = _clean_record(raw, kinds), counts['conflicts']
+                if listing: list_record(run, record, counts, errors, index)
+                else:
+                    ci = apply_record(run, record, counts=counts, errors=errors, label=index)
+                    if review and ci and ci.status in steps.LIVE: steps.note_check(review, ci, 'DIFFERENT' if counts['conflicts'] > before else 'SAME', source=source.code)
                 if dry_run: transaction.set_rollback(True)
         except s.BusinessError as exc:
             counts['failed'] += 1
+            if listing and not dry_run: _failed(run, raw, exc.message)
             if len(errors) < MAX_ERRORS: errors.append({'row': index, 'code': exc.code, 'message': exc.message})
     run.counts = counts; run.errors = errors; run.save(update_fields=['counts', 'errors'])
     s.record(p, run, 'CMDB_RECONCILE_DRY_RUN' if dry_run else 'CMDB_RECONCILED', request_id or uuid.uuid4(),
              after={'source': source.code, 'counts': counts, 'reason': reason})
+    if not dry_run: steps.collected(run)
     return run
+
+
+def _failed(run, raw, message):
+    """A target that could not be collected is no retired one: it stays to be looked at."""
+    record = raw if isinstance(raw, dict) and len(str(raw)) < 10000 else {}
+    name = str(record.get('ci_no') or record.get('serial_number') or record.get('name') or '')[:80]
+    if ReconciliationConflict.objects.filter(organization=run.organization, kind='FAILED', source=run.source, attribute=name, status='OPEN').exists(): return
+    ci = ConfigurationItem.objects.filter(organization=run.organization, ci_no=name).exclude(status='MERGED').first() if name else None
+    ReconciliationConflict.objects.create(organization=run.organization, run=run, source=run.source, kind='FAILED', ci=ci, attribute=name, incoming_value=message, record=record)
+    review = steps.open_review(run.organization)
+    if review and ci and ci.status in steps.LIVE and not review.checks.filter(ci=ci).exists(): steps.note_check(review, ci, 'FAILED', message, run.source.code)
 
 
 def import_records(p, data, request_id, target):
@@ -466,7 +536,7 @@ def integration_sink(job, data, settings, actor):
 
 
 def resolve_conflict(p, data, request_id, target):
-    s.check_fields(data, ['decision', 'ci_id', 'survivor_id', 'expected_version', 'reason'], ['decision', 'expected_version', 'reason'])
+    s.check_fields(data, ['decision', 'ci_id', 'survivor_id', 'change_id', 'expected_version', 'reason'], ['decision', 'expected_version', 'reason'])
     c = ReconciliationConflict.objects.select_for_update(of=('self',)).select_related('source', 'run').filter(organization=p.organization, id=s.identifier(target)).first()
     if not c: s.fail('NOT_FOUND', '대사 충돌을 찾을 수 없습니다.', 404)
     s.version(c, data)
@@ -478,22 +548,27 @@ def resolve_conflict(p, data, request_id, target):
     if decision == 'ACCEPT':
         if c.kind == 'ATTRIBUTE':
             ci = get_ci(p, c.ci_id, lock=True)
+            if rules.change_only(p.organization) and c.attribute != 'name' and c.attribute not in rules.OWN or data.get('change_id'):
+                outcome['change'] = rules.under_change(p, data.get('change_id'), [ci]).number
             _set(ci, c.attribute, c.incoming_value, c.source.code); s.bump(ci); ci.save()
-            outcome = {'ci': ci.ci_no, 'attribute': c.attribute}
+            outcome.update(ci=ci.ci_no, attribute=c.attribute)
+        elif c.kind == 'NEW':
+            c.ci = _create_found(p, c, _clean_record(c.record, relation_types(p.organization)))
+            outcome = {'ci': c.ci.ci_no}
+        elif c.kind == 'RELATION':
+            dest = ConfigurationItem.objects.filter(organization=p.organization, ci_no=c.incoming_value).first()
+            save_relation(p, dict(action='ADD', source_id=str(c.ci_id), target_id=str(dest.id if dest else ''), type=c.attribute, reason=reason, **({'change_id': data['change_id']} if data.get('change_id') else {})), request_id, None)
+            outcome = {'ci': c.ci.ci_no, 'relation': c.attribute, 'target': c.incoming_value}
+        elif c.kind in ('FAILED', 'MISSING', 'CHECK'): outcome = {'ci': c.ci.ci_no if c.ci_id else c.attribute}  # what was done about it is in the reason
         elif c.kind == 'AMBIGUOUS':
             chosen = data.get('ci_id')
             if chosen not in (None, '') and chosen not in c.candidates: s.fail('INVALID_DECISION', '후보 CI 중에서 선택하십시오.')
             forced = get_ci(p, chosen) if chosen else None
-            record = _clean_record(c.record)
+            record = _clean_record(c.record, relation_types(p.organization))
             if forced is None:  # create: identification would find the same candidates again, so bypass it
-                record = dict(record, ci_no=record.get('ci_no') if not ConfigurationItem.objects.filter(organization=p.organization, ci_no=record.get('ci_no', '')).exists() else None)
-                ci = ConfigurationItem(organization=p.organization, ci_no=record.get('ci_no') or 'CI-' + uuid.uuid4().hex[:10].upper(),
-                                       name=record.get('name') or 'UNKNOWN', type=record.get('type') or 'UNKNOWN',
-                                       serial_number=record.get('serial_number', ''), attributes=dict(record['attributes']), source=c.source.code)
-                ci.attribute_sources = {k: c.source.code for k in [*CORE, *record['attributes']]}
-                ci.save()
-                forced = ci
-            apply_record(c.run, record, ci=forced)
+                forced = _create_found(p, c, record)
+            if steps.lists_only(p.organization): list_record(c.run, dict(record, ci_no=forced.ci_no), {'conflicts': 0, 'unchanged': 0}, [], '')
+            else: apply_record(c.run, record, ci=forced)
             c.ci = forced
             outcome = {'ci': forced.ci_no}
         else:
@@ -509,6 +584,17 @@ def resolve_conflict(p, data, request_id, target):
     c.resolved_by = p; c.resolved_at = timezone.now(); c.resolution = reason; s.bump(c); c.save()
     s.record(p, c, 'CMDB_CONFLICT_RESOLVED', request_id, after={'kind': c.kind, 'decision': decision, 'reason': reason, **outcome})
     return conflict_data(c), 200
+
+
+def _create_found(p, c, record):
+    """Registers what a collection found, under its number unless that is taken."""
+    number = record.get('ci_no')
+    if not number or ConfigurationItem.objects.filter(organization=p.organization, ci_no=number).exists(): number = 'CI-' + uuid.uuid4().hex[:10].upper()
+    ci = ConfigurationItem(organization=p.organization, ci_no=number, name=record.get('name') or 'UNKNOWN', type=record.get('type') or 'UNKNOWN',
+                           serial_number=record.get('serial_number', ''), attributes=dict(record['attributes']), source=c.source.code)
+    ci.attribute_sources = {k: c.source.code for k in [*CORE, *record['attributes']]}
+    ci.save()
+    return ci
 
 
 def merge(p, survivor, duplicate, request_id, reason):
@@ -571,13 +657,17 @@ def _walk(org, start_ids, direction, depth):
 
 def impacted_ids(org, ci_ids, depth=3):
     found, _ = _walk(org, list(ci_ids), 'impacted', depth)
-    return set(ConfigurationItem.objects.filter(id__in=found).exclude(status__in=['MERGED', 'RETIRED']).values_list('id', flat=True))
+    return set(ConfigurationItem.objects.filter(id__in=found).filter(status='ACTIVE').values_list('id', flat=True))  # one that is stopped does not count
 
 
 def impact(p, ci, direction='impacted', depth=4):
     if direction not in ('impacted', 'dependencies'): s.fail('INVALID_DIRECTION', 'direction은 impacted 또는 dependencies입니다.', 400)
     if type(depth) is not int or not 1 <= depth <= MAX_DEPTH: s.fail('INVALID_DEPTH', f'depth는 1~{MAX_DEPTH}입니다.', 400)
     found, truncated = _walk(p.organization, [ci.id], direction, depth)
+    labels = relation_types(p.organization)
+    if direction == 'impacted':  # an item that is stopped or gone does not suffer (CI-03)
+        live = set(ConfigurationItem.objects.filter(id__in=found, status='ACTIVE').values_list('id', flat=True))
+        found = {k: v for k, v in found.items() if k in live}
     visible = {c.id: c for c in ci_query(p).filter(id__in=found).exclude(status='MERGED')}
     tickets = {}
     for row in TicketResource.objects.filter(ci_id__in=visible).exclude(ticket__status__in=DONE_TICKET).values('ci_id'):
@@ -590,7 +680,7 @@ def impact(p, ci, direction='impacted', depth=4):
         if ident not in visible: continue
         c = visible[ident]
         nodes.append({'id': str(c.id), 'ci_no': c.ci_no, 'name': c.name, 'type': c.type, 'status': c.status, 'depth': level,
-                      'via': kind, 'via_label': RELATION_LABELS.get(kind, kind), 'parent': str(parent),
+                      'via': kind, 'via_label': labels.get(kind, kind), 'parent': str(parent),
                       'open_tickets': tickets.get(ident, 0), 'active_changes': changes.get(ident, 0)})
     return {'ci': ci_data(p, ci), 'direction': direction, 'depth': depth, 'count': len(nodes), 'truncated': truncated,
             'hidden': len(found) - len(nodes), 'nodes': nodes}

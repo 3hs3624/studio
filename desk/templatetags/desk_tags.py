@@ -5,7 +5,7 @@ register=template.Library()
 def state_label(value):
     return {'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'보류','RETURNED':'반려됨',
             'RESOLVED':'해결','CLOSED':'종료','PENDING_APPROVAL':'요청승인','APPROVED':'접수',
-            'FULFILLED':'요청자 확인','REJECTED':'반려','CANCELLED':'취소'}.get(value,value)
+            'FULFILLED':'요청자 확인','REJECTED':'반려','CANCELLED':'취소','TRANSFERRED':'이관'}.get(value,value)
 
 @register.filter
 def sla_label(value):
@@ -21,7 +21,8 @@ def local_time(value):
 
 @register.filter
 def asset_label(value):
-    return {'UNVERIFIED':'미확인','STOCK':'보관 중','IN_USE':'사용 중','IN_REPAIR':'수리 중','RETURNED':'반납 확인 대기','RETIRED':'폐기 처리',
+    return {'UNVERIFIED':'미확인','STOCK':'보관 중','IN_USE':'사용 중','IN_REPAIR':'수리 중','RETURNED':'반납 확인 대기','RETIRED':'폐기 처리','CANCELLED':'입고 취소','CANCEL':'입고 취소',
+        'REASSIGN':'사용자 변경','ACCEPT':'인수 확인','LOSE':'분실 신고','FOUND':'찾음',
         'REPAIR':'수리 시작','REPAIRED':'수리 완료','CHECK':'반납 확인',
         'REGISTER':'등록','UPDATE':'정보 수정','VERIFY':'입고 확인','ISSUE':'지급','RETURN':'반납',
         'MOVE':'위치 이동','RETIRE':'폐기 처리'}.get(value,value)
@@ -29,7 +30,8 @@ def asset_label(value):
 @register.filter
 def role_label(value):
     return {'SERVICE_MANAGER':'서비스 관리자','AGENT':'처리 담당자','INTAKE':'접수 담당','POLICY_APPROVER':'정책 승인자','ORG_ADMIN':'시스템 관리자','DEVELOPER':'개발자','SOLUTION_OPERATOR':'솔루션 운영자',
-            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자','LICENSE_MANAGER':'라이선스 관리자'}.get(value,value)
+            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자','LICENSE_MANAGER':'라이선스 관리자',
+            'PROBLEM_MANAGER':'문제 관리자','RELEASE_MANAGER':'릴리스 관리자','KNOWLEDGE_REVIEWER':'지식 검토자','SERVICE_OWNER':'서비스 책임자','RESULT_ENTRY':'실적 입력자'}.get(value,value)
 
 @register.filter
 def purchase_label(value):
@@ -55,7 +57,7 @@ def change_label(value):
 def cmdb_label(value):
     return {'ACTIVE': '가동', 'INACTIVE': '중지', 'RETIRED': '폐기', 'MERGED': '병합됨', 'AMBIGUOUS': '식별 모호', 'ATTRIBUTE': '속성 충돌',
             'DUPLICATE': '중복 의심', 'DEPENDS_ON': '의존', 'RUNS_ON': '실행 기반', 'USES': '사용', 'HOSTED_BY': '호스팅', 'CONNECTS_TO': '연결',
-            'MANUAL': '수동 입력'}.get(value, value)
+            'NEW': '새 항목', 'RELATION': '관계 차이', 'FAILED': '수집 실패', 'MISSING': '확인 안 됨', 'CHECK': '확인에서 차이', 'MANUAL': '수동 입력'}.get(value, value)
 
 
 @register.filter

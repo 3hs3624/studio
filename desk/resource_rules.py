@@ -5,14 +5,20 @@
 - 반납 확인 (`return_check`): a returned asset waits until its condition is checked, then goes to the stock or is retired.
 - 요청 항목 연동: a catalog item says whether an asset is issued or returned; the request is fulfilled once that was done.
 - 직접 수정 제한 (`ci_edit`): the owner group keeps the name, place and description; the rest needs a change in progress.
-- 폐기 조건 (`retire_check`): a CI that a running service depends on is not retired.
+- 폐기 조건 (`retire_check`): a CI that a running service depends on is not retired. An asset is not retired while its CI runs (`asset_retire`).
+- 입고 (`receipt`): a registered asset is checked before it is stock. 자산 연결 (`asset_link`): one asset stands for one CI.
+
+What people do with an asset in use and the periodic check of the CIs are in resource_steps (ADR-076).
 """
 from . import services as s
 from .models import AssetHistory, ChangeRequest, ConfigurationItem, Membership
 
 ISSUE_TO = {'PERSON': '사람', 'DEPARTMENT': '사람 또는 부서'}
 CI_EDIT = {'OPEN': '모든 항목', 'CHANGE_ONLY': '이름·위치·설명·담당 그룹·자산 연결만 · 나머지는 처리 중인 변경으로만'}
-RETIRE_CHECK = {'OFF': '제한 없음', 'SERVICE': '가동 중인 서비스가 의존하면 폐기 불가'}
+RETIRE_CHECK = {'OFF': '제한 없음', 'SERVICE': '가동 중인 서비스가 의존하면 폐기 불가', 'WARN': '가동 중인 서비스가 의존하면 이력에 남기고 진행'}
+ASSET_RETIRE = {'OFF': '제한 없음', 'CI': '연결된 구성항목을 먼저 폐기'}
+ASSET_LINK = {'MANY': '한 자산에 여러 구성항목', 'ONE': '한 자산에 구성항목 하나'}
+RECEIPT = {'DIRECT': '등록하면 바로 재고', 'CHECK': '입고 확인을 마친 뒤 재고'}
 ASSET_ACTIONS = {'NONE': '처리 없음', 'ISSUE': '자산 지급', 'RETURN': '자산 반납'}
 CONDITIONS = {'GOOD': '정상', 'DAMAGED': '파손', 'UNUSABLE': '사용 불가'}
 SERVICE = 'SERVICE'  # type of the configuration items that stand for a service
@@ -28,15 +34,31 @@ def setting(organization, key, name):
 
 def asset_actions(a):
     """Actions the state of an asset allows, before roles."""
+    from . import resource_steps as steps
     on = lambda name: setting(a.organization, 'ASSET', name) == 'ON'
     held = bool(a.custodian_id or a.department_id)
-    found = {'UNVERIFIED': ['VERIFY', 'MOVE'], 'STOCK': ['ISSUE', 'MOVE', 'RETIRE'], 'IN_USE': ['RETURN', 'MOVE'],
-             'IN_REPAIR': ['REPAIRED', 'RETURN' if held else 'RETIRE'], 'RETURNED': ['CHECK', 'RETIRE'], 'RETIRED': []}[a.status]
+    if a.lost_at and a.status == 'IN_USE': return ['FOUND', 'RETIRE']
+    found = {'UNVERIFIED': ['VERIFY', 'MOVE', 'CANCEL'], 'STOCK': ['ISSUE', 'MOVE', 'RETIRE'], 'IN_USE': ['RETURN', *steps.in_use(a), 'MOVE'],
+             'IN_REPAIR': ['REPAIRED', 'RETURN' if held else 'RETIRE'], 'RETURNED': ['CHECK', 'RETIRE'], 'RETIRED': [], 'CANCELLED': []}[a.status]
     if a.status in ('STOCK', 'IN_USE') and on('repair'): found = found[:1] + ['REPAIR'] + found[1:]
     return found
 
 
 def returned_status(a): return 'RETURNED' if setting(a.organization, 'ASSET', 'return_check') == 'ON' else 'STOCK'
+
+
+def disposable(a):
+    """An asset whose CI is still in operation stays."""
+    if setting(a.organization, 'ASSET', 'asset_retire') == 'OFF': return
+    running = list(ConfigurationItem.objects.filter(asset=a, status__in=['ACTIVE', 'INACTIVE']).values_list('ci_no', flat=True)[:5])
+    if running: s.fail('ASSET_LINKED', '연결된 구성항목이 운영 단계여서 폐기할 수 없습니다. 구성항목을 먼저 폐기하십시오: ' + ', '.join(running), 409)
+
+
+def linkable(asset, ci=None):
+    """The asset of a CI, unless another CI already stands for it."""
+    if asset is None or setting(asset.organization, 'CI', 'asset_link') == 'MANY': return
+    other = ConfigurationItem.objects.filter(asset=asset).exclude(status__in=['RETIRED', 'MERGED']).exclude(id=ci.id if ci else None).first()
+    if other: s.fail('ASSET_LINKED', f'자산 {asset.asset_no}은(는) 이미 구성항목 {other.ci_no}에 연결되어 있습니다.', 409)
 
 
 def asset_done(t):
@@ -89,9 +111,12 @@ def running_changes(p, ci):
 
 
 def retirable(ci):
-    if setting(ci.organization, 'CI', 'retire_check') == 'OFF': return
+    """Refuses, or answers what to note in the history where the operators chose a warning."""
+    mode = setting(ci.organization, 'CI', 'retire_check')
+    if mode == 'OFF': return ''
     from .cmdb import MAX_DEPTH, _walk
     found, _ = _walk(ci.organization, [ci.id], 'impacted', MAX_DEPTH)
     services = ConfigurationItem.objects.filter(id__in=found, type=SERVICE, status='ACTIVE').values_list('ci_no', flat=True)[:5]
-    if services: s.fail('CI_IN_USE', '가동 중인 서비스가 의존하고 있어 폐기할 수 없습니다: ' + ', '.join(services), 409)
+    if services and mode == 'SERVICE': s.fail('CI_IN_USE', '가동 중인 서비스가 의존하고 있어 폐기할 수 없습니다: ' + ', '.join(services), 409)
+    return '의존하는 가동 서비스: ' + ', '.join(services) if services else ''
 

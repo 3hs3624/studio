@@ -18,6 +18,7 @@ from . import services as s
 from .models import (ChangeCI, ChangeCIUpdate, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Group, Membership, Person,
                      ProcessVariant, WORK_ORDER_STATUSES)
 from .resource_rules import retirable
+from .resource_steps import retired
 from .work_bundles import _allow, apply, before_of, can_edit, position, put_before, room, save, usable, waiting_for
 
 # ---------------------------------------------------------------- per-type processes
@@ -130,6 +131,9 @@ WORK_CHANGE_STATES = ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']
 PARENT = {'CHANGE': 'change', 'RELEASE': 'release', 'SERVICE_REQUEST': 'ticket'}
 RUNNING = {'CHANGE': ['SCHEDULED', 'IMPLEMENTING'], 'RELEASE': ['BUILD', 'TESTING', 'DEPLOYMENT'], 'SERVICE_REQUEST': ['IN_PROGRESS']}  # the work can start
 SCHEDULE = {'OPTIONAL': '선택', 'REQUIRED': '필수'}
+RESULT = {'TEXT': '내용만 입력', 'OUTCOME': '성공·실패와 내용'}
+OUTCOMES = {'SUCCESS': '성공', 'FAILED': '실패'}
+FOLLOW_UPS = {'REWORK': '재작업', 'BACKOUT': '복구', 'CONTINUE': '계속'}
 LABELS = {'OPEN': '대기', 'IN_PROGRESS': '작업 중', 'DONE': '완료', 'CANCELLED': '취소'}
 
 
@@ -186,6 +190,15 @@ def scheduled(record, key):
     return profile(record, key)['work_schedule'] == 'REQUIRED'
 
 
+def asks_outcome(record, key):
+    """Does [작업 완료] ask for 성공 or 실패 (ADR-075)? A failure keeps the next work closed until the owner decides."""
+    from .stage_actions import profile
+    return profile(record, key)['work_result'] == 'OUTCOME'
+
+
+def failed_open(w): return w.status == 'DONE' and w.outcome == 'FAILED' and not w.follow_up
+
+
 def order_mode(c):
     """Work orders of this change now: 'OFF' (type or stage), 'OPTIONAL' or 'REQUIRED' (workflow stage, ADR-063)."""
     from .stage_actions import rule
@@ -206,7 +219,9 @@ def startable(w):
 
 
 def work_actions(p, w):
-    if w.status not in OPEN_WORK: return []
+    from .statemachine import disabled
+    if w.status not in OPEN_WORK:
+        return [a for a in ['FOLLOW_UP'] if failed_open(w) and w.parent.status in RUNNING[w.parent_key] and can_manage(p, w.parent_key, w.parent) and a not in disabled(p.organization, 'WORK_ORDER')]
     from .policies import on
     acts = []
     if can_do(p, w):
@@ -216,7 +231,6 @@ def work_actions(p, w):
         else: acts.append('DONE')
         if w.assignee_id and on(p.organization, 'work.give_back'): acts.append('GIVE_BACK')
     if w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent): acts.append('CANCEL')
-    from .statemachine import disabled
     off = disabled(p.organization, 'WORK_ORDER')
     return [a for a in acts if a not in off]
 
@@ -236,8 +250,9 @@ def work_data(p, w, detail=False):
              change={'id': str(w.change_id), 'number': w.change.number, 'title': w.change.title, 'status': w.change.status} if w.change_id else None,
              parent=parent_data(w), position=w.position, before=[dict(id=str(x.before_id), number=x.before.number, status=x.before.status) for x in w.predecessors.all()], waiting_for=waiting_for(w),
              planned_start=_iso(w.planned_start), planned_end=_iso(w.planned_end), actual_start=_iso(w.actual_start), actual_end=_iso(w.actual_end),
-             created_at=_iso(w.created_at), version=w.row_version, allowed_actions=work_actions(p, w))
+             outcome=w.outcome, follow_up=w.follow_up, created_at=_iso(w.created_at), version=w.row_version, allowed_actions=work_actions(p, w))
     if detail:
+        d.update(follow_reason=w.follow_reason, ask_outcome=asks_outcome(w.parent, w.parent_key))
         d.update(instructions=w.instructions, result=w.result, created_by=s.person_data(w.created_by),
                  can_arrange=w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent))
     return d
@@ -347,7 +362,7 @@ def create_work(p, key, data, request_id, target):
 
 
 def work_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'result', 'reason', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'result', 'outcome', 'follow_up', 'reason', 'expected_version'], ['action', 'expected_version'])
     w = get_work(p, target, True); s.version(w, data)
     action = data['action']
     if action not in work_actions(p, w): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
@@ -362,9 +377,13 @@ def work_action(p, data, request_id, target):
         w.status, w.actual_start = 'IN_PROGRESS', timezone.now()
         text = note(p, w, s.text(data, 'reason', 2000, False))
     elif action == 'DONE':
+        if asks_outcome(w.parent, w.parent_key):
+            if data.get('outcome') not in OUTCOMES: s.fail('OUTCOME_REQUIRED', '작업 결과를 성공과 실패 중에서 고르십시오.')
+            w.outcome = data['outcome']
         w.result = note(p, w, s.text(data, 'result', 20000))
         w.status, w.actual_end = 'DONE', timezone.now()
-        text = w.result
+        text = (f'{OUTCOMES[w.outcome]} · ' if w.outcome else '') + w.result
+    elif action == 'FOLLOW_UP': return _follow_up(p, w, data, request_id)
     elif action == 'GIVE_BACK':
         text = note(p, w, s.text(data, 'reason', 2000))
         w.status, w.assignee, w.actual_start = 'OPEN', None, None
@@ -377,12 +396,45 @@ def work_action(p, data, request_id, target):
     key, c = w.parent_key, w.parent
     if old != w.status or action == 'GIVE_BACK':
         _noted(p, key, c, f"작업지시 {w.number} {'그룹에 되돌림' if action == 'GIVE_BACK' else LABELS[w.status]}" + (f': {text}' if text else ''))
-    if action == 'DONE': _tell_followers(p, w)
+    if action == 'DONE': _tell_done(p, w)
     if key == 'CHANGE' and action == 'START' and c.status == 'SCHEDULED' and window_open(c):  # the first work order starts the work of the change
         c = _cc().get_locked(c)
         c.actual_start = c.actual_start or w.actual_start
         _cc().move(p, 'CHANGE', c, 'IMPLEMENTING', request_id, f'작업지시 {w.number} 시작')
     return work_data(p, w, True), 200
+
+
+def _tell_done(p, w):
+    """The owner of the record hears that the work ended; after a failure nobody else may start."""
+    from .process_marks import tell
+    owner, line = [w.parent.assignee], f'{w.number} {w.title}\n{w.result}'
+    if w.outcome == 'FAILED': tell('WORK_ORDER', w, owner, '작업 실패', f'{line}\n다음 작업을 멈췄습니다. 재작업, 복구, 계속 가운데 하나를 고르십시오.')
+    else:
+        tell('WORK_ORDER', w, owner, '작업 완료', line, skip=p.id)
+        _tell_followers(p, w)
+
+
+def _follow_up(p, w, data, request_id):
+    """[실패 처리 결정]: the work is done again or taken back by a new work order that the next work waits for, or the next
+    work goes on as it is."""
+    choice, reason = data.get('follow_up'), s.text(data, 'reason', 2000)
+    if choice not in FOLLOW_UPS: s.fail('INVALID_FIELD', '재작업, 복구, 계속 가운데 하나를 고르십시오.')
+    key, obj = w.parent_key, w.parent
+    type(obj).objects.select_for_update(of=('self',)).get(id=obj.id)
+    w.follow_up, w.follow_reason = choice, reason
+    s.bump(w)
+    made = None
+    if choice != 'CONTINUE':
+        room(obj, 1)
+        plan = getattr(obj, 'backout_plan', '') if choice == 'BACKOUT' else ''
+        made = add_work(p, key, obj, request_id, title=f"{'재작업' if choice == 'REWORK' else '원복'}: {w.title}"[:200], instructions=plan.strip() or f'{w.instructions}\n\n앞 작업의 결과: {w.result}\n사유: {reason}',
+                        group=w.group, assignee=w.assignee, position=w.position)
+        from .models import WorkOrderPredecessor
+        WorkOrderPredecessor.objects.bulk_create([WorkOrderPredecessor(organization_id=w.organization_id, work_order=link.work_order, before=made) for link in w.followers.select_related('work_order') if link.work_order.status == 'OPEN'])
+    s.record(p, w, 'WORK_ORDER_FOLLOW_UP', request_id, after={'follow_up': choice, 'reason': reason, 'made': made.number if made else None})
+    _noted(p, key, obj, f'작업지시 {w.number} 실패 처리: {FOLLOW_UPS[choice]}' + (f'({made.number})' if made else '') + f'. {reason}')
+    if choice == 'CONTINUE': _tell_followers(p, w)
+    return work_data(p, get_work(p, w.id), True), 200
 
 
 def _tell_followers(p, w):
@@ -404,6 +456,7 @@ def complete_blocked(c):
     """Why [처리완료] of a change cannot be used now, or None."""
     count = open_work(c).count()
     if count: return f'완료되지 않은 작업지시가 {count}건 있습니다.'
+    if failures(c).exists(): return '실패한 작업지시의 처리를 결정하지 않았습니다.'
     if not window_open(c): return f'작업 시작 예정 시각({timezone.localtime(c.planned_start):%m.%d %H:%M}) 전입니다.'
     return None
 
@@ -412,7 +465,12 @@ def open_work(obj):
     return obj.work_orders.filter(status__in=OPEN_WORK)
 
 
+def failures(obj): return obj.work_orders.filter(status='DONE', outcome='FAILED', follow_up='')
+
+
 def no_open_work(obj):
+    undecided = list(failures(obj).values_list('number', flat=True)[:5])
+    if undecided: s.fail('WORK_FAILED', '실패한 작업지시의 처리를 먼저 결정하십시오: ' + ', '.join(undecided), 409)
     pending = list(open_work(obj).values_list('number', flat=True)[:5])
     if pending: s.fail('WORK_ORDERS_OPEN', '완료되지 않은 작업지시가 있습니다: ' + ', '.join(pending), 409)
 
@@ -511,11 +569,15 @@ def settle_ci_updates(p, c, request_id):
         from .cmdb import _set, CORE
         now = timezone.now()
         for u in pending:
+            if u.chosen is False:
+                u.status, u.note = 'DISCARDED', '부분 성공: 반영하지 않기로 함'
+                u.save(update_fields=['status', 'note'])
+                continue
             ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
-            before = ci_value(ci, u.attribute)
+            before, warned = ci_value(ci, u.attribute), None
             drift = before != u.baseline
             if u.attribute == 'status':
-                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': retirable(ci)
+                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': warned = retirable(ci); ci.retired_at = now
                 ci.status = u.proposed
             elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
             else:
@@ -529,7 +591,8 @@ def settle_ci_updates(p, c, request_id):
             u.status, u.applied_at = 'APPLIED', now
             u.note = f'계획 시점 값({u.baseline!r})과 반영 직전 값({before!r})이 달랐음' if drift else ''
             u.save(update_fields=['status', 'applied_at', 'note'])
-            s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number})
+            s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number, **({'warning': warned} if warned else {})})
+            if warned is not None: retired(p, ci, warned)
     else:
         reason = '변경 실패로 반영하지 않음' if c.status == 'CLOSED' else '변경 반려·취소로 반영하지 않음'
         ChangeCIUpdate.objects.filter(change=c, status='PENDING').update(status='DISCARDED', note=reason)

@@ -62,7 +62,7 @@ def _problem_get(p, ident): return _cc().get_problem(p, ident)
 def _change_get(p, ident): return _cc().get_change(p, ident)
 def _release_get(p, ident): return _cc().get_release(p, ident)
 def _change_write(p, obj): return _cc().can_work(p, obj)
-def _release_write(p, obj): return _cc().change_manager(p)
+def _release_write(p, obj): return _cc().release_manager(p)
 def _cw():
     from . import change_work
     return change_work
@@ -236,7 +236,7 @@ OBJECTS = {
         query=_ci_query, natural='ci_no', search=['ci_no', 'name'],
         base=[('ci_no', 'CI 번호', 'text', lambda c: c.ci_no), ('name', '이름', 'text', lambda c: c.name),
               ('type', '유형', 'text', lambda c: c.type), ('status', '상태', 'text', lambda c: c.status),
-              ('owner_group', '담당 그룹', 'text', lambda c: c.owner_group.name if c.owner_group_id else ''),
+              ('owner_group', '담당 그룹', 'text', lambda c: c.owner_group.name if c.owner_group_id else ''), ('critical_line', '핵심 서비스', 'text', lambda c: '핵심 서비스' if c.critical else '아니오'),
               ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         people={}),
     'PURCHASE_REQUISITION': dict(label='구매 요청', model=PurchaseRequisition, filter={}, get=_requisition_get, write=_buyer,
@@ -713,6 +713,9 @@ def store(actor, key, obj, updates, expected=None, source='USER', request_id=Non
     changed = sorted(k for k in set(before) | set(merged) if before.get(k) != merged.get(k))
     s.record(actor, obj, 'OBJECT_ATTRIBUTES_CHANGED', request_id or uuid.uuid4(), before={'fields': changed},
              after={'object_key': key, 'fields': changed, 'source': source, 'version': row.row_version})
+    if key == 'INCIDENT' and 'category' in changed:
+        from .secret_incidents import classified
+        classified(actor, obj, before, merged, request_id or uuid.uuid4())
     return row
 
 

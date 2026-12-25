@@ -107,6 +107,9 @@ def row_filter(person, key, queryset):
     """Apply ROW restrictions to a queryset of `key` objects, so native lists, detail lookups, APIs and
     designed lists hide the same objects. ROW conditions are required to translate exactly (validated
     when saved); a legacy inexact condition is left to the per-object check in objects.visible()."""
+    if key == 'INCIDENT':
+        from .secret_incidents import hidden  # security incidents, for their group and requester only (ADR-073)
+        queryset = queryset.exclude(hidden(person))
     rows = _applicable(person, key, ['ROW'])
     if not rows: return queryset
     from .condition_query import translate

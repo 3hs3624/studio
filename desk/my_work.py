@@ -18,7 +18,7 @@ from . import services as s
 from .menu_access import path_allowed
 
 FINAL = {
-    'INCIDENT': ('CLOSED', 'CANCELLED'),
+    'INCIDENT': ('CLOSED', 'CANCELLED', 'TRANSFERRED'),
     'SERVICE_REQUEST': ('CLOSED', 'REJECTED', 'CANCELLED', 'TRANSFERRED'),
     'PROBLEM': ('CLOSED', 'CANCELLED'),
     'CHANGE': ('CLOSED', 'REJECTED', 'CANCELLED'),
@@ -101,6 +101,9 @@ def todo(p, scope=''):
         mine = Q(**{owner + '_id__in': acting_ids(p)})
         queue = Q(group_id__in=groups, assignee__isnull=True) if owner == 'assignee' else Q(pk__in=[])
         parts.append((qs.filter(mine if scope == 'MINE' else queue if scope == 'GROUP' else mine | queue), _record(p, key, base)))
+    if scope != 'GROUP':
+        from . import resource_steps as steps
+        parts.append((steps.tasks(p), steps.task_row))
     return parts
 
 

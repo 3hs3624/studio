@@ -366,6 +366,7 @@ def synchronize_asset(p,a,action,payload,ticket):
     if action=='MOVE' and row.stockroom_id:
         s.fail('WAREHOUSE_TRANSFER_REQUIRED','창고 보관 자산은 재고 이동 화면에서 이동하십시오.',409)
     if action not in ['ISSUE','RETURN','RETIRE']: return
+    if action=='RETIRE' and a.lost_at: return  # it left the warehouse when it was issued
     require(p,'STOCK_MANAGER')
     if action in ['ISSUE','RETIRE']:
         if not row.stockroom_id: s.fail('INVALID_STOCK_STATE','출발 창고 기록을 확인하십시오.',409)
