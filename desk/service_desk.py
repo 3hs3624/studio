@@ -40,9 +40,12 @@ STAGES = {
     'ASSET': [('REGISTER', '등록', []), ('RECEIVE', '입고', ['UNVERIFIED']), ('STOCK', '재고', ['STOCK']), ('USE', '사용', ['IN_USE']), ('REPAIR', '수리', ['IN_REPAIR']),
               ('RETURN', '반납', ['RETURNED']), ('DISPOSE', '폐기', ['RETIRED'])],
     'CI': [('REGISTER', '등록', []), ('OPERATE', '운영', ['ACTIVE', 'INACTIVE']), ('RETIRE', '폐기', ['RETIRED'])],
+    'SLA_CONTRACT': [('REGISTER', '등록', []), ('WRITE', '계약 작성', ['DRAFT']), ('APPLY', '계약 적용', ['APPLYING']), ('OPERATE', '운영', ['ACTIVE']), ('CLOSE', '종료', ['CLOSED'])],
+    'SLA_EVALUATION': [('REGISTER', '등록', []), ('COLLECT', '실적 수집', ['COLLECT']), ('RESULT_APPROVAL', '실적 승인', ['RESULT_APPROVAL']), ('EVALUATE', '평가 작성', ['EVALUATE']),
+                       ('FINALIZE', '평가 확정', ['FINALIZE']), ('REPORT', '보고·개선', ['REPORT']), ('CLOSE', '종료', ['CLOSED'])],
 }
 # stages a setting of the workflow switches on: process -> status -> setting (shown on a record that went through them)
-SWITCHED = {'RELEASE': RELEASE_SWITCHES, 'KNOWLEDGE': {'REVIEW': 'kb_review'}, 'ASSET': {'IN_REPAIR': 'repair', 'RETURNED': 'return_check'}}
+SWITCHED = {'RELEASE': RELEASE_SWITCHES, 'KNOWLEDGE': {'REVIEW': 'kb_review'}, 'ASSET': {'IN_REPAIR': 'repair', 'RETURNED': 'return_check'}, 'SLA_CONTRACT': {'APPLYING': 'apply_approval'}}
 RETIRED = {'INCIDENT': {'RESOLVED'}}  # statuses no record enters any more
 WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
@@ -56,6 +59,9 @@ def _label(key, status):
     if key == 'KNOWLEDGE':
         from .knowledge import STATUS_LABELS
         return STATUS_LABELS.get(status, status)
+    if key in ('SLA_CONTRACT', 'SLA_EVALUATION'):
+        from . import slm, slm_evaluation
+        return (slm if key == 'SLA_CONTRACT' else slm_evaluation).STATUS_LABELS.get(status, status)
     return {'ASSET': asset_label, 'CI': cmdb_label}.get(key, change_label)(status)
 
 
@@ -110,7 +116,7 @@ def left_out(key, obj, line):
     """Statuses of stages the stepper leaves out: switched off in the workflow and never visited by this record."""
     if key not in SWITCHED: return set()
     from .stage_actions import profile
-    been, given = {st for st, _, _ in line} | {obj.status}, profile(obj.organization, key)
+    been, given = {st for st, _, _ in line} | {obj.status}, profile(obj, key)
     return {st for st, name in SWITCHED[key].items() if st not in been and given[name] == 'OFF'}
 
 
@@ -129,7 +135,7 @@ def steps_section(key):
         line = moves(key, obj)
         from .process_marks import mark
         from .change_rules import post_used
-        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj.organization, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(key, obj, line))
+        out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(key, obj, line))
         if key != 'ASSET' or _asset_people(p, obj): stage_people(key, obj, out, line)
         from .stages import open_steps
         return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
@@ -152,7 +158,7 @@ def stage_people(key, obj, out, line):
     stopped = line[-1] if obj.status in STOPPED else None
     for step in out:
         if step['state'] == 'stopped' and stopped: step.update(who=f'{stopped[1].display_name}', at=stopped[2].isoformat())
-        elif step['state'] == 'current': step['who'] = f"{'현재' if key in ('ASSET', 'KNOWLEDGE') else '진행 중'} · {_handler(key, obj)}"
+        elif step['state'] == 'current': step['who'] = f"{'현재' if key in ('ASSET', 'KNOWLEDGE', 'SLA_CONTRACT') else '진행 중'} · {_handler(key, obj)}"
         elif step['state'] == 'done':
             if step['code'] not in done: step.update(state='skip', who='생략')
             else:
@@ -178,6 +184,10 @@ def _handler(key, obj):
         return getattr(holder, 'display_name', None) or getattr(holder, 'name', None) or obj.location
     if key == 'KNOWLEDGE':
         return {'DRAFT': (obj.edited_by or obj.created_by).display_name + ' (작성자)', 'REVIEW': '검토자'}.get(obj.status) or f'{obj.revision}판'
+    if key == 'SLA_CONTRACT':
+        return {'DRAFT': obj.created_by.display_name + ' (작성자)', 'APPLYING': '적용 승인자', 'ACTIVE': f'{obj.degree}차 적용 중'}.get(obj.status, '')
+    if key == 'SLA_EVALUATION':
+        return {'COLLECT': '실적 입력자', 'RESULT_APPROVAL': '실적 승인자', 'EVALUATE': '서비스 관리자', 'FINALIZE': '평가 확정자'}.get(obj.status, '서비스 관리자')
     if obj.status == 'PENDING_APPROVAL':
         from .catalog import approval_for
         approval = approval_for(obj)
@@ -209,7 +219,7 @@ def reopen_days(organization, key):
 def reopenable(key, obj, now=None):
     """Closed within the period the workflow sets on the closing stage (standard: 7 days for incidents)."""
     if obj.status != 'CLOSED': return False
-    limit = (now or timezone.now()) - timedelta(days=reopen_days(obj.organization, key))
+    limit = (now or timezone.now()) - timedelta(days=reopen_days(obj, key))
     if obj.updated_at < limit: return False  # nothing happened since then, so it was closed earlier still
     at = closed_at(key, obj)
     return bool(at and at >= limit)
@@ -239,7 +249,7 @@ def with_stages(provider):
         if not out or out.get('kind') != 'timeline': return out
         line = stage_timeline(obj)
         key = 'INCIDENT' if obj.type == 'INCIDENT' else 'SERVICE_REQUEST'
-        names = stage_names(obj.organization, key)
+        names = stage_names(obj, key)
         for item in out['items']:
             st = stage_at(line, parse_datetime(item['at'])) if item.get('at') else None
             if st: item['title'] = f"[{stage_label(key, st, names)}] {item['title']}"

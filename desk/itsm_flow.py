@@ -42,7 +42,7 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED'
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'CI': '/cis/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'CI': '/cis/{}'}[key].format(ident)
 
 
 def record_key(obj):
@@ -179,7 +179,7 @@ def receive(p, key, obj, data, request_id):
     A named group without a person is a choice: the record waits in the queue of that group. Without either (an API
     caller or the workflow) the record stays with its assignee, or with the person who receives it."""
     from .work_groups import check_queue, group_for, mode
-    asks, raw, chosen = mode(p.organization, key), data.get('assignee_id') or None, data.get('group_id') or None
+    asks, raw, chosen = mode(obj, key), data.get('assignee_id') or None, data.get('group_id') or None
     refused = next((n for n in UNASKED[asks] if data.get(n)), None)
     if refused: s.fail('ASSIGN_MODE', '이 업무의 배정 방식은 ' + ('"그룹만"이므로 담당자를' if asks == 'GROUP' else '"담당자만"이므로 처리그룹을') + ' 지정하지 않습니다.')
     before = (obj.group, obj.assignee)
@@ -585,7 +585,7 @@ def screen_data(p, key, obj, d):
     d['itsm_can_take'] = not waiting and can_take(p, key, obj)
     d['itsm_can_dispatch'] = can_dispatch(p, key, obj)
     from .work_groups import mode
-    asks = mode(p.organization, key) if waiting else ''
+    asks = mode(obj, key) if waiting else ''
     d['itsm_ask_group'], d['itsm_ask_person'], d['itsm_need_person'] = asks in ('BOTH', 'STRICT', 'GROUP'), asks == 'BOTH', asks == 'PERSON'
     d['itsm_need_both'] = asks == 'STRICT'
     d['itsm_group'] = str(obj.group_id)

@@ -507,11 +507,12 @@ def close_unanswered(now=None,limit=100):
     waiting=Ticket.objects.filter(type='SERVICE_REQUEST',status='FULFILLED').filter(without_own_flow('service_request__catalog_version__'))
     entered=StatusHistory.objects.filter(ticket=OuterRef('pk'),to_status='FULFILLED').order_by('-created_at')
     for org in Organization.objects.filter(id__in=waiting.values('organization_id')):
-        given=profile(org,'SERVICE_REQUEST');days=given['survey_days']
-        if not days:continue
-        remind_unanswered(waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])),days,given['survey_notice_days'],now)
-        due=waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])).filter(since__lte=now-timedelta(days=days))
-        for ident in list(due.order_by('since').values_list('id',flat=True)[:limit-closed]):
+        mine=waiting.filter(organization=org).annotate(since=Subquery(entered.values('created_at')[:1])).select_related('organization','requested_by').order_by('since')
+        periods={t.id:profile(t,'SERVICE_REQUEST') for t in mine}  # a request may follow the version it started with
+        remind_unanswered([t for t in mine if periods[t.id]['survey_days']],periods,now)
+        due=[t.id for t in mine if periods[t.id]['survey_days'] and t.since<=now-timedelta(days=periods[t.id]['survey_days'])]
+        for ident in due[:limit-closed]:
+            days=periods[ident]['survey_days']
             with transaction.atomic():
                 Organization.objects.select_for_update().get(pk=org.pk)
                 t=Ticket.objects.select_for_update().get(id=ident)
@@ -528,16 +529,20 @@ def close_unanswered(now=None,limit=100):
         if closed>=limit:break
     return closed
 
-def remind_unanswered(rows,days,before,now,limit=100):
-    """Tells the requester once, `before` days ahead, that the request will close by itself."""
+def remind_unanswered(rows,periods,now,limit=100):
+    """Tells the requester once, some days ahead (workflow setting), that the request will close by itself."""
     from datetime import timedelta
     from .process_marks import tell
-    if not 0<before<days:return
-    for t in rows.filter(since__lte=now-timedelta(days=days-before),since__gt=now-timedelta(days=days)).order_by('since')[:limit]:
+    told=0
+    for t in rows:
+        days,before=periods[t.id]['survey_days'],periods[t.id]['survey_notice_days']
+        if told>=limit:return
+        if not 0<before<days or not now-timedelta(days=days)<t.since<=now-timedelta(days=days-before):continue
         key=uuid.uuid5(t.id,f'survey:{t.since.isoformat()}').hex
         if Notification.objects.filter(ticket=t,dispatch_key=key).exists():continue
         closes=timezone.localtime(t.since+timedelta(days=days))
         tell('SERVICE_REQUEST',t,[t.requested_by],'확인 요청',f'처리 결과를 확인해 주십시오. {closes:%Y-%m-%d}까지 답이 없으면 자동으로 종료됩니다.',dispatch=key)
+        told+=1
 
 def proxy(p):
     """Agents and service managers register for somebody who asked by phone, mail or in person."""

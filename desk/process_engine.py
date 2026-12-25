@@ -87,7 +87,8 @@ def barred(run):
     if run.object_key=='CHANGE' and run.object_id:
         from .change_rules import setting
         from .models import ChangeRequest
-        if setting(run.organization,'self_approval')=='BOTH':out|=set(ChangeRequest.objects.filter(id=run.object_id,assignee__isnull=False).values_list('assignee_id',flat=True))
+        change=ChangeRequest.objects.filter(id=run.object_id,assignee__isnull=False).first()
+        if change and setting(change,'self_approval')=='BOTH':out.add(change.assignee_id)
     return out
 
 
@@ -275,6 +276,9 @@ def validate(actor,kind,raw):
             if action=='ROUTE':node['timeout']=s.text(value,'timeout',40)
         if (type_=='STAGE')!=stage_only and type_ not in ('START','END'):s.fail('INVALID_NODE','업무 단계 노드는 표준 워크플로우에서만, 표준 워크플로우에는 업무 단계만 사용합니다.')
         if value.get('fields') and type_ not in ('START','STAGE') or value.get('fields') and not stage_only:s.fail('INVALID_STAGE_FIELD','단계별 입력 항목은 표준 워크플로우의 등록·업무 단계에서만 정합니다.')
+        if stage_only and type_=='START' and 'settings' in value:
+            from .stage_actions import REGISTER,validate_settings
+            node['settings']=validate_settings(object_key,REGISTER,value['settings'])
         if stage_only and type_=='START' and value.get('fields'):node['fields']=stage_fields(actor.organization,object_key,value['fields'])
         if type_=='STAGE':
             from .stage_actions import validate_node,validate_settings

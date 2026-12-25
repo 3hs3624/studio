@@ -214,7 +214,7 @@ def check_window(p, change, data):
     blocked = [] if _flags(change)['expedite'] else list(freezes(p.organization, start, end))
     if freeze_blocks(p, change, blocked, override):
         s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked[:3]) + '. ' +
-               ('긴급 변경이거나 변경 관리자가 사유를 남겨야' if setting(p.organization, 'freeze_exception') == 'MANAGER' else '긴급 변경만') + ' 동결 기간에 진행할 수 있습니다.', 409)
+               ('긴급 변경이거나 변경 관리자가 사유를 남겨야' if setting(change, 'freeze_exception') == 'MANAGER' else '긴급 변경만') + ' 동결 기간에 진행할 수 있습니다.', 409)
     clash = list(conflicts(change, start, end)[:5])
     if clash:
         if not override:
@@ -315,7 +315,7 @@ def change_actions(p, c):
     from .itsm_flow import acts_for, can_receive
     from .process_marks import can_resubmit, can_return
     rules = {
-        'SUBMIT': can_receive(p, 'CHANGE', c) and (manager or not at_receipt(c.organization)),  # [접수]; the change manager settles the type
+        'SUBMIT': can_receive(p, 'CHANGE', c) and (manager or not at_receipt(c)),  # [접수]; the change manager settles the type
         'RETURN': can_return(p, 'CHANGE', c), 'RESUBMIT': can_resubmit(p, 'CHANGE', c),
         'REQUEST_APPROVAL': c.status == 'ASSESSMENT' and _flags(c)['approval'] and worker,
         'SCHEDULE': c.status == 'ASSESSMENT' and not _flags(c)['approval'] and worker,
@@ -727,7 +727,7 @@ def change_action(p, data, request_id, target):
         from .stages import engine_moves
         from .change_rules import by_risk, line
         named = engine_moves('CHANGE', c.id) and not data.get('approver_ids')  # the steps of the workflow name them
-        risk_line = by_risk(c.organization) and not engine_moves('CHANGE', c.id)
+        risk_line = by_risk(c) and not engine_moves('CHANGE', c.id)
         if risk_line and data.get('approver_ids'): s.fail('INVALID_APPROVERS', '승인자는 위험도에 따라 자동으로 정해집니다(워크플로우 설정).')
         people = line(c) if risk_line else [] if named else [(x, 'APPROVER') for x in _approvers(p, c, data.get('approver_ids'))]
         check_window(p, c, data)
@@ -747,7 +747,7 @@ def change_action(p, data, request_id, target):
         previous = current_round(c)
         from .change_rules import by_risk, line
         from .stages import active
-        people = ([(x.id, part) for x, part in line(c)] if by_risk(c.organization) and not active(c.organization, 'CHANGE', c.id)
+        people = ([(x.id, part) for x, part in line(c)] if by_risk(c) and not active(c.organization, 'CHANGE', c.id)
                   else list(ChangeApproval.objects.filter(change=c, round=previous).values_list('approver_id', 'part')))
         if c.status == 'APPROVAL':
             ChangeApproval.objects.filter(change=c, round=previous, decision='PENDING').update(decision='REJECTED', reason='일정 변경으로 새 승인 차수 시작', decided_at=timezone.now())

@@ -56,7 +56,7 @@ def flags(c):
     default = next((d for d in DEFAULTS['CHANGE'] if d['value'] == c.type), DEFAULTS['CHANGE'][0])
     out = {f: getattr(row, f) if row else default[f] for f in FLAGS}
     from .stage_actions import approval_needed
-    out['approval'] = approval_needed(c.organization, 'CHANGE', out['approval'])
+    out['approval'] = approval_needed(c, 'CHANGE', out['approval'])
     return out
 
 
@@ -180,10 +180,10 @@ def can_order(p, obj, key='CHANGE'):
     return permitted(p, key, obj, 'WORK_ORDER') and not (key == 'SERVICE_REQUEST' and workflow_managed(key, obj))
 
 
-def scheduled(organization, key):
+def scheduled(record, key):
     """Do the work orders of this process need a planned start and end (작업 일정, a setting of the workflow)?"""
     from .stage_actions import profile
-    return profile(organization, key)['work_schedule'] == 'REQUIRED'
+    return profile(record, key)['work_schedule'] == 'REQUIRED'
 
 
 def order_mode(c):
@@ -280,9 +280,9 @@ def _ordered(p, key, obj, made):
     return dict(id=str(obj.id), version=obj.row_version, work_orders=[work_data(p, w) for w in made]), 201
 
 
-def _window(organization, key, data):
+def _window(record, key, data):
     start, end = _moment(data, 'planned_start'), _moment(data, 'planned_end')
-    if not (start and end) and scheduled(organization, key): s.fail('WINDOW_REQUIRED', '작업지시의 시작·종료 예정 일시를 입력하십시오.')
+    if not (start and end) and scheduled(record, key): s.fail('WINDOW_REQUIRED', '작업지시의 시작·종료 예정 일시를 입력하십시오.')
     if start and end and end <= start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
     return start, end
 
@@ -306,7 +306,7 @@ def arrange(p, data, request_id, target):
     if not can_manage(p, w.parent_key, w.parent): s.fail('FORBIDDEN', '작업지시를 고칠 권한이 없습니다.', 403)
     if 'position' in data: w.position = position(data['position'])
     if 'planned_start' in data or 'planned_end' in data:
-        w.planned_start, w.planned_end = _window(p.organization, w.parent_key, {'planned_start': _iso(w.planned_start), 'planned_end': _iso(w.planned_end), **data})
+        w.planned_start, w.planned_end = _window(w.parent, w.parent_key, {'planned_start': _iso(w.planned_start), 'planned_end': _iso(w.planned_end), **data})
     if 'before_ids' in data:
         type(w.parent).objects.select_for_update(of=('self',)).get(id=w.parent.id)  # two edits at once could close a circle
         put_before(w, before_of(w.parent, data['before_ids']))
@@ -330,7 +330,7 @@ def create_work(p, key, data, request_id, target):
         person = Person.objects.filter(organization=p.organization, id=s.identifier(value), active=True, user__is_active=True).first()
         if not person or not Membership.objects.filter(group=group, person=person).exists(): s.fail('INVALID_ASSIGNEE', '선택한 작업그룹의 활성 구성원을 지정하십시오.')
         people.append(person)
-    start, end = _window(p.organization, key, data)
+    start, end = _window(c, key, data)
     order, before = position(1 if data.get('position') is None else data['position']), before_of(c, data.get('before_ids'))
     room(c, len(people) or 1)
     confirm(p, key, c, 'WORK_ORDER', request_id)

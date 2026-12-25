@@ -163,7 +163,7 @@ def apply(p, key, obj, template, request_id):
     room(obj, len(template.items))
     groups = {g.code: g for g in Group.objects.filter(organization_id=obj.organization_id, active=True)}
     base = getattr(obj, 'planned_start', None) or timezone.now()
-    timed, made = scheduled(obj.organization, key), []
+    timed, made = scheduled(obj, key), []
     for row in template.items:
         group = groups.get(row['group']) or (obj.group if getattr(obj, 'group_id', None) else None)
         if not group: s.fail('INVALID_GROUP', f'작업 묶음의 작업그룹이 사용 중이 아닙니다: {row["title"]}')

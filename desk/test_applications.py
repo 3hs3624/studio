@@ -28,7 +28,7 @@ class ApplicationTests(NoCodeHelpers, Fixtures, TestCase):
 
     def test_system_apps_are_registered_and_open_native_screens(self):
         metadata.ensure(self.org)
-        self.assertEqual(MetaApp.objects.filter(organization=self.org, kind='SYSTEM').count(), 14)
+        self.assertEqual(MetaApp.objects.filter(organization=self.org, kind='SYSTEM').count(), 15)
         self.client.force_login(self.manager.user)
         self.assertRedirects(self.client.get('/apps/INCIDENT'), '/work/incidents', fetch_redirect_response=False)
         codes = [a['code'] for a in self.client.get('/api/v1/apps').json()['items']]

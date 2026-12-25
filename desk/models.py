@@ -315,7 +315,7 @@ class Notification(Base):
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
                 Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','ASSET'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -1717,7 +1717,7 @@ class ChangeHistory(Base):
     to_status = models.CharField(max_length=20)
     reason = models.TextField(blank=True)
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(object_key__in=['PROBLEM','CHANGE','RELEASE','KNOWLEDGE']),name='change_history_object')]
+        constraints = [models.CheckConstraint(condition=Q(object_key__in=['PROBLEM','CHANGE','RELEASE','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION']),name='change_history_object')]
         indexes = [models.Index(fields=['organization','object_key','object_id','created_at'])]
 
 
@@ -2563,7 +2563,9 @@ class IncidentParent(Base):
 
 
 # --- Service level management (SLM): SLA contracts by 차수, service catalog, KPI pool and monthly results (ADR-021) ---
-SLA_CONTRACT_STATUSES = ['DRAFT', 'ACTIVE', 'CLOSED']
+SLA_CONTRACT_STATUSES = ['DRAFT', 'APPLYING', 'ACTIVE', 'CLOSED']
+SLA_EVALUATION_STATUSES = ['COLLECT', 'RESULT_APPROVAL', 'EVALUATE', 'FINALIZE', 'REPORT', 'CLOSED']
+SLA_EXCLUSIONS = ['DISASTER', 'CUSTOMER', 'AGREED_WORK', 'MEASURE_ERROR', 'DUPLICATE', 'OTHER']
 KPI_MEASURES = ['AUTO', 'MANUAL']
 KPI_PERIODS = ['MONTHLY', 'QUARTERLY', 'YEARLY']
 
@@ -2606,6 +2608,7 @@ class SlaContract(Base):
     status = models.CharField(max_length=10, default='DRAFT')
     previous = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    requested_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # who asked to apply it (적용 요청, ADR-070)
     activated_at = models.DateTimeField(null=True)
     closed_at = models.DateTimeField(null=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -2640,6 +2643,7 @@ class SlaContractKpi(Base):
     minimum = models.DecimalField(max_digits=12, decimal_places=2)
     weight = models.DecimalField(max_digits=5, decimal_places=2)
     group = models.ForeignKey(Group, null=True, on_delete=models.PROTECT, related_name='+')  # optional scope for AUTO indicators
+    bands = models.JSONField(null=True)  # 구간표: [[value, score], ...]; none: the workflow setting scores it (ADR-070)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['service', 'kpi'], name='slm_contract_kpi_once'),
                        models.CheckConstraint(condition=Q(weight__gt=0, weight__lte=100), name='slm_contract_kpi_weight')]
@@ -2658,12 +2662,64 @@ class SlaKpiResult(Base):
     level = models.CharField(max_length=10, blank=True)  # MET / MINIMUM / BELOW / NODATA
     source = models.CharField(max_length=10)
     note = models.CharField(max_length=500, blank=True)
+    evidence = models.CharField(max_length=500, blank=True, db_default='')  # 증빙: document and where it is kept
+    excluded = models.CharField(max_length=20, blank=True, db_default='')  # reason this period is left out of the score
     recorded_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['contract_kpi', 'period_start'], name='slm_result_period'),
                        models.CheckConstraint(condition=Q(source__in=KPI_MEASURES), name='slm_result_source')]
+
+
+class SlaEvaluation(Base):
+    """One month of a contract: results, their approval, the score, its confirmation and the report (ADR-070). A confirmed
+    evaluation never changes; a correction is the next revision (정정 차수)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    contract = models.ForeignKey(SlaContract, on_delete=models.PROTECT, related_name='evaluations')
+    number = models.CharField(max_length=40, unique=True)
+    month = models.DateField()  # first day
+    revision = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=20, default='COLLECT')
+    previous = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
+    correction_reason = models.TextField(blank=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    submitted_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    approved_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    requested_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    finalized_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    finalized_at = models.DateTimeField(null=True)
+    lines = models.JSONField(default=list)  # the scores as they were approved
+    score = models.DecimalField(max_digits=6, decimal_places=2, null=True)
+    summary = models.TextField(blank=True)
+    customer_opinion = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['contract', 'month', 'revision'], name='slm_evaluation_revision'),
+                       models.CheckConstraint(condition=Q(status__in=SLA_EVALUATION_STATUSES), name='slm_evaluation_status'),
+                       models.CheckConstraint(condition=Q(status__in=['REPORT', 'CLOSED'], finalized_at__isnull=False) | Q(status__in=SLA_EVALUATION_STATUSES[:4], finalized_at__isnull=True), name='slm_evaluation_final')]
+        indexes = [models.Index(fields=['organization', 'status', 'month'], name='slm_evaluation_open')]
+
+    @property
+    def title(self): return f'{self.contract.name} · {self.month:%Y-%m}' + (f' · 정정 {self.revision - 1}차' if self.revision > 1 else '')
+
+
+class SlaImprovement(Base):
+    """What is done about a missed KPI of an evaluation (개선 조치), with the problem or change it became."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    evaluation = models.ForeignKey(SlaEvaluation, on_delete=models.PROTECT, related_name='improvements')
+    contract_kpi = models.ForeignKey(SlaContractKpi, on_delete=models.PROTECT, related_name='+')
+    plan = models.TextField()
+    owner = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    due_on = models.DateField()
+    problem = models.ForeignKey('Problem', null=True, on_delete=models.PROTECT, related_name='+')
+    change = models.ForeignKey('ChangeRequest', null=True, on_delete=models.PROTECT, related_name='+')
+    result = models.TextField(blank=True)
+    done_at = models.DateTimeField(null=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(problem__isnull=True) | Q(change__isnull=True), name='slm_improvement_one_link')]
 
 
 # --- Service desk common functions: SR priority, rule-based assignment, feedback (ADR-022) ---
@@ -2907,7 +2963,7 @@ class DiscoveryCollector(Base):
                        models.CheckConstraint(condition=Q(rate_limit__range=(1, 600)), name='discovery_collector_rate')]
 
 
-DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI', 'RELEASE']
+DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI', 'RELEASE', 'SLA_EVALUATION']
 
 
 class DocumentFolder(Base):

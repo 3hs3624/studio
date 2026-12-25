@@ -19,7 +19,7 @@
 | 플랫폼 | PLT-01·02·03·04·06·07 | 부분 구현 | 조직·역할·데이터 범위, 메타데이터 카탈로그·구성 적용(실제 DDL), 상태 머신·워크플로, 감사, API 연계 ([ADR-011](adr/011-metadata-catalog-engine.md)~[017](adr/017-generated-system-screens.md)) |
 | 플랫폼 | PLT-05 | 부분 구현 | 에스컬레이션·액션·통신 템플릿, 이메일·메신저·SMS·웹훅 발송 (실연동 미검증) ([알림](notifications.md)) |
 | 서비스 운영 | ITSM-01·02·03·04·05 | 부분 구현 | 서비스 요청·장애·작업지시·관련 티켓·이관, 카탈로그, 포털 ([ADR-018](adr/018-itsm-work-handling.md), [ADR-022](adr/022-service-desk-common-functions.md)) |
-| 서비스 운영 | ITSM-06·07 | 부분 구현 | SLA·달력, 에스컬레이션, SLM 계약·KPI·실시간 현황 ([ADR-021](adr/021-service-level-management.md), [ADR-032](adr/032-realtime-slm.md)) |
+| 서비스 운영 | ITSM-06·07 | 부분 구현 | SLA·달력, 에스컬레이션, SLM 계약·KPI·월 평가(승인·확정·정정·개선 조치)·실시간 현황 ([ADR-021](adr/021-service-level-management.md), [ADR-032](adr/032-realtime-slm.md)) |
 | 서비스 운영 | ITSM-08 | 부분 구현 | FAQ·KEDB·처리 가이드 ([ADR-020](adr/020-knowledge-and-incident-broadcast.md)), 검토·개정본·그룹 공개·유효 기간·평가 ([ADR-070](adr/070-standard-process.md)); 전문 검색 색인은 후속 |
 | 서비스 운영 | ITSM-09 | 부분 구현 | 메일·이벤트 접수, 접수 어댑터 (실연동 미검증) ([ADR-023](adr/023-intake-channels-ci-attributes-statistics.md), [ADR-024](adr/024-intake-adapter-plugins.md)) |
 | 서비스 운영 | ITSM-10 | 부분 구현 | 역할별 시작 센터([ADR-040](adr/040-start-centers.md)), 시스템 현황 영역·지표 묶음·업무 메뉴·머리 버튼·보고서/실시간 SLA 포틀릿·시각 편집기, 표준 대시보드 패키지 `DASHBOARD_STD`로 고정 현황 화면 전환([ADR-060](adr/060-dashboards-as-start-centers.md)), 실시간 SLM 화면, 보고서 디자이너 그래프·교차표; 프로세스별 현황·관리 목록, 할 일, 메뉴 구성([ADR-062](adr/062-process-menu-and-layout.md)) |

@@ -20,7 +20,7 @@ from . import services as s
 from .access_cache import read_cached
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
-                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, Feedback, DeliveryRecord)
+                     Person, CommonCodeGroup, CommonCodeItem, Problem, ChangeRequest, Release, ChangeWorkOrder, KnowledgeArticle, SlaContract, SlaEvaluation, Feedback, DeliveryRecord)
 
 KEY = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
@@ -77,6 +77,10 @@ def _slm():
     return slm
 def _slm_get(p, ident): return _slm().get(p, ident)
 def _slm_write(p, obj): return _slm().can_manage(p)
+def _sle():
+    from . import slm_evaluation
+    return slm_evaluation
+def _sle_get(p, ident): return _sle().get(p, ident)
 def _sd():
     from . import service_desk
     return service_desk
@@ -350,6 +354,16 @@ OBJECTS = {
               ('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)), ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)),
               ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
         people={'creator': 'created_by_id'}),
+    'SLA_EVALUATION': dict(label='SLA 월 평가', model=SlaEvaluation, filter={}, get=_sle_get, write=_slm_write,
+        columns=dict(number='number', month='month', revision='revision', status='status', score='score', created_by='created_by_id', created_at='created_at', updated_at='updated_at'),
+        query=lambda p: _sle().query(p), natural='number', search=['number', 'contract__name', 'contract__code'],
+        url=lambda o: f'/slm/evaluations/{o.id}',
+        base=[('number', '번호', 'text', lambda o: o.number), ('contract', 'SLA 계약', 'text', lambda o: f'{o.contract.name} ({o.contract.degree}차)'),
+              ('month', '평가 월', 'date', lambda o: o.month.isoformat()), ('revision', '정정 차수', 'integer', lambda o: o.revision),
+              ('status', '상태', 'text', lambda o: o.status), ('score', '종합점수', 'decimal', lambda o: _slm()._dec(o.score)),
+              ('created_by', '등록자', 'person', lambda o: _id(o.created_by_id)), ('finalized_at', '확정 시각', 'datetime', lambda o: _iso(o.finalized_at)),
+              ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at)), ('updated_at', '변경 시각', 'datetime', lambda o: _iso(o.updated_at))],
+        people={'creator': 'created_by_id'}),
     # IT resources (ADR-060 D2): read-only provider observations, so dashboards can count and list them
     'SOURCE_CHANGE': dict(label='소스 변경', model=DeliveryRecord, filter={'kind': 'SOURCE'}, get=_delivery_get('SOURCE'), write=_read_only,
         columns=dict(_DELIVERY_COLUMNS, repository='repository', branch='branch', revision='revision', build_status='build_status'),
@@ -371,7 +385,7 @@ OBJECTS = {
 # Detail status (user synonym of the internal status, engine R3, ADR-057): a read-only base attribute of every
 # system object with a status domain. Kept equal to metadata.STATUS_DOMAINS by test.
 STATUS_DETAIL_OBJECTS = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER', 'KNOWLEDGE', 'FEEDBACK',
-                         'SLA_CONTRACT', 'ASSET', 'CI', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER')
+                         'SLA_CONTRACT', 'SLA_EVALUATION', 'ASSET', 'CI', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER')
 
 
 def _status_detail(key):
@@ -522,7 +536,7 @@ def values(organization, key, obj, relations=False):
     return result
 
 
-STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'KNOWLEDGE', 'ASSET', 'CI')  # objects with a standard workflow (stage_actions.SPEC)
+STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'KNOWLEDGE', 'ASSET', 'CI', 'SLA_CONTRACT', 'SLA_EVALUATION')  # objects with a standard workflow (stage_actions.SPEC)
 
 
 def hidden_keys(person, key, obj=None, data=None):

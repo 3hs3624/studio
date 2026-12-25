@@ -24,16 +24,16 @@ from .access_cache import read_cached
 from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
                      SystemProperty, ObjectAttribute, ObjectRelationship, EntityDefinition, EntitySchemaVersion,
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
-                     RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, FEEDBACK_STATUSES)
+                     RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, SLA_EVALUATION_STATUSES, FEEDBACK_STATUSES)
 
-CATALOG_VERSION = 17  # bump when the shape of registered system definitions changes
+CATALOG_VERSION = 18  # bump when the shape of registered system definitions changes
 
 PACKAGES = {
     'CORE': '플랫폼 공통', 'ITSM': 'IT 서비스 관리', 'ITAM': 'IT 자산 관리', 'CMDB': '구성 관리',
     'PROCUREMENT': '구매·계약', 'CUSTOM': '사용자 정의',
 }
 OBJECT_PACKAGES = {
-    'INCIDENT': 'ITSM', 'SERVICE_REQUEST': 'ITSM', 'PROBLEM': 'ITSM', 'CHANGE': 'ITSM', 'RELEASE': 'ITSM', 'WORK_ORDER': 'ITSM', 'KNOWLEDGE': 'ITSM', 'SLA_CONTRACT': 'ITSM', 'FEEDBACK': 'CORE',
+    'INCIDENT': 'ITSM', 'SERVICE_REQUEST': 'ITSM', 'PROBLEM': 'ITSM', 'CHANGE': 'ITSM', 'RELEASE': 'ITSM', 'WORK_ORDER': 'ITSM', 'KNOWLEDGE': 'ITSM', 'SLA_CONTRACT': 'ITSM', 'SLA_EVALUATION': 'ITSM', 'FEEDBACK': 'CORE',
     'ASSET': 'ITAM', 'CI': 'CMDB',
     'PURCHASE_REQUISITION': 'PROCUREMENT', 'PURCHASE_ORDER': 'PROCUREMENT', 'CONTRACT': 'PROCUREMENT',
     'SOURCE_CHANGE': 'CORE', 'DEPLOYMENT': 'CORE',  # IT resources (ADR-060 D2)
@@ -49,7 +49,8 @@ def _label_functions():
     from .templatetags import desk_tags as t
     from .knowledge import STATUS_LABELS as knowledge
     from .slm import STATUS_LABELS as contract
-    return dict(knowledge=lambda v: knowledge.get(v, v), contract=lambda v: contract.get(v, v), state=t.state_label, change=t.change_label, asset=t.asset_label, cmdb=t.cmdb_label, purchase=t.purchase_label)
+    from .slm_evaluation import STATUS_LABELS as evaluation
+    return dict(knowledge=lambda v: knowledge.get(v, v), contract=lambda v: contract.get(v, v), evaluation=lambda v: evaluation.get(v, v), state=t.state_label, change=t.change_label, asset=t.asset_label, cmdb=t.cmdb_label, purchase=t.purchase_label)
 
 
 # object key -> (domain code, domain name, internal values, label function name, default internal value)
@@ -63,6 +64,7 @@ STATUS_DOMAINS = {
     'KNOWLEDGE': ('KBSTATUS', '지식 상태', KNOWLEDGE_STATUSES, 'knowledge', 'DRAFT'),
     'FEEDBACK': ('FBSTATUS', '피드백 상태', FEEDBACK_STATUSES, 'change', 'NEW'),
     'SLA_CONTRACT': ('SLACSTATUS', 'SLA 계약 상태', SLA_CONTRACT_STATUSES, 'contract', 'DRAFT'),
+    'SLA_EVALUATION': ('SLAESTATUS', '월 평가 상태', SLA_EVALUATION_STATUSES, 'evaluation', 'COLLECT'),
     'ASSET': ('ASSETSTATUS', '자산 상태', ASSET_STATUSES, 'asset', 'UNVERIFIED'),
     'CI': ('CISTATUS', '구성항목 상태', CI_STATUSES, 'cmdb', 'ACTIVE'),
     'PURCHASE_REQUISITION': ('PRSTATUS', '구매 요청 상태', REQUISITION_STATUSES, 'purchase', 'PENDING'),

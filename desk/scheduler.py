@@ -95,6 +95,11 @@ def _slm_monthly():
     return run_due()
 
 
+def _slm_notices():
+    from .slm_evaluation import notices
+    return notices()
+
+
 def _slm_live():
     from .slm_live import alert_due
     return alert_due()
@@ -139,7 +144,8 @@ JOBS = {
     'KNOWLEDGE_EXPIRY': ('지식 유효 기간 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),
-    'SLM_MONTHLY': ('SLA 월 실적 집계', _slm_monthly, 600),
+    'SLM_MONTHLY': ('SLA 월 실적 집계 · 월 평가 시작', _slm_monthly, 600),
+    'SLM_NOTICES': ('SLA 계약 만료·개선 조치 기한 알림', _slm_notices, 3600),
     'SLM_LIVE': ('실시간 SLM 경보', _slm_live, 600),
     'GROUPWARE': ('그룹웨어 결재 문서 전송', _groupware, 2),
     'PIPELINES': ('배포 파이프라인 실행', _pipelines, 2),

@@ -32,7 +32,7 @@ AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that t
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
 # 재발 관찰, 사후 결재: a record run by a workflow is never in them (problem_rules, change_rules)
 UNUSED = {'PROBLEM': {'RESOLVED'}, 'CHANGE': {'POST_APPROVAL'}}
-UNDRIVEN = ('RELEASE', 'KNOWLEDGE', 'ASSET', 'CI')  # its stages follow the settings only (release_rules); an executable workflow cannot move it
+UNDRIVEN = ('RELEASE', 'KNOWLEDGE', 'ASSET', 'CI', 'SLA_CONTRACT', 'SLA_EVALUATION')  # its stages follow the settings only (release_rules); an executable workflow cannot move it
 EDGES = ('next', 'true', 'false', 'reject', 'timeout')
 
 
@@ -262,8 +262,9 @@ def completion_inputs(run, node, edge='next'):
     from .work_groups import mode
     from .incident_rules import needed, unasked as off
     settled = run.object_key in RECEIVING
-    unasked = {*UNASKED[mode(run.organization, run.object_key)], *off(run.organization, run.object_key)} - set(DESIGNATES) if settled else ()
-    required = needed(run.organization, run.object_key) if settled else ()
+    record = bound(run) if settled else None
+    unasked = {*UNASKED[mode(record, run.object_key)], *off(record, run.object_key)} - set(DESIGNATES) if settled else ()
+    required = needed(record, run.object_key) if settled else ()
     for following in ahead(nodes, node[edge]):
         if following['stage'] == node['stage']: continue
         for move in between(moves, rows, node['stage'], following['stage'])[:1]:
@@ -299,7 +300,7 @@ def task_inputs(run, node, decision_edges=('next', 'reject'), actor=None):
             if field['key'] == 'assignee_id':
                 from .work_groups import mode, receive_choices
                 item['options'] = [dict(id=o['value'], name=o['label'], groups=o['groups']) for o in receive_choices(actor or run.started_by, run.object_key, obj)[1]]
-                asks = mode(run.organization, run.object_key)
+                asks = mode(obj, run.object_key)
                 if asks in ('BOTH', 'STRICT'): item.update(filter='group_id', blank='그룹 작업함으로 보냄' if asks == 'BOTH' else '')
                 if asks == 'STRICT': item['required'] = True
             elif field['key'] == 'group_id':

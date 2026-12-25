@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.1)
+# 화면 목록 (화면설계서 2.2)
 
-기준: main 3d3f439, 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다.
+기준: 표준 프로세스 반영본(마이그레이션 0079), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -22,16 +22,20 @@
 | SVC-05 | IT서비스 관리 | 서비스 요청 상세 | `/portal/requests/{id}` | 요청자, service.work | ITSM-02, ITSM-08, COMMON-06 |
 | SVC-06 | IT서비스 관리 | 장애 등록 | `/portal/incidents/new` | 로그인 사용자 | ITSM-03 |
 | SVC-07 | IT서비스 관리 | 장애 관리 | `/work/incidents` | service.work | ITSM-03 |
+| SVC-07-1 | IT서비스 관리 | 장애 관리(표준 프로세스) | `/work/incidents` | service.work | ITSM-03, OPS-05 |
 | SVC-08 | IT서비스 관리 | 장애 상세 | `/work/incidents/{id}` | service.work | ITSM-03, SLM-01, COMMON-06 |
 | SVC-08-1 | IT서비스 관리 | 장애 담당자 이관 | `/work/incidents/{id}의 담당자 이관` | 담당자, 그룹 매니저 | ITSM-08 |
 | SVC-08-2 | IT서비스 관리 | 장애 처리완료 | `/work/incidents/{id}의 처리완료` | 담당자 | ITSM-03, ITSM-13 |
 | SVC-08-3 | IT서비스 관리 | 지식 검색 | `/work/incidents/{id}의 지식 검색` | service.work | ITSM-13, ITSM-15 |
 | SVC-08-4 | IT서비스 관리 | 장애 접수 | `/work/incidents/{id}의 접수` | 접수 담당, 처리 담당자, 그룹 매니저 | ITSM-03, ITSM-08 |
+| SVC-08-5 | IT서비스 관리 | 장애 상세(표준 프로세스) | `/work/incidents/{id}` | service.work | ITSM-10, ITSM-17 |
+| SVC-08-6 | IT서비스 관리 | 장애 처리완료(표준 프로세스) | `/work/incidents/{id}의 처리완료` | service.work | ITSM-10, ITSM-03 |
 | SVC-09 | IT서비스 관리 | 문제 관리 | `/work/problems` | service.work | ITSM-04 |
 | SVC-10 | IT서비스 관리 | 문제 상세 | `/work/problems/{id}` | service.work | ITSM-04, ITSM-09 |
 | SVC-11 | IT서비스 관리 | 변경 관리 | `/work/changes` | service.work | ITSM-05 |
 | SVC-12 | IT서비스 관리 | 변경 등록 | `/work/changes/new` | service.work, change.manage | ITSM-05 |
 | SVC-13 | IT서비스 관리 | 변경 상세 | `/work/changes/{id}` | service.work, change.manage | ITSM-05, ITSM-06 |
+| SVC-13-1 | IT서비스 관리 | 변경 달력 | `/work/changes/calendar` | service.work | ITSM-05 |
 | SVC-14 | IT서비스 관리 | 변경 작업 지시 | `/work/change-tasks` | service.work, change.manage | ITSM-06 |
 | SVC-15 | IT서비스 관리 | 릴리스 관리 | `/work/releases` | service.work, change.manage | ITSM-07 |
 | SVC-16 | IT서비스 관리 | 릴리스 상세 | `/work/releases/{id}` | service.work, change.manage | ITSM-07 |
@@ -45,6 +49,8 @@
 | SVC-24 | IT서비스 관리 | 서비스 수준 계약 상세 | `/slm/contracts/{id}` | service.manage | SLM-03 |
 | SVC-25 | IT서비스 관리 | 실시간 SLA | `/slm/live` | service.manage | SLM-04 |
 | SVC-26 | IT서비스 관리 | 전화 접수(CTI) | `/work/cti` | service.work | ITSM-16 |
+| SVC-27 | IT서비스 관리 | SLA 월 평가 목록 | `/slm/evaluations` | service.manage | SLM-05, SLM-03 |
+| SVC-28 | IT서비스 관리 | SLA 월 평가 상세 | `/slm/evaluations/{id}` | service.manage | SLM-05, SLM-03 |
 | AST-01 | IT자산·구매 | 자산 대장 | `/assets` | asset.manage, resource.read | ITAM-01 |
 | AST-02 | IT자산·구매 | 자산 등록 | `/assets/new` | asset.manage | ITAM-01 |
 | AST-03 | IT자산·구매 | 자산 상세 | `/assets/{id}` | asset.manage, resource.read | ITAM-01, ITAM-03 |

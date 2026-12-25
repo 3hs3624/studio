@@ -515,6 +515,24 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                         self.assert_search_bars_aligned()
         self.assert_clean()
 
+    def test_lists_and_records_fit_a_phone(self):
+        """At 390 px a list is a stack of cards, a record is one column, and nothing scrolls sideways."""
+        incident_id = self.create_incident('휴대전화 화면 확인')
+        self.login('manager')
+        self.page.set_viewport_size({'width': 390, 'height': 800})
+        width = 'document.documentElement.scrollWidth - window.innerWidth'
+        for path in ('/work/incidents', '/work/requests', '/work/problems', '/work/changes', '/work/releases', '/work/change-tasks', f'/work/incidents/{incident_id}', '/portal/incidents/new'):
+            self.assertEqual(self.page.goto(self.url(path)).status, 200, path)
+            self.assertLessEqual(self.page.evaluate(width), 0, path)
+        self.page.goto(self.url('/work/incidents'))
+        cell = self.page.locator('table.list-cards tbody tr').first.locator('td').first
+        self.assertEqual(cell.evaluate("e => getComputedStyle(e, '::before').content"), '"제목"')
+        cell.locator('a').click()
+        self.page.wait_for_load_state()
+        self.assertLessEqual(self.page.evaluate(width), 0)
+        self.assertGreater(self.page.locator('.record-facts dt').count(), 1)
+        self.assert_clean()
+
     def test_11_change_request_submit_approve_schedule(self):
         """Generated change screens (ADR-017): register, submit, request approval, decide."""
         from datetime import timedelta

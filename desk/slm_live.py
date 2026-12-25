@@ -48,6 +48,7 @@ def _risk(contract, groups, now):
 def snapshot(contract, now=None):
     now = now or timezone.now()
     today = timezone.localdate(now)
+    scoring = slm.setting(contract.organization, 'scoring')
     lines, total_w, acc_w, acc = [], Decimal(0), Decimal(0), Decimal(0)
     risk_cache = {}
     for line in contract.kpis.select_related('kpi', 'group', 'service').order_by('created_at'):
@@ -74,7 +75,7 @@ def snapshot(contract, now=None):
             last = SlaKpiResult.objects.filter(contract_kpi=line).order_by('-period_end').first()
             value = last.value if last else None
             row['source'] = f'수기 · {last.period_end:%Y-%m}' if last else '수기 · 미입력'
-        sc, level = slm.score(line, value)
+        sc, level = slm.score(line, value, scoring)
         row.update(value=slm._dec(value), score=slm._dec(sc), level=level, level_label=slm.LEVEL_LABELS[level])
         if sc is not None:
             acc += sc * line.weight; acc_w += line.weight

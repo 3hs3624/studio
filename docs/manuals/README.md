@@ -5,13 +5,13 @@
 - [프레임워크 개발 매뉴얼](framework-manual.md)(2026-12-25): 메타데이터 엔진, 폼 디자이너, 워크플로우, 담당자·프로세스 이관, 규칙, 연계, 구성 이관, 설치와 확장 방법.
 - [운영자 매뉴얼](operator-manual.md): 접속, 구현 순서, 역할별 구성, 메뉴별 기능 및 활용 예, 개별 UI 항목 색인.
 - [사용자 매뉴얼](user-manual.md): 등록부터 만족도·자동 종료까지, 역할별 처리, 모든 업무 메뉴 및 활용 예.
-- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 업무 순서(등록 → 접수 → 처리 → 종료)대로 설명하고 단계마다 담당자·버튼·다음 단계를 표로 정리. 적용 정책, 운영자 준비·관리 순서, 단계별 이관·변경유형·작업지시 대조표 포함(버전 2.2, 2026-12-25). 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Word 문서](https://drive.google.com/file/d/19CGbYN7UUVHcTQ0V97X_GLNayv6n825E/view)
+- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 업무 순서(등록 → 접수 → 처리 → 종료)대로 설명하고 단계마다 담당자·버튼·다음 단계를 표로 정리. 적용 정책, 운영자 준비·관리 순서, 단계별 이관·변경유형·작업지시 대조표 포함(버전 2.3, 2026-12-25). 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Word 문서](https://drive.google.com/file/d/1GFYeAs6JdVJ3-wEltsOK-G1kYvXCKjAi/view)
 - [구성·초기 적재 명세](../service-request-satisfaction.md).
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/13XBtqcq7KnoiMhUZunlR3TUNPW3JWW43/view) (`framework-manual.md`에서 변환, 2.2판 2026-12-25)
-- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1dEM-VWLCGSk2dBnrv1Uy1wfhOUd4v-OU/view)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1-TalpW7OYzIg6GM3h6_quan3-Syp0KhH/view) (`framework-manual.md`에서 변환, 2.3판 2026-12-25)
+- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1Sl6xQoqwXB1z0LZ5UcvF8Zy44p-Retay/view)
 - [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aPNDrOig8774mAVsJwQ_BTZiYJORYPdH/view)
 
 이 저장소의 operator-manual.md·user-manual.md에서 변환한 문서이며, 끝부분에 최종 구성의 화면 예시가 들어 있습니다. 이전에 만든 Google 문서(만족도 7단계판, 개발·운영판)는 이 통합본으로 대체됩니다. 비밀번호는 이 저장소에 포함하지 않습니다.

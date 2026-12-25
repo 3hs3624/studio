@@ -99,7 +99,7 @@ def breached(instance,goal,at):
 def escalation(instance):
     """Minutes between a missed target and the notice to the service managers (workflow setting, ADR-070); 0: at once."""
     from .incident_rules import setting
-    return setting(instance.organization,'INCIDENT','escalate_minutes',0)
+    return setting(instance.ticket,'INCIDENT','escalate_minutes',0)
 
 def escalates_at(instance,goal):
     minutes=escalation(instance)

@@ -48,9 +48,10 @@ function fieldRules(row,node){
 function stageRules(row,actions={},settings=null,fields={}){
  const output=row.querySelector('[data-stage-actions]'),start=row.querySelector('[data-p=type]').value==='START',status=start?'':row.querySelector('[data-p=status]').value;output.replaceChildren();
  if(start||!stageDesigner.unnamed.includes(status))stageFields(output,fields);
- if(start)return;
- const own=stageDesigner.settings[status]||[],line=el('fieldset');line.className='stage-action-rule';line.append(el('legend','단계 설정'));line.append(el('span',stageDesigner.unnamed.includes(status)?'앞 단계 안의 세부 상태입니다. 단계 이름은 앞 단계 노드에서 정합니다.':'위의 이름이 처리 단계에 표시되는 단계 명칭입니다.'));
+ const own=stageDesigner.settings[start?'REGISTER':status]||[];if(start&&!own.length)return;
+ const line=el('fieldset');line.className='stage-action-rule';line.append(el('legend','단계 설정'));line.append(el('span',start?'이 업무에 등록하는 건 전체에 적용하는 설정입니다.':stageDesigner.unnamed.includes(status)?'앞 단계 안의 세부 상태입니다. 단계 이름은 앞 단계 노드에서 정합니다.':'위의 이름이 처리 단계에 표시되는 단계 명칭입니다.'));
  for(const item of own){const value=settings?.[item.key]??item.value,box=item.options?select(item.options,value):input(value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=90;}else if(!item.options)box.maxLength=40;line.append(label(item.label,box));}output.append(line);
+ if(start)return;
  for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
   const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));
   const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
@@ -68,13 +69,14 @@ function stageFields(output,chosen){
  output.append(box);
 }
 const stageFieldRules=row=>Object.fromEntries([...row.querySelectorAll('[data-stage-field]')].filter(b=>b.value).map(b=>[b.dataset.stageField,b.value]));
+const stageSettings=row=>Object.fromEntries([...row.querySelectorAll('[data-stage-setting]')].map(b=>[b.dataset.stageSetting,b.type==='number'?Number(b.value):b.value]));
 function serializeStage(row){
  const actions={};
  for(const line of row.querySelectorAll('[data-stage-action]')){
   const part=key=>line.querySelector('[data-p='+key+']');if(!part('stageOn').checked)continue;
   actions[line.dataset.stageAction]={ask:part('stageAsk').checked,default:part('stageDefault').value,required:part('stageRequired').checked,roles:[...line.querySelectorAll('[data-stage-role]')].filter(r=>r.checked).map(r=>r.dataset.stageRole),types:Object.fromEntries([...line.querySelectorAll('[data-stage-type]')].filter(t=>t.value).map(t=>[t.dataset.stageType,t.value]))};
  }
- return {status:row.querySelector('[data-p=status]').value,fields:stageFieldRules(row),stage_actions:actions,settings:Object.fromEntries([...row.querySelectorAll('[data-stage-setting]')].map(b=>[b.dataset.stageSetting,b.type==='number'?Number(b.value):b.value]))};
+ return {status:row.querySelector('[data-p=status]').value,fields:stageFieldRules(row),stage_actions:actions,settings:stageSettings(row)};
 }
 function chooseNode(row,scroll=false){
  activeNode=row;for(const other of nodeBody.children){other.hidden=other!==row;other.classList.toggle('selected-node',other===row);}refreshNodePicker();
@@ -170,7 +172,7 @@ function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']
  if(type==='TASK'&&value('screen_version_id'))node.screen_version_id=value('screen_version_id');
  if(type==='CONDITION'){const field=value('conditionField'),op=value('conditionOp');node.true=value('true');node.false=value('false');const raw=source.condition;if(!field&&source.type===type&&raw&&!raw.field)node.condition=raw;else{node.condition={field,op};if(op!=='empty')node.condition.value=op==='in'?value('conditionValue').split(',').map(v=>scalar(v.trim(),field)):scalar(value('conditionValue'),field);}}
  if(type==='STAGE')Object.assign(node,serializeStage(row));
- if(stageDesigner&&type==='START')node.fields=stageFieldRules(row);
+ if(stageDesigner&&type==='START'){node.fields=stageFieldRules(row);const own=stageSettings(row);if(Object.keys(own).length)node.settings=own;}
  if(type==='WAIT')node.wait_seconds=Number(value('wait_seconds'));
  if(type==='ACTION'){node.action=value('action');if(node.action==='SET_FIELD'){node.field=value('field');node.value=scalar(value('value'),node.field);}else if(node.action!=='NOOP')for(const key of ['field','attribute','status_action','inputs'])if(source[key]!==undefined)node[key]=source[key];}
  if(['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER'].includes(type)){node.group_modes={};node.group_roles={};for(const line of row.querySelectorAll('[data-rule-group]')){const key=line.dataset.ruleGroup;node.group_modes[key]=line.querySelector('[data-p=groupMode]').value;node.group_roles[key]={read:Array.from(line.querySelector('[data-p=groupReadRoles]').selectedOptions).map(v=>v.value),write:Array.from(line.querySelector('[data-p=groupWriteRoles]').selectedOptions).map(v=>v.value)};}node.field_modes={};node.field_roles={};node.required_fields=[];node.field_keys=[];for(const line of row.querySelectorAll('[data-rule-field]')){const key=line.dataset.ruleField,mode=line.querySelector('[data-p=fieldMode]').value;node.field_modes[key]=mode;if(mode==='EDIT')node.field_keys.push(key);if(line.querySelector('[data-p=fieldRequired]').checked)node.required_fields.push(key);node.field_roles[key]={read:Array.from(line.querySelector('[data-p=fieldReadRoles]').selectedOptions).map(v=>v.value),write:Array.from(line.querySelector('[data-p=fieldWriteRoles]').selectedOptions).map(v=>v.value)};}}

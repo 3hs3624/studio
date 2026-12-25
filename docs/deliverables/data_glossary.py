@@ -18,12 +18,13 @@ AREAS = [
      'CatalogVersion=카탈로그 항목 버전;CatalogAudience=카탈로그 공개 대상;WorkAssignment=담당 배정 이력;ProcessLink=프로세스 이관 연결;AssignmentRule=자동 할당 규칙;'
      'PriorityRule=우선순위 매트릭스;TransferRoute=단계별 이관·액션 허용;RecordDecision=이관·전파 여부 결정;ProcessVariant=유형별 프로세스;IncidentBroadcast=장애 전파;'
      'KnowledgeArticle=지식 문서;KnowledgeLink=지식 연결;Feedback=피드백;RecommendationFeedback=추천 채택 기록;DocumentFolder=문서함 폴더;Document=문서;'
-     'DocumentVersion=문서 버전;DocumentLink=문서 연결'),
+     'DocumentVersion=문서 버전;DocumentLink=문서 연결;RecordReturn=반려 기록;RecordHold=보류 기록;ProxyRegistration=대리 등록;MajorIncident=주요 장애;IncidentParent=장애 부모·자식 연결;'
+     'KnowledgeAudience=지식 공개 그룹;KnowledgeRating=지식 평가'),
     ('문제·변경·릴리스', 'Problem=문제;ProblemIncident=문제 관련 장애;ChangeRequest=변경 요청;ChangeApproval=변경 승인;ChangeCI=변경 대상 CI;ChangeCIUpdate=CI 변경 예정 값;'
-     'ChangeFreeze=변경 동결 기간;ChangeHistory=문제·변경·릴리스 상태 이력;ChangeWorkOrder=변경 작업 지시;Release=릴리스'),
+     'ChangeFreeze=변경 동결 기간;ChangeHistory=문제·변경·릴리스 상태 이력;ChangeWorkOrder=작업지시(변경·릴리스·서비스 요청);WorkOrderPredecessor=작업지시 선후행;WorkTemplate=작업 묶음;PreApprovedChange=단순 변경 허용 목록;Release=릴리스'),
     ('서비스 수준', 'BusinessCalendar=업무 달력;SLAPolicy=SLA 정책;SLAInstance=SLA 시계;SLAClockEvent=SLA 시계 이벤트;SLAAlert=SLA 임박·초과 알림;TimelinessPolicy=적기처리 정책;'
      'TimelinessTarget=적기처리 목표;TimelinessEvent=적기처리 이력;TimelinessReport=적기처리 보고서;SlaContract=SLA 계약 차수;SlaServiceNode=SLA 계약 서비스 분류;'
-     'SlaKpiDefinition=KPI 정의(KPI Pool);SlaContractKpi=계약 KPI;SlaKpiResult=KPI 실적'),
+     'SlaKpiDefinition=KPI 정의(KPI Pool);SlaContractKpi=계약 KPI;SlaKpiResult=KPI 실적;SlaEvaluation=SLA 월 평가;SlaImprovement=SLA 개선 조치'),
     ('자산·구성', 'Asset=자산;AssetCustody=자산 지급·반납;AssetHistory=자산 변경 이력;AssetContractLink=자산 계약 연결;ConfigurationItem=구성항목(CI);CiTypeAttribute=CI 유형별 속성;'
      'CIRelation=CI 관계;CIBaseline=구성 기준선;DiscoverySource=CI 수집 출처;DiscoveryCollector=CI 자동 수집기;ReconciliationRun=CI 대사 실행;ReconciliationConflict=CI 대사 충돌;'
      'SoftwareProduct=소프트웨어 제품;SoftwareRule=소프트웨어 이름 정규화 규칙;SoftwareInstall=설치 소프트웨어;Entitlement=소프트웨어 사용권;LicenseAssignment=라이선스 할당'),
@@ -51,6 +52,11 @@ AREAS = [
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
+IncidentParent.child=자식 장애;helpful=도움 여부;MajorIncident.lead=책임자;declared_by=지정한 사람;MajorIncident.review=사후 검토;ended_at=끝난 일시;valid_from=유효 시작일;valid_until=유효 종료일;registered_by=대신 등록한 사람;
+reason_code=사유 코드;resume_on=재개 예정일;stops_clock=목표 시간 멈춤;replaced=고치기 전 값;SlaEvaluation.month=평가 월;correction_reason=정정 사유;approved_by=승인한 사람;approved_at=승인 일시;finalized_by=확정한 사람;finalized_at=확정 일시;
+SlaEvaluation.lines=지표별 점수;SlaEvaluation.summary=총평;customer_opinion=고객 의견;evaluation=월 평가;SlaImprovement.plan=개선 조치;due_on=기한;done_at=완료 일시;WorkTemplate.items=작업지시 목록;asset_action=자산 처리;IncidentBroadcast.point=전파 시점;
+edited_by=마지막 수정자;revises=개정 대상 지식;confirmed_at=유효 확인 일시;expiry_notified_at=유효 기간 알림 일시;views=조회 수;ChangeApproval.part=결재 구분;pre_approved=허용 목록 항목;emergency_reason=긴급 사유;start_report=착수 보고;
+freeze_override=동결 예외 승인;first_completed_at=첫 처리완료 일시;post_due_at=사후 결재 기한;known_error=알려진 오류 여부;resolution_kind=해결 구분;test_result=시험 결과;test_notes=시험 내용·결함;bands=점수 구간표;evidence=증빙;owner_group=담당 그룹;
 id=식별자;created_at=생성 일시;organization=조직;row_version=행 버전(동시 수정 확인);active=사용 여부;name=이름;updated_at=수정 일시;updated_by=수정자;code=코드;reason=사유;status=상태;actor=처리자;
 object_key=업무 객체;kind=구분;description=설명;person=사용자;ticket=접수 건;version=버전;created_by=생성자;group=그룹;source=출처;object_id=업무 데이터 식별자;number=번호;title=제목;key=키;label=표시 이름;
 action=동작;system=시스템 기본 제공 여부;asset=자산;request_id=요청 추적 번호;priority=우선순위;ci=구성항목;type=유형;target=대상;quantity=수량;definition=정의 내용;value=값;contract=계약;item=항목;note=비고;
@@ -127,6 +133,9 @@ SecurityPolicy.configuration=정책 값
 
 # 'value=label'; 'Model.field:value=label' wins over the plain value.
 CODES = '''
+ESCALATE=초과 뒤 추가 알림;RECORD_NOTICE=업무 진행 알림;SLA_CONTRACT=SLA 계약;SLA_EVALUATION=SLA 월 평가;ASSET=자산;MAJORITY=과반;Problem.resolution_kind:=정하지 않음;PERMANENT=영구 해결;RISK_ACCEPTED=위험 수용;Problem.resolution_kind:UNKNOWN=원인 미확인;
+REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=해결 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;
+APPLYING=적용 대기;COLLECT=실적 수집;RESULT_APPROVAL=실적 승인;EVALUATE=평가 작성;FINALIZE=평가 확정;REPORT=보고·개선;KnowledgeArticle.status:REVIEW=검토;
 SERVICE_MANAGER=서비스 관리자;AGENT=담당자;ORG_ADMIN=조직 관리자;RESOURCE_READER=자원 조회자;ASSET_MANAGER=자산 관리자;PROCUREMENT_MANAGER=구매 관리자;STOCK_MANAGER=재고 관리자;DEVELOPER=개발자;
 SOLUTION_OPERATOR=솔루션 운영자;CHANGE_MANAGER=변경 관리자;CONFIGURATION_MANAGER=구성 관리자;LICENSE_MANAGER=라이선스 관리자;
 UNVERIFIED=입고 확인 전;STOCK=재고;IN_USE=사용 중;RETIRED=폐기;ACTIVE=사용;INACTIVE=미사용;MERGED=병합됨;NEW=등록;ASSIGNED=배정;IN_PROGRESS=처리 중;PENDING=대기;RESOLVED=해결;CLOSED=종료;TRANSFERRED=이관;

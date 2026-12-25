@@ -109,7 +109,7 @@ def settle_type(p, c, data):
     from .change_control import change_manager
     from .process_marks import transferred_in
     given, before = data.get('type') or '', c.type
-    if not at_receipt(c.organization):
+    if not at_receipt(c):
         if given and given != c.type: s.fail('INVALID_FIELD', '변경 유형은 접수할 때 정하지 않습니다(워크플로우 설정). 변경 내용을 수정하십시오.')
         given = c.type
     else:
@@ -128,7 +128,7 @@ def _type_text(before, after):
 def set_type(p, c, kind, data):
     if kind not in CHANGE_TYPES: s.fail('INVALID_FIELD', '변경 유형을 확인하십시오.')
     org, raw = c.organization, data.get('pre_approved_id')
-    if kind != 'STANDARD' or not listed(org): c.pre_approved = None
+    if kind != 'STANDARD' or not listed(c): c.pre_approved = None
     elif raw or not c.pre_approved_id:
         row = valid_work(org).filter(id=s.identifier(raw)).first() if raw else None
         if not row: s.fail('NOT_PRE_APPROVED', '단순 변경은 허용 목록에서 유효한 작업을 골라야 합니다. 목록에 없으면 일반 변경으로 진행하십시오.', 409)
@@ -136,7 +136,7 @@ def set_type(p, c, kind, data):
         for name in ('implementation_plan', 'backout_plan'):
             if not getattr(c, name).strip(): setattr(c, name, getattr(row, name))
     c.type = kind
-    if kind != 'EMERGENCY' or not reports_start(org): c.emergency_reason = c.start_report = ''
+    if kind != 'EMERGENCY' or not reports_start(c): c.emergency_reason = c.start_report = ''
     else:
         for name, label in (('emergency_reason', '긴급 사유'), ('start_report', '착수 보고(누구에게, 언제)')):
             if data.get(name): setattr(c, name, s.text(data, name, 4000))
@@ -148,7 +148,7 @@ def change_type(p, c, kind, data):
     if kind == c.type:
         if any(data.get(n) for n in ('pre_approved_id', 'emergency_reason', 'start_report')): set_type(p, c, kind, data)
         return
-    before, settled = c.type, at_receipt(c.organization) and c.status not in ('DRAFT', 'RETURNED')
+    before, settled = c.type, at_receipt(c) and c.status not in ('DRAFT', 'RETURNED')
     if settled:
         from .change_control import require_manager
         require_manager(p)
@@ -161,7 +161,7 @@ def change_type(p, c, kind, data):
 
 def check_allowed(c):
     """[계획완료] of a 단순 change: its entry of the list is still valid."""
-    if c.type == 'STANDARD' and listed(c.organization) and not valid_work(c.organization).filter(id=c.pre_approved_id).exists():
+    if c.type == 'STANDARD' and listed(c) and not valid_work(c.organization).filter(id=c.pre_approved_id).exists():
         s.fail('NOT_PRE_APPROVED', '허용 목록의 유효 기간이 지났거나 사용이 중지된 작업입니다. 유형을 일반으로 바꾸거나 목록을 갱신하십시오.', 409)
 
 
@@ -172,7 +172,7 @@ def freeze_blocks(p, c, blocked, reason):
     if not blocked:
         c.freeze_override = None
         return False
-    if setting(c.organization, 'freeze_exception') != 'MANAGER' or not reason: return True
+    if setting(c, 'freeze_exception') != 'MANAGER' or not reason: return True
     from .change_control import require_manager
     require_manager(p)
     c.freeze_override = dict(ids=[str(f.id) for f in blocked], names=[f.name for f in blocked], reason=reason, by=p.display_name)
@@ -191,7 +191,7 @@ def by_risk(organization): return setting(organization, 'approval_line') == 'RIS
 
 
 def refused_as_self(p, c):
-    return p.id == c.requested_by_id or p.id == c.assignee_id and (setting(c.organization, 'self_approval') == 'BOTH' or c.status == 'POST_APPROVAL')
+    return p.id == c.requested_by_id or p.id == c.assignee_id and (setting(c, 'self_approval') == 'BOTH' or c.status == 'POST_APPROVAL')
 
 
 def _managers(c, *without):
@@ -239,7 +239,7 @@ def result(c, rows):
 
 # ---------------------------------------------------------------- 사후 결재
 
-def needs_post(c): return c.type == 'EMERGENCY' and reports_start(c.organization) and not _staged(c)
+def needs_post(c): return c.type == 'EMERGENCY' and reports_start(c) and not _staged(c)
 
 
 def post_used(c, line):
@@ -268,7 +268,7 @@ def start_post(p, c):
     """[처리완료] of an emergency change: a new round, first the operational review."""
     from .change_control import current_round
     now = timezone.now()
-    days = setting(c.organization, 'post_days', 0)
+    days = setting(c, 'post_days', 0)
     c.post_due_at = business_day_end(c.organization, now, days) if days else None
     rnd = current_round(c) + 1
     _add(c, rnd, _members([c.group_id], c) or _managers(c), 'OPERATION', _post_text(c))
@@ -331,7 +331,7 @@ def overdue(now=None):
 # ---------------------------------------------------------------- 사후검토
 
 def may_review(p, c):
-    if setting(c.organization, 'reviewer') != 'OTHER' or c.risk == 'LOW' and c.type != 'EMERGENCY': return True
+    if setting(c, 'reviewer') != 'OTHER' or c.risk == 'LOW' and c.type != 'EMERGENCY': return True
     from .change_control import change_manager
     return p.id != c.assignee_id and change_manager(p)
 
@@ -340,9 +340,9 @@ def may_review(p, c):
 
 def screen_data(p, c, d):
     """Values the dialogs of a change read."""
-    org, skip = c.organization, unasked(c.organization)
+    skip = unasked(c)
     d.update(ask_type='type' not in skip, ask_listed='pre_approved_id' not in skip, ask_start='start_report' not in skip, name_approvers='approver_ids' not in skip,
              pre_approved_id=str(c.pre_approved_id or ''), emergency_reason=c.emergency_reason, start_report=c.start_report)
-    d['freeze_by_manager'] = setting(org, 'freeze_exception') == 'MANAGER'
+    d['freeze_by_manager'] = setting(c, 'freeze_exception') == 'MANAGER'
     d['freeze_by_type'] = not d['freeze_by_manager']
     return d

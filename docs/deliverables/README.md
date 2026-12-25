@@ -1,15 +1,15 @@
 # 통합 ITSM 산출물
 
-기준일: 2026-12-25 (KST). 기준 소스: PR 96 병합본, 마지막 마이그레이션 `0073_reassignment_notice`.
+기준일: 2026-12-25 (KST). 기준 소스: 표준 프로세스 반영본, 마지막 마이그레이션 `0079_monthly_evaluation`.
 
-현재 제품 기준이다. 2.1판에 그룹 관리와 접수 배정 방식([ADR-069](../adr/069-work-groups.md))을, 2.2판에 담당자 이관 알림을 반영했다. 화면설계서는 화면 변경이 없어 2.1판 그대로다. 회사 표준 양식의 Word, PowerPoint, Excel 파일이며 [내 드라이브 > Claude > Studio > 02_명세](https://drive.google.com/drive/folders/1spTIsQ-9fSoefm4kOoRsYW-1vnKnMgWL)에 있다.
+현재 제품 기준이다. 2.1판에 그룹 관리와 접수 배정 방식([ADR-069](../adr/069-work-groups.md))을, 2.2판에 담당자 이관 알림을, 2.3판에 표준 프로세스([ADR-070](../adr/070-standard-process.md))를 반영했다. 화면설계서는 2.2판이다. 회사 표준 양식의 Word, PowerPoint, Excel 파일이며 [내 드라이브 > Claude > Studio > 02_명세](https://drive.google.com/drive/folders/1spTIsQ-9fSoefm4kOoRsYW-1vnKnMgWL)에 있다.
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.2 | [docx](https://drive.google.com/file/d/1BtUyAbYAdb3cHTyNcaFXNakRa_m6M8Cd/view) | 기능 87개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
-| 화면설계서 2.1 | [pptx](https://drive.google.com/file/d/1y6BhS8JIb2OAwgW49CpTQFFwtKrckpXT/view) | 화면 118개의 배치, 구성, 처리 규칙과 항목 1,480개. 300쪽 | [screen-list.md](screen-list.md) |
-| 테이블정의서 2.2 | [xlsx](https://drive.google.com/file/d/16BtGnaK9ZFDtC820rzLiRFDjPcNxw-Pa/view) | 테이블 214개, 필드 2,236개, 제약·인덱스 360개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
-| 코드정의서 2.2 | [xlsx](https://drive.google.com/file/d/1X1VyoAtXA7Bfx0cLUj27Suvbxzjs62Gf/view) | 코드 그룹 139개, 코드 677개 | `export_metadata.py`, `data_glossary.py` |
+| 기능명세서 2.3 | [docx](https://drive.google.com/file/d/1Tu-rn-JGsIrUYLdIAxg9S5jA1SiPXR7g/view) | 기능 90개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 화면설계서 2.2 | [pptx](https://drive.google.com/file/d/1Ddq50GKmXmwPBLJn1p9RXlYNLznNc9d3/view) | 화면 124개의 배치, 구성, 처리 규칙과 항목 1,651개. 321쪽 | [screen-list.md](screen-list.md) |
+| 테이블정의서 2.3 | [xlsx](https://drive.google.com/file/d/1sMD1phx7xCB8SpzYNBnk9WEcqGOiUogo/view) | 테이블 226개, 필드 2,395개, 제약·인덱스 390개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
+| 코드정의서 2.3 | [xlsx](https://drive.google.com/file/d/1BYqqDa5vq4SOipa7pim1V3pIA5_172WM/view) | 코드 그룹 149개, 코드 787개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계
 

@@ -792,7 +792,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         if action=='REOPEN':
             from .service_desk import reopen_days, reopenable
             if (t.requested_by_id==p.id or manager(p)) and not reopenable('INCIDENT',t):
-                fail('REOPEN_EXPIRED',f'재처리는 종료 후 {reopen_days(p.organization,"INCIDENT")}일 안에만 요청할 수 있습니다. 새 장애로 접수하십시오.',409)
+                fail('REOPEN_EXPIRED',f'재처리는 종료 후 {reopen_days(t,"INCIDENT")}일 안에만 요청할 수 있습니다. 새 장애로 접수하십시오.',409)
         if not can_transition(p,t,action):
             fail('FORBIDDEN','상태 변경 권한이 없습니다.',403)
         reason = text(data,'reason',required=action in ('REOPEN','RETURN','CANCEL'))
