@@ -135,6 +135,11 @@ def _post_approval():
     return overdue()
 
 
+def _change_times():
+    from .change_steps import times
+    return times()
+
+
 def _returned_records():
     from .record_deadlines import returned
     return returned()
@@ -172,6 +177,7 @@ JOBS = {
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
     'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료와 기한 안내', _problem_observation, 600),
     'CHANGE_POST_APPROVAL': ('긴급 변경 사후 결재 기한 알림', _post_approval, 600),
+    'CHANGE_TIMES': ('변경·작업지시·릴리스 예정 시각과 되돌리기 결정 알림', _change_times, 60),
     'RETURNED_RECORDS': ('반려된 건 알림·자동 취소', _returned_records, 3600),
     'APPROVAL_REMINDERS': ('결재 다시 알림·기한 초과', _approval_reminders, 3600),
     'HOLD_RESUME': ('보류 재개 예정 알림', _hold_resume, 3600),

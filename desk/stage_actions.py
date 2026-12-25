@@ -30,8 +30,9 @@ from . import services as s
 from .change_rules import ALLOWED_LIST, CAB_REVIEW, FREEZE, LINE, NO_SELF, POST, REVIEWER, TYPE_AT
 from .incident_rules import LEVELS_AT, SWITCH
 from .problem_rules import ASK
-from .change_work import SCHEDULE
-from .release_rules import USED, WINDOW
+from .change_steps import CI_PARTIAL, ORDER as CAB_ORDER, REASON as CAB_REASON
+from .change_work import RESULT as WORK_RESULT, SCHEDULE
+from .release_rules import GATE as RELEASE_GATE, USED, WINDOW
 from .knowledge_rules import REVIEW, REVISION, SYMPTOM
 from .resource_rules import CI_EDIT, ISSUE_TO, RETIRE_CHECK
 from .slm import EVIDENCE as SLM_EVIDENCE, SCORING as SLM_SCORING
@@ -96,18 +97,18 @@ SETTINGS = {
                  'IN_PROGRESS': {'button': ('RESOLVE', '처리완료'), 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0},
                  'PENDING': dict(HOLD_SETTINGS), 'CLOSED': {'reopen_days': 3}},
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
-                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL'}, 'PENDING': dict(HOLD_SETTINGS),
+                        'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'}, 'PENDING': dict(HOLD_SETTINGS),
                         'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
     'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0, 'recur_incident': 'OPTIONAL'}, 'CLOSED': {'close_confirm': 'OFF', 'reopen_days': 3}},
     'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'allowed_list': 'OFF'},
                'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY', 'work_schedule': 'OPTIONAL'},
-               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'cab_review': 'AUTO', 'self_approval': 'REQUESTER'},
-               'SCHEDULED': {'button': ('COMPLETE', '처리완료')}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
+               'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'cab_review': 'AUTO', 'cab_order': 'TOGETHER', 'cab_reason': 'OPTIONAL', 'self_approval': 'REQUESTER'},
+               'SCHEDULED': {'button': ('COMPLETE', '처리완료'), 'replan': 'OFF', 'work_result': 'TEXT', 'ci_partial': 'ALL'}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
                'REVIEW': {'button': ('CLOSE', '검토완료'), 'reviewer': 'ANY'}},
-    'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL'},
-                'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF'},
-                'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료')}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
+    'RELEASE': {'PLANNING': {'button': ('BUILD', '빌드 단계로'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '배포 단계로'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'},
+                'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF', 'release_gate': 'APPROVED'},
+                'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '릴리스 종료'), 'change_results': 'OFF'}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
     'KNOWLEDGE': {'DRAFT': {'button': ('SUBMIT', '검토 요청'), 'kb_symptom': 'OPTIONAL'}, 'REVIEW': {'button': ('APPROVE', '공개 승인'), 'kb_review': 'OFF'},
                   'PUBLISHED': {'kb_revision': 'DRAFT', 'valid_months': 0, 'kb_rating': 'OFF'}},
     'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인')}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
@@ -134,6 +135,9 @@ LIMITS = {'expiry_days': 365, 'valid_months': 36, 'observe_days': 180, 'broadcas
 PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK), 'recur_incident': ('재발 장애 번호', {'OPTIONAL': '선택', 'REQUIRED': '필수'}), 'close_confirm': ('문제 관리자의 종료 확인 · 해결 구분을 확인한 뒤 종료', SWITCH),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
          'approval_line': ('승인선', LINE), 'cab_review': ('CAB 심의 여부', CAB_REVIEW), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
+         'cab_order': ('CAB 심의 순서', CAB_ORDER), 'cab_reason': ('CAB 심의를 "아니오"로 고르는 사유', CAB_REASON), 'replan': ('승인 뒤 [계획 변경] · 작업을 시작하기 전까지', USED),
+         'work_result': ('작업지시의 결과 · 실패하면 다음 작업을 멈춤', WORK_RESULT), 'ci_partial': ('부분 성공한 변경의 구성 정보', CI_PARTIAL),
+         'release_gate': ('배포를 올릴 수 있는 변경', RELEASE_GATE), 'change_results': ('배포완료 때 포함 변경마다 결과 입력', USED),
          'work_schedule': ('작업지시의 시작·종료 예정 일시', SCHEDULE), 'release_window': ('배포 시작·종료 예정 일시', WINDOW), 'test_stage': ('시험 단계', USED),
          'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED),
          'kb_symptom': ('증상 입력', SYMPTOM), 'kb_review': ('검토 단계 · 작성자와 마지막 수정자가 아닌 관리자가 승인', REVIEW), 'kb_revision': ('공개한 지식을 고치는 방식', REVISION), 'kb_rating': ('평가와 조회수', USED),

@@ -738,10 +738,10 @@ WORK_COLUMNS = ['작업지시', '순서', '작업그룹', '작업자', '상태',
 
 def _work_rows(orders):
     """Table rows of the work orders of a record, in their order."""
-    from .change_work import LABELS
+    from .change_work import FOLLOW_UPS, LABELS, OUTCOMES
     from .templatetags.desk_tags import local_time
     return [[dict(text=f"{w['number']} · {w['title']}", url=f"/work/change-tasks/{w['id']}"), str(w['position']), w['group']['name'],
-             display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']), local_time(w['planned_start']) or '—',
+             display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']) + (f" · {OUTCOMES[w['outcome']]}" if w['outcome'] else '') + (f"({FOLLOW_UPS[w['follow_up']]})" if w['follow_up'] else ''), local_time(w['planned_start']) or '—',
              ', '.join(f"{x['number']} ({LABELS[x['status']]})" for x in w['before']) or '—'] for w in orders]
 
 
@@ -750,7 +750,8 @@ def _change():
     from django.utils import timezone
     from . import change_control as cc
     from .change_rules import GRADES, PARTS, at_receipt, listed, screen_data, valid_work, work_data
-    from .models import ChangeFreeze, ConfigurationItem, Group, Person, PreApprovedChange, CHANGE_TYPES
+    from .change_steps import CHOICES as BACKOUT_CHOICES, KINDS as EMERGENCY_KINDS, member_choices, member_data, reviewed
+    from .models import CabMember, ChangeFreeze, ConfigurationItem, Group, Person, PreApprovedChange, CHANGE_TYPES
     from .templatetags.desk_tags import change_label, local_time
 
     def local(value):
@@ -765,10 +766,14 @@ def _change():
         if d.get('problem'): bits.append(f"원인 문제 {d['problem']['number']}")
         if d.get('release'): bits.append(f"릴리스 {d['release']['number']}")
         d['subtitle'] = ' · '.join(bits)
+        if d['not_started']: d['subtitle'] += ' · 예정 시작 전'
         d['planned_start_local'], d['planned_end_local'] = local(d['planned_start']), local(d['planned_end'])
         now = timezone.now()
         d['actual_start_local'] = local((o.actual_start or min(o.planned_start or now, now)).isoformat())
         screen_data(p, o, d)
+        d['decide_by_local'] = local(d['decide_by'])
+        d['outcome_default'] = d['deploy_outcome']  # what the deployment of its release came to
+        d['cab_ids'] = [str(x.id) for x, _ in member_choices(o)] if d['confirms_cab'] else []
         o._screen_data = d
         return d
 
@@ -794,10 +799,14 @@ def _change():
                 pairs.append(('결과', ' · '.join(x for x in [change_label(d['outcome']), '복구 수행' if d.get('backout_performed') else '', d.get('outcome_notes') or ''] if x)))
             if d.get('review_notes'): pairs.append(('사후 검토', d['review_notes']))
             if d.get('pre_approved'): pairs.append(('허용된 작업', d['pre_approved']['name']))
+            if d.get('emergency_kind'): pairs.append(('긴급 기준', f"{d['emergency_kind_label']} · {d['emergency_ref']}"))
             if d.get('emergency_reason'): pairs += [('긴급 사유', d['emergency_reason']), ('착수 보고', d['start_report'])]
             if d.get('first_completed_at') and d['approval_round'] and d.get('post_due_at'): pairs.append(('첫 처리완료', local_time(d['first_completed_at'])))
             if d.get('post_due_at') and d['status'] == 'POST_APPROVAL': pairs.append(('사후 결재 기한', local_time(d['post_due_at'])))
-            if d.get('cab_review') is not None: pairs.append(('CAB 심의', '예' if d['cab_review'] else '아니오'))
+            if d.get('cab_review') is not None: pairs.append(('CAB 심의', ('예' if d['cab_review'] else '아니오') + (f" · 사유: {d['cab_skip_reason']}" if d.get('cab_skip_reason') else '')))
+            if d.get('decide_by'): pairs.append(('되돌리기 결정 시각', local_time(d['decide_by'])))
+            if d.get('backout_choice'): pairs.append(('되돌리기 결정', f"{d['backout_choice_label']} · {d['backout_reason']}" + (f" · 확인 {d['backout_confirmed_by']}" if d['backout_confirmed_by'] else ' · 변경 관리자 확인 전' if d['backout_choice'] == 'CONTINUE' else '')))
+            if d.get('deploy_outcome'): pairs.append(('배포 결과', change_label(d['deploy_outcome'])))
             if d.get('freeze_override'): pairs.append(('동결 기간 진행 승인', f"{', '.join(d['freeze_override']['names'])} · {d['freeze_override']['by']}: {d['freeze_override']['reason']}"))
             if d.get('conflict_override'): pairs.append(('일정 충돌 승인', d['conflict_override']))
             if d.get('freezes'): pairs.append(('동결 기간과 겹침', ', '.join(f"{f['name']} ({local_time(f['starts_at'])} ~ {local_time(f['ends_at'])})" for f in d['freezes'])))
@@ -870,6 +879,8 @@ def _change():
         from .change_rules import refused_as_self
         return {'allowed_work': [dict(value=str(w.id), label=f'{w.name} (~{w.valid_until:%Y-%m-%d})') for w in valid_work(p.organization)],
                 'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name') if not refused_as_self(x, obj)],
+                'cab_members': [dict(value=str(x.id), label=x.display_name + (f' (대리, 위원 {m.display_name})' if m.id != x.id else '')) for x, m in member_choices(obj)] if obj._screen_data['confirms_cab'] else [],
+                'planned_items': [dict(value=i, label=label) for i, label in {u['ci']['id']: f"{u['ci']['ci_no']} · {u['ci']['name']}" for u in (obj._screen_data.get('process') or {}).get('ci_updates', []) if u['status'] == 'PENDING'}.items()],
                 'ci_targets': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]],
                 'ci_attributes': [dict(value=k, label=v) for k, v in CI_FIELDS.items()] + extension,
                 'ci_planned': [dict(value=f"{u['ci']['id']}|{u['attribute']}", label=f"{u['ci']['ci_no']} · {u['label']} → {u['proposed']}",
@@ -891,6 +902,17 @@ def _change():
         rows += [[change_label(x.status), f'{x.number} · {x.title}', local_time(x.planned_start), local_time(x.planned_end)] for x in scheduled]
         sections = [dict(title='변경 일정 (오늘부터 14일)', related=dict(kind='table', columns=['구분', '내용', '시작', '종료'], rows=rows, empty='예정된 변경과 동결 기간이 없습니다.'))]
         commands = []
+
+        def decision(row, title, url, text):
+            return dict(key=f'agree_{str(row.id)[:8]}', label='확인', title=title, note=text, url=url, constants=json.dumps({'expected_version': row.row_version}),
+                        inputs=[dict(key='decision', label=f'요청한 내용 · {text}', type='select', options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='반려')], required=True),
+                                dict(key='reason', label='의견 (반려는 필수)', type='text')])
+
+        def services():
+            from .objects import fields
+            field = next((f for f in fields(p.organization, 'CHANGE') if f['key'] == 'service'), None)
+            from .domains import options
+            return [dict(value=o['code'], label=o['label']) for o in options(p, field or {}) or []]
         if cc.change_manager(p):
             freezes = ChangeFreeze.objects.filter(organization=p.organization).order_by('-starts_at')[:20]
             sections.append(dict(title='변경 동결 기간', related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
@@ -901,8 +923,8 @@ def _change():
                                          dict(key='active', label='적용', type='checkbox', value=True)]))
             works = list(PreApprovedChange.objects.filter(organization=p.organization).order_by('name')[:100])
             if works or listed(p.organization):
-                sections.append(dict(title='단순 변경 허용 목록', related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
-                                                                             rows=[[w.name, w.description or '—', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지'] for w in works])))
+                sections.append(dict(title='단순 변경 허용 목록', related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용', '승인'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
+                                                                             rows=[[w.name, w.description or '—', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지', f'{w.proposed_by.display_name} 요청 · 승인 대기' if w.pending is not None else '—'] for w in works])))
 
                 def work_inputs(w=None):
                     value = work_data(w) if w else dict(active=True)
@@ -912,7 +934,23 @@ def _change():
                         dict(key='valid_from', label='유효 시작일', type='date', required=True), dict(key='valid_until', label='유효 종료일', type='date', required=True),
                         dict(key='active', label='사용', type='checkbox'), dict(key='reason', label='승인 근거 · 변경 사유', type='text', required=True))]
                 commands.append(dict(key='allowed_new', label='작업 등록', title='단순 변경 허용 목록 등록', url='/api/v1/pre-approved-changes', constants=json.dumps({'expected_version': 0}), inputs=work_inputs()))
-                commands += [dict(key=f'allowed_{str(w.id)[:8]}', label='저장', title=f'허용된 작업 · {w.name}', url=f'/api/v1/pre-approved-changes/{w.id}', constants=json.dumps({'expected_version': w.row_version}), inputs=work_inputs(w)) for w in works]
+                commands += [dict(key=f'allowed_{str(w.id)[:8]}', label='저장', title=f'허용된 작업 · {w.name}', url=f'/api/v1/pre-approved-changes/{w.id}', constants=json.dumps({'expected_version': w.row_version}), inputs=work_inputs(w)) for w in works if w.pending is None]
+                commands += [decision(w, f'허용된 작업 승인 · {w.name}', f'/api/v1/pre-approved-changes/{w.id}', f"유효 기간 {w.pending['valid_from']} ~ {w.pending['valid_until']}, {'사용' if w.pending['active'] else '중지'}. 사유: {w.pending.get('reason') or '—'}") for w in works if w.pending is not None and w.proposed_by_id != p.id]
+            seats = list(CabMember.objects.filter(organization=p.organization).select_related('person', 'deputy', 'proposed_by').order_by('service', 'created_at')[:200])
+            people = [dict(value=str(x.id), label=x.display_name) for x in Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name') if cc.staff(x)][:300] if seats or reviewed(p.organization, 'change.cab_members') or listed(p.organization) else []
+            if people:
+                sections.append(dict(title='CAB 위원과 대리자', related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
+                                                                          note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다.',
+                                                                          rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '—', '사용' if m.active else '중지',
+                                                                                 f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '—'] for m in seats])))
+
+                def seat_inputs(m=None):
+                    first = [] if m else [dict(key='service', label='대상 서비스 · 비우면 모든 변경', type='select', options=services()), dict(key='person_id', label='위원', type='select', options=people, required=True)]
+                    return first + [dict(key='deputy_id', label='대리자', type='select', options=people, value=str(m.deputy_id or '') if m else ''),
+                                    dict(key='active', label='사용', type='checkbox', value=m.active if m else True), dict(key='reason', label='사유', type='text', required=True)]
+                commands.append(dict(key='cab_new', label='위원 등록', title='CAB 위원 등록', url='/api/v1/cab-members', constants=json.dumps({'expected_version': 0}), inputs=seat_inputs()))
+                commands += [dict(key=f'cab_{str(m.id)[:8]}', label='저장', title=f"CAB 위원 · {m.service or '모든 서비스'} · {m.person.display_name}", url=f'/api/v1/cab-members/{m.id}', constants=json.dumps({'expected_version': m.row_version}), inputs=seat_inputs(m)) for m in seats if m.pending is None]
+                commands += [decision(m, f'CAB 위원 승인 · {m.person.display_name}', f'/api/v1/cab-members/{m.id}', f"{'사용' if m.pending['active'] else '중지'}, 대리자 {next((x['label'] for x in people if x['value'] == m.pending['deputy_id']), '없음')}. 사유: {m.pending.get('reason') or '—'}") for m in seats if m.pending is not None and m.proposed_by_id != p.id]
             from . import change_work as cw
             from .models import ProcessVariant
             cw.ensure(p.organization)
@@ -932,7 +970,10 @@ def _change():
     levels = [dict(value='1', label='낮음'), dict(value='2', label='보통'), dict(value='3', label='높음')]
     schedule = [dict(key='planned_start', label='작업 시작', type='datetime', default='planned_start_local'), dict(key='planned_end', label='작업 종료', type='datetime', default='planned_end_local'),
                 dict(key='override_reason', label='일정 충돌 시 진행 사유 (변경 관리자)', type='text', when='freeze_by_type'),
-                dict(key='override_reason', label='일정 충돌·동결 기간에 진행하는 사유 (변경 관리자)', type='text', when='freeze_by_manager')]
+                dict(key='override_reason', label='일정 충돌·동결 기간에 진행하는 사유 (변경 관리자)', type='text', when='freeze_by_manager'),
+                *[dict(key='decide_by', label=f'되돌리기 결정 시각{text} · 이 시각이 지나도 끝나지 않으면 계속할지 복구할지 정합니다', type='datetime', default='decide_by_local', **more)
+                  for text, more in ((' (필수)', dict(when='need_decide_by', required=True)), ('', dict(when='may_decide_by', null_empty=True)))]]
+    skip = dict(key='cab_skip_reason', label='CAB 심의를 하지 않는 사유 (변경 등급 1·2등급은 필수)', type='textarea', when='ask_skip_reason', default='cab_skip_reason', show_for='cab_review:N')
     plans = [dict(key='implementation_plan', label='작업 계획 (필수)', type='textarea', default='implementation_plan'), dict(key='backout_plan', label='복구 계획 (필수)', type='textarea', default='backout_plan'),
              dict(key='test_plan', label='시험 계획 (일반·긴급 변경은 필수)', type='textarea', default='test_plan')]
     reason = dict(key='reason', label='사유', type='text')
@@ -950,6 +991,8 @@ def _change():
         return '위험도에 따라 변경 관리자와 CAB에 승인을 요청합니다. 하: 변경 관리자, 중: 변경 관리자와 CAB 과반, 상: 변경 관리자와 CAB 전원.'
 
     type_details = [dict(key='pre_approved_id', label='허용된 작업 (단순 변경은 필수)', type='select', choices='allowed_work', when='ask_listed', default='pre_approved_id', source='pre_approved_id', show_for='type:STANDARD'),
+                    dict(key='emergency_kind', label='긴급 기준 (긴급 변경은 필수)', type='select', options=[dict(value=k, label=v) for k, v in EMERGENCY_KINDS.items()], when='ask_criteria', default='emergency_kind', show_for='type:EMERGENCY'),
+                    dict(key='emergency_ref', label='원인이 된 장애 번호 또는 근거 (긴급 변경은 필수)', type='text', when='ask_criteria', default='emergency_ref', show_for='type:EMERGENCY'),
                     dict(key='emergency_reason', label='긴급 사유 (긴급 변경은 필수)', type='textarea', when='ask_start', default='emergency_reason', show_for='type:EMERGENCY'),
                     dict(key='start_report', label='착수 보고 · 누구에게, 언제 (긴급 변경은 필수)', type='textarea', when='ask_start', default='start_report', show_for='type:EMERGENCY')]
     settle = [dict(key='type', label='변경 유형', type='select', options=type_options, when='ask_type', default='type', required=True, no_blank=True), *type_details]
@@ -974,13 +1017,20 @@ def _change():
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/changes/{id}/actions', field='action', allowed='allowed_actions', label='변경 처리',
                      decision=dict(url='/api/v1/changes/{id}/decision', allowed='can_decide'), blocked={'COMPLETE': 'complete_blocked'},
-                     labels={'SUBMIT': '접수', 'REQUEST_APPROVAL': '계획완료', 'SCHEDULE': '계획완료', 'APPROVE': '승인', 'REJECT': '반려', 'RESCHEDULE': '계획 변경',
+                     labels={'SUBMIT': '접수', 'REQUEST_APPROVAL': '계획완료', 'SCHEDULE': '계획완료', 'APPROVE': '승인', 'REJECT': '반려', 'RESCHEDULE': '일정 변경', 'REPLAN': '계획 변경', 'DECIDE': '되돌리기 결정', 'CONFIRM_CONTINUE': '계속 진행 확인',
                              'COMPLETE': '처리완료', 'CLOSE': '검토완료', 'CANCEL': '변경 취소'},
-                     notes={'REQUEST_APPROVAL': approval_note, 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.'},
-                     inputs={'SUBMIT': [*settle, dict(reason, label='접수 의견')], 'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
-                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True, when='name_approvers'), cab, *schedule, reason],
+                     notes={'REQUEST_APPROVAL': approval_note, 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.',
+                            'REPLAN': lambda d: '변경계획으로 돌아가고 남은 결재를 회수합니다. 계획을 고친 뒤 [계획완료]로 다시 진행합니다. 등록한 작업지시는 그대로 남습니다.',
+                            'DECIDE': lambda d: '계속을 고르면 변경 관리자가 확인해야 처리완료할 수 있습니다. 복구를 고르면 복구 계획으로 원복 작업지시를 추가합니다.',
+                            'CONFIRM_CONTINUE': lambda d: f"담당자가 계속 진행하기로 했습니다. 사유: {d['backout_reason']}",
+                            'APPROVE': lambda d: f"CAB 심의를 하지 않는 사유: {d['cab_skip_reason']}" if d.get('cab_skip_reason') else '승인하면 아래 위원에게 CAB 심의를 요청합니다.' if d.get('confirms_cab') else ''},
+                     inputs={'SUBMIT': [*settle, dict(reason, label='접수 의견')], 'APPROVE': [dict(key='cab_ids', label='CAB 위원 확정 (복수 선택)', type='multiselect', choices='cab_members', default='cab_ids', when='confirms_cab'), dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
+                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True, when='name_approvers'), cab, skip, *schedule, reason],
+                             'REPLAN': [dict(reason, label='변경 사유 (필수)', required=True)], 'CONFIRM_CONTINUE': [dict(reason, label='의견')],
+                             'DECIDE': [dict(key='backout_choice', label='결정', type='radio', options=[dict(value=k, label=v) for k, v in BACKOUT_CHOICES.items()], required=True), dict(reason, label='사유 (필수)', type='textarea', required=True)],
                              'SCHEDULE': [*plans, *schedule, reason], 'RESCHEDULE': [*schedule, dict(reason, label='사유 (필수)', required=True)],
-                             'COMPLETE': [dict(key='outcome', label='결과', type='select', options=[dict(value='SUCCESSFUL', label='성공'), dict(value='PARTIAL', label='부분 성공'), dict(value='FAILED', label='실패')], required=True, no_blank=True),
+                             'COMPLETE': [dict(key='outcome', label='결과', type='select', options=[dict(value='SUCCESSFUL', label='성공'), dict(value='PARTIAL', label='부분 성공'), dict(value='FAILED', label='실패')], required=True, no_blank=True, default='outcome_default'),
+                                          dict(key='apply_ci_ids', label='값을 반영할 구성항목 (복수 선택) · 고르지 않은 항목은 반영하지 않습니다', type='multiselect', choices='planned_items', when='ask_items', show_for='outcome:PARTIAL'),
                                           dict(key='actual_start', label='실제 작업 시작 (작업지시가 있으면 가장 이른 작업 시작)', type='datetime', default='actual_start_local'),
                                           dict(key='backout_performed', label='복구(백아웃) 수행', type='checkbox'),
                                           dict(key='outcome_notes', label='결과 설명 (실패·부분 성공 시 필수)', type='textarea'), reason],
@@ -1146,6 +1196,9 @@ def _release():
         d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"
         for name in ('planned_start', 'planned_end', 'actual_start'): d[f'{name}_local'] = _local_input(d.get(name))
         d['owner_id'] = d['owner']['id']
+        from .change_steps import shares_results
+        d['ask_results'] = shares_results(o)
+        if d['not_started']: d['subtitle'] += ' · 예정 시작 전'
         o._screen_data = d
         return d
 
@@ -1163,8 +1216,8 @@ def _release():
             return dict(kind='pairs', pairs=[('설명', d['description'])]) if d.get('description') else None
 
         def changes(p, obj, params):
-            return dict(kind='table', columns=['변경', '상태', '위험도', '작업 예정'], empty='포함된 변경이 없습니다.',
-                        rows=[[f"{c['number']} · {c['title']}", change_label(c['status']), change_label(c['risk']), local_time(c['planned_start'])]
+            return dict(kind='table', columns=['변경', '상태', '위험도', '작업 예정', '배포 결과'], empty='포함된 변경이 없습니다.',
+                        rows=[[f"{c['number']} · {c['title']}", change_label(c['status']), change_label(c['risk']), local_time(c['planned_start']), OUTCOMES.get(c['deploy_outcome'], '—')]
                               for c in obj._screen_data['changes']])
 
         def history(p, obj, params):
@@ -1218,6 +1271,7 @@ def _release():
                              **{a: [dict(reason, label='사유 (필수)', required=True)] for a in ('REJECT', 'CANCEL')},
                              'TESTED': [dict(key='test_result', label='시험 결과', type='select', options=picked(RESULTS), required=True), dict(key='test_notes', label='시험 내용', type='textarea', required=True)],
                              'DEPLOYED': [dict(key='outcome', label='배포 결과', type='select', options=picked(OUTCOMES), required=True), dict(key='backout_performed', label='되돌림(백아웃) 수행', type='checkbox'),
+                                          *[dict(key=k, label=f'{text} (복수 선택)', type='multiselect', choices='included', when='ask_results', show_for='outcome:PARTIAL') for k, text in (('failed_change_ids', '실패했거나 되돌린 변경'), ('partial_change_ids', '부분 성공한 변경 · 고르지 않은 변경은 성공으로 기록합니다'))],
                                           dict(key='outcome_notes', label='결과 설명 (실패·부분 성공은 필수)', type='textarea'),
                                           dict(key='actual_start', label='실제 배포 시작 (비우면 가장 이른 작업 시작)', type='datetime'), dict(key='actual_end', label='실제 배포 종료 (비우면 가장 늦은 작업 종료)', type='datetime')],
                              'FINISH': [dict(key='review_notes', label='검토 의견', type='textarea', required=True)]}),
@@ -1288,7 +1342,8 @@ def _work_order():
         def body(p, obj, params):
             d = obj._screen_data
             pairs = [('작업 지시 내용', d['instructions']), ('지시자', display(d['created_by']))]
-            if d.get('result'): pairs.append(('작업 결과', d['result']))
+            if d.get('result'): pairs.append(('작업 결과', (f"{cw.OUTCOMES[d['outcome']]} · " if d['outcome'] else '') + d['result']))
+            if d['follow_up']: pairs.append(('실패 처리', f"{cw.FOLLOW_UPS[d['follow_up']]} · {d['follow_reason']}"))
             return dict(kind='pairs', pairs=pairs)
 
         def schedule(p, obj, params):
@@ -1336,9 +1391,11 @@ def _work_order():
                   dict(title='배포 실행', related='pipelines')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/work-orders/{id}/actions', field='action', allowed='allowed_actions', label='작업 처리',
-                     labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'GIVE_BACK': '그룹에 되돌리기', 'CANCEL': '작업지시 취소'},
-                     notes={'GIVE_BACK': lambda d: '담당자를 비우고 작업그룹 큐로 돌려보냅니다. 시작한 작업은 대기로 돌아갑니다.'},
-                     inputs={'TAKE': [reason], 'START': [reason], 'DONE': [dict(key='result', label='작업 결과 (필수)', type='textarea', required=True)],
+                     labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'GIVE_BACK': '그룹에 되돌리기', 'CANCEL': '작업지시 취소', 'FOLLOW_UP': '실패 처리 결정'},
+                     notes={'FOLLOW_UP': lambda d: '재작업과 복구는 새 작업지시를 만들고, 다음 작업은 그 작업이 끝나야 시작합니다. 계속을 고르면 다음 작업을 바로 시작할 수 있습니다.',
+                            'GIVE_BACK': lambda d: '담당자를 비우고 작업그룹 큐로 돌려보냅니다. 시작한 작업은 대기로 돌아갑니다.'},
+                     inputs={'TAKE': [reason], 'START': [reason], 'FOLLOW_UP': [dict(key='follow_up', label='처리', type='radio', options=[dict(value=k, label=v) for k, v in cw.FOLLOW_UPS.items()], required=True), dict(reason, label='사유 (필수)', required=True)],
+                             'DONE': [dict(key='outcome', label='결과', type='radio', options=[dict(value=k, label=v) for k, v in cw.OUTCOMES.items()], required=True, when='ask_outcome'), dict(key='result', label='작업 내용 (필수)', type='textarea', required=True)],
                              'GIVE_BACK': [dict(reason, label='사유 (필수)', required=True)], 'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
         commands=[dict(key='wo_arrange', label='순서 · 일정 변경', title='순서 · 선행 작업 · 일정 변경', dialog=True, url='/api/v1/work-orders/{id}/arrange', version=True, choices=choices,
                        when=lambda p, d: d.get('can_arrange'), note='시작하기 전까지 바꿀 수 있습니다. 선행 작업이 모두 끝나야 이 작업을 시작할 수 있습니다.',
@@ -2633,8 +2690,8 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
-BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'CANCEL')  # sending back and cancelling stand at the right end
-SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', *BACK_ACTIONS}  # buttons that do not complete the current stage
+BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'CANCEL')  # sending back and cancelling stand at the right end
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', *BACK_ACTIONS}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'links:record'},

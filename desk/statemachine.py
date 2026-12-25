@@ -69,6 +69,8 @@ TRANSITIONS = {
         'REJECT': (['APPROVAL'], 'ASSESSMENT', '승인 반려'),
         'RETURN': (['DRAFT'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'DRAFT', '다시 등록'),
         'COMPLETE': (['SCHEDULED', 'IMPLEMENTING'], 'REVIEW', '처리완료'), 'CLOSE': (['REVIEW'], 'CLOSED', '검토완료'),
+        'REPLAN': (['APPROVAL', 'SCHEDULED'], 'ASSESSMENT', '계획 변경'),
+        'DECIDE': (['SCHEDULED', 'IMPLEMENTING'], 'IMPLEMENTING', '되돌리기 결정'), 'CONFIRM_CONTINUE': (['SCHEDULED', 'IMPLEMENTING'], 'IMPLEMENTING', '계속 진행 확인'),
         'CANCEL': (['RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '취소'),
     },
     'RELEASE': {
@@ -80,6 +82,7 @@ TRANSITIONS = {
     'WORK_ORDER': {
         'START': (['OPEN'], 'IN_PROGRESS', '작업 시작'), 'DONE': (['IN_PROGRESS'], 'DONE', '작업 완료'),
         'GIVE_BACK': (['OPEN', 'IN_PROGRESS'], 'OPEN', '그룹에 되돌리기'), 'CANCEL': (['OPEN'], 'CANCELLED', '작업지시 취소'),
+        'FOLLOW_UP': (['DONE'], 'DONE', '실패 처리 결정'),
     },
     'KNOWLEDGE': {
         'SUBMIT': (['DRAFT'], 'REVIEW', '검토 요청'), 'APPROVE': (['REVIEW'], 'PUBLISHED', '공개 승인'), 'REJECT': (['REVIEW'], 'DRAFT', '승인 반려'),

@@ -16,7 +16,7 @@ A field: label and either options, or min, max and unit; default is the value wi
 from django.db.models import Count, F, OuterRef, Subquery
 
 from .catalog_rules import CATEGORIES
-from .models import (CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
+from .models import (CabMember, PreApprovedChange, CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
                      SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
 
 SWITCH = {'ON': '사용', 'OFF': '사용 안 함'}
@@ -144,6 +144,16 @@ def security_ready(organization, v):
     if v['use'] == 'ON' and not Group.objects.filter(organization=organization, security=True, active=True).exists(): return '보안 그룹이 없습니다. 그룹 관리에서 보안 그룹을 먼저 지정하십시오.'
 
 
+def _one_ground(v):
+    if v['use'] == 'ON' and 'ON' not in (v['incident'], v['security'], v['legal']): return '긴급 변경의 기준을 하나 이상 사용으로 고르십시오.'
+
+
+def replay_emergency(o, given, since):
+    rows = ChangeRequest.objects.filter(organization=o, created_at__gte=since).exclude(status='CANCELLED')
+    total, urgent = rows.count(), rows.filter(type='EMERGENCY').count()
+    return f"등록한 변경 {total}건 가운데 긴급이 {urgent}건({urgent * 100 // total if total else 0}%)입니다."
+
+
 def _notice_first(v):
     if v['survey_days'] and v['survey_notice_days'] >= v['survey_days']: return '알림은 자동 종료보다 먼저여야 합니다. 알림 일수를 자동 종료 기간보다 작게 입력하십시오.'
 
@@ -192,6 +202,21 @@ POLICIES = {
     'knowledge.known_error': dict(no='KB-10', area='지식', label='알려진 오류의 공개', control='REVIEW', effect='새로 만드는 지식부터', note='문제에서 만든 알려진 오류를 담당자용으로 바로 공개할지, 검토한 뒤 공개할지 정합니다. 바로 공개한 지식은 기한 안에 검토자가 확인합니다.',
                                   fields={'mode': dict(label='공개 방식', options={'DIRECT': '바로 공개', 'REVIEW': '검토 뒤 공개'}, default='DIRECT'), 'days': _number('검토자 확인 기한', 0, 20, 0, '영업일')}, at=registered,
                                   count=lambda o: KnowledgeArticle.objects.filter(organization=o, source_key='PROBLEM', kind='KEDB', status='PUBLISHED').count()),
+    'change.allowed': dict(no='CHG-03', area='변경', label='단순 변경 허용 목록의 승인', control='REVIEW', effect='즉시', note='목록에 넣은 작업은 승인 없이 처리됩니다. 사용하면 목록을 고칠 때마다 다른 변경 관리자가 승인해야 새 내용이 적용됩니다.', owner='change.manage',
+                           fields={'review': dict(_switch('다른 변경 관리자의 승인'), default='OFF')}, count=lambda o: PreApprovedChange.objects.filter(organization=o, pending__isnull=False).count()),
+    'change.freeze': dict(no='CHG-06', area='변경', label='동결 기간', control='REVIEW', effect='즉시', note='동결 기간과 겹치는 변경의 처리입니다. 경고로 바꾸면 겹친 기간을 기록하고 진행합니다. 동결 기간 자체는 변경 관리자가 변경 관리 목록에서 바로 등록합니다.', owner='change.manage',
+                          fields={'mode': dict(label='겹칠 때', options={'BLOCK': '차단(워크플로우에서 정한 예외만 진행)', 'WARN': '경고'}, default='BLOCK')}, count=lambda o: _changes(o).filter(status__in=('DRAFT', 'ASSESSMENT', 'APPROVAL')).count()),
+    'change.cab': dict(no='CHG-22', area='변경', label='CAB 심의', control='REVIEW', effect='다음 상신부터', note='끄면 변경에 CAB 심의 항목이 나오지 않고 변경 관리자 승인만으로 진행합니다. 이미 상신한 승인은 그대로 끝냅니다.', owner='change.manage',
+                       process='CHANGE', fields={'cab_review': dict(label='CAB 심의', options={'ASK': '사용(계획완료할 때 예·아니오 선택)', 'AUTO': '묻지 않고 승인선 설정을 따름', 'OFF': '사용 안 함'}, default='AUTO'),
+                                                 'cab_order': dict(label='심의 순서', options={'TOGETHER': '변경 관리자와 동시에', 'AFTER': '변경 관리자가 승인한 뒤'}, default='TOGETHER')},
+                       count=lambda o: _changes(o).filter(status__in=('DRAFT', 'ASSESSMENT')).count()),
+    'change.cab_members': dict(no='CHG-25', area='변경', label='CAB 위원 변경의 승인', control='REVIEW', effect='즉시', note='서비스별 CAB 위원과 대리자는 변경 관리 목록에서 등록합니다. 사용하면 다른 변경 관리자가 승인해야 바뀝니다. 심의 기한은 결재 기한(C-30)에서 정합니다.', owner='change.manage',
+                               fields={'review': dict(_switch('다른 변경 관리자의 승인'), default='OFF')}, count=lambda o: CabMember.objects.filter(organization=o, active=True).count()),
+    'change.emergency': dict(no='CHG-24', area='변경', label='긴급 변경의 기준', control='REVIEW', effect='새 건부터', note='긴급 변경은 고른 기준 가운데 하나와 근거가 있어야 접수합니다. 이달에 접수한 변경 가운데 긴급의 비율이 기준을 넘으면 변경 관리자에게 알립니다. 0이면 알리지 않습니다.', owner='change.manage',
+                             fields={'use': dict(_switch('기준 확인'), default='OFF'), 'incident': _switch('P1·P2 장애 복구'), 'security': _switch('보안 취약점 조치'), 'legal': _switch('법규 기한'), 'percent': _number('비율 경고', 0, 50, 0, '%')},
+                             at=registered, count=lambda o: _changes(o).filter(status='DRAFT').count(), check=_one_ground, replay=replay_emergency),
+    'change.backout': dict(no='CHG-26', area='변경', label='되돌리기 결정 시각', control='REVIEW', effect='새 건부터', note='계획에 결정 시각을 적습니다. 그 시각이 지나도 끝나지 않으면 담당자가 계속이나 복구를 고르고, 계속은 변경 관리자가 확인해야 처리완료할 수 있습니다.', owner='change.manage',
+                           fields={'use': dict(label='결정 시각', options={'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '1·2등급 필수'}, default='OFF')}, at=registered, count=lambda o: _changes(o).count()),
     'change.conflict': dict(no='CHG-07', area='변경', label='일정 충돌', control='REVIEW', effect='다음 계획완료부터', note='같은 구성항목을 다루는 변경의 일정이 겹칠 때의 처리입니다. 경고로 바꾸면 사유 없이 진행하고 겹친 변경을 기록합니다.', owner='change.manage',
                             fields={'mode': dict(label='겹칠 때', options={'BLOCK': '차단(변경 관리자 사유로만 진행)', 'WARN': '경고'}, default='BLOCK')}, count=lambda o: _changes(o).filter(status__in=('DRAFT', 'ASSESSMENT')).count()),
     'change.post_approval': dict(no='CHG-15', area='변경', label='사후 결재 기한', control='NOW', effect='다음 상신부터', note='긴급 변경을 처리완료한 뒤 결재를 마칠 기한입니다. 넘으면 변경 관리자에게 알립니다.', owner='change.manage',
@@ -305,16 +330,16 @@ FIXED = [
     _fixed('PRB-10', '문제', '종료 뒤 재발', '새 문제로 등록해 앞 문제의 기록을 보존합니다.', _stage('PROBLEM', 'reopen_days', 0)),
     _fixed('CHG-02', '변경', '변경 유형', '유형마다 거치는 단계가 다릅니다.'),
     _fixed('CHG-10', '변경', '변경 승인 반려', '계획으로 돌아가 다시 상신합니다.'),
-    _fixed('CHG-11', '변경', '승인 뒤 계획 변경', '승인받은 계획과 다른 작업을 막습니다.'),
+    _fixed('CHG-11', '변경', '승인 뒤 계획 변경', '승인받은 계획과 다른 작업을 막습니다. 계획으로 돌아가 다시 승인받습니다.', _stage('CHANGE', 'replan', 'ON')),
     _fixed('CHG-13', '변경', '긴급 변경 사후 결재', '승인 없이 시작한 변경의 승인 기록을 남깁니다.', _stage('CHANGE', 'post_approval', 'EMERGENCY')),
     _fixed('CHG-16', '변경', '사후 결재 반려', '처리로 돌아가 기록을 보완합니다.'),
-    _fixed('CHG-18', '변경', '구성 정보 반영', '성공한 변경만 끝날 때 한 번 반영합니다.'),
+    _fixed('CHG-18', '변경', '구성 정보 반영', '성공한 변경만 끝날 때 한 번 반영합니다. 부분 성공이면 고른 구성항목만 반영합니다.', _stage('CHANGE', 'ci_partial', 'PICK')),
     _fixed('REL-03', '릴리스', '시험 결과', '불합격한 배포본은 승인으로 가지 못합니다.', _stage('RELEASE', 'test_stage', 'ON')),
     _fixed('REL-05', '릴리스', '배포 승인 반려', '앞 단계로 돌아가 다시 상신합니다.'),
-    _fixed('REL-08', '릴리스', '배포 결과와 변경 결과', '두 결과가 어긋나지 않게 합니다.'),
+    _fixed('REL-08', '릴리스', '배포 결과와 변경 결과', '두 결과가 어긋나지 않게 합니다.', _stage('RELEASE', 'change_results', 'ON')),
     _fixed('WO-05', '작업지시', '작업 시작 조건', '승인 전에는 작업을 시작하지 못합니다.'),
     _fixed('WO-07', '작업지시', '작업 취소', '취소된 변경에는 작업이 남지 않습니다.'),
-    _fixed('WO-09', '작업지시', '작업 실패', '실패한 작업 뒤의 작업은 저절로 열리지 않습니다.'),
+    _fixed('WO-09', '작업지시', '작업 실패', '실패한 작업 뒤의 작업은 저절로 열리지 않습니다.', _stage('CHANGE', 'work_result', 'OUTCOME')),
     _fixed('CI-03', '구성', '운영 구분', '장애 영향 계산에 씁니다.'),
     _fixed('CI-07', '구성', '자산 연결', '구성항목과 자산을 자산번호로 잇습니다.'),
     _fixed('AST-02', '자산', '재고 등록', '입고 확인을 거쳐야 재고가 됩니다.'),

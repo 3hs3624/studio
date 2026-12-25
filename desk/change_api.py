@@ -68,6 +68,16 @@ def pre_approved(request, id=None):
 
 
 @endpoint(['GET', 'POST'])
+def cab_members(request, id=None):
+    """The members of the CAB by service and their deputies (ADR-075)."""
+    if request.method == 'POST': return command(request, 'chg_cab', id)
+    cc.require_staff(request.actor)
+    from .change_steps import member_data
+    from .models import CabMember
+    return {'items': [member_data(r) for r in CabMember.objects.filter(organization=request.actor.organization).select_related('person', 'deputy', 'proposed_by').order_by('service', 'created_at')[:300]]}
+
+
+@endpoint(['GET', 'POST'])
 def releases(request):
     if request.method == 'POST': return command(request, 'rel_create')
     cc.require_staff(request.actor)

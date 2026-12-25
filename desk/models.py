@@ -1667,6 +1667,16 @@ class ChangeRequest(Base):
     freeze_override = models.JSONField(null=True)
     first_completed_at = models.DateTimeField(null=True)  # kept when a refused 사후 결재 sends the change back
     post_due_at = models.DateTimeField(null=True)
+    # ADR-075, change_steps
+    cab_skip_reason = models.TextField(blank=True,default='',db_default='')  # why a change of grade 1 or 2 goes without the CAB
+    emergency_kind = models.CharField(max_length=10,blank=True,default='',db_default='')
+    emergency_ref = models.CharField(max_length=500,blank=True,default='',db_default='')  # the incident number or the evidence
+    decide_by = models.DateTimeField(null=True)  # 되돌리기 결정 시각
+    backout_choice = models.CharField(max_length=10,blank=True,default='',db_default='')
+    backout_reason = models.TextField(blank=True,default='',db_default='')
+    backout_chosen_at = models.DateTimeField(null=True)
+    backout_confirmed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    deploy_outcome = models.CharField(max_length=20,blank=True,default='',db_default='')  # result of its release, written by [배포완료]
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
@@ -1675,6 +1685,9 @@ class ChangeRequest(Base):
                        models.CheckConstraint(condition=Q(risk__in=CHANGE_RISKS),name='change_risk'),
                        models.CheckConstraint(condition=Q(impact__range=(1,3))&Q(likelihood__range=(1,3)),name='change_risk_inputs'),
                        models.CheckConstraint(condition=Q(outcome='')|Q(outcome__in=CHANGE_OUTCOMES),name='change_outcome'),
+                       models.CheckConstraint(condition=Q(emergency_kind__in=['','INCIDENT','SECURITY','LEGAL']),name='change_emergency_kind'),
+                       models.CheckConstraint(condition=Q(backout_choice__in=['','CONTINUE','BACKOUT']),name='change_backout_choice'),
+                       models.CheckConstraint(condition=Q(deploy_outcome='')|Q(deploy_outcome__in=CHANGE_OUTCOMES),name='change_deploy_outcome'),
                        models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='change_window'),
                        models.CheckConstraint(condition=Q(status__in=['RETURNED','DRAFT','ASSESSMENT','APPROVAL','REJECTED','CANCELLED'])|(Q(planned_start__isnull=False)&Q(planned_end__isnull=False)),name='change_scheduled_window')]
         indexes = [models.Index(fields=['organization','status','-created_at']),
@@ -1691,11 +1704,30 @@ class PreApprovedChange(Base):
     valid_from = models.DateField()
     valid_until = models.DateField()
     active = models.BooleanField(default=True)
+    pending = models.JSONField(null=True)  # values that wait for another change manager (policy change.allowed)
+    proposed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
     updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(valid_until__gte=models.F('valid_from')),name='pre_approved_change_period')]
+
+
+class CabMember(Base):
+    """A member of the CAB for a service (empty: every service) and the deputy who votes while the member is away (ADR-075).
+    Without any row the members of the CAB work group vote."""
+    organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    service = models.CharField(max_length=100,blank=True,default='')
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    deputy = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    active = models.BooleanField(default=True)
+    pending = models.JSONField(null=True)
+    proposed_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    updated_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization','service','person'],name='cab_member_unique')]
 
 
 class ChangeCI(Base):
@@ -2409,11 +2441,16 @@ class ChangeWorkOrder(Base):
     actual_start = models.DateTimeField(null=True)
     actual_end = models.DateTimeField(null=True)
     result = models.TextField(blank=True)
+    # ADR-075: how the work ended, and what the owner of the record decided about a failure
+    outcome = models.CharField(max_length=10, blank=True, default='', db_default='')
+    follow_up = models.CharField(max_length=10, blank=True, default='', db_default='')
+    follow_reason = models.TextField(blank=True, default='', db_default='')
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     row_version = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=WORK_ORDER_STATUSES), name='work_order_status'),
+                       models.CheckConstraint(condition=Q(outcome__in=['', 'SUCCESS', 'FAILED']) & Q(follow_up__in=['', 'REWORK', 'BACKOUT', 'CONTINUE']), name='work_order_outcome'),
                        models.CheckConstraint(condition=Q(change__isnull=False, release__isnull=True, ticket__isnull=True) | Q(change__isnull=True, release__isnull=False, ticket__isnull=True)
                                               | Q(change__isnull=True, release__isnull=True, ticket__isnull=False), name='work_order_parent'),
                        models.CheckConstraint(condition=~Q(status='DONE') | Q(actual_end__isnull=False), name='work_order_done_end')]
@@ -2464,6 +2501,7 @@ class ChangeCIUpdate(Base):
     baseline = models.JSONField(null=True, blank=True)  # value when planned
     proposed = models.JSONField(null=True, blank=True)
     status = models.CharField(max_length=10, default='PENDING')
+    chosen = models.BooleanField(null=True)  # answer of a partly successful [처리완료]; empty when it was not asked (ADR-075)
     applied_at = models.DateTimeField(null=True)
     note = models.CharField(max_length=300, blank=True)
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')

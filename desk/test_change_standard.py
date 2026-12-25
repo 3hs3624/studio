@@ -135,7 +135,11 @@ class TypeTests(ChangeBase):
 
 
 class ApprovalTests(ChangeBase):
-    def setUp(self): self.apply()
+    def setUp(self):
+        """The CAB asked together with the change manager; the order of the standard is in test_change_steps."""
+        self.apply()
+        given = standard_process.SETTINGS['CHANGE']
+        self.use('CHANGE', **{**given, 'APPROVAL': {**given['APPROVAL'], 'cab_order': 'TOGETHER', 'cab_reason': 'OPTIONAL'}})
 
     def test_low_risk_needs_one_change_manager(self):
         c = self.asked(impact=1, likelihood=1)
@@ -197,7 +201,8 @@ class ApprovalTests(ChangeBase):
 
     def test_the_answer_stays_for_a_new_round(self):
         c = self.asked(cab='N', impact=3, likelihood=3)
-        self.do(self.manager, c, 'RESCHEDULE', reason='일정 변경', planned_start=iso(5), planned_end=iso(8))
+        self.do(self.agent, c, 'REPLAN', reason='일정 변경')
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review='N', planned_start=iso(5), planned_end=iso(8))
         self.assertEqual(set(self.parts(c).values()), {'MANAGER'})
         self.vote(self.boss, c, 'REJECT', reason='CAB 심의 필요')
         self.assertEqual(c.status, 'ASSESSMENT')

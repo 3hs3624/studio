@@ -213,7 +213,7 @@ urlpatterns = [
     path('api/v1/work-orders/<uuid:id>/<str:action>',change_api.work_order_command),
     path('api/v1/process-variants',change_api.process_variants),path('api/v1/process-variants/<uuid:id>',change_api.process_variants),
     path('api/v1/work-templates',change_api.work_templates),path('api/v1/work-templates/<uuid:id>',change_api.work_templates),
-    path('api/v1/pre-approved-changes',change_api.pre_approved),path('api/v1/pre-approved-changes/<uuid:id>',change_api.pre_approved),
+    path('api/v1/cab-members',change_api.cab_members),path('api/v1/cab-members/<uuid:id>',change_api.cab_members),path('api/v1/pre-approved-changes',change_api.pre_approved),path('api/v1/pre-approved-changes/<uuid:id>',change_api.pre_approved),
     path('api/v1/change-freezes',change_api.freezes),path('api/v1/change-freezes/<uuid:id>',change_api.freezes),
     path('api/v1/releases',change_api.releases),path('api/v1/releases/<uuid:id>',change_api.release),
     path('api/v1/releases/<uuid:id>/<str:action>',change_api.release_command),

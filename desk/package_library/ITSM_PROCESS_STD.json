@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.9.0",
+ "package_version": "1.10.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
@@ -1622,7 +1622,8 @@
        },
        "settings": {
         "button": "처리완료",
-        "work_schedule": "REQUIRED"
+        "work_schedule": "REQUIRED",
+        "work_result": "OUTCOME"
        },
        "fields": {
         "intake_path": "READ",
@@ -2083,6 +2084,8 @@
         "approval": "OPTIONAL",
         "approval_line": "RISK",
         "cab_review": "ASK",
+        "cab_order": "AFTER",
+        "cab_reason": "REQUIRED",
         "self_approval": "BOTH"
        },
        "fields": {
@@ -2127,7 +2130,10 @@
         }
        },
        "settings": {
-        "button": "처리완료"
+        "button": "처리완료",
+        "replan": "ON",
+        "work_result": "OUTCOME",
+        "ci_partial": "PICK"
        },
        "fields": {
         "service": "READ",
@@ -2341,7 +2347,8 @@
        },
        "settings": {
         "button": "빌드완료",
-        "work_schedule": "REQUIRED"
+        "work_schedule": "REQUIRED",
+        "work_result": "OUTCOME"
        },
        "fields": {
         "environment": "READ",
@@ -2391,7 +2398,8 @@
        "stage_actions": {},
        "settings": {
         "button": "승인",
-        "release_approval": "ON"
+        "release_approval": "ON",
+        "release_gate": "PROCESS"
        },
        "fields": {
         "environment": "READ",
@@ -2421,7 +2429,8 @@
         }
        },
        "settings": {
-        "button": "배포완료"
+        "button": "배포완료",
+        "change_results": "ON"
        },
        "fields": {
         "environment": "READ",
@@ -3306,6 +3315,71 @@
     "values": {
      "mode": "DIRECT",
      "days": 3
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.allowed",
+   "object_key": "",
+   "data": {
+    "values": {
+     "review": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.freeze",
+   "object_key": "",
+   "data": {
+    "values": {
+     "mode": "BLOCK"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.cab",
+   "object_key": "",
+   "data": {
+    "values": {
+     "cab_review": "ASK",
+     "cab_order": "AFTER"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.cab_members",
+   "object_key": "",
+   "data": {
+    "values": {
+     "review": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.emergency",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON",
+     "incident": "ON",
+     "security": "ON",
+     "legal": "ON",
+     "percent": 10
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "change.backout",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "REQUIRED"
     }
    }
   },

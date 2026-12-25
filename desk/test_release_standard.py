@@ -53,7 +53,7 @@ class ReleaseBase(ChangeBase):
 
     def finish(self, w):
         self.work(self.agent, w, 'START')
-        self.work(self.agent, w, 'DONE', result='완료')
+        self.work(self.agent, w, 'DONE', result='완료', outcome='SUCCESS')
 
 
 class DefaultReleaseTests(ReleaseBase):
@@ -132,7 +132,7 @@ class StandardReleaseTests(ReleaseBase):
     def test_approval_waits_for_changes_and_freezes(self):
         r = self.release(status='APPROVAL')
         self.step(self.manager, r, 'BUILD'); self.step(self.manager, r, 'BUILT')
-        self.step(self.manager, r, 'TESTED', 409, 'CHANGES_NOT_APPROVED', test_result='PASS', test_notes='통과')
+        self.step(self.manager, r, 'TESTED', 409, 'CHANGES_NOT_READY', test_result='PASS', test_notes='통과')
         r.changes.update(status='SCHEDULED')
         freeze = ChangeFreeze.objects.create(organization=self.org, name='연말 동결', starts_at=timezone.now() - timedelta(days=1), ends_at=timezone.now() + timedelta(days=1), reason='마감', active=True, updated_by=self.manager)
         self.step(self.manager, r, 'TESTED', 409, 'CHANGE_FREEZE', test_result='PASS', test_notes='통과')
@@ -141,6 +141,8 @@ class StandardReleaseTests(ReleaseBase):
         ChangeFreeze.objects.filter(id=freeze.id).update(active=True)
         self.step(self.boss, r, 'APPROVE', 409, 'CHANGE_FREEZE')  # it is checked again when the approver decides
         Release.objects.filter(id=r.id).update(type='EMERGENCY')
+        self.step(self.boss, r, 'APPROVE', 409, 'CHANGE_FREEZE')  # an emergency release is stopped too
+        ChangeFreeze.objects.filter(id=freeze.id).update(active=False)
         self.step(self.boss, r, 'APPROVE')
 
     def test_deployment_waits_for_its_time_and_cannot_be_cancelled_after_it(self):
@@ -218,7 +220,7 @@ class WorkOrderTests(ReleaseBase):
         self.ok(self.post(self.manager, f'/api/v1/work-orders/{a.id}/arrange', dict(before_ids=[str(a.id)], expected_version=a.row_version)), 409)
         self.ok(self.post(self.manager, f'/api/v1/work-orders/{b.id}/arrange', dict(position=1000, expected_version=b.row_version)), 422)
         self.ok(self.post(self.manager, f'/api/v1/work-orders/{b.id}/arrange', dict(position=999, expected_version=b.row_version)))
-        self.work(self.manager, a, 'START'); self.work(self.manager, a, 'DONE', result='완료')
+        self.work(self.manager, a, 'START'); self.work(self.manager, a, 'DONE', result='완료', outcome='SUCCESS')
         self.assertIn(self.agent.id, self.heard('선행 작업 완료'))
 
     def test_schedule_is_required_and_the_number_is_limited(self):
