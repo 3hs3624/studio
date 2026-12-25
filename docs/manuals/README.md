@@ -11,7 +11,7 @@
 ## Google Drive의 Word 문서
 
 - [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1wP9tXUj0kXp0wbilauYjQRUtYCNjpyPL/view) (`framework-manual.md`에서 변환, 2026-12-24)
-- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aovhpGFswpLAN_IyjkhY44su_P_0CRBp/view)
+- [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1bOr5Y5Hb2w-eDAl7aZhOXOfLO4XPjES1/view)
 - [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aPNDrOig8774mAVsJwQ_BTZiYJORYPdH/view)
 
 이 저장소의 operator-manual.md·user-manual.md에서 변환한 문서이며, 끝부분에 최종 구성의 화면 예시가 들어 있습니다. 이전에 만든 Google 문서(만족도 7단계판, 개발·운영판)는 이 통합본으로 대체됩니다. 비밀번호는 이 저장소에 포함하지 않습니다.

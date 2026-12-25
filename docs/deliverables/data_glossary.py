@@ -82,6 +82,7 @@ repository=저장소;environment=환경;build_status=빌드 상태;external_acto
 uploaded_by=올린 사람;upload_key=업로드 키;draft_fields=초안 필드;draft_junction=초안 중간 엔티티 설정;schema_version=스키마 버전;junction_left=연결 왼쪽 대상;junction_right=연결 오른쪽 대상;source_entity=출발 엔티티;
 field_key=필드 키;scalar=단일 값;exclusive=단독 사용 여부;junction=중간 엔티티 설정;schema_digest=스키마 해시;interval_minutes=점검 주기(분);last_run_at=마지막 실행 일시;scan_cursor=점검 진행 위치;escalation=에스컬레이션;
 point_key=실행 지점 키;sequence=순번;fired_at=실행 일시;last_login_at=마지막 로그인 일시;allowed_networks=허용 네트워크;page=화면;response=답변;handled_by=처리자;received_by=입고 처리자;serials=일련번호 목록;triage=접수 담당 그룹 여부;
+deleted_at=삭제 시각;successor=업무를 넘겨받은 그룹;
 employee_key=사번 해시;deactivated_by_hr=인사 연동으로 중지됨;warnings=경고;request_hash=요청 해시;response_code=응답 코드;response_body=응답 내용;slug=접속 식별 이름;issuer=발급자 주소;client_id=클라이언트 ID;scopes=허용 범위;
 username_claim=로그인 ID 항목;email_claim=이메일 항목;name_claim=이름 항목;allowed_domains=허용 메일 도메인;link_by_email=이메일로 기존 계정 연결;auto_provision=계정 자동 생성;trust_idp_mfa=IdP MFA 인정;source_ip=호출 IP;
 pending_reason=대기 사유;message=메시지;group_ids=그룹 목록;sent_by=발송자;installed_by=설치자;installed_at=설치 일시;accept_unknown=미등록 발신자 허용;alert_key=경보 키;sender=발신자;auth_mode=인증 방식;
@@ -150,7 +151,7 @@ IntakeChannel.min_severity:WARNING=경고;KnowledgeArticle.status:RETIRED=사용
 RoleDataPolicy.write_scope:NONE=허용 안 함;RoleDataPolicy.read_scope:ASSIGNED=본인·할당 건;RoleDataPolicy.write_scope:ASSIGNED=본인·할당 건;ProcessRun.status:ACTIVE=진행 중;IntegrationCredential.auth_type:NONE=인증 없음;
 PurchaseRequisition.status:PENDING=승인 대기;RequestApproval.status:PENDING=승인 대기;ChangeApproval.decision:PENDING=승인 대기;Feedback.status:ACCEPTED=접수;StockCount.status:OPEN=실사 중;AssetHistory.kind:RETURN=반납;
 StockMovement.kind:RETURN=반납 입고;StockMovement.kind:ISSUE=출고;WorkAssignment.kind:GROUP=그룹 배정;WorkAssignment.kind:PERSON=담당자 지정;ActionDefinition.kind:GROUP=액션 묶음;DiscoverySource.kind:SOURCE=출처;
-TimelinessPolicy.basis:RECEIPT=접수 시각
+TimelinessPolicy.basis:RECEIPT=접수 시각;RoleGrant.role:INTAKE=접수 담당;BOTH=그룹과 담당자
 '''
 
 

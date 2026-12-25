@@ -1,15 +1,15 @@
 # 통합 ITSM 산출물
 
-기준일: 2026-12-25 (KST). 기준 소스: main `62931a443defe467a92181a3cebb0a5ba8982187`, 마지막 마이그레이션 `0071_package_releases`.
+기준일: 2026-12-25 (KST). 기준 소스: main `3d3f4397dd861d2fdbf59fd5d21a2275c70ba2d8`, 마지막 마이그레이션 `0072_group_lifecycle`.
 
-2.0판은 현재 제품 기준으로 새로 쓴 파일이다. 회사 표준 양식의 Word, PowerPoint, Excel 파일이며 [내 드라이브 > Claude > Studio > 02_명세](https://drive.google.com/drive/folders/1spTIsQ-9fSoefm4kOoRsYW-1vnKnMgWL)에 있다.
+2.1판은 현재 제품 기준이다. 2.0판에 그룹 관리와 접수 배정 방식([ADR-069](../adr/069-work-groups.md))을 반영했다. 회사 표준 양식의 Word, PowerPoint, Excel 파일이며 [내 드라이브 > Claude > Studio > 02_명세](https://drive.google.com/drive/folders/1spTIsQ-9fSoefm4kOoRsYW-1vnKnMgWL)에 있다.
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.0 | [docx](https://drive.google.com/file/d/1TMfxz5PcQah3rrwS3nr79rfiKrFAkLg1/view) | 기능 87개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
-| 화면설계서 2.0 | [pptx](https://drive.google.com/file/d/1e3zbTzyLO0JMPcVTV1YoUCqZdjc3PwSq/view) | 화면 114개의 배치, 구성, 처리 규칙과 항목 1,429개. 293쪽 | [screen-list.md](screen-list.md) |
-| 테이블정의서 2.0 | [xlsx](https://drive.google.com/file/d/1lz5Ji6hDQiFhGgzfJLSBiogLz_1WQCze/view) | 테이블 214개, 필드 2,234개, 제약·인덱스 359개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
-| 코드정의서 2.0 | [xlsx](https://drive.google.com/file/d/1lGVdaiunYcnsIvZG0vn_miYFofNRvZbJ/view) | 코드 그룹 137개, 코드 669개 | `export_metadata.py`, `data_glossary.py` |
+| 기능명세서 2.1 | [docx](https://drive.google.com/file/d/1a-KVOXR2Q6A3SWnkVVhscsMBsbXElF7o/view) | 기능 87개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 화면설계서 2.1 | [pptx](https://drive.google.com/file/d/1y6BhS8JIb2OAwgW49CpTQFFwtKrckpXT/view) | 화면 118개의 배치, 구성, 처리 규칙과 항목 1,480개. 300쪽 | [screen-list.md](screen-list.md) |
+| 테이블정의서 2.1 | [xlsx](https://drive.google.com/file/d/1F9J4_8_e4yp_cbHtzlIIhSvI4B1_IlN-/view) | 테이블 214개, 필드 2,236개, 제약·인덱스 360개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
+| 코드정의서 2.1 | [xlsx](https://drive.google.com/file/d/1v_qdhPYx1fuJXfaUEUjhQuuuLPPJY4xE/view) | 코드 그룹 138개, 코드 675개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계
 
