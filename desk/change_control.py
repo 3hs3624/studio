@@ -21,6 +21,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import release_rules, services as s
+from .contacts import hides_contacts, shown
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
 from .duties import may, process_manager
@@ -288,6 +289,7 @@ def _marks(key, obj):
     return data(key, obj)
 
 
+@hides_contacts
 def problem_data(p, pr, detail=False):
     data = {'id': str(pr.id), 'number': pr.number, 'title': pr.title, 'status': pr.status, 'priority': pr.priority,
             'group': {'id': str(pr.group_id), 'name': pr.group.name}, 'assignee': _person_data(pr.assignee),
@@ -376,6 +378,7 @@ def _flags(c):
     return flags(c)
 
 
+@hides_contacts
 def change_data(p, c, detail=False):
     data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk,
             'impact': c.impact, 'likelihood': c.likelihood, 'group': {'id': str(c.group_id), 'name': c.group.name},
@@ -432,6 +435,7 @@ def _returned(r):
     return dict(kind=found.kind, reason=found.reason, actor=found.actor.display_name, at=_iso(found.created_at)) if found else None
 
 
+@hides_contacts
 def release_data(p, r, detail=False):
     data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'type': r.type, 'status': r.status, 'test_result': r.test_result, 'outcome': r.outcome, 'owner': _person_data(r.owner),
             'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'created_at': _iso(r.created_at),
@@ -1044,7 +1048,7 @@ def release_action(p, data, request_id, target):
 
 
 def history_rows(p, key, obj):
-    return [{'from': h.from_status, 'to': h.to_status, 'actor': h.actor.display_name, 'reason': h.reason, 'at': h.created_at}
+    return [{'from': h.from_status, 'to': h.to_status, 'actor': h.actor.display_name, 'reason': shown(p, obj, h.reason), 'at': h.created_at}
             for h in ChangeHistory.objects.filter(organization=p.organization, object_key=key, object_id=obj.id).select_related('actor').order_by('created_at')]
 
 

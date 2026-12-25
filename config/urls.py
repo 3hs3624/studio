@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
+from desk import retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -253,6 +253,7 @@ urlpatterns = [
     path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),
     path('slm/scores',slm_views.scores),path('slm/services',slm_views.services),path('slm/kpis',slm_views.kpis),
     path('slm/evaluations/<uuid:id>/report',slm_views.report),path('slm/evaluations/<uuid:id>/report.<slug:kind>',slm_views.report),
+    path('console/retention',retention_views.page),path('console/retention/<uuid:id>',retention_views.batch),path('api/v1/retention',retention_views.api),path('api/v1/retention/holds',retention_views.holds),path('api/v1/retention/holds/<uuid:id>/release',retention_views.release),path('api/v1/retention/batches/<uuid:id>/<str:action>',retention_views.act),
     path('notices',notices.page),path('api/v1/notices',notices.api),path('api/v1/notices/<uuid:id>',notices.api),
     path('slm/contracts',metadata_views.system_list,{'key':'SLA_CONTRACT'}),path('slm/contracts/new',metadata_views.system_new,{'key':'SLA_CONTRACT'}),
     path('slm/contracts/<uuid:id>',metadata_views.system_record,{'key':'SLA_CONTRACT'}),

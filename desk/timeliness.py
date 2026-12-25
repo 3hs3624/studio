@@ -173,4 +173,6 @@ def export(actor,id):
         for key in columns:
             value='' if row[key] is None else str(row[key]);values.append("'"+value if value.lstrip().startswith(('=','+','-','@')) else value)
         writer.writerow(values)
+    from .downloads import record as record_download
+    record_download(actor,'TIMELINESS','적기처리율 보고서',len(report.rows))
     response=HttpResponse('\ufeff'+stream.getvalue(),content_type='text/csv; charset=utf-8');response['Content-Disposition']='attachment; filename="timeliness-'+str(report.id)+'.csv"';response['Cache-Control']='no-store';return response

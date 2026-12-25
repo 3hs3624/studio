@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.12.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.13.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -171,6 +171,7 @@ POLICY_VALUES = {
     'catalog.review': dict(use='ON'),
     'request.self': dict(use='ON', device='OFF', network='OFF', software='OFF', inquiry='OFF'),
     'menu.resources': dict(shown='STAFF'),
+    'privacy.contacts': dict(mask='BOTH', viewers='HANDLER'),
     'sla.report': dict(days=5),
     'request.response': dict(minutes=240),
     'incident.channels': dict(phone='ON', mail='ON', event='ON'),

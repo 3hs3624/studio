@@ -4,7 +4,7 @@ Every PrivacyAccessEvent carries who (actor), when (created_at), from where (cli
 what was done (action). This module lists and exports them for the organization, summarises the review period
 (heavy original-value viewing per person and day) and records that a reviewer checked the log, so the monthly
 review required by Korean personal-information safety rules leaves evidence. Records are never deleted here:
-the retention period in the audit policy is a floor, not a purge schedule.
+only the confirmed 파기 of ADR-078 removes them, and the retention period in the audit policy is a floor for it.
 """
 import csv
 import io
@@ -15,7 +15,7 @@ from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from . import services as s
+from . import downloads, services as s
 from .models import AuditEvent, PrivacyAccessEvent
 from .permissions import require
 from .security_policy import policy
@@ -50,11 +50,15 @@ def filters(actor, params):
     return {'from': start, 'to': end, 'user': (params.get('user') or '')[:150].strip(), 'subject': (params.get('subject') or '')[:150].strip(), 'action': action}
 
 
+def period(f):
+    """From the start of the first day to the end of the last."""
+    tz = timezone.get_current_timezone()
+    return timezone.make_aware(datetime.combine(f['from'], time.min), tz), timezone.make_aware(datetime.combine(f['to'] + timedelta(days=1), time.min), tz)
+
+
 def query(actor, f):
     require(actor, PERMISSION)
-    tz = timezone.get_current_timezone()
-    since = timezone.make_aware(datetime.combine(f['from'], time.min), tz)
-    until = timezone.make_aware(datetime.combine(f['to'] + timedelta(days=1), time.min), tz)
+    since, until = period(f)
     rows = PrivacyAccessEvent.objects.filter(organization=actor.organization, created_at__gte=since, created_at__lt=until)
     if f['user']: rows = rows.filter(actor__user__username__icontains=f['user'])
     if f['subject']: rows = rows.filter(subject__user__username__icontains=f['subject'])
@@ -80,7 +84,7 @@ def review_summary(actor, f):
             'outside': rows.filter(client_ip__isnull=True).count()}
 
 
-def export_csv(actor, f, request_id):
+def export_csv(actor, f, request_id, request=None):
     """CSV bytes (UTF-8 with BOM for Excel); the export itself is recorded as an access event."""
     rows = query(actor, f)
     if rows.count() > MAX_ROWS: s.fail('TOO_MANY_ROWS', f'{MAX_ROWS:,}건을 넘습니다. 기간을 줄여 내려받으십시오.')
@@ -91,6 +95,7 @@ def export_csv(actor, f, request_id):
         r = row(event)
         writer.writerow([_cell(v) for v in (r['at'], r['actor'], r['client_ip'], r['subject'], r['action_label'], r['action'], r['request_id'])])
     PrivacyAccessEvent.objects.create(organization=actor.organization, actor=actor, subject=actor, action=EXPORT_ACTION, request_id=request_id)
+    downloads.record(actor, 'PRIVACY_LOG', '개인정보 접속기록', len(rows), request)
     return ('\ufeff' + out.getvalue()).encode('utf-8')
 
 

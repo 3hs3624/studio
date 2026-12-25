@@ -560,7 +560,8 @@ def readable_values(person, key, obj, relations=False):
     """values() with field-level restrictions applied for one reader. Use for anything shown or returned to a person."""
     data = values(person.organization, key, obj)
     hidden = hidden_keys(person, key, obj, data)
-    result = {k: v for k, v in data.items() if k not in hidden}
+    from .contacts import shown
+    result = shown(person, obj, {k: v for k, v in data.items() if k not in hidden})
     if relations:
         from .object_lists import relation_values
         result.update(relation_values(person.organization, key, obj, person))

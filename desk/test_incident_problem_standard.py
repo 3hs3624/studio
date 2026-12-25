@@ -31,7 +31,7 @@ class Base(NoCodeHelpers, Fixtures, TestCase):
     def standard(self, key): self.use(key, **standard_process.SETTINGS[key])
 
     def new(self, title='메일 안 됨', expected=201, **data):
-        return self.ok(self.post(self.employee, '/api/v1/incidents', dict(title=title, description='발송 오류', **data)), expected)
+        return self.ok(self.post(self.employee, '/api/v1/incidents', {'title': title, 'description': '발송 오류', **data}), expected)
 
     def dispatched(self, title='메일 안 됨', **data):
         t = self.new(title, **data)

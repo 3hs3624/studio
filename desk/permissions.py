@@ -16,12 +16,12 @@ PERMISSIONS = {
  'procurement.manage':('구매 관리','조직'),'change.manage':('문제·변경·릴리스 관리·변경 승인','조직'),'inventory.manage':('재고 관리','조직'),
  'problem.manage':('문제 관리','조직'),'release.manage':('릴리스 관리','조직'),'knowledge.review':('지식 검토·공개','조직'),
  'sla.confirm':('SLA 계약 적용·평가 확정','조직'),'sla.enter':('SLA 실적 입력','조직'),
- 'users.manage':('사용자·개인정보 관리','조직'),'iam.manage':('역할·그룹 관리','조직'),'security.manage':('보안 정책 관리','조직'),
+ 'users.manage':('사용자·개인정보 관리','조직'),'iam.manage':('역할·그룹 관리','조직'),'security.manage':('보안 정책 관리','조직'),'retention.manage':('데이터 보존 지정·파기 확인','조직'),
 }
 CORE = {'config.manage','integration.manage','integration.invoke','workflow.manage','workflow.review','delivery.read','delivery.manage','console.access','entity.read','entity.write','plugin.read','plugin.configure','plugin.execute','code.read','code.write'}
 BUILTIN = {
  'EVERYONE':{'workflow.use'},
- 'ORG_ADMIN': CORE | {'users.manage','iam.manage','security.manage','report.manage'},
+ 'ORG_ADMIN': CORE | {'users.manage','iam.manage','security.manage','report.manage','retention.manage'},
  'DEVELOPER': CORE, 'SOLUTION_OPERATOR': CORE,
  'SERVICE_MANAGER': {'service.manage','change.manage'}, 'AGENT': {'service.work'}, 'INTAKE': {'service.work','service.receive'},
  'CHANGE_MANAGER': {'change.manage'}, 'POLICY_APPROVER': {'policy.approve','console.access'},

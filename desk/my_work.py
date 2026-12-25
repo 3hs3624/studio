@@ -56,13 +56,14 @@ def _sources(p):
 def _record(p, key, base, step=None):
     def row(obj):
         from .app_runtime import status_labels
+        from .contacts import shown as shown_to
         from .objects import hidden_keys
         hidden = hidden_keys(p, key, obj)
         owner = getattr(obj, {'RELEASE': 'owner', 'KNOWLEDGE': 'edited_by', 'SLA_CONTRACT': 'created_by', 'SLA_EVALUATION': 'created_by'}.get(key, 'assignee'))
         group = getattr(obj, 'group', None)
         name = 'name' if key in ('RELEASE', 'SLA_CONTRACT') else 'title'
         shown = [] if hidden & {'assignee', 'group', 'owner'} else [x for x in (group.name if group else None, owner.display_name if owner else None) if x]
-        return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else getattr(obj, name), url=f'{base}/{obj.id}', status=obj.status,
+        return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else shown_to(p, obj, getattr(obj, name)), url=f'{base}/{obj.id}', status=obj.status,
                     status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at, due=due_of(obj))
     return row
 

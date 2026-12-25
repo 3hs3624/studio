@@ -5,6 +5,7 @@ from datetime import date
 from django.db.models import Q, OuterRef, Subquery
 from django.utils import timezone
 from . import services as s
+from .contacts import hides_contacts
 from .models import (CatalogItem, CatalogVersion, CatalogAudience, ServiceRequest, RequestApproval,
     ApprovalDecision, Ticket, Person, Group, Membership, RoleGrant, Notification, Comment)
 
@@ -261,6 +262,7 @@ def allowed_actions(p,t):
         off=disabled(p.organization,'SERVICE_REQUEST')|blocked(p,'SERVICE_REQUEST',t);actions=[a for a in actions if a not in off]
     return actions
 
+@hides_contacts
 def request_data(p,t,detail=True):
     sr=t.service_request
     approval=approval_for(t)

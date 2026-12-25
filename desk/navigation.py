@@ -47,7 +47,7 @@ def console_navigation(path, context):
                      ('조직 · 권한 관리', '/console/access', allowed(actor,'iam.manage')),
                      ('역할 관리','/console/access?tab=roles',allowed(actor,'iam.manage')),
                      ('그룹 관리','/console/access?tab=groups',allowed(actor,'iam.manage')),
-                     ('보안 관리','/console/security',allowed(actor,'security.manage')),
+                     ('보안 관리','/console/security',allowed(actor,'security.manage')),('데이터 보관 · 파기','/console/retention',allowed(actor,'retention.manage')),
                      ('SSO 연동','/console/sso',allowed(actor,'security.manage')),
                      ('공통코드 관리', '/console/codes', allowed(actor,'code.read'))]),
     ]

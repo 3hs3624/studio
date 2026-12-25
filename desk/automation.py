@@ -120,6 +120,7 @@ def recipients(actor, template, key, obj):
 
 def send(actor, template, key, obj, extra_people=()):
     """Create one TEMPLATE notification per recipient; channels deliver them from the worker."""
+    from .contacts import shown
     from .models import Notification, Ticket
     from .objects import hidden_keys
     people = {p.id: p for p in recipients(actor, template, key, obj)}
@@ -135,6 +136,7 @@ def send(actor, template, key, obj, extra_people=()):
         else:
             if hidden not in rendered: rendered[hidden] = render(template, actor.organization, key, obj, hidden)
             subject, body, link = rendered[hidden]
+        subject, body = shown(person, obj, [subject, body])
         created.append(Notification.objects.create(organization=actor.organization, recipient=person, ticket=ticket, kind='TEMPLATE', template=template,
                                                    subject=subject, body=body, link=link, object_key=key, object_id=obj.id, dispatch_key=dispatch))
     s.record(actor, obj, 'COMMUNICATION_SENT', uuid.uuid4(), after={'template': template.code, 'object_key': key, 'recipients': len(created)})

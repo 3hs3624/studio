@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import services as s, metadata
+from . import downloads, services as s, metadata
 from .views import context
 
 
@@ -52,11 +52,18 @@ def _dated(row):
     return {**row, **{k: parse_datetime(v) for k, v in row.items() if k.endswith('_at') and v}}
 
 
+def _csv_rows(content):
+    import csv, io
+    return max(0, sum(1 for _ in csv.reader(io.StringIO(content.decode('utf-8-sig'), newline=''))) - 1)
+
+
 def _policy_page(request, template, build, name, key=None):
     from . import policies as policy
     def page(c, p):
         if request.GET.get('format') == 'csv':
-            response = HttpResponse(policy.export(p, key), content_type='text/csv; charset=utf-8')
+            content = policy.export(p, key)
+            downloads.record(p, 'POLICY', f'정책 설정 {key or "전체"}', _csv_rows(content), request)
+            response = HttpResponse(content, content_type='text/csv; charset=utf-8')
             response['Content-Disposition'] = f'attachment; filename="{name}.csv"'
             return response
         build(c, p, policy)
@@ -248,7 +255,8 @@ def system_list(request, key, mode=None, open_only=False):
     def build(c, p):
         if request.GET.get('export') == 'xlsx':
             from urllib.parse import quote
-            title, content = app_runtime.list_export(p, key, request.GET.dict(), mode, open_only)
+            title, count, content = app_runtime.list_export(p, key, request.GET.dict(), mode, open_only)
+            downloads.record(p, f'LIST:{key}', title, count, request)
             response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(title)}.xlsx"
             response['Cache-Control'] = 'no-store, private'

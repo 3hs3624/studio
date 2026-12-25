@@ -242,6 +242,7 @@ def inform(obj, people, what, body, link):
 
 def tell(key, obj, people, what, body, skip=None, dispatch=None):
     """An app notice about the record; the requester gets the link of the portal."""
+    from .contacts import shown
     from .itsm_flow import url
     asked = getattr(obj, 'requested_by_id', None)
     if key == 'INCIDENT':
@@ -250,6 +251,7 @@ def tell(key, obj, people, what, body, skip=None, dispatch=None):
     for person in {x.id: x for x in people if x and x.id != skip and x.active}.values():
         link = f'/portal/incidents/{obj.id}' if key == 'INCIDENT' and person.id == asked else url(key, obj.id)
         name = getattr(obj, 'title', None) or getattr(obj, 'name', '')
+        subject, words = shown(person, obj, [f'[{what}] {getattr(obj, "number", None) or getattr(obj, "asset_no", "")} {name}'[:200], body])
         Notification.objects.create(organization_id=obj.organization_id, recipient=person, ticket=obj if isinstance(obj, Ticket) else None, kind='RECORD_NOTICE',
-                                    subject=f'[{what}] {getattr(obj, "number", None) or getattr(obj, "asset_no", "")} {name}'[:200], body=body, link=link, object_key=key, object_id=obj.id,
+                                    subject=subject[:200], body=words, link=link, object_key=key, object_id=obj.id,
                                     dispatch_key=(dispatch or uuid.uuid4().hex)[:40])
