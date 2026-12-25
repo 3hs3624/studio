@@ -106,7 +106,7 @@ def inbox(request,id=None):
                 task.complete_label=node.get('complete_label')
                 if task.can_act:
                     from .stages import task_inputs
-                    task.stage_inputs=task_inputs(run,node)
+                    task.stage_inputs=task_inputs(run,node,actor=actor)
                 from .screen_layout import visible_groups
                 task.screen_groups=visible_groups(screen,task.fields)
             c.update(process_run=run,run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=run.parent_task.run if run.parent_task_id else None)

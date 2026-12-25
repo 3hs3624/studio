@@ -35,6 +35,7 @@ def _fields(fields):
     out = []
     for f in fields or []:
         if f.get('type') in FIXED_TYPES or not f.get('key'): continue
+        if any(o['key'] == f['key'] for o in out): continue  # variants of one input; the screen shows the one that applies (배정 방식)
         out.append(dict(key=f['key'], label=f.get('label') or f['key'], type=f.get('type', 'text'), required=bool(f.get('required')), help=f.get('help') or ''))
     return out
 

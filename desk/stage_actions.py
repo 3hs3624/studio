@@ -11,7 +11,7 @@ stage and is edited in the workflow designer:
 - `types` (work orders): not used / optional / required per change type.
 
 The stage itself is configured on the same node (ADR-064): its name, the label of the button that completes it, and
-periods such as how long a closed record can be sent back (SETTINGS). The stages, their order and the business rule
+periods such as how long a closed record can be sent back, and what [접수] asks (assignment mode, ADR-069) (SETTINGS). The stages, their order and the business rule
 behind each button are the product's.
 
 The standard workflow of a process is a WORKFLOW definition with the code in CODES whose graph is `stage_only`: its
@@ -22,6 +22,7 @@ version applies to every record from then on. Without a published standard workf
 SPEC is what the code supports; closed and cancelled records never offer a transfer or a reassignment.
 """
 from . import services as s
+from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .models import (ChangeWorkOrder, IncidentBroadcast, KnowledgeLink, ProcessDefinition, ProcessLink, ProcessRetirement,
                      RecordDecision, TransferRoute)
@@ -67,12 +68,12 @@ SPEC = {
 # process -> status -> what the workflow can set on that stage besides its name: the button that completes the stage
 # (action or actions, standard label), whether the approval stage is used, and periods in days (standard value)
 SETTINGS = {
-    'INCIDENT': {'NEW': {'button': ('START', '접수')}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')}, 'CLOSED': {'reopen_days': 3}},
-    'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수')},
+    'INCIDENT': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')}, 'CLOSED': {'reopen_days': 3}},
+    'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
                         'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 3}},
-    'PROBLEM': {'NEW': {'button': ('START', '접수')}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료')},
+    'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료')},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'CLOSED': {'reopen_days': 3}},
-    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수')}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
+    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH'}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
                'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'SCHEDULED': {'button': ('COMPLETE', '처리완료')},
                'REVIEW': {'button': ('CLOSE', '검토완료')}},
 }
@@ -80,6 +81,7 @@ PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 �
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
+ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
 def standard_settings(key, status):
@@ -301,7 +303,7 @@ def designer(key):
     from .service_desk import STAGES, _label
     main = {statuses[0] for _, _, statuses in STAGES[key] if statuses}
     settings = {st: [dict(key=k, value=v, **({'label': '완료 버튼 이름'} if k == 'button' else {'label': APPROVAL_LABEL[key], 'options': [dict(id=i, name=n) for i, n in MODES.items()]}
-                                    if k == 'approval' else {'label': PERIODS[k], 'number': True})) for k, v in standard_settings(key, st).items()]
+                                    if k == 'approval' else {'label': ASSIGN_LABEL, 'options': [dict(id=i, name=n) for i, n in ASSIGN_MODES.items()]} if k == 'assign' else {'label': PERIODS[k], 'number': True})) for k, v in standard_settings(key, st).items()]
                 for st in statuses(key)}
     return dict(settings=settings, unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
@@ -345,6 +347,8 @@ def validate_settings(key, status, raw):
             out[name] = value.strip()
         elif name == 'approval':
             if not isinstance(value, str) or value not in MODES: s.fail('INVALID_STAGE_SETTING', '승인 단계 사용 여부를 선택하십시오.')
+        elif name == 'assign':
+            if not isinstance(value, str) or value not in ASSIGN_MODES: s.fail('INVALID_STAGE_SETTING', '배정 방식을 선택하십시오.')
         elif type(value) is not int or not 0 <= value <= MAX_DAYS: s.fail('INVALID_STAGE_SETTING', f'기간은 0~{MAX_DAYS}일입니다.')
     return out
 

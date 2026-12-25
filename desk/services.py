@@ -59,8 +59,13 @@ def group_ids(p):
     return inherited_groups(p)
 
 
+def receives_new(p):
+    """접수 담당 (ADR-069): sees and receives the new incidents of their own groups; other members see them once dispatched."""
+    return has_permission(p,'service.receive')
+
+
 def staff(p, t):
-    if manager(p) or (t.status != 'NEW' and t.group_id in group_ids(p)): return True
+    if manager(p) or ((t.status != 'NEW' or receives_new(p)) and t.group_id in group_ids(p)): return True
     from .itsm_flow import delegators
     return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
@@ -80,6 +85,7 @@ def ticket_query(p, queue=False):
         return q if queue else q.filter(requested_by=p)
     from .itsm_flow import delegators
     permitted = (Q(group_id__in=group_ids(p)) | Q(assignee_id__in=delegators(p))) & ~Q(status='NEW')
+    if receives_new(p): permitted |= Q(group_id__in=group_ids(p))
     if queue:
         return q.filter(permitted | Q(status='NEW',group_id__in=group_ids(p),id__in=offered(p)))
     return q.filter(requested_by=p)
@@ -731,7 +737,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         version(t,data)
         if t.status == 'CLOSED':
             fail('INVALID_STATE','종료된 장애는 배정할 수 없습니다.',409)
-        group = Group.objects.filter(id=identifier(data['group_id']),organization=p.organization,active=True).first()
+        group = Group.objects.filter(id=identifier(data['group_id']),organization=p.organization).filter(Q(active=True)|Q(id=t.group_id)).first()
         assignee = Person.objects.filter(id=identifier(data['assignee_id']),organization=p.organization,
                                          active=True,user__is_active=True).first()
         if not group or not assignee or not Membership.objects.filter(group=group,person=assignee).exists() or 'AGENT' not in roles(assignee):
@@ -751,7 +757,7 @@ def mutate(p, op, data, request_id, target, subtarget):
         return ticket_data(p,t),200
 
     if op == 'transition':
-        check_fields(data,['action','reason','resolution','assignee_id','register_knowledge','expected_version'],['action','expected_version'])
+        check_fields(data,['action','reason','resolution','group_id','assignee_id','register_knowledge','expected_version'],['action','expected_version'])
         version(t,data)
         from .knowledge import wants
         register = wants(data)
@@ -782,6 +788,8 @@ def mutate(p, op, data, request_id, target, subtarget):
             inc.resolution=resolution
         if action=='REOPEN':
             inc.resolution=''
+            from .work_groups import restore_owner
+            restore_owner(p,'INCIDENT',t,request_id)
         inc.save()
         bump(t)
         from .itsm_flow import note, status_changed
@@ -865,8 +873,10 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
         if 'manager' in data and type(data['manager']) is not bool:
             fail('INVALID_MEMBER','manager는 boolean이어야 합니다.')
         reason=text(data,'reason',500,required=False)
-        group=Group.objects.get(id=target,organization=p.organization)
+        group=Group.objects.get(id=target,organization=p.organization,deleted_at__isnull=True)
         version(group,data)
+        from .organization_management import group_delegation
+        group_delegation(p,group)
         member=Person.objects.filter(id=subtarget,organization=p.organization).first()
         if member and data['active'] and (not member.active or not member.user.is_active):member=None
         if not member or (data['active'] and not group.active):
@@ -878,7 +888,8 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
             if 'manager' in data and bool(row.manager)!=data['manager']:
                 row.manager=data['manager'];row.save(update_fields=['manager'])
         else:
-            if Ticket.objects.filter(group=group,assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED']).exists():
+            from .work_groups import assigned_work
+            if assigned_work(group,[member.id]):
                 fail('OPEN_ASSIGNMENTS','열린 배정 건을 먼저 재배정하십시오.',409)
             Membership.objects.filter(group=group,person=member).delete()
         member.session_epoch=uuid.uuid4()

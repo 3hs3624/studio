@@ -114,8 +114,9 @@ def _person(p, raw, label='담당자'):
     return person
 
 
-def _group(p, raw):
-    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw)).first()
+def _group(p, raw, current=None):
+    """An active group, or the group the record already has."""
+    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw)).filter(Q(active=True) | Q(id=current)).first()
     if not group: s.fail('INVALID_GROUP', '담당 그룹을 찾을 수 없습니다.')
     return group
 
@@ -462,7 +463,7 @@ def assign_problem(p, data, request_id, target):
     s.check_fields(data, ['group_id', 'assignee_id', 'expected_version'], ['assignee_id', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     if pr.status in ('CLOSED', 'CANCELLED') or not can_work(p, pr): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
-    group = _group(p, data['group_id']) if data.get('group_id') else pr.group
+    group = _group(p, data['group_id'], pr.group_id) if data.get('group_id') else pr.group
     person = _assignee(p, data, group)
     from .itsm_flow import check_reassign
     check_reassign(p, 'PROBLEM', pr, group, person)
@@ -482,7 +483,7 @@ def link_incident(p, data, request_id, target):
 
 
 def problem_action(p, data, request_id, target):
-    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'assignee_id', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
+    s.check_fields(data, ['action', 'reason', 'root_cause', 'workaround', 'resolution', 'group_id', 'assignee_id', 'register_knowledge', 'expected_version'], ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
     if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
@@ -497,6 +498,9 @@ def problem_action(p, data, request_id, target):
         from .itsm_flow import receive
         receive(p, 'PROBLEM', pr, data, request_id)
         return _problem_move(p, pr, 'ANALYSIS', request_id, reason)
+    if action == 'REOPEN':
+        from .work_groups import restore_owner
+        restore_owner(p, 'PROBLEM', pr, request_id)
     if action == 'KNOWN_ERROR':
         pr.root_cause = s.text(data, 'root_cause'); pr.workaround = s.text(data, 'workaround')
         return _problem_move(p, pr, 'KNOWN_ERROR', request_id, reason)
@@ -601,7 +605,7 @@ def assign_change(p, data, request_id, target):
     s.check_fields(data, ['group_id', 'assignee_id', 'expected_version'], ['assignee_id', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     if c.status not in OPEN_CHANGE or not can_work(p, c): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
-    group = _group(p, data['group_id']) if data.get('group_id') else c.group
+    group = _group(p, data['group_id'], c.group_id) if data.get('group_id') else c.group
     person = _assignee(p, data, group)
     from .itsm_flow import check_reassign
     check_reassign(p, 'CHANGE', c, group, person)
@@ -627,7 +631,7 @@ def _approvers(p, c, raw):
 
 def change_action(p, data, request_id, target):
     fields = ['action', 'reason', 'approver_ids', 'planned_start', 'planned_end', 'override_reason', 'outcome',
-              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'assignee_id', *CHANGE_TEXT, 'expected_version']
+              'backout_performed', 'outcome_notes', 'review_notes', 'actual_start', 'group_id', 'assignee_id', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['action', 'expected_version'])
     c = get_change(p, target, True); s.version(c, data)
     action = data['action']

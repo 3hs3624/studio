@@ -2,8 +2,9 @@
 
 - Group assignment: a record can be sent to a work group queue without a person; a group member takes it.
 - Reassignment (담당자 이관): moving a record to another person or group needs a reason and is kept as history.
-- Receiving (접수, ADR-064): the [접수] button completes the stage and settles who handles the record: the person who
-  presses it, or the member a group manager picks. Until then a manager can send the record to another group.
+- Receiving (접수, ADR-064, ADR-069): the [접수] button completes the stage and settles who handles the record. What the
+  receiver chooses (group, person or both) is the assignment mode of the process; a record without a person waits in
+  the queue of its group. Until then a manager can send the record to another group.
 - Stage actions (ADR-063): reassignment and transfers run only in the stages the operator allows, by the assignee,
   the assignee's delegate or the group manager, after the '이관 여부' decision is not N.
 - Delegation (대결): during an active Delegation the delegate sees and works the delegator's assigned records.
@@ -32,6 +33,8 @@ ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVIC
               'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']}
 # statuses of the receiving stage: its button ([접수]) settles the assignee
 RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], 'PROBLEM': ['NEW'], 'CHANGE': ['DRAFT']}
+# inputs of [접수] that an assignment mode does not ask (work_groups.MODES, ADR-069)
+UNASKED = {'BOTH': (), 'GROUP': ('assignee_id',), 'PERSON': ('group_id',)}
 RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for the others
 # a transferred record is finished in these statuses (its outcome is written back to the source)
 FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
@@ -118,7 +121,7 @@ def group_manager(p, key, obj):
     and changes), who manages every group."""
     from . import change_control as cc
     if s.manager(p) or (key in ('PROBLEM', 'CHANGE') and cc.change_manager(p)): return True
-    return Membership.objects.filter(organization_id=p.organization_id, group_id=obj.group_id, group__active=True, person=p, manager=True).exists()
+    return Membership.objects.filter(organization_id=p.organization_id, group_id=obj.group_id, person=p, manager=True).exists()
 
 
 def workflow_managed(key, obj):
@@ -164,35 +167,36 @@ def can_receive(p, key, obj):
 
 
 def receive(p, key, obj, data, request_id):
-    """Settles the assignee when the record is received; part of the action that moves the status."""
-    from .stages import engine_moves
-    raw, before = data.get('assignee_id'), obj.assignee_id
-    if raw in (None, ''):
-        person = obj.assignee if before else p if _eligible(p, key, obj) else None
-        if person is None: s.fail('ASSIGNEE_REQUIRED', '이 작업그룹의 처리자가 아니므로 담당자를 선택해야 합니다.')
+    """Settles the group and the person when the record is received; part of the action that moves the status.
+    A named group without a person is a choice: the record waits in the queue of that group. Without either (an API
+    caller or the workflow) the record stays with its assignee, or with the person who receives it."""
+    from .work_groups import check_queue, group_for, mode
+    asks, raw, chosen = mode(p.organization, key), data.get('assignee_id') or None, data.get('group_id') or None
+    refused = next((n for n in UNASKED[asks] if data.get(n)), None)
+    if refused: s.fail('ASSIGN_MODE', '이 업무의 배정 방식은 ' + ('"그룹만"이므로 담당자를' if asks == 'GROUP' else '"담당자만"이므로 처리그룹을') + ' 지정하지 않습니다.')
+    before = (obj.group, obj.assignee)
+    group = _group(p, chosen, obj.group_id) if chosen else group_for(p, key, obj, raw) if raw and asks == 'PERSON' else obj.group
+    if raw: person = _member(p, key, group, raw)
+    elif asks == 'GROUP' or chosen: person = None
     else:
-        person = _member(p, key, obj.group, raw)
-        if person.id not in (p.id, before) and not group_manager(p, key, obj) and not engine_moves(key, obj.id):
-            s.fail('FORBIDDEN', '다른 사람을 담당자로 지정하는 것은 그룹 매니저만 할 수 있습니다.', 403)
-    if person.id == before: return
-    rep = represented(p, before)
-    WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind='TAKE' if person.id == p.id else 'PERSON',
-                                  from_group_id=obj.group_id, to_group_id=obj.group_id, from_person_id=before, to_person=person, reason='접수', actor=p, on_behalf_of_id=rep)
-    obj.assignee = person
-    s.record(p, obj, f'{key}_RECEIVED', request_id, {'assignee_id': str(before) if before else None}, {'assignee_id': str(person.id)})
+        person = obj.assignee or (p if _eligible(p, key, obj) else None)
+        if person is None: s.fail('ASSIGNEE_REQUIRED', '이 작업그룹의 처리자가 아니므로 담당자를 선택해야 합니다.')
+    if person is None: check_queue(group)
+    if (group, person) == before: return
+    ids = lambda g, x: {'group_id': str(g.id), 'assignee_id': str(x.id) if x else None}
+    WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind='GROUP' if person is None else 'TAKE' if person.id == p.id else 'PERSON',
+                                  from_group=before[0], to_group=group, from_person=before[1], to_person=person, reason='접수', actor=p,
+                                  on_behalf_of_id=represented(p, obj.assignee_id))
+    obj.group, obj.assignee = group, person
+    s.record(p, obj, f'{key}_RECEIVED', request_id, ids(*before), ids(group, person))
+    if key in ('INCIDENT', 'SERVICE_REQUEST') and (person is None or person.id != p.id):
+        from .service_desk import notify_assigned
+        notify_assigned(obj, group, person, f'{p.display_name}님이 접수하여', skip=p.id)
 
 
-def receivers(p, key, obj):
-    """Who the [접수] dialog offers a group manager."""
-    out = []
-    for m in Membership.objects.filter(group_id=obj.group_id, person__active=True, person__user__is_active=True).select_related('person').order_by('person__profile__full_name'):
-        if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(m.person): continue
-        out.append(dict(value=str(m.person_id), label=m.person.display_name + (' (나)' if m.person_id == p.id else '')))
-    return out
-
-
-def _group(p, raw):
-    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw), active=True).first()
+def _group(p, raw, current=None):
+    """An active group, or the group the record already has (it finishes its records after being deactivated)."""
+    group = Group.objects.filter(organization=p.organization, id=s.identifier(raw)).filter(Q(active=True) | Q(id=current)).first()
     if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
     return group
 
@@ -216,7 +220,7 @@ def assign(p, key, data, request_id, target):
     if obj.status not in ASSIGNABLE[key]: s.fail('INVALID_STATE', '현재 단계에서는 담당을 바꿀 수 없습니다.', 409)
     if workflow_managed(key, obj): s.fail('WORKFLOW_MANAGED', '연결된 워크플로우 업무·결재 화면에서 처리하십시오.', 409)
     if not _can_work(p, key, obj): s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
-    group = _group(p, data['group_id'])
+    group = _group(p, data['group_id'], obj.group_id)
     person = _member(p, key, group, data.get('assignee_id'))
     if group.id == obj.group_id and (person.id if person else None) == obj.assignee_id and not (key == 'INCIDENT' and obj.status == 'NEW'):
         s.fail('NO_CHANGE', '현재 담당과 같습니다.')
@@ -433,7 +437,8 @@ def assignments_section(key):
 
 def assignment_choices(p, key, obj):
     """One composite select: each active group as a queue, and each eligible member of each group."""
-    groups = Group.objects.filter(organization=p.organization, active=True).order_by('name')
+    from .work_groups import work_groups
+    groups = work_groups(p.organization, obj.group)
     out = []
     for g in groups:
         out.append(dict(value=f'{g.id}:', label=f'{g.name} · 그룹 큐(담당자 미지정)', extra={'group_id': str(g.id), 'assignee_id': None}))
@@ -472,8 +477,8 @@ def screen_commands(key):
     base = f'/api/v1/itsm/{api}/{{id}}'
 
     def choices(p, obj):
-        from .models import Group as G
-        groups = [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')]
+        from .work_groups import work_groups
+        groups = [dict(value=str(g.id), label=g.name) for g in work_groups(p.organization)]
         return {'itsm_assignment': assignment_choices(p, key, obj), 'itsm_groups': groups,
                 'itsm_queues': [dict(g, extra={'group_id': g['value'], 'assignee_id': None}) for g in groups if g['value'] != str(obj.group_id)]}
     reason = dict(key='reason', label='사유 (필수)', type='textarea', required=True)
@@ -516,7 +521,10 @@ def screen_data(p, key, obj, d):
     d['itsm_can_assign'] = not waiting and can_assign(p, key, obj)
     d['itsm_can_take'] = not waiting and can_take(p, key, obj)
     d['itsm_can_dispatch'] = can_dispatch(p, key, obj)
-    d['itsm_can_appoint'] = waiting and group_manager(p, key, obj)
+    from .work_groups import mode
+    asks = mode(p.organization, key) if waiting else ''
+    d['itsm_ask_group'], d['itsm_ask_person'], d['itsm_need_person'] = asks in ('BOTH', 'GROUP'), asks == 'BOTH', asks == 'PERSON'
+    d['itsm_group'] = str(obj.group_id)
     d['itsm_receiver'] = str(obj.assignee_id or (p.id if waiting and _eligible(p, key, obj) else '')) or None
     d['itsm_transfers'] = transfer_targets(p, key, obj)
     from .stage_actions import screen_rules

@@ -4,7 +4,7 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','RETIRED']
 STATUSES = ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED']
 REQUEST_STATUSES = ['TRANSFERRED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -59,8 +59,14 @@ class Group(Base):
     active = models.BooleanField(default=True)
     triage = models.BooleanField(default=False)
     row_version = models.PositiveIntegerField(default=1)
+    # A deleted group stays as a row: finished records and the history show its name (ADR-069). Its records in progress
+    # went to `successor`, which also receives a finished record that is reopened later.
+    deleted_at = models.DateTimeField(null=True)
+    successor = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='group_org_code'), models.UniqueConstraint(fields=['organization', 'name'], name='group_org_name'),
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], condition=Q(deleted_at__isnull=True), name='group_org_code'),
+                       models.UniqueConstraint(fields=['organization', 'name'], condition=Q(deleted_at__isnull=True), name='group_org_name'),
+                       models.CheckConstraint(condition=Q(deleted_at__isnull=True) | Q(active=False, triage=False), name='group_deleted_inactive'),
                        models.UniqueConstraint(fields=['organization'], condition=Q(triage=True, active=True), name='one_active_triage')]
 
 class Membership(Base):

@@ -1,6 +1,6 @@
 # ITSM 업무 처리 공통 명세 (배정·이관·대결)
 
-기준일: 2026-12-15. 결정 근거는 [ADR-018](adr/018-itsm-work-handling.md). 부분 구현이며 IBM Maximo 동등성 검증 완료가 아닙니다.
+기준일: 2026-12-25. 결정 근거는 [ADR-018](adr/018-itsm-work-handling.md)과 [ADR-069](adr/069-work-groups.md). 부분 구현이며 IBM Maximo 동등성 검증 완료가 아닙니다.
 
 ## 대상
 
@@ -12,9 +12,13 @@
 |---|---|---|---|
 | 그룹 할당 | 작업그룹, 담당자 비움 | 분류 후 다른 그룹으로 보낼 때·담당자에게서 가져갈 때 필수 | 관리자, 소유 그룹 구성원, 담당자·대결자 |
 | 담당자 이관 | 작업그룹 + 그 그룹 구성원 | 기존 담당자가 있으면 필수 | 같음 |
-| 접수 | 소유 그룹 + 본인. 그룹 매니저·관리자는 다른 구성원 지정 가능 | 불필요 | 소유 그룹 구성원(장애·서비스요청은 AGENT) |
+| 접수 | 배정 방식에 따라 처리그룹·담당자. 담당자를 비우면 그룹 작업함 | 불필요 | 소유 그룹 구성원(장애·서비스요청은 AGENT), 그룹 매니저, 관리자 |
 
 배정 가능 단계: 장애 종료 전, 서비스요청 승인~처리 중, 문제 종료·취소 전, 변경 종료·반려·취소 전. 장애가 접수(NEW) 상태에서 그룹이나 사람에게 배정되면 배정(ASSIGNED)으로 바뀌지만 단계는 접수에 머뭅니다. 담당자가 [접수]를 눌러야 처리 단계가 됩니다([ADR-064](adr/064-process-stages.md)).
+
+배정 방식은 표준 워크플로우의 접수 단계에서 프로세스마다 정합니다. `BOTH`(그룹과 담당자, 기본), `GROUP`(그룹만), `PERSON`(담당자만)입니다. 접수하는 사람은 다른 구성원이나 다른 그룹도 지정할 수 있습니다. 담당자가 없는 그룹에는 담당자를 비우고 보낼 수 없습니다(`EMPTY_GROUP`). 접수 전 미분류 장애는 서비스 관리자와 그 그룹의 접수 담당(`service.receive`)만 봅니다.
+
+그룹을 비활성화하면 새 배정에서 빠지고 진행 건은 구성원이 끝까지 처리합니다. 삭제하면 진행 건을 같은 역할의 다른 그룹이 넘겨받고, 끝난 건을 재처리할 때도 넘겨받은 그룹이 맡습니다.
 
 ## 대결(위임)
 
@@ -68,7 +72,7 @@
 | `POST /api/v1/itsm/<incidents|requests|problems|changes>/<id>/decisions` | `itsm_decide` 단계별 액션 여부(Y/N) 기록 |
 | `POST /api/v1/itsm/<incidents|requests|problems>/<id>/knowledge·knowledge-links` | `kb_register`·`kb_link` |
 
-세션·CSRF·`Idempotency-Key`·`expected_version` 규칙은 다른 명령과 같습니다. 오류 코드: `DECISION_IS_NO`, `ACTION_REQUIRED`, `FORBIDDEN`, `INVALID_ASSIGNEE`, `INVALID_GROUP`, `NO_CHANGE`, `INVALID_TRANSFER`, `INVALID_STATE`, `WORKFLOW_MANAGED`, `TRANSFER_OPEN`(서비스요청 처리 완료 시).
+세션·CSRF·`Idempotency-Key`·`expected_version` 규칙은 다른 명령과 같습니다. 오류 코드: `DECISION_IS_NO`, `ACTION_REQUIRED`, `FORBIDDEN`, `INVALID_ASSIGNEE`, `INVALID_GROUP`, `EMPTY_GROUP`, `ASSIGN_MODE`, `NO_CHANGE`, `INVALID_TRANSFER`, `INVALID_STATE`, `WORKFLOW_MANAGED`, `TRANSFER_OPEN`(서비스요청 처리 완료 시).
 
 ## 검증
 

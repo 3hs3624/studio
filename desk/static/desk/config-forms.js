@@ -5,6 +5,7 @@
 // select[data-url-param] chooses the target ({id} in [data-url-template]) and also merges its option [data-extra],
 // select[data-extra-select] sends only the chosen option's [data-extra] JSON (composite choices such as group:person),
 // [data-method] HTTP method (default POST; DELETE sends no body, only ?expected_version= as the API reads it), select option [data-extra] JSON merged into the payload when chosen,
+// [data-leave] list to go to when the command took the record out of this person's sight (otherwise the page reloads),
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
 // input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
@@ -66,7 +67,8 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       const result=response.status===204?{}:await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
       if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}
-      else if(form.dataset.redirect)location.assign(form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''));else location.reload();
+      else if(form.dataset.redirect)location.assign(form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''));else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
+      else location.reload();
     }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
   });
 });})();

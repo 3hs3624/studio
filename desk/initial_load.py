@@ -195,7 +195,7 @@ class Loader:
 
     def group(self, v):
         self.need(v, 'code', 'name')
-        if Group.objects.filter(organization=self.actor.organization, code=v['code'].upper()).exists(): return False
+        if Group.objects.filter(organization=self.actor.organization, code=v['code'].upper(), deleted_at__isnull=True).exists(): return False
         self.call('manage_group_save', {'code': v['code'], 'name': v['name'], 'description': v.get('description', ''), 'active': True,
                                         'expected_version': 0, 'reason': self.reason})
         return True
@@ -217,7 +217,7 @@ class Loader:
         org = self.actor.organization
         for code, entries in self._people(rows, 'GROUP_MEMBERS', 'group_code').items():
             def apply(code=code, entries=entries):
-                g = Group.objects.filter(organization=org, code=code.upper()).first()
+                g = Group.objects.filter(organization=org, code=code.upper(), deleted_at__isnull=True).first()
                 if not g: s.fail('NOT_FOUND', f'그룹 {code}가 없습니다.')
                 current = set(Membership.objects.filter(group=g).values_list('person_id', flat=True))
                 wanted = current | {p.id for _, p in entries}
@@ -248,7 +248,7 @@ class Loader:
                 scoped = list(ScopedRoleGrant.objects.filter(organization=org, role_key=target))
                 self.call('manage_org_role-targets', {'person_ids': [str(i) for i in wanted],
                                                       'department_ids': [str(r.department_id) for r in scoped if r.department_id],
-                                                      'group_ids': [str(r.group_id) for r in scoped if r.group_id],
+                                                      'group_ids': [str(r.group_id) for r in scoped if r.group_id and r.group.active],
                                                       'include_children': any(r.include_children for r in scoped if r.department_id),
                                                       'expected_version': self.org_version(), 'reason': self.reason}, target)
                 return True

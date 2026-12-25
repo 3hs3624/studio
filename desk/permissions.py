@@ -11,7 +11,7 @@ PERMISSIONS = {
  'code.read':('공통코드 조회','조직'),'code.write':('공통코드 구성','조직'),
  'asset.read':('자산 전체 조회','조직'),'asset.manage':('자산 등록·변경','조직'),
  'resource.read':('구성항목 전체 조회','조직'),'cmdb.manage':('CMDB 구성·대사·기준선 관리','조직'),'license.manage':('소프트웨어 사용권·라이선스 대사 관리','조직'),'report.manage':('전체 보고서 관리','조직'),
- 'service.work':('소속 그룹 업무 처리','그룹·담당 건'),'service.manage':('서비스 운영 관리','조직'),
+ 'service.work':('소속 그룹 업무 처리','그룹·담당 건'),'service.receive':('소속 그룹의 신규 건 접수','그룹·신규 장애'),'service.manage':('서비스 운영 관리','조직'),
  'procurement.manage':('구매 관리','조직'),'change.manage':('문제·변경·릴리스 관리·변경 승인','조직'),'inventory.manage':('재고 관리','조직'),
  'users.manage':('사용자·개인정보 관리','조직'),'iam.manage':('역할·그룹 관리','조직'),'security.manage':('보안 정책 관리','조직'),
 }
@@ -20,7 +20,7 @@ BUILTIN = {
  'EVERYONE':{'workflow.use'},
  'ORG_ADMIN': CORE | {'users.manage','iam.manage','security.manage','report.manage'},
  'DEVELOPER': CORE, 'SOLUTION_OPERATOR': CORE,
- 'SERVICE_MANAGER': {'service.manage','change.manage'}, 'AGENT': {'service.work'},
+ 'SERVICE_MANAGER': {'service.manage','change.manage'}, 'AGENT': {'service.work'}, 'INTAKE': {'service.work','service.receive'},
  'CHANGE_MANAGER': {'change.manage'},
  'CONFIGURATION_MANAGER': {'resource.read','cmdb.manage'},
  'LICENSE_MANAGER': {'license.manage'},
