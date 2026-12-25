@@ -32,6 +32,7 @@ MENUS={
  'documents':('웹 문서함',('/documents',),('/api/v1/documents','/api/v1/document-folders'),''),
  'knowledge':('지식 · FAQ',('/knowledge',),('/api/v1/knowledge',),''),
  'feedback':('피드백 · 개선·결함',('/feedback',),('/api/v1/feedback',),''),
+ 'notices':('공지',('/notices',),('/api/v1/notices',),''),
  'slm':('서비스 수준 관리',('/slm',),('/api/v1/slm',),'service.manage'),
  'ci':('구성항목 대장',('/cis',),('/api/v1/cis',),''),
  'cmdb':('CMDB 대사·영향·기준선',('/work/cmdb',),('/api/v1/cmdb',),'resource.read'),
@@ -56,7 +57,12 @@ MENUS={
  'catalog-admin':('콘솔 · 카탈로그 설정',('/console/catalog','/work/catalog'),('/api/v1/catalog/versions',),'service.manage'),
  'sla':('콘솔 · SLA 설정',('/console/sla','/work/sla','/console/slm','/console/itsm-rules','/console/decision-tables'),('/api/v1/sla','/api/v1/timeliness','/api/v1/intake-channels','/api/v1/itsm-rules','/api/v1/decision-tables'),'service.manage'),
 }
-PUBLIC={'workflow-inbox','service','catalog','knowledge','documents','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps'}
+PUBLIC={'workflow-inbox','service','catalog','knowledge','documents','feedback','requests','incidents','approvals','asset-home','my-assets','resource-home','notifications','assets','ci','reports','apps','notices'}
+# Pages the standard keeps from people who only ask for services (policy menu.resources): menu -> who still sees them
+STAFF_ONLY={'ci':{'service.work','service.manage','change.manage','problem.manage','release.manage','resource.read','cmdb.manage','asset.read','asset.manage'},
+ 'asset-home':{'asset.read','asset.manage','cmdb.manage','procurement.manage','inventory.manage','license.manage'},
+ 'assets':{'asset.read','asset.manage','cmdb.manage','procurement.manage','inventory.manage','license.manage'},
+ 'resource-home':{'delivery.read','delivery.manage'}}
 PROTECTED={'access','users','security','sso'}
 
 
@@ -78,9 +84,11 @@ def role_menus(organization,key):
     from .access_graph import role_capabilities
     saved=RoleMenuPolicy.objects.filter(organization=organization,role_key=key).first()
     if saved:return set(saved.menu_keys),saved.console_button
-    if key=='EVERYONE':return set(PUBLIC),False
+    if key=='EVERYONE':
+        from .policies import value
+        return set(PUBLIC)-(set(STAFF_ONLY) if value(organization,'menu.resources','shown')=='STAFF' else set()),False
     caps=role_capabilities(organization,key)
-    return {key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps) or (key=='cmdb' and 'cmdb.manage' in caps) or (key=='policies' and 'policy.approve' in caps))},'console.access' in caps
+    return {menu for menu,holders in STAFF_ONLY.items() if caps&holders}|{key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage','problem.manage','release.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps) or (key=='cmdb' and 'cmdb.manage' in caps) or (key=='policies' and 'policy.approve' in caps) or (key=='slm' and bool(caps&{'sla.confirm','sla.enter'})))},'console.access' in caps
 
 
 @cached('menu_keys')

@@ -4,7 +4,8 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
-ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER']
+ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER',
+         'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER', 'SERVICE_OWNER', 'RESULT_ENTRY']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED','CANCELLED']
 STATUSES = ['TRANSFERRED', 'RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -2819,6 +2820,41 @@ class SlaEvaluation(Base):
 
     @property
     def title(self): return f'{self.contract.name} · {self.month:%Y-%m}' + (f' · 정정 {self.revision - 1}차' if self.revision > 1 else '')
+
+
+class SlaReport(Base):
+    """The monthly service report of an evaluation (ADR-077): what the service manager writes, and with the end of the
+    evaluation everything it showed. A closed report never changes; a correction of the evaluation has its own."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    evaluation = models.OneToOneField(SlaEvaluation, on_delete=models.PROTECT, related_name='report')
+    points = models.JSONField(default=list)  # up to three things to watch
+    causes = models.JSONField(default=dict)  # number of a record beyond its target -> reason and measure
+    content = models.JSONField(null=True)  # the closed report
+    closed_at = models.DateTimeField(null=True)
+    updated_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(content__isnull=True, closed_at__isnull=True) | Q(content__isnull=False, closed_at__isnull=False), name='slm_report_closed')]
+
+
+NOTICE_KINDS = ['OUTAGE', 'MAINTENANCE', 'INFO']
+
+
+class ServiceNotice(Base):
+    """공지: an interruption, a maintenance window or other news for everybody of the organization."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=20)
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True)
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(kind__in=NOTICE_KINDS), name='service_notice_kind'),
+                       models.CheckConstraint(condition=Q(ends_at__isnull=True) | Q(ends_at__gte=models.F('starts_at')), name='service_notice_period')]
+        indexes = [models.Index(fields=['organization', '-starts_at'], name='service_notice_recent')]
 
 
 class SlaImprovement(Base):

@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.11.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.12.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -170,6 +170,9 @@ POLICY_VALUES = {
     'assist.recommend': dict(use='OFF'),
     'catalog.review': dict(use='ON'),
     'request.self': dict(use='ON', device='OFF', network='OFF', software='OFF', inquiry='OFF'),
+    'menu.resources': dict(shown='STAFF'),
+    'sla.report': dict(days=5),
+    'request.response': dict(minutes=240),
     'incident.channels': dict(phone='ON', mail='ON', event='ON'),
     'incident.major': dict(priority=1, critical='ON', by='MANAGER', report_minutes=60, review_days=5),
     'incident.events': dict(count=50, minutes=10, recovery='ON'),
@@ -192,6 +195,29 @@ POLICY_VALUES = {
 }
 
 
+# menu entries per area: group -> [entry or (entry, label)] (menu_layout.ITEMS)
+TODO = ('나의 할일', [('my-requests', '나의 요청현황'), ('my-work', '나의 처리현황'), 'my-approvals', 'notifications'])
+MENUS = {
+    'HOME': [TODO, ('자산관리', ['my-assets']), ('보고·공지', ['reports', 'notices'])],
+    'SERVICE': [TODO,
+                ('서비스요청', [('request-open', '요청현황'), ('request-all', '요청목록'), ('catalog', '요청 신청')]),
+                ('장애관리', [('incident-open', '장애현황'), ('incident-all', '장애목록'), 'incident-new', 'cti']),
+                ('문제관리', [('problem-open', '문제현황'), ('problem-all', '문제목록'), ('kedb', '알려진 오류')]),
+                ('변경관리', [('change-open', '변경현황'), ('change-all', '변경목록'), 'change-calendar', ('change-tasks-open', '작업현황'), ('change-tasks', '작업목록'), ('releases', '릴리스목록')]),
+                ('구성관리', [('ci', '구성조회'), ('cmdb', '관계·영향, 대사·기준선')]),
+                ('지식관리', [('knowledge', '지식 검색')]),
+                ('서비스수준관리', ['sla-scores', ('sla-evaluations', '실적관리'), ('sla-contracts', 'SLA 계약관리'), 'sla-services', 'kpi-pool', 'sla-live']),
+                ('보고·공지', ['reports', 'notices', 'documents', 'feedback'])],
+    'ASSET': [('자산관리', [('asset-home', '자산현황'), ('assets', '자산목록'), 'my-assets']),
+              ('구매·재고', ['requisitions', 'orders', 'contracts', 'costs', 'inventory', 'movements', 'counts', 'licenses'])],
+}
+
+
+def menu_groups(area):
+    entry = lambda x: dict(key=x) if isinstance(x, str) else dict(key=x[0], label=x[1])
+    return [dict(title=title, items=[entry(x) for x in rows]) for title, rows in MENUS[area]]
+
+
 def components():
     out = []
     for code, (name, items) in CODES_OF.items():
@@ -212,18 +238,22 @@ def components():
         out.append(('sla_policy', f'P{priority}', 'INCIDENT', dict(name=f'장애 P{priority} 표준 목표', response_minutes=response, resolution_minutes=resolution,
                                                                    warning_percent=80, pause_on_pending=True, calendar=calendar)))
     out.append(('timeliness_policy', 'SERVICE_REQUEST', 'SERVICE_REQUEST', dict(name='서비스 요청 표준 목표', basis='STAGE', target_minutes=540, calendar=OFFICE)))
+    from .slm_metrics import STANDARD
+    out += [('slm_kpi', code, 'INCIDENT', dict(name=f'{label} (표준)', description='', formula=formula, measure='AUTO', metric=code, unit=unit, direction=direction, period='MONTHLY', active=True))
+            for code, (label, unit, direction, _, formula) in STANDARD.items()]
     out += [('priority_matrix', key, key, dict(matrix=MATRIX)) for key in ('INCIDENT', 'SERVICE_REQUEST')]
     out += [('process', CODES[key], key, dict(kind='WORKFLOW', name=NAMES[key], active=True, graph=workflow(key))) for key in FIELDS]
     for key, (title, name, owners, own) in COLUMNS.items():
         out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
                                           list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))
     out += [('policy', key, '', dict(values=given)) for key, given in POLICY_VALUES.items()]
+    out += [('menu_layout', area, '', dict(groups=menu_groups(area))) for area in MENUS]
     return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
 
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
                             '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())

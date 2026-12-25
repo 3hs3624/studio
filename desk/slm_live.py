@@ -76,7 +76,7 @@ def snapshot(contract, now=None):
             value = last.value if last else None
             row['source'] = f'수기 · {last.period_end:%Y-%m}' if last else '수기 · 미입력'
         sc, level = slm.score(line, value, scoring)
-        row.update(value=slm._dec(value), score=slm._dec(sc), level=level, level_label=slm.LEVEL_LABELS[level])
+        row.update(value=slm.shown(kpi, value), score=slm._dec(sc), level=level, level_label=slm.LEVEL_LABELS[level])
         if sc is not None:
             acc += sc * line.weight; acc_w += line.weight
         lines.append(row)
@@ -95,13 +95,13 @@ def active(p):
 
 
 def board(p, now=None):
-    slm.require(p)
+    slm.require_read(p)
     now = now or timezone.now()
     return {'as_of': now.isoformat(), 'warn_hours': WARN_HOURS, 'items': [snapshot(c, now) for c in active(p)]}
 
 
 def contract_live(p, ident, now=None):
-    slm.require(p)
+    slm.require_read(p)
     c = slm.get(p, ident)
     if c.status != 'ACTIVE': s.fail('INVALID_STATE', '적용 중인 계약만 실시간 현황을 봅니다.', 409)
     return snapshot(c, now)

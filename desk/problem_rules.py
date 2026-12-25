@@ -55,8 +55,8 @@ def ask_confirmation(p, pr):
 
 
 def managers(organization):
-    from .permissions import people_with
-    return people_with(organization, 'change.manage')
+    from .duties import people
+    return people(organization, 'PROBLEM')
 
 
 def risk_policy(pr):
@@ -107,8 +107,8 @@ def recurred(p, pr, data, request_id):
 
 
 def can_review_risk(p, pr):
-    from .change_control import change_manager
-    return pr.status == 'CLOSED' and pr.resolution_kind == 'RISK_ACCEPTED' and pr.review_on is not None and change_manager(p)
+    from .change_control import problem_manager
+    return pr.status == 'CLOSED' and pr.resolution_kind == 'RISK_ACCEPTED' and pr.review_on is not None and problem_manager(p)
 
 
 def review_risk(p, pr, data, request_id):

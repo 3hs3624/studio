@@ -1,7 +1,7 @@
 """Rules of the knowledge process (ADR-070), switched by settings of the workflow stages 작성, 검토 and 공개.
 
 - 검토: with `kb_review` = ASK an article for everyone is always reviewed and the writer chooses for the others; ALWAYS
-  reviews every article. A reviewer is a service or change manager who neither wrote nor last edited the article.
+  reviews every article. A reviewer is a 지식 검토자 (without one a service or change manager, duties.py) who neither wrote nor last edited the article.
 - 개정: with `kb_revision` = COPY the published version stays readable while a copy is edited and reviewed. On approval the
   article takes the new contents under the same number, and the copy keeps the earlier version.
 - 유효 기간: with `valid_months` = n the reviewers are told when an article was not confirmed for n months.
@@ -152,7 +152,7 @@ def valid_until(a):
 
 def expiry_notices(now=None, limit=200):
     """Scheduled job: once per period, the reviewers are asked whether an article still holds."""
-    from .permissions import people_with
+    from .duties import people
     from .process_marks import tell
     now, sent = now or timezone.now(), 0
     for org in Organization.objects.filter(active=True):
@@ -163,8 +163,7 @@ def expiry_notices(now=None, limit=200):
             with transaction.atomic():
                 a = KnowledgeArticle.objects.select_for_update().get(id=ident)
                 if a.status != 'PUBLISHED' or a.expiry_notified_at or valid_until(a) > now: continue
-                people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(org, code)}
-                tell('KNOWLEDGE', a, list(people.values()), '지식 유효 확인', f'{months}개월 동안 확인하지 않은 지식입니다. 내용이 맞으면 [유효 확인]을, 바뀌었으면 [개정]이나 [폐기]를 누르십시오.')
+                tell('KNOWLEDGE', a, people(org, 'KNOWLEDGE'), '지식 유효 확인', f'{months}개월 동안 확인하지 않은 지식입니다. 내용이 맞으면 [유효 확인]을, 바뀌었으면 [개정]이나 [폐기]를 누르십시오.')
                 KnowledgeArticle.objects.filter(id=a.id).update(expiry_notified_at=now)
                 sent += 1
     return sent
@@ -180,9 +179,8 @@ def unchecked(a):
 
 
 def _reviewers(organization, a):
-    from .permissions import people_with
-    people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(organization, code)}
-    return [x for x in people.values() if x.id not in (a.created_by_id, a.edited_by_id)]
+    from .duties import people
+    return [x for x in people(organization, 'KNOWLEDGE') if x.id not in (a.created_by_id, a.edited_by_id)]
 
 
 def ask_known_error_check(p, a, given):

@@ -51,8 +51,8 @@ def record_moved(p, key, obj, old, reason=''):
     """After the history row of a problem or a change."""
     if key not in ('PROBLEM', 'CHANGE'): return
     if obj.status in ('NEW', 'DRAFT') and old in ('', 'RETURNED'):
-        from .permissions import people_with
-        _tell(key, obj, list(people_with(obj.organization, 'change.manage')), f'새 {LABELS[key]}', f'접수할 {LABELS[key]}이(가) 있습니다.', skip=p.id)
+        from .duties import people
+        _tell(key, obj, people(obj.organization, key), f'새 {LABELS[key]}', f'접수할 {LABELS[key]}이(가) 있습니다.', skip=p.id)
     if key == 'CHANGE' and obj.status == 'REVIEW' and old != 'REVIEW':
         from .change_rules import may_review
         from .permissions import people_with

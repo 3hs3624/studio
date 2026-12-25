@@ -8,7 +8,7 @@ from . import services as s, slm
 @endpoint(['GET', 'POST'])
 def contracts(request):
     if request.method == 'POST': return command(request, 'slm_create')
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     params = query(request, ['cursor', 'limit', 'status', 'code'])
     qs = slm.query(request.actor)
     if params.get('status'):
@@ -20,7 +20,7 @@ def contracts(request):
 
 @endpoint(['GET'])
 def contract(request, id):
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     return slm.data(request.actor, slm.get(request.actor, id), True)
 
 
@@ -33,7 +33,7 @@ def contract_command(request, id, action):
     if action not in OPS: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     if request.method == 'GET':
         if action != 'results': s.fail('METHOD_NOT_ALLOWED', '허용되지 않은 메서드입니다.', 405)
-        slm.require(request.actor)
+        slm.require_read(request.actor)
         c = slm.get(request.actor, id)
         params = query(request, ['year'])
         year = _year(params)
@@ -76,7 +76,7 @@ def live(request, id):
 
 @endpoint(['GET'])
 def scores(request, id):
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     c = slm.get(request.actor, id)
     year = _year(query(request, ['year']))
     months, total = slm.month_scores(c, year)
@@ -88,7 +88,7 @@ def scores(request, id):
 @endpoint(['GET', 'POST'])
 def kpis(request):
     if request.method == 'POST': return command(request, 'slm_kpidef_create')
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     query(request, [])
     slm.ensure(request.actor.organization)
     from .models import SlaKpiDefinition
@@ -104,13 +104,13 @@ def kpi(request, id):
 # ---- monthly evaluation (ADR-070) ----
 
 EVALUATION_OPS = {'actions': 'slm_eval_action', 'results': 'slm_eval_result', 'aggregate': 'slm_eval_aggregate', 'exclusions': 'slm_eval_exclude',
-                  'corrections': 'slm_eval_correct', 'improvements': 'slm_eval_improve', 'improvement-results': 'slm_eval_improved'}
+                  'corrections': 'slm_eval_correct', 'improvements': 'slm_eval_improve', 'improvement-results': 'slm_eval_improved', 'report': 'slm_eval_report'}
 
 
 @endpoint(['GET'])
 def evaluations(request):
     from . import slm_evaluation as ev
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     params = query(request, ['cursor', 'limit', 'status', 'month', 'contract'])
     qs = ev.query(request.actor)
     if params.get('status'):
@@ -126,7 +126,7 @@ def evaluations(request):
 @endpoint(['GET'])
 def evaluation(request, id):
     from . import slm_evaluation as ev
-    slm.require(request.actor)
+    slm.require_read(request.actor)
     return ev.data(request.actor, ev.get(request.actor, id), True)
 
 

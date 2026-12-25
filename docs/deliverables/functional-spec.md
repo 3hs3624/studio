@@ -123,7 +123,7 @@
 | API-03 | 외부 호출 계정 | /console/integrations, /api/integration-clients/{id}/call |
 | API-04 | 외부 시스템과 수신 통제 | /console/external-systems |
 | API-05 | 객체 구조와 발행 채널 | /console/publish-channels |
-| API-06 | 연계 운영 현황 | /console/integration-health |
+| API-06 | 연계 · 자동 처리 현황 | /console/integration-health |
 | INT-01 | 메일과 이벤트 접수 | /api/intake/{id}/email, /api/intake/{id}/event |
 | INT-02 | 그룹웨어 결재 연계 | /api/groupware/{id}/decision |
 | INT-03 | 메신저 업무 처리(ChatOps) | /api/chatops/{id} |
@@ -1068,7 +1068,7 @@ GitHub의 소스 변경과 Jenkins의 배포 결과를 받아 보여 준다.
 | 처리 규칙 | · 보낼 항목을 100개까지 고른다.<br>· 동작과 조건식으로 보낼 때를 정한다. |
 | 제한·예외 | · 채널을 만들기 전의 변경은 보내지 않는다.<br>· 사용자 객체와 순서 보장은 지원하지 않는다. |
 
-### API-06 연계 운영 현황
+### API-06 연계 · 자동 처리 현황
 
 연계별 최근 성공과 실패, 대기 건수를 보고 실패 건을 다시 보낸다.
 

@@ -30,7 +30,8 @@ def asset_label(value):
 @register.filter
 def role_label(value):
     return {'SERVICE_MANAGER':'서비스 관리자','AGENT':'처리 담당자','INTAKE':'접수 담당','POLICY_APPROVER':'정책 승인자','ORG_ADMIN':'시스템 관리자','DEVELOPER':'개발자','SOLUTION_OPERATOR':'솔루션 운영자',
-            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자','LICENSE_MANAGER':'라이선스 관리자'}.get(value,value)
+            'RESOURCE_READER':'자산·구성 조회','ASSET_MANAGER':'자산 관리자','PROCUREMENT_MANAGER':'구매 관리자','STOCK_MANAGER':'재고 관리자','CHANGE_MANAGER':'변경 관리자','CONFIGURATION_MANAGER':'구성 관리자','LICENSE_MANAGER':'라이선스 관리자',
+            'PROBLEM_MANAGER':'문제 관리자','RELEASE_MANAGER':'릴리스 관리자','KNOWLEDGE_REVIEWER':'지식 검토자','SERVICE_OWNER':'서비스 책임자','RESULT_ENTRY':'실적 입력자'}.get(value,value)
 
 @register.filter
 def purchase_label(value):

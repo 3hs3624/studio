@@ -62,7 +62,7 @@ def _problem_get(p, ident): return _cc().get_problem(p, ident)
 def _change_get(p, ident): return _cc().get_change(p, ident)
 def _release_get(p, ident): return _cc().get_release(p, ident)
 def _change_write(p, obj): return _cc().can_work(p, obj)
-def _release_write(p, obj): return _cc().change_manager(p)
+def _release_write(p, obj): return _cc().release_manager(p)
 def _cw():
     from . import change_work
     return change_work

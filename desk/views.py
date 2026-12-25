@@ -99,6 +99,8 @@ def start_center_page(request,c,area):
 @login_required
 def home(request):
     c=context(request)
+    from .notices import current,data
+    c['service_notices']=[dict(data(x),starts=x.starts_at,ends=x.ends_at) for x in current(c['org']).select_related('created_by')[:5]]
     page=start_center_page(request,c,'HOME')
     if page:return page
     from .delivery import overview

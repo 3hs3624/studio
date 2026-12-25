@@ -1256,11 +1256,11 @@ def _release():
         return {'results': ('시험 · 배포 결과', results), 'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
 
     def choices(p, obj):
-        from .permissions import people_with
+        from . import duties
         candidates = cc.change_query(p).filter(release__isnull=True, status__in=cc.OPEN_CHANGE).order_by('-created_at')[:100]
         return {'candidates': [dict(value=str(c.id), label=f'{c.number} · {c.title} ({change_label(c.status)})') for c in candidates],
                 'included': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data['changes']],
-                'owners': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').order_by('profile__full_name')]}
+                'owners': [dict(value=str(x.id), label=x.display_name) for x in sorted(duties.people(p.organization, 'RELEASE'), key=lambda x: x.display_name)]}
     picked = lambda names: [dict(value=k, label=v) for k, v in names.items()]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
@@ -1305,7 +1305,7 @@ def _release():
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='change_id', label='변경', type='select', choices='included', required=True)]),
         ],
-        create=dict(allowed=lambda p: cc.change_manager(p), url='/api/v1/releases', title='릴리스 등록', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
+        create=dict(allowed=lambda p: cc.release_manager(p), url='/api/v1/releases', title='릴리스 등록', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
                     description='등록 후 상세 화면에서 포함할 변경을 추가합니다.',
                     fields=[dict(key='name', label='이름', type='text', required=True), dict(key='type', label='유형', type='select', options=picked(TYPES), value='REGULAR', required=True, no_blank=True),
                             dict(key='description', label='설명', type='textarea'), dict(key='planned_start', label='배포 시작 예정', type='datetime', null_empty=True),
@@ -1985,14 +1985,15 @@ def _sla_contract():
             if not d['kpis']: return None
             year = _year(params)
             found = {}
-            for r in SlaKpiResult.objects.filter(contract_kpi__contract=obj, period_end__year=year):
+            l_shown = lambda r: slm.shown(r.contract_kpi.kpi, r.value)
+            for r in SlaKpiResult.objects.filter(contract_kpi__contract=obj, period_end__year=year).select_related('contract_kpi__kpi'):
                 found[(str(r.contract_kpi_id), r.period_end.month)] = r
             rows = []
             for l in d['kpis']:
                 cells = [f"{l['kpi']['name']} ({l['kpi']['unit']})"]
                 for m in range(1, 13):
                     r = found.get((l['id'], m))
-                    cells.append('—' if not r else '제외' if r.excluded else '대상 없음' if r.value is None else f"{slm._dec(r.value)} · {slm._dec(r.score)}점")
+                    cells.append('—' if not r else '제외' if r.excluded else '대상 없음' if r.value is None else f"{l_shown(r)} · {slm._dec(r.score)}점")
                 rows.append(cells)
             return dict(kind='table', columns=['KPI', *[f'{m}월' for m in range(1, 13)]], rows=rows,
                         note=f'{year}년 실적 · 점수 계산: {slm.SCORING[slm.setting(obj.organization, "scoring")]}, 구간표가 있는 지표는 구간표. 분기·연 지표는 기간이 끝나는 월에 표시합니다. 다른 연도는 주소에 ?year=YYYY.',
@@ -2053,40 +2054,6 @@ def _sla_contract():
                 'slm_items': [dict(value=l['id'], label=f"KPI · {l['kpi']['name']}") for l in d['kpis']] + [dict(value=n['id'], label=f"{'서비스그룹' if n['level'] == 'GROUP' else '서비스'} · {n['name']}") for n in d['services']],
                 'slm_manual': [dict(value=l['id'], label=f"{l['kpi']['name']} ({slm.PERIOD_LABELS[l['kpi']['period']]} · {l['kpi']['unit']})") for l in d['kpis'] if l['kpi']['measure'] == 'MANUAL']}
 
-    def list_extras(p):
-        if not slm.can_manage(p): return dict(sections=[], commands=[])
-        slm.ensure(p.organization)
-        pool = list(SlaKpiDefinition.objects.filter(organization=p.organization).order_by('code'))
-        sections = []
-        today = timezone.localdate()
-        active = list(slm.query(p).filter(status='ACTIVE').order_by('code'))
-        if active:
-            rows = []
-            for c in active:
-                months, total = slm.month_scores(c, today.year)
-                last = max(months) if months else None
-                rows.append([dict(text=f'{c.name} ({c.degree}차)', url=f'/slm/contracts/{c.id}'), c.customer or '—',
-                             f"{today.year}-{last:02d} · {slm._dec(months[last]['score'])}점" if last else '—', f'{slm._dec(total)}점 · {slm.grade(total)}' if total is not None else '—'])
-            sections.append(dict(title=f'적용 중 계약 종합점수 ({today.year}년)', related=dict(kind='table', columns=['계약', '고객', '최근 월 점수', '연 점수'], rows=rows, empty='')))
-        sections.append(dict(title='KPI Pool', related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
-            note='계약의 3단계 KPI는 이 Pool에서 고릅니다. 자동 집계 지표는 장애·서비스요청·변경 기록에서 매월 계산하고, 수기 지표는 계약 화면에서 실적을 입력합니다.',
-            rows=[[k.code, k.name, slm.MEASURE_LABELS[k.measure], slm.PERIOD_LABELS[k.period], k.unit, slm.DIRECTION_LABELS[k.direction], k.formula or '—', '사용' if k.active else '중지'] for k in pool])))
-        periods = [dict(value=k, label=v) for k, v in slm.PERIOD_LABELS.items()]
-        commands = [dict(key='kpidef', label='KPI 등록', title='KPI Pool · 지표 등록', url='/api/v1/slm/kpis', constants=json.dumps({'measure': 'MANUAL'}),
-                         inputs=[dict(key='code', label='코드 (영문 대문자·숫자)', type='text', required=True), dict(key='name', label='지표명', type='text', required=True),
-                                 dict(key='unit', label='단위 (%, 점, 건, 시간 …)', type='text', required=True, value='%'),
-                                 dict(key='direction', label='방향', type='select', no_blank=True, required=True, options=[dict(value=k, label=v) for k, v in slm.DIRECTION_LABELS.items()]),
-                                 dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=periods),
-                                 dict(key='formula', label='산식 · 측정 방법', type='text'), dict(key='description', label='설명', type='textarea')])]
-        for k in pool:
-            commands.append(dict(key=f'kpidef_{k.code.lower()}', label='저장', title=f'KPI · {k.name}', url=f'/api/v1/slm/kpis/{k.id}',
-                                 constants=json.dumps({'expected_version': k.row_version}),
-                                 inputs=[dict(key='name', label='지표명', type='text', required=True, value=k.name),
-                                         dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=periods, value=k.period),
-                                         dict(key='formula', label='산식 · 측정 방법', type='text', value=k.formula),
-                                         dict(key='active', label='사용', type='checkbox', value=k.active)]))
-        return dict(sections=sections, commands=commands)
-
     version = lambda p, d: {}
     reason = dict(key='reason', label='사유', type='text')
     fields = [dict(key='name', label='계약명', type='text', required=True), dict(key='customer', label='고객(수요 기관)', type='text'),
@@ -2097,7 +2064,7 @@ def _sla_contract():
     return dict(
         object='SLA_CONTRACT', base='/slm/contracts', eyebrow='SERVICE LEVEL', title='SLA 계약 · KPI 실적',
         description='SLA 계약을 차수별로 관리하고, 서비스그룹 → 서비스 → KPI 3단계 카탈로그의 목표·최소 수준·가중치와 월 실적, 계약 종합점수를 확인합니다.',
-        list_title='SLA 계약 목록', empty='등록된 SLA 계약이 없습니다.', page_scope='slm_contract_page', list_extras=list_extras,
+        list_title='SLA 계약 목록', empty='등록된 SLA 계약이 없습니다.', page_scope='slm_contract_page',
         query=slm.query, serialize=serialize, list_serialize=lambda o, p: slm.data(p, o), get=slm.get,
         search=lambda q: Q(name__icontains=q) | Q(code__icontains=q) | Q(customer__icontains=q) | Q(number__icontains=q), search_label='계약명 · 코드 · 고객',
         filters=[dict(param='status', label='상태', values=list(slm.STATUS_LABELS), field='status', error='상태를 확인하십시오.', labels=slm.STATUS_LABELS.get)],
@@ -2132,7 +2099,7 @@ def _sla_contract():
             dict(key='slm_aggregate', label='집계', title='월 실적 집계', url=url + 'aggregate', version=True, when=lambda p, d: d.get('can_measure') and not d['evaluated'],
                  note='자동 집계 지표를 다시 계산합니다(수기 지표는 그대로). 지난달 실적은 매월 초 자동으로 집계됩니다.', fields=[month]),
             dict(key='slm_result', label='실적 저장', title='수기 KPI 실적 입력', url=url + 'results', version=True, choices=choices,
-                 when=lambda p, d: d.get('can_measure') and not d['evaluated'] and any(l['kpi']['measure'] == 'MANUAL' for l in d['kpis']),
+                 when=lambda p, d: d.get('can_enter') and not d['evaluated'] and any(l['kpi']['measure'] == 'MANUAL' for l in d['kpis']),
                  note='분기 지표는 3·6·9·12월, 연 지표는 12월로 입력합니다.',
                  fields=[dict(key='line_id', label='KPI', type='select', choices='slm_manual', required=True), month,
                          dict(key='value', label='실적 값', type='number', required=True), dict(key='evidence', label='증빙 · 문서 이름과 보관 위치', type='text'), dict(key='note', label='근거 · 비고', type='text')]),
@@ -2229,7 +2196,7 @@ def _sla_evaluation():
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='KPI 실적', related='lines'), dict(title='개선 조치', related='improvements'), dict(title='총평 · 고객 의견', related='opinion'),
                   dict(title='정정 차수', related='revisions'), dict(title='상태 이력', related='history')],
-        tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/slm/contracts/{d['contract']['id']}", 'SLA 계약 보기 →')],
+        tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/slm/contracts/{d['contract']['id']}", 'SLA 계약 보기 →'), (f"/slm/evaluations/{d['id']}/report", '월간 보고서 →')],
         actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='월 평가 처리', buttons=True, leave='/slm/evaluations',
                      notes={'SUBMIT': lambda d: '자동 집계 지표를 이 달 전체로 다시 계산한 뒤, 입력하지 않은 서비스 관리자에게 승인을 요청합니다.',
                             'FINALIZE': lambda d: '확정한 평가는 고칠 수 없습니다. 잘못된 점이 나중에 나오면 [정정]으로 새 차수를 만듭니다.'},
@@ -2241,8 +2208,8 @@ def _sla_evaluation():
                  fields=[dict(key='line_id', label='KPI', type='select', choices='sle_manual', required=True), dict(key='value', label='실적 값', type='number', required=True),
                          dict(key='evidence', label='증빙 · 문서 이름과 보관 위치', type='text'), dict(key='note', label='설명', type='text')]),
             dict(key='sle_aggregate', label='자동 집계', title='자동 집계 지표 다시 계산', dialog=True, section='lines', url=url + 'aggregate', version=True, fields=[],
-                 when=lambda p, d: d['can_enter'] and any(l['measure'] == 'AUTO' for l in d['lines']), note='이 달에 끝난 장애·요청·변경 기록으로 지금까지의 값을 다시 계산합니다.'),
-            dict(key='sle_exclude', label='제외 · 제외 취소', title='KPI를 이 달 평가에서 제외', dialog=True, section='lines', url=url + 'exclusions', version=True, choices=choices, when=lambda p, d: d['can_enter'] and d['lines'],
+                 when=lambda p, d: d['can_enter'] and d['can_manage'] and any(l['measure'] == 'AUTO' for l in d['lines']), note='이 달에 끝난 장애·요청·변경 기록으로 지금까지의 값을 다시 계산합니다.'),
+            dict(key='sle_exclude', label='제외 · 제외 취소', title='KPI를 이 달 평가에서 제외', dialog=True, section='lines', url=url + 'exclusions', version=True, choices=choices, when=lambda p, d: d['can_enter'] and d['can_manage'] and d['lines'],
                  note='제외한 지표의 가중치는 나머지 지표에 나눕니다. 사유를 비우고 저장하면 제외를 취소합니다.',
                  fields=[dict(key='line_id', label='KPI', type='select', choices='sle_lines', required=True), dict(key='excluded', label='제외 사유', type='select', options=[dict(value=k, label=v) for k, v in slm.EXCLUSIONS.items()]),
                          dict(key='note', label='설명 (제외할 때 필수)', type='text')]),
@@ -2585,14 +2552,14 @@ def list_page(person, key, params, mode=None, open_only=False):
     managed = key in PROCESSES and (mode in (None, 'work') or bool(view.get('managed') and view['managed'](person)))  # OO 관리 목록
     if open_only:
         from .my_work import FINAL, OPEN_TITLES, in_progress
-        from .process_status import filters as status_filters, period_filter, summary
-        qs = in_progress(key, qs)
+        from .process_status import filters as status_filters, period_filter, summary, trend
+        readable, qs = qs, in_progress(key, qs)
         filters = [dict(f, values=[v for v in f['values'] if v not in FINAL[key]]) if f['param'] == 'status' else f for f in sc.get('filters') or [sc['filter']]]
         from .process_lists import filters as list_filters
         filters += status_filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
         sc = dict(sc, title=view['open_title'](person) if view and 'open_title' in view else OPEN_TITLES[key], description='종료·취소되지 않은 모든 건입니다. 종료된 건은 관리 목록에서 확인하십시오.',
                   list_title='진행 중', page_scope=sc['page_scope'] + ':open', filters=filters, list_extras=None)
-        board = summary(person, key, qs, filters)
+        board = summary(person, key, qs, filters) + trend(person, key, readable)
     elif managed:
         from .process_status import filters as status_filters, period_filter
         from .process_lists import filters as list_filters

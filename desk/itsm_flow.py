@@ -123,15 +123,15 @@ def _can_work(p, key, obj):
     if acts_for(p, obj.assignee_id): return True
     if key == 'INCIDENT': return s.staff(p, obj)
     if key == 'SERVICE_REQUEST': return catalog.request_staff(p, obj)
-    if key == 'RELEASE': return cc.change_manager(p)
+    if key == 'RELEASE': return cc.release_manager(p)
     return cc.can_work(p, obj)
 
 
 def group_manager(p, key, obj):
-    """Manager of the owning group (그룹 매니저), or the organization's service manager (change manager for problems
-    and changes), who manages every group."""
+    """Manager of the owning group (그룹 매니저), or the organization's service manager (the manager of the
+    process for problems and changes), who manages every group."""
     from . import change_control as cc
-    if s.manager(p) or (key in ('PROBLEM', 'CHANGE', 'RELEASE') and cc.change_manager(p)): return True
+    if s.manager(p) or (key in ('PROBLEM', 'CHANGE', 'RELEASE') and cc.manages(p, obj)): return True
     return Membership.objects.filter(organization_id=p.organization_id, group_id=obj.group_id, person=p, manager=True).exists()
 
 

@@ -34,7 +34,8 @@ def writer(p):
 
 
 def publisher(p):
-    return s.manager(p) or _cc().change_manager(p)
+    from .duties import may
+    return may(p, 'KNOWLEDGE')
 
 
 def query(p):
@@ -174,11 +175,10 @@ def _replace(p, copy, act, reason, request_id):
 
 
 def _tell(p, a, act, old, reason):
-    from .permissions import people_with
+    from .duties import people
     from .process_marks import record_return, tell
     if act == 'SUBMIT':
-        people = {x.id: x for code in ('service.manage', 'change.manage') for x in people_with(a.organization, code)}
-        tell('KNOWLEDGE', a, [x for x in people.values() if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
+        tell('KNOWLEDGE', a, [x for x in people(a.organization, 'KNOWLEDGE') if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
     elif act == 'REJECT':
         record_return(p, 'KNOWLEDGE', a, 'APPROVAL', old, reason)
         tell('KNOWLEDGE', a, [a.created_by, a.edited_by], '지식 검토 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)

@@ -169,3 +169,5 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 문제의 종료 확인, 위험 수용 재검토, 목표일 알림, 알려진 오류의 사후 확인(2026-12-25): 구현, [ADR-074](adr/074-problem-closing.md), [명세](problem-knowledge-rules.md).
 변경 승인의 순서와 CAB 위원, 되돌리기 결정, 작업 실패의 처리, 배포와 변경 결과의 연결(2026-12-25): 구현, [ADR-075](adr/075-change-steps.md), [명세](change-steps.md).
 자산의 인계·분실·엑셀 등록과 구성 정보의 주기적 확인(2026-12-25): 구현, [ADR-076](adr/076-resource-steps.md), [명세](resource-steps.md).
+
+표준 지표와 월간 서비스 보고서, 공지, 표준 메뉴와 전담 역할(2026-12-25): 구현, [ADR-077](adr/077-service-levels-menu-roles.md), [명세](service-levels.md).

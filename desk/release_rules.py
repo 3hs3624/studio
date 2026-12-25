@@ -38,16 +38,16 @@ def started(r, now=None): return not r.planned_start or (now or timezone.now()) 
 
 
 def actions(p, r):
-    from .change_control import change_manager
-    if not change_manager(p): return []
+    from .change_control import release_manager
+    manager = release_manager(p)
     ahead = following(r) if r.status in PATH[:-1] else ''
     return [a for a, ok in {
+        'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r)}.items() if ok] + [a for a, ok in {
         'BUILD': r.status == 'PLANNING', 'BUILT': r.status == 'BUILD' and ahead != 'DEPLOYMENT', 'TESTED': r.status == 'TESTING',
-        'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r),
         'DEPLOY': r.status == 'BUILD' and ahead == 'DEPLOYMENT', 'DEPLOYED': r.status == 'DEPLOYMENT' and ahead == 'DEPLOY_REVIEW',
         'CLOSE': r.status == 'DEPLOYMENT' and ahead == 'CLOSED', 'FINISH': r.status == 'DEPLOY_REVIEW',
         'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
-    }.items() if ok]
+    }.items() if ok and manager]
 
 
 def begun(r):

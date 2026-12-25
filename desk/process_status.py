@@ -1,6 +1,6 @@
 """The board on top of a process status list (OO 현황) and the default period of a management list (ADR-062).
 
-The board is drawn with the start center METRICS portlet. Its numbers count the list's own query, so they follow the
+The board is drawn with the start center METRICS portlet, and a chart of the last six months: registered and finished. Its numbers count the list's own query, so they follow the
 reader's access, and every card opens the same list filtered to exactly those records.
 """
 from datetime import timedelta
@@ -51,9 +51,20 @@ def filters(person, key):
     if key in PRIORITY and _readable(person, key, 'priority'):
         values = ['1', '2', '3', '4', '5'] + (['NONE'] if key == 'SERVICE_REQUEST' else [])
         out.append(dict(param='priority', label='우선순위', values=values, apply=_by_priority(PRIORITY[key]), error='우선순위를 확인하십시오.', labels=_priority_label))
+    if key == 'PROBLEM':
+        out.append(dict(param='target', label='목표일', values=['OVER'], apply=lambda p, qs, chosen: qs.filter(id__in=_past_target(p.organization)), error='목표일 조건을 확인하십시오.', labels={'OVER': '목표일 초과'}.get))
     if key in SLA:
         out.append(dict(param='sla', label='SLA', values=list(SLA_LABELS), apply=_by_sla(key), error='SLA 조건을 확인하십시오.', labels=SLA_LABELS.get))
     return out
+
+
+def _past_target(organization):
+    """Problems that are not solved and whose target date is over."""
+    from .models import ObjectExtension, Problem
+    today = timezone.localdate().isoformat()
+    open_ones = Problem.objects.filter(organization=organization, status__in=['NEW', 'ANALYSIS', 'KNOWN_ERROR']).values('id')
+    rows = ObjectExtension.objects.filter(organization=organization, object_key='PROBLEM', object_id__in=open_ones).values_list('object_id', 'values')
+    return [ident for ident, values in rows if (values.get('target_date') or today) < today]
 
 
 def period_filter(default='3M'):
@@ -85,6 +96,9 @@ def summary(person, key, qs, available):
     elif 'risk' in by and _readable(person, key, 'risk'):
         found = counts('risk')
         boards.append(('위험도별', [card('risk', v, by['risk']['labels'](v), found.get(v, 0)) for v in reversed(by['risk']['values'])]))
+    if 'target' in by:
+        number = by['target']['apply'](person, qs, 'OVER').count()
+        boards.append(('목표일', [card('target', 'OVER', '목표일 초과', number, 'ALARM' if number else 'OK')]))
     if 'sla' in by:
         cards = []
         for value, state in (('SOON', 'WARN'), ('OVER', 'ALARM')):
@@ -92,3 +106,44 @@ def summary(person, key, qs, available):
             cards.append(card('sla', value, SLA_LABELS[value], number, state if number else 'OK'))
         boards.append(('SLA', cards))
     return [dict(type='METRICS', title=title, width='FULL', metrics=cards) for title, cards in boards]
+
+
+MONTHS, PLOT, BAR = 6, 120, 22  # months shown, height of the highest bar and width of a bar in the drawing
+
+
+def _ends(key, organization, records, since):
+    """(record, moment) of every record that ended since then; the last end counts."""
+    from .models import ChangeHistory, StatusHistory
+    from .my_work import FINAL
+    from django.db.models import Max
+    ended = records.filter(status__in=FINAL[key]).order_by().values('id')
+    if key in SLA:
+        rows = StatusHistory.objects.filter(ticket_id__in=ended, to_status__in=FINAL[key], created_at__gte=since).order_by().values_list('ticket_id')
+    else:
+        rows = ChangeHistory.objects.filter(organization=organization, object_key=key, object_id__in=ended, to_status__in=FINAL[key], created_at__gte=since).order_by().values_list('object_id')
+    return [at for _, at in rows.annotate(last=Max('created_at'))]
+
+
+def trend(person, key, records, now=None):
+    """Registered and finished records per month, of the records the reader may open."""
+    if not _readable(person, key, 'status'): return []
+    today = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    numbers = [today.year * 12 + today.month - 1 - n for n in reversed(range(MONTHS))]
+    since = today.replace(year=numbers[0] // 12, month=numbers[0] % 12 + 1)
+    counts = {'등록': [0] * MONTHS, '종료': [0] * MONTHS}
+    ends = _ends(key, person.organization, records, since) if key != 'WORK_ORDER' else [w for w in records.filter(status='DONE', actual_end__gte=since).values_list('actual_end', flat=True)]
+    for name, moments in (('등록', records.filter(created_at__gte=since).order_by().values_list('created_at', flat=True)), ('종료', ends)):
+        for at in moments:
+            at = timezone.localtime(at)
+            counts[name][at.year * 12 + at.month - 1 - numbers[0]] += 1
+    top = max(max(row) for row in counts.values())
+    if not top: return []
+    months = []
+    for i, number in enumerate(numbers):
+        bars = []
+        for n, (name, row) in enumerate(counts.items()):
+            height = max(round(PLOT * row[i] / top), 2 if row[i] else 0)
+            x = i * 100 + 26 + n * (BAR + 2)
+            bars.append(dict(name=name, value=row[i], series=n + 1, x=x, y=20 + PLOT - height, height=height, width=BAR, middle=x + BAR // 2, text=14 + PLOT - height))
+        months.append(dict(label=f'{number // 12}-{number % 12 + 1:02d}', middle=i * 100 + 49, bars=bars))
+    return [dict(type='TREND', title=f'월별 추이 (최근 {MONTHS}개월)', width='FULL', months=months, legend=[dict(name=name, series=n) for n, name in enumerate(counts, 1)], base=20 + PLOT, foot=38 + PLOT, height=46 + PLOT)]

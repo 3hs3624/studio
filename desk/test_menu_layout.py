@@ -52,12 +52,12 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
     # menu
     def test_process_order_and_visibility_by_role(self):
         menu = self.menu(self.manager)
-        self.assertEqual(list(menu), ['할 일', '서비스요청 관리', '장애 관리', '문제 관리', '변경 관리', '구성 관리', '서비스 수준 관리', '지식 관리'])
+        self.assertEqual(list(menu), ['할 일', '서비스요청 관리', '장애 관리', '문제 관리', '변경 관리', '구성 관리', '서비스 수준 관리', '지식 관리', '보고 · 공지'])
         self.assertEqual(menu['할 일'], ['내 할 일', '결재함', '내 요청 현황', '내 처리 현황'])
         for title, short in (('서비스요청 관리', '서비스요청'), ('장애 관리', '장애'), ('문제 관리', '문제'), ('변경 관리', '변경')):
             self.assertEqual(menu[title][:2], [f'{short} 현황', f'{short} 관리 목록'])
         employee = self.menu(self.employee)
-        self.assertEqual(list(employee), ['할 일', '서비스요청 관리', '구성 관리', '지식 관리'])
+        self.assertEqual(list(employee), ['할 일', '서비스요청 관리', '구성 관리', '지식 관리', '보고 · 공지'])
         self.assertEqual(employee['서비스요청 관리'], ['서비스 카탈로그', '웹 문서함', '피드백'])
         self.assertNotIn('서비스 수준 관리', self.menu(self.agent))
         self.assertEqual(list(self.menu(self.employee, '/notifications')), ['할 일', '내 자산'])
@@ -79,7 +79,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
             with self.subTest(path=path): self.assertEqual(self.active(person, path), [label])
 
     def test_every_default_entry_exists_and_opens_for_a_full_operator(self):
-        self.assertEqual({k for groups in ml.DEFAULTS.values() for _, keys in groups for k in keys} | {'service-home'}, set(ml.ITEMS))
+        self.assertEqual({k for groups in ml.DEFAULTS.values() for _, keys in groups for k in keys} | {'service-home', 'notifications'}, set(ml.ITEMS))
         for g in self.get(self.manager, '/catalog').context['nav_groups']:
             for link in g['links']:
                 with self.subTest(link['url']): self.get(self.manager, link['url'])
@@ -100,7 +100,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         self.get(self.employee, '/work/incidents/open', 403)
 
     def board(self, person, path):
-        return {x['title']: {m['label']: m for m in x['metrics']} for x in self.get(person, path).context['portlets']}
+        return {x['title']: {m['label']: m for m in x['metrics']} for x in self.get(person, path).context['portlets'] if 'metrics' in x}
 
     def test_status_board_counts_match_the_filtered_list(self):
         now = timezone.now()

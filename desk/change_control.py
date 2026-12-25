@@ -23,6 +23,7 @@ from django.utils.dateparse import parse_datetime
 from . import release_rules, services as s
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
                      Membership, Person, Problem, ProblemIncident, Release, Ticket, CHANGE_TYPES)
+from .duties import may, process_manager
 
 MAX_APPROVERS = 5  # default of system property change.max_approvers
 MAX_LINKS = 50
@@ -38,8 +39,21 @@ def change_manager(p):
     return s.has_permission(p, 'change.manage')
 
 
+def problem_manager(p):
+    return may(p, 'PROBLEM')
+
+
+def release_manager(p):
+    return may(p, 'RELEASE')
+
+
+def manages(p, obj):
+    """The manager of the process a problem, change or release belongs to."""
+    return problem_manager(p) if isinstance(obj, Problem) else release_manager(p) if isinstance(obj, Release) else change_manager(p)
+
+
 def staff(p):
-    return change_manager(p) or s.has_permission(p, 'service.work')
+    return process_manager(p) or s.has_permission(p, 'service.work')
 
 
 def require_staff(p):
@@ -99,9 +113,9 @@ def in_group(p, group_id):
 
 
 def can_work(p, obj):
-    """Assignee, a member of the owning group, or a change manager."""
+    """Assignee, a member of the owning group, or the manager of the process."""
     from .itsm_flow import acts_for
-    return change_manager(p) or acts_for(p, obj.assignee_id) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
+    return manages(p, obj) or acts_for(p, obj.assignee_id) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
 
 
 def _assignable(p, key, obj):
@@ -257,7 +271,7 @@ def problem_actions(p, pr):
     from .itsm_flow import can_receive
     from .process_marks import can_resubmit, can_return
     from .service_desk import reopenable
-    worker, manager = can_work(p, pr), change_manager(p)
+    worker, manager = can_work(p, pr), problem_manager(p)
     from .problem_rules import can_accept_risk, can_give_up
     # CLOSE ends the observation of a resolved problem early (ADR-070)
     rules = {'START': pr.status == 'NEW' and can_receive(p, 'PROBLEM', pr), 'RETURN': can_return(p, 'PROBLEM', pr),
@@ -426,7 +440,7 @@ def release_data(p, r, detail=False):
         data.update(description=r.description,
                     changes=[{'id': str(c.id), 'number': c.number, 'title': c.title, 'status': c.status, 'risk': c.risk,
                               'planned_start': _iso(c.planned_start), 'deploy_outcome': c.deploy_outcome} for c in r.changes.order_by('planned_start', 'created_at')],
-                    can_edit=r.status in ('PLANNING', 'BUILD') and change_manager(p), can_update=r.status in RELEASE_EDITABLE and change_manager(p),
+                    can_edit=r.status in ('PLANNING', 'BUILD') and release_manager(p), can_update=r.status in RELEASE_EDITABLE and release_manager(p),
                     returned=_returned(r), test_notes=r.test_notes, approved_by=_person_data(r.approved_by) if r.approved_by_id else None, approved_at=_iso(r.approved_at),
                     outcome_notes=r.outcome_notes, backout_performed=r.backout_performed, actual_start=_iso(r.actual_start), actual_end=_iso(r.actual_end), review_notes=r.review_notes)
     return data
@@ -441,7 +455,9 @@ def freeze_data(f):
 
 def authorize(p, op, target):
     require_staff(p)
-    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action', 'chg_freeze', 'chg_allowed', 'chg_cab'): require_manager(p)
+    if op in ('chg_freeze', 'chg_allowed', 'chg_cab'): require_manager(p)
+    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action') and not (release_manager(p) or op == 'rel_action' and change_manager(p)):  # change managers approve the deployment
+        s.fail('FORBIDDEN', '릴리스 관리자 권한이 필요합니다.', 403)
     if op in ('prb_assign', 'prb_link', 'prb_action'): get_problem(p, target, lock=True)
     if op in ('chg_update', 'chg_ci', 'chg_assign', 'chg_action', 'chg_decide'): get_change(p, target, lock=True)
     if op in ('rel_update', 'rel_change', 'rel_action'): get_release(p, target, lock=True)
@@ -1005,7 +1021,7 @@ def update_release(p, data, request_id, target):
     release_rules.edit(r, data)
     if 'owner_id' in data:
         r.owner = _person(p, data['owner_id'], '책임자')
-        if not change_manager(r.owner): s.fail('INVALID_PERSON', '책임자는 변경 관리자 중에서 고르십시오.')
+        if not release_manager(r.owner): s.fail('INVALID_PERSON', '책임자는 릴리스 관리자 중에서 고르십시오.')
     s.bump(r)
     s.record(p, r, 'RELEASE_UPDATED', request_id, before=before, after={'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id)})
     if before['owner'] != str(r.owner_id):

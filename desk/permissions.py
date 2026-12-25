@@ -14,6 +14,8 @@ PERMISSIONS = {
  'resource.read':('구성항목 전체 조회','조직'),'cmdb.manage':('CMDB 구성·대사·기준선 관리','조직'),'license.manage':('소프트웨어 사용권·라이선스 대사 관리','조직'),'report.manage':('전체 보고서 관리','조직'),
  'service.work':('소속 그룹 업무 처리','그룹·담당 건'),'service.receive':('소속 그룹의 신규 건 접수','그룹·신규 장애'),'service.manage':('서비스 운영 관리','조직'),
  'procurement.manage':('구매 관리','조직'),'change.manage':('문제·변경·릴리스 관리·변경 승인','조직'),'inventory.manage':('재고 관리','조직'),
+ 'problem.manage':('문제 관리','조직'),'release.manage':('릴리스 관리','조직'),'knowledge.review':('지식 검토·공개','조직'),
+ 'sla.confirm':('SLA 계약 적용·평가 확정','조직'),'sla.enter':('SLA 실적 입력','조직'),
  'users.manage':('사용자·개인정보 관리','조직'),'iam.manage':('역할·그룹 관리','조직'),'security.manage':('보안 정책 관리','조직'),
 }
 CORE = {'config.manage','integration.manage','integration.invoke','workflow.manage','workflow.review','delivery.read','delivery.manage','console.access','entity.read','entity.write','plugin.read','plugin.configure','plugin.execute','code.read','code.write'}
@@ -27,6 +29,9 @@ BUILTIN = {
  'LICENSE_MANAGER': {'license.manage'},
  'RESOURCE_READER': {'asset.read','resource.read'}, 'ASSET_MANAGER': {'asset.read','asset.manage'},
  'PROCUREMENT_MANAGER': {'procurement.manage'}, 'STOCK_MANAGER': {'inventory.manage'},
+ # duties that others stand in for while nobody has the role (duties.py)
+ 'PROBLEM_MANAGER': {'problem.manage'}, 'RELEASE_MANAGER': {'release.manage'}, 'KNOWLEDGE_REVIEWER': {'knowledge.review'},
+ 'SERVICE_OWNER': {'sla.confirm'}, 'RESULT_ENTRY': {'sla.enter'},
 }
 ALIASES = {'service.manage':'SERVICE_MANAGER','service.work':'AGENT','asset.manage':'ASSET_MANAGER',
            'asset.read':'ASSET_READER','resource.read':'CI_READER','procurement.manage':'PROCUREMENT_MANAGER','change.manage':'CHANGE_MANAGER','cmdb.manage':'CONFIGURATION_MANAGER','license.manage':'LICENSE_MANAGER','inventory.manage':'STOCK_MANAGER'}
