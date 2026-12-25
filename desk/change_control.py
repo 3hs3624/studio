@@ -217,7 +217,10 @@ def check_window(p, change, data):
         s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked[:3]) + '. ' +
                ('긴급 변경이거나 변경 관리자가 사유를 남겨야' if setting(change, 'freeze_exception') == 'MANAGER' else '긴급 변경만') + ' 동결 기간에 진행할 수 있습니다.', 409)
     clash = list(conflicts(change, start, end)[:5])
-    if clash:
+    from .policies import value
+    if clash and not override and value(change, 'change.conflict', 'mode') == 'WARN':
+        change.conflict_override = f'{", ".join(c.number for c in clash)}: 일정이 겹친다는 경고를 보고 진행'
+    elif clash:
         if not override:
             s.fail('SCHEDULE_CONFLICT', '같은 구성항목의 다른 변경과 일정이 겹칩니다: ' + ', '.join(c.number for c in clash)
                    + '. 변경 관리자가 사유를 남기면 진행할 수 있습니다.', 409)

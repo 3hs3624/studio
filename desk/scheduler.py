@@ -125,6 +125,11 @@ def _inbound_purge():
     return purge()
 
 
+def _policy_values():
+    from .policies import apply_due
+    return apply_due()
+
+
 def _post_approval():
     from .change_rules import overdue
     return overdue()
@@ -138,6 +143,7 @@ JOBS = {
     'ESCALATIONS': ('에스컬레이션', _escalations, 2),
     'WORKFLOW_TIMEOUTS': ('워크플로우 태스크 기한', _workflow_timeouts, 2),
     'WORKFLOW_WAITS': ('워크플로우 시간 대기', _workflow_waits, 2),
+    'POLICY_VALUES': ('정책 값 예약 적용', _policy_values, 60),
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
     'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료', _problem_observation, 600),
     'CHANGE_POST_APPROVAL': ('긴급 변경 사후 결재 기한 알림', _post_approval, 600),

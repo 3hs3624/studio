@@ -721,6 +721,23 @@ def system_properties(request):
 def system_property(request,key):
     return command(request,'meta_property',key)
 
+@endpoint(['GET'])
+def policies(request):
+    from . import policies as policy
+    policy.require_reader(request.actor);query(request,[])
+    return {'policies':policy.listing(request.actor)}
+
+@endpoint(['GET','POST'])
+def policy(request,key):
+    from . import policies as policy_values
+    if request.method=='POST':return command(request,'pol_draft',key)
+    policy_values.require_reader(request.actor);query(request,[])
+    return policy_values.detail(request.actor,key)
+
+@endpoint(['POST'])
+def policy_action(request,id,action):
+    return command(request,'pol_'+action,str(id))
+
 @endpoint(['GET','POST'])
 def metadata_apply(request):
     """Apply Configuration Changes: GET lists pending DDL work, POST applies it."""

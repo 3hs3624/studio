@@ -25,7 +25,7 @@ KIND_LABELS = {
     'code_group': '공통코드', 'department': '부서', 'group': '그룹', 'role': '역할', 'entity': '엔티티', 'domain': '도메인', 'attribute': '확장 속성',
     'relationship': '관계', 'condition': '조건식', 'state': '상태 속성', 'synonym': '세부 상태', 'transition': '상태 전이', 'template': '통신 템플릿',
     'action': '액션', 'escalation': '에스컬레이션', 'list': '목록', 'signature': '서명 옵션', 'restriction': '데이터 제한', 'app': '앱 화면',
-    'start_center': '시작 센터', 'menu_layout': '메뉴 배치', 'property': '시스템 속성', 'sla_policy': 'SLA 정책', 'timeliness_policy': '적기처리 기준',
+    'start_center': '시작 센터', 'menu_layout': '메뉴 배치', 'property': '시스템 속성', 'policy': '정책 값', 'sla_policy': 'SLA 정책', 'timeliness_policy': '적기처리 기준',
     'slm_kpi': 'SLM KPI', 'ci_attribute': 'CI 유형 속성', 'priority_matrix': '우선순위 표', 'transfer_route': '이관 경로',
     'process': '워크플로·결재선·화면', 'object_screen': '화면 연결', 'object_workflow': '워크플로 연결', 'process_binding': '업무 연결',
     'process_variant': '유형별 프로세스', 'catalog': '서비스 카탈로그', 'assignment_rule': '자동 할당 규칙', 'decision_table': '결정 테이블',

@@ -45,6 +45,41 @@ def system_properties(request):
     return _render(request, 'system-properties.html', build)
 
 
+# ---- Operating policies (ADR-071) ----
+
+def _dated(row):
+    from django.utils.dateparse import parse_datetime
+    return {**row, **{k: parse_datetime(v) for k, v in row.items() if k.endswith('_at') and v}}
+
+
+def _policy_page(request, template, build, name, key=None):
+    from . import policies as policy
+    def page(c, p):
+        if request.GET.get('format') == 'csv':
+            response = HttpResponse(policy.export(p, key), content_type='text/csv; charset=utf-8')
+            response['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+            return response
+        build(c, p, policy)
+    return _render(request, template, page, access=policy.require_reader)
+
+
+@login_required
+def policies(request):
+    def build(c, p, policy):
+        rows, area, control = policy.listing(p), request.GET.get('area', ''), request.GET.get('control', '')
+        c.update(areas=list(dict.fromkeys(r['area'] for r in rows)), controls=policy.CONTROLS, area=area, control=control,
+                 rows=[_dated(r) for r in rows if area in ('', r['area']) and control in ('', r['control'])])
+    return _policy_page(request, 'policies.html', build, 'policies')
+
+
+@login_required
+def policy(request, key):
+    def build(c, p, policy):
+        found = policy.detail(p, key)
+        c.update(policy=dict(found, history=[_dated(r) for r in found['history']], waiting=_dated(found['waiting']) if found['waiting'] else None))
+    return _policy_page(request, 'policy.html', build, f'policy-{key}', key)
+
+
 # ---- Application Designer (console) and application runtime (engine P3, ADR-013) ----
 
 @login_required

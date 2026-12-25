@@ -8,6 +8,7 @@ MENUS={
  'sso':('콘솔 · SSO 연동',('/console/sso',),('/api/v1/sso-providers',),'security.manage'),
  'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
+ 'policies':('콘솔 · 정책 설정',('/console/policies',),('/api/v1/policies',),'config.manage'),
  'start-centers':('콘솔 · 시작 센터',('/console/start-centers',),('/api/v1/start-centers',),'config.manage'),
  'menus':('콘솔 · 메뉴 구성',('/console/menus',),('/api/v1/menu-layouts',),'config.manage'),
  'conditions':('콘솔 · 조건식',('/console/conditions',),('/api/v1/conditions',),'config.manage'),
@@ -79,7 +80,7 @@ def role_menus(organization,key):
     if saved:return set(saved.menu_keys),saved.console_button
     if key=='EVERYONE':return set(PUBLIC),False
     caps=role_capabilities(organization,key)
-    return {key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps) or (key=='cmdb' and 'cmdb.manage' in caps))},'console.access' in caps
+    return {key for key,(_,_,_,cap) in MENUS.items() if cap and (cap in caps or (cap=='service.work' and bool(caps&{'service.manage','change.manage'})) or (key=='procurement' and bool(caps&{'inventory.manage','service.manage','asset.manage'})) or (key=='inventory' and 'procurement.manage' in caps) or (key=='cmdb' and 'cmdb.manage' in caps) or (key=='policies' and 'policy.approve' in caps))},'console.access' in caps
 
 
 @cached('menu_keys')
@@ -104,7 +105,7 @@ def path_allowed(person,path):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
-    if (key in {'integrations','notification-channels','sso','objects','properties','start-centers','menus','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
+    if (key in {'integrations','notification-channels','sso','objects','properties','policies','start-centers','menus','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy

@@ -42,7 +42,7 @@ def console_navigation(path, context):
                      ('서비스 카탈로그', '/console/catalog', context['is_service_manager'])]),
         ('플랫폼 운영', [('연계 운영 현황','/console/integration-health',allowed(actor,'integration.manage')),('예약 작업','/console/scheduler',platform_operator(actor)),('API · 데이터 연계','/console/integrations',allowed(actor,'integration.manage')),('객체 구조 · 발행 채널','/console/publish-channels',allowed(actor,'integration.manage')),('외부 시스템','/console/external-systems',allowed(actor,'integration.manage')),('알림 채널','/console/notification-channels',allowed(actor,'integration.manage')),('플러그인 관리', '/console/plugins', allowed(actor,'plugin.read'))]),
         ('서비스 기준', [('SLA · 업무 달력', '/console/sla', context['is_service_manager']),('SLM · 적기처리율','/console/slm',context['is_service_manager']),('ITSM 규칙 (우선순위·이관)','/console/itsm-rules',context['is_service_manager']),('결정 테이블','/console/decision-tables',context['is_service_manager'])]),
-        ('시스템 관리', [('사용자 관리','/console/users',allowed(actor,'users.manage')),('인사 연동','/console/hr',allowed(actor,'users.manage')),
+        ('시스템 관리', [('정책 설정','/console/policies',allowed(actor,'config.manage') or allowed(actor,'policy.approve')),('사용자 관리','/console/users',allowed(actor,'users.manage')),('인사 연동','/console/hr',allowed(actor,'users.manage')),
                      ('조직 · 권한 관리', '/console/access', allowed(actor,'iam.manage')),
                      ('역할 관리','/console/access?tab=roles',allowed(actor,'iam.manage')),
                      ('그룹 관리','/console/access?tab=groups',allowed(actor,'iam.manage')),

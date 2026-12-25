@@ -344,6 +344,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('meta_'):
         from .metadata import authorize
         authorize(p,operation,target);return
+    if operation.startswith('pol_'):
+        from .policies import authorize
+        authorize(p,operation,target);return
     if operation.startswith('pkg_'):
         from .packages import authorize
         authorize(p,operation,target);return
@@ -673,6 +676,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('pol_'):
+        from .policies import mutate as policy_mutate
+        return policy_mutate(p,op,data,request_id,target)
     if op.startswith('pkg_'):
         from .packages import mutate as package_mutate
         return package_mutate(p,op,data,request_id,target)

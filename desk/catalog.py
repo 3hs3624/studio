@@ -277,6 +277,10 @@ def request_data(p,t,detail=True):
         approval={'approver':s.person_data(approval.approver),'status':approval.status,
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
     result['survey']=survey_data(t)
+    if t.status=='FULFILLED':
+        from .policies import values as policy_values
+        asked=policy_values(t,'request.survey')
+        if asked['use']=='ON':result['ask_score_'+asked['scale']]=True
     from .assets import request_asset_events
     result['asset_action']=sr.catalog_version.asset_action
     result['asset_events']=request_asset_events(p,t)
@@ -421,10 +425,10 @@ def mutate(p,op,data,request_id,target):
             need_asset(t)
         if action=='START':receive(p,'SERVICE_REQUEST',t,data,request_id)
         if action=='CLOSE':
-            score=rating(data.get('satisfaction'))
+            score=score_of(t,data.get('satisfaction'))
             comment=s.text(data,'comment',2000,False)
             survey(t,score,comment)
-            reason=f'만족도 {score}점'+(f': {comment}' if comment else '')
+            reason=(f'만족도 {score}점' if score else '요청자 확인')+(f': {comment}' if comment else '')
         if action=='EXPIRE':
             from .stages import automatic
             if t.requested_by_id==p.id and not automatic():s.fail('REQUIRED_FIELD','만족도를 선택하십시오.')
@@ -487,6 +491,17 @@ def rating(value):
     if type(value) is not int or not 1<=value<=5:s.fail('INVALID_SATISFACTION','만족도를 1~5점으로 선택하십시오.')
     return value
 
+def score_of(t,value):
+    """The rating of a confirmation: required on the scale of the operating policy, or not asked at all."""
+    from .policies import values
+    asked=values(t,'request.survey')
+    if asked['use']!='ON':
+        if value not in (None,''):s.fail('INVALID_FIELD','만족도 점수를 받지 않는 설정입니다.')
+        return None
+    score,top=rating(value),int(asked['scale'])
+    if score>top:s.fail('INVALID_SATISFACTION',f'만족도를 1~{top}점으로 선택하십시오.')
+    return score
+
 def survey(t,score=None,comment='',automatic=False):
     from .models import RequestSurvey
     RequestSurvey.objects.create(organization_id=t.organization_id,ticket=t,rating=score,comment=comment,automatic=automatic)
@@ -545,13 +560,14 @@ def remind_unanswered(rows,periods,now,limit=100):
         told+=1
 
 def proxy(p):
-    """Agents and service managers register for somebody who asked by phone, mail or in person."""
-    return s.manager(p) or 'AGENT' in s.roles(p)
+    """Agents and service managers register for somebody who asked by phone, mail or in person (operating policy)."""
+    from .policies import on
+    return on(p.organization,'request.proxy') and (s.manager(p) or 'AGENT' in s.roles(p))
 
 def requester_of(p,data):
     raw=data.get('requested_for_id')
     if raw in (None,'',str(p.id)):return p
-    if not proxy(p):s.fail('FORBIDDEN','대리 등록은 처리 담당자와 서비스 관리자만 할 수 있습니다.',403)
+    if not proxy(p):s.fail('FORBIDDEN','대리 등록은 처리 담당자와 서비스 관리자만 할 수 있으며, 정책 설정에서 끌 수 있습니다.',403)
     person=Person.objects.filter(organization=p.organization,id=s.identifier(raw),active=True,user__is_active=True).first()
     if not person:s.fail('INVALID_REQUESTER','요청자를 찾을 수 없습니다.')
     return person

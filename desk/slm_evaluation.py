@@ -288,7 +288,7 @@ def _request(p, e):
 
 
 def _complete(p, e):
-    if slm.setting(e.organization, 'improvement') != 'REQUIRED': return
+    if slm.setting(e, 'improvement') != 'REQUIRED': return
     covered = {str(x) for x in e.improvements.values_list('contract_kpi_id', flat=True)}
     left = [l['kpi'] for l in missed(e.lines) if l['line_id'] not in covered]
     if left: s.fail('IMPROVEMENT_REQUIRED', '목표에 못 미친 지표의 개선 조치를 등록하십시오: ' + ', '.join(left), 409)

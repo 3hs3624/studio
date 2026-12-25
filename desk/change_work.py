@@ -207,13 +207,14 @@ def startable(w):
 
 def work_actions(p, w):
     if w.status not in OPEN_WORK: return []
+    from .policies import on
     acts = []
     if can_do(p, w):
         if w.status == 'OPEN':
             if w.assignee_id is None: acts.append('TAKE')
             if startable(w) and not waiting_for(w): acts.append('START')
         else: acts.append('DONE')
-        if w.assignee_id: acts.append('GIVE_BACK')
+        if w.assignee_id and on(p.organization, 'work.give_back'): acts.append('GIVE_BACK')
     if w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent): acts.append('CANCEL')
     from .statemachine import disabled
     off = disabled(p.organization, 'WORK_ORDER')
@@ -324,7 +325,9 @@ def create_work(p, key, data, request_id, target):
     group = Group.objects.filter(organization=p.organization, id=s.identifier(data['group_id']), active=True).first()
     if not group: s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
     raw = data.get('assignee_ids') or []
-    if not isinstance(raw, list) or len(raw) > 20 or len(set(map(str, raw))) != len(raw): s.fail('INVALID_ASSIGNEE', '작업자는 20명 이내로 중복 없이 선택하십시오.')
+    from .policies import value
+    most = value(p.organization, 'work.assignees', 'people')
+    if not isinstance(raw, list) or len(raw) > most or len(set(map(str, raw))) != len(raw): s.fail('INVALID_ASSIGNEE', f'작업자는 {most}명 이내로 중복 없이 선택하십시오.')
     people = []
     for value in raw:
         person = Person.objects.filter(organization=p.organization, id=s.identifier(value), active=True, user__is_active=True).first()

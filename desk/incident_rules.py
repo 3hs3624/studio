@@ -230,12 +230,13 @@ def children(t):
 
 
 def family_data(p, t):
+    from .policies import on
     link = IncidentParent.objects.filter(child=t).select_related('parent').first()
     visible = s.ticket_query(p, True).filter(id__in=children(t).values('id')).order_by('created_at')
     worker = s.staff(p, t) and t.status in OPEN
     return dict(parent=link and dict(id=str(link.parent_id), number=link.parent.number, title=link.parent.title),
                 children=[dict(id=str(c.id), number=c.number, title=c.title, status=c.status) for c in visible],
-                can_link_child=worker and not link, can_unlink_child=worker and visible.exists())
+                can_link_child=worker and not link and on(p.organization, 'incident.family'), can_unlink_child=worker and visible.exists())
 
 
 def family(p, t, data, request_id):
@@ -247,6 +248,9 @@ def family(p, t, data, request_id):
     raw = data['ticket_ids']
     if not isinstance(raw, list) or not raw or len(raw) > MAX_CHILDREN: s.fail('INVALID_FIELD', f'장애를 1~{MAX_CHILDREN}건 선택하십시오.')
     if data['action'] not in ('LINK', 'UNLINK'): s.fail('INVALID_ACTION', '지원하지 않는 동작입니다.')
+    from .policies import values
+    policy = values(p.organization, 'incident.family')
+    if data['action'] == 'LINK' and policy['use'] != 'ON': s.fail('POLICY_OFF', '장애 묶기를 사용하지 않는 설정입니다.', 409)
     changed = []
     for ident in dict.fromkeys(raw):
         child = s.get_ticket(p, s.identifier(ident), True)
@@ -261,7 +265,7 @@ def family(p, t, data, request_id):
         s.bump(child)
         s.record(p, child, 'INCIDENT_PARENT_CHANGED', request_id, after={'action': data['action'], 'parent': t.number})
         changed.append(child.number)
-    if children(t).count() > MAX_CHILDREN: s.fail('TOO_MANY_CHILDREN', f'한 장애에 묶을 수 있는 건은 {MAX_CHILDREN}건까지입니다.', 409)
+    if data['action'] == 'LINK' and children(t).count() > policy['children']: s.fail('TOO_MANY_CHILDREN', f"한 장애에 묶을 수 있는 건은 {policy['children']}건까지입니다.", 409)
     s.bump(t)
     s.record(p, t, 'INCIDENT_CHILDREN_CHANGED', request_id, after={'action': data['action'], 'children': changed})
     return dict(id=str(t.id), version=t.row_version, children=changed), 200
