@@ -26,7 +26,7 @@
 | 서비스 운영 | ITSM-11 | 부분 구현 | 문제·알려진 오류 ([변경 관리](change-management.md)) |
 | 자산·구성 | AST-01·02, CFG-01~04 | 부분 구현 | 자산 수명주기, CI 유형별 속성, 관계·대사·영향 분석·기준선 ([CMDB](cmdb.md)) |
 | 구매·계약·재고 | PRC-01·02, INV-01·02, CTR-01, FIN-01 | 부분 구현 | 구매·입고·반품·실사·계약 갱신·비용 집계 ([ADR-009](adr/009-asset-lifecycle-completion.md)); 회계 전표·감가상각은 후속 |
-| 통제 | CHG-01~03, REL-01 | 부분 구현 | 변경 유형·CAB·동결·작업지시·CI 변경 예약, 릴리스 게이트, Jenkins·GitHub Actions 연계 (실연동 미검증) ([ADR-019](adr/019-change-types-work-orders-ci-updates.md), [ADR-027](adr/027-deployment-pipelines.md)) |
+| 통제 | CHG-01~03, REL-01 | 부분 구현 | 변경 유형·CAB·동결·작업지시·CI 변경 예약, 릴리스 게이트와 시험·배포 승인·배포 검토 단계, 작업지시 선후행·묶음, Jenkins·GitHub Actions 연계 (실연동 미검증) ([ADR-019](adr/019-change-types-work-orders-ci-updates.md), [ADR-027](adr/027-deployment-pipelines.md)) |
 | 소프트웨어·연동 | SAM-01~03, RPT-01 | 부분 구현 | 정규화·사용권·대사, 고정 보고서·보고서 디자이너 ([ADR-010](adr/010-sam-reports-hr-sync.md), [ADR-031](adr/031-report-designer.md)) |
 | 소프트웨어·연동 | INT-01·02·03 | 부분 구현 | CI 자동 수집기, 모니터링 접수, OIDC SSO·인사 연동·그룹웨어 결재 (실연동 미검증, SAML·ERP 미구현) ([ADR-028](adr/028-discovery-collectors.md), [SSO](sso.md)) |
 | 9.1 확장 | COL-01 | 일부 | Slack·Teams로 알림을 보내는 단방향 발송만 있음. 양방향 ChatOps는 로드맵 M2 예정 |

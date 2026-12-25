@@ -82,7 +82,7 @@ def _sd():
     return service_desk
 def _fb_get(p, ident): return _sd().feedback_get(p, ident)
 def _fb_write(p, obj): return _sd().handler(p)
-def _work_write(p, obj): return _cw().can_do(p, obj) or _cc().can_work(p, obj.change)
+def _work_write(p, obj): return _cw().can_do(p, obj) or _cw().can_manage(p, obj.parent_key, obj.parent)
 
 def _buyer(p, obj):
     from .procurement import buyer
@@ -297,6 +297,7 @@ OBJECTS = {
         query=lambda p: _cc().release_query(p), natural='number', search=['number', 'name'],
         url=lambda o: f'/work/releases/{o.id}',
         base=[('number', '번호', 'text', lambda o: o.number), ('name', '이름', 'text', lambda o: o.name),
+              ('type', '유형', 'text', lambda o: o.type), ('outcome', '배포 결과', 'text', lambda o: o.outcome), ('test_result', '시험 결과', 'text', lambda o: o.test_result),
               ('status', '상태', 'text', lambda o: o.status), ('owner', '책임자', 'person', lambda o: _id(o.owner_id)),
               ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
               ('created_at', '등록 시각', 'datetime', lambda o: _iso(o.created_at))],
@@ -307,7 +308,7 @@ OBJECTS = {
         query=lambda p: _cw().work_query(p), natural='number', search=['number', 'title'],
         url=lambda o: f'/work/change-tasks/{o.id}',
         base=[('number', '번호', 'text', lambda o: o.number), ('title', '제목', 'text', lambda o: o.title),
-              ('status', '상태', 'text', lambda o: o.status), ('change', '변경', 'text', lambda o: o.change.number),
+              ('status', '상태', 'text', lambda o: o.status), ('change', '원 건', 'text', lambda o: o.parent.number),
               ('group', '작업그룹', 'text', lambda o: o.group.name), ('assignee', '작업자', 'person', lambda o: _id(o.assignee_id)),
               ('planned_start', '시작 예정', 'datetime', lambda o: _iso(o.planned_start)), ('planned_end', '종료 예정', 'datetime', lambda o: _iso(o.planned_end)),
               ('actual_start', '실제 시작', 'datetime', lambda o: _iso(o.actual_start)), ('actual_end', '실제 종료', 'datetime', lambda o: _iso(o.actual_end)),
@@ -519,7 +520,7 @@ def values(organization, key, obj, relations=False):
     return result
 
 
-STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE')  # objects with a standard workflow (stage_actions.SPEC)
+STAGED = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')  # objects with a standard workflow (stage_actions.SPEC)
 
 
 def hidden_keys(person, key, obj=None, data=None):

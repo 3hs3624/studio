@@ -1527,7 +1527,8 @@ CHANGE_STATUSES = ['RETURNED','DRAFT','ASSESSMENT','APPROVAL','SCHEDULED','IMPLE
 CHANGE_APPROVAL_PARTS = ['APPROVER','MANAGER','CAB','BOTH','OPERATION','FINAL']
 CHANGE_RISKS = ['LOW','MEDIUM','HIGH']
 CHANGE_OUTCOMES = ['SUCCESSFUL','FAILED','PARTIAL']
-RELEASE_STATUSES = ['PLANNING','BUILD','DEPLOYMENT','CLOSED','CANCELLED']
+RELEASE_STATUSES = ['PLANNING','BUILD','TESTING','DEPLOY_APPROVAL','DEPLOYMENT','DEPLOY_REVIEW','CLOSED','CANCELLED']
+RELEASE_TYPES = ['REGULAR','EMERGENCY']
 
 
 class Problem(Base):
@@ -1576,10 +1577,34 @@ class Release(Base):
     planned_start = models.DateTimeField(null=True)
     planned_end = models.DateTimeField(null=True)
     owner = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    # standard process (ADR-070, release_rules)
+    type = models.CharField(max_length=10,default='REGULAR',db_default='REGULAR')
+    test_result = models.CharField(max_length=10,blank=True,default='',db_default='')
+    test_notes = models.TextField(blank=True,default='',db_default='')
+    approved_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
+    approved_at = models.DateTimeField(null=True)
+    outcome = models.CharField(max_length=20,blank=True,default='',db_default='')
+    outcome_notes = models.TextField(blank=True,default='',db_default='')
+    backout_performed = models.BooleanField(default=False,db_default=False)
+    actual_start = models.DateTimeField(null=True)
+    actual_end = models.DateTimeField(null=True)
+    review_notes = models.TextField(blank=True,default='',db_default='')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
+    group_id = None  # a release belongs to its owner; the stage rules and transfers read these names
+    @property
+    def assignee_id(self): return self.owner_id
+    @property
+    def assignee(self): return self.owner
+    @property
+    def requested_by_id(self): return self.owner_id
+    @property
+    def requested_by(self): return self.owner
+    @property
+    def title(self): return self.name
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=RELEASE_STATUSES),name='release_status'),
+                       models.CheckConstraint(condition=Q(type__in=RELEASE_TYPES),name='release_type'),
                        models.CheckConstraint(condition=Q(planned_start__isnull=True)|Q(planned_end__isnull=True)|Q(planned_end__gt=models.F('planned_start')),name='release_window')]
 
 
@@ -2265,7 +2290,7 @@ class PackageRelease(Base):
 
 
 # --- ITSM work handling: group assignment, reassignment, delegation, process transfer (ADR-018) ---
-ITSM_OBJECTS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'WORK_ORDER', 'KNOWLEDGE']
+ITSM_OBJECTS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'WORK_ORDER', 'KNOWLEDGE', 'RELEASE']
 
 
 class WorkAssignment(Base):
@@ -2341,10 +2366,13 @@ class ProcessVariant(Base):
 
 
 class ChangeWorkOrder(Base):
-    """Work order (작업지시) of a change: one unit of work for a person or a work group. The change can only be
-    completed after every work order is done or cancelled."""
+    """Work order (작업지시) of a change, a release or a service request (ADR-070): one unit of work for a person or a
+    work group. The record can only be completed after every work order is done or cancelled."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
-    change = models.ForeignKey('ChangeRequest', on_delete=models.PROTECT, related_name='work_orders')
+    change = models.ForeignKey('ChangeRequest', null=True, on_delete=models.PROTECT, related_name='work_orders')
+    release = models.ForeignKey('Release', null=True, on_delete=models.PROTECT, related_name='work_orders')
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT, related_name='work_orders')
+    position = models.PositiveSmallIntegerField(default=1, db_default=1)  # 순서 1~999
     number = models.CharField(max_length=40, unique=True)
     title = models.CharField(max_length=200)
     instructions = models.TextField()
@@ -2361,8 +2389,44 @@ class ChangeWorkOrder(Base):
     updated_at = models.DateTimeField(auto_now=True)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=WORK_ORDER_STATUSES), name='work_order_status'),
+                       models.CheckConstraint(condition=Q(change__isnull=False, release__isnull=True, ticket__isnull=True) | Q(change__isnull=True, release__isnull=False, ticket__isnull=True)
+                                              | Q(change__isnull=True, release__isnull=True, ticket__isnull=False), name='work_order_parent'),
                        models.CheckConstraint(condition=~Q(status='DONE') | Q(actual_end__isnull=False), name='work_order_done_end')]
         indexes = [models.Index(fields=['organization', 'status', '-created_at']), models.Index(fields=['organization', 'assignee', 'status'])]
+
+    @property
+    def parent_key(self): return 'CHANGE' if self.change_id else 'RELEASE' if self.release_id else 'SERVICE_REQUEST'
+    @property
+    def parent(self): return self.change if self.change_id else self.release if self.release_id else self.ticket
+
+
+class WorkOrderPredecessor(Base):
+    """선후행: `work_order` starts only after `before` is done or cancelled. Both belong to the same record."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    work_order = models.ForeignKey(ChangeWorkOrder, on_delete=models.PROTECT, related_name='predecessors')
+    before = models.ForeignKey(ChangeWorkOrder, on_delete=models.PROTECT, related_name='followers')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['work_order', 'before'], name='work_order_predecessor_once'),
+                       models.CheckConstraint(condition=~Q(work_order=models.F('before')), name='work_order_not_before_itself')]
+
+
+class WorkTemplate(Base):
+    """작업 묶음 (ADR-070): work orders that are added together. `items`: title, instructions, group code, position,
+    positions that come before, start (minutes after the planned start of the record) and length in minutes. With a
+    catalog item, the requests of that item get them when they are received."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    object_key = models.CharField(max_length=20)
+    items = models.JSONField(default=list)
+    catalog_item = models.ForeignKey('CatalogItem', null=True, on_delete=models.PROTECT, related_name='work_templates')
+    active = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'name'], name='work_template_name'),
+                       models.CheckConstraint(condition=Q(object_key__in=['CHANGE', 'RELEASE', 'SERVICE_REQUEST']), name='work_template_object')]
 
 
 class ChangeCIUpdate(Base):
@@ -2803,7 +2867,7 @@ class DiscoveryCollector(Base):
                        models.CheckConstraint(condition=Q(rate_limit__range=(1, 600)), name='discovery_collector_rate')]
 
 
-DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI']
+DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI', 'RELEASE']
 
 
 class DocumentFolder(Base):

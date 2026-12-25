@@ -70,12 +70,14 @@ TRANSITIONS = {
         'CANCEL': (['RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '취소'),
     },
     'RELEASE': {
-        'BUILD': (['PLANNING'], 'BUILD', '빌드 단계로'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '배포 단계로'),
-        'CLOSE': (['DEPLOYMENT'], 'CLOSED', '릴리스 종료'), 'CANCEL': (['PLANNING', 'BUILD'], 'CANCELLED', '릴리스 취소'),
+        'BUILD': (['PLANNING'], 'BUILD', '빌드 단계로'), 'BUILT': (['BUILD'], 'TESTING', '빌드완료'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '배포 단계로'),
+        'TESTED': (['TESTING'], 'DEPLOY_APPROVAL', '시험완료'), 'APPROVE': (['DEPLOY_APPROVAL'], 'DEPLOYMENT', '승인'), 'REJECT': (['DEPLOY_APPROVAL'], 'TESTING', '승인 반려'),
+        'DEPLOYED': (['DEPLOYMENT'], 'DEPLOY_REVIEW', '배포완료'), 'CLOSE': (['DEPLOYMENT'], 'CLOSED', '릴리스 종료'), 'FINISH': (['DEPLOY_REVIEW'], 'CLOSED', '검토완료'),
+        'CANCEL': (['PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL', 'DEPLOYMENT'], 'CANCELLED', '릴리스 취소'),
     },
     'WORK_ORDER': {
         'START': (['OPEN'], 'IN_PROGRESS', '작업 시작'), 'DONE': (['IN_PROGRESS'], 'DONE', '작업 완료'),
-        'CANCEL': (['OPEN', 'IN_PROGRESS'], 'CANCELLED', '작업지시 취소'),
+        'GIVE_BACK': (['OPEN', 'IN_PROGRESS'], 'OPEN', '그룹에 되돌리기'), 'CANCEL': (['OPEN'], 'CANCELLED', '작업지시 취소'),
     },
     'KNOWLEDGE': {
         'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정(초안으로)'),

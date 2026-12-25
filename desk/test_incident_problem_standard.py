@@ -23,7 +23,8 @@ class Base(NoCodeHelpers, Fixtures, TestCase):
     def use(self, key, **by_status):
         """Settings of the workflow stages, as a published workflow would give them."""
         from unittest import mock
-        changed = {st: {**sa.SETTINGS[key].get(st, {}), **values} for st, values in by_status.items()}
+        def named(st, values): return {**values, 'button': (sa.SETTINGS[key][st]['button'][0], values['button'])} if 'button' in values else values
+        changed = {st: {**sa.SETTINGS[key].get(st, {}), **named(st, values)} for st, values in by_status.items()}
         patch = mock.patch.dict(sa.SETTINGS[key], changed)
         patch.start(); self.addCleanup(patch.stop)
 

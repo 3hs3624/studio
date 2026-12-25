@@ -43,7 +43,7 @@ class StageActionTests(CatalogFixtures, TestCase):
         for key, actions in sa.SPEC.items():
             for action, (possible, default) in actions.items():
                 self.assertLessEqual(set(default), set(possible))
-                if action in ('ASSIGN', *sa.TRANSFERS) and (key, action) not in (('INCIDENT', 'PROBLEM'), ('CHANGE', 'INCIDENT')): self.assertFalse({'CLOSED', 'CANCELLED', 'REJECTED', 'FULFILLED'} & set(possible))
+                if action in ('ASSIGN', *sa.TRANSFERS) and (key, action) not in (('INCIDENT', 'PROBLEM'), ('CHANGE', 'INCIDENT'), ('RELEASE', 'INCIDENT')): self.assertFalse({'CLOSED', 'CANCELLED', 'REJECTED', 'FULFILLED'} & set(possible))
 
     def test_buttons_follow_the_stage(self):
         t = self.assigned()

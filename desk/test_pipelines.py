@@ -164,9 +164,9 @@ class PipelineTests(Fixtures, TestCase):
         self.assertEqual(self.deliver().call_count, 0)  # never resent automatically
         self.studio_event(jenkins, {'run': run['id'], 'status': 'SUCCESS'})  # the pipeline still reports the outcome
         self.assertEqual(PipelineRun.objects.get().status, 'SUCCESS')
-        # a run queued before its work order is cancelled is dropped by the worker
+        # a run queued before its work order is given back is dropped by the worker
         queued = self.start_run(self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', method='get'), jenkins)
-        self.work(self.agent, self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', method='get'), 'CANCEL', reason='작업 중단')
+        self.work(self.agent, self.call(self.agent, f'/api/v1/work-orders/{w["id"]}', method='get'), 'GIVE_BACK', reason='작업 중단')
         self.assertEqual(self.deliver().call_count, 0)
         r = PipelineRun.objects.get(id=queued['id'])
         self.assertEqual((r.status, r.last_error), ('CANCELLED', 'WORK_NOT_RUNNABLE'))

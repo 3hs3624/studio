@@ -1,0 +1,188 @@
+"""Rules of the release process (ADR-070): the stages an organization uses, the test result, the approval of the
+deployment, its result and the review. The stages 시험, 배포 승인 and 배포 검토 are settings of the workflow (stage_actions);
+with all of them off a release goes 계획 → 빌드 → 배포 → 종료 as before."""
+from django.utils import timezone
+
+from . import services as s
+from .models import RELEASE_TYPES
+
+USED = {'OFF': '사용 안 함', 'ON': '사용'}
+WINDOW = {'OPTIONAL': '선택', 'REQUIRED': '계획을 마칠 때 필수'}
+TYPES = {'REGULAR': '정기', 'EMERGENCY': '긴급'}
+RESULTS = {'PASS': '합격', 'FAIL': '불합격'}
+OUTCOMES = {'SUCCESSFUL': '성공', 'PARTIAL': '부분 성공', 'FAILED': '실패'}
+SWITCH_OF = {'TESTING': 'test_stage', 'DEPLOY_APPROVAL': 'release_approval', 'DEPLOY_REVIEW': 'review_stage'}
+PATH = ['PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL', 'DEPLOYMENT', 'DEPLOY_REVIEW', 'CLOSED']
+
+
+def setting(organization, name):
+    from .stage_actions import profile
+    return profile(organization, 'RELEASE')[name]
+
+
+def uses(organization, status): return status not in SWITCH_OF or setting(organization, SWITCH_OF[status]) == 'ON'
+
+
+def following(r):
+    """The status after the current one, without the stages that are not used."""
+    return next(st for st in PATH[PATH.index(r.status) + 1:] if uses(r.organization, st))
+
+
+def left_out(r, line):
+    """Statuses of stages the stepper leaves out: switched off and never visited."""
+    been = {st for st, _, _ in line} | {r.status}
+    return {st for st in SWITCH_OF if st not in been and not uses(r.organization, st)}
+
+
+def approver(p, r):
+    """A change manager who does not run the release (본인 승인 금지)."""
+    from .change_control import change_manager
+    return change_manager(p) and p.id != r.owner_id
+
+
+def started(r, now=None): return not r.planned_start or (now or timezone.now()) >= r.planned_start or r.type == 'EMERGENCY'
+
+
+def actions(p, r):
+    from .change_control import change_manager
+    if not change_manager(p): return []
+    ahead = following(r) if r.status in PATH[:-1] else ''
+    return [a for a, ok in {
+        'BUILD': r.status == 'PLANNING', 'BUILT': r.status == 'BUILD' and ahead != 'DEPLOYMENT', 'TESTED': r.status == 'TESTING',
+        'APPROVE': r.status == 'DEPLOY_APPROVAL' and approver(p, r), 'REJECT': r.status == 'DEPLOY_APPROVAL' and approver(p, r),
+        'DEPLOY': r.status == 'BUILD' and ahead == 'DEPLOYMENT', 'DEPLOYED': r.status == 'DEPLOYMENT' and ahead == 'DEPLOY_REVIEW',
+        'CLOSE': r.status == 'DEPLOYMENT' and ahead == 'CLOSED', 'FINISH': r.status == 'DEPLOY_REVIEW',
+        'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r.organization, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
+    }.items() if ok]
+
+
+def begun(r):
+    """Work of the deployment itself has started."""
+    return bool(r.approved_at) and r.work_orders.filter(status__in=['IN_PROGRESS', 'DONE'], actual_start__gte=r.approved_at).exists()
+
+
+def waiting(p):
+    """Releases whose deployment this person may approve now."""
+    from .change_control import change_manager, release_query
+    return release_query(p).filter(status='DEPLOY_APPROVAL').exclude(owner=p) if change_manager(p) else release_query(p).none()
+
+
+# ---------------------------------------------------------------- conditions
+
+def ready(r):
+    """Every change of the release is approved; needed before the approval of the deployment and the deployment."""
+    from .change_control import APPROVED_CHANGE
+    changes = r.changes.all()
+    pending = changes.exclude(status__in=APPROVED_CHANGE + ['POST_APPROVAL', 'CANCELLED', 'REJECTED'])
+    if pending.exists():
+        s.fail('CHANGES_NOT_APPROVED', '승인·일정 확정되지 않은 변경이 있습니다: ' + ', '.join(pending.values_list('number', flat=True)[:5]), 409)
+    if not changes.exclude(status__in=['CANCELLED', 'REJECTED']).exists(): s.fail('RELEASE_EMPTY', '배포할 승인 변경이 없습니다.', 409)
+
+
+def not_frozen(r):
+    from .change_control import freezes
+    if r.type == 'EMERGENCY' or not r.planned_start or not r.planned_end: return
+    blocked = list(freezes(r.organization, r.planned_start, r.planned_end)[:3])
+    if blocked: s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 배포 일정을 옮기거나 긴급 릴리스로 진행하십시오.', 409)
+
+
+def settled(r):
+    """Nothing of the release is still open."""
+    open_ = r.changes.exclude(status__in=['CLOSED', 'CANCELLED', 'REJECTED'])
+    if open_.exists(): s.fail('CHANGES_OPEN', '종료되지 않은 변경이 있습니다: ' + ', '.join(open_.values_list('number', flat=True)[:5]), 409)
+    from .change_work import no_open_work
+    no_open_work(r)
+
+
+def edit(r, data):
+    """Fields of the plan."""
+    from .change_control import moment
+    if 'name' in data: r.name = s.text(data, 'name', 200)
+    if 'description' in data: r.description = s.text(data, 'description', 10000, False)
+    if 'type' in data:
+        if data['type'] not in RELEASE_TYPES: s.fail('INVALID_FIELD', '릴리스 유형을 확인하십시오.')
+        r.type = data['type']
+    for name in ('planned_start', 'planned_end'):
+        if name in data: setattr(r, name, moment(data[name], name))
+    if r.planned_start and r.planned_end and r.planned_end <= r.planned_start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
+
+
+# ---------------------------------------------------------------- completing a stage
+
+def _plan(p, r, data):
+    if not r.changes.exists(): s.fail('RELEASE_EMPTY', '변경을 1건 이상 포함해야 합니다.', 409)
+    if setting(r.organization, 'release_window') == 'REQUIRED' and not (r.planned_start and r.planned_end):
+        s.fail('WINDOW_REQUIRED', '배포 시작·종료 예정 일시를 입력하십시오.')
+
+
+def _built(p, r, data):
+    if following(r) in ('DEPLOYMENT', 'DEPLOY_APPROVAL'): ready(r)
+    if following(r) == 'DEPLOY_APPROVAL': not_frozen(r)
+    r.test_result = r.test_notes = ''
+
+
+def _tested(p, r, data):
+    if data.get('test_result') not in RESULTS: s.fail('INVALID_FIELD', '시험 결과를 합격과 불합격 중에서 고르십시오.')
+    r.test_result, r.test_notes = data['test_result'], s.text(data, 'test_notes', 10000)
+    if r.test_result == 'FAIL': return 'BUILD'
+    ready(r)
+    if following(r) == 'DEPLOY_APPROVAL': not_frozen(r)
+
+
+def _approved(p, r, data):
+    ready(r); not_frozen(r)  # a change or a freeze may have moved while the approval waited
+    r.approved_by, r.approved_at = p, timezone.now()
+
+
+def _rejected(p, r, data): return 'TESTING' if uses(r.organization, 'TESTING') else 'BUILD'
+
+
+def _deployed(p, r, data):
+    from .change_control import moment
+    if not started(r): s.fail('WINDOW_NOT_OPEN', '배포 시작 예정 시각 전에는 배포를 완료할 수 없습니다.', 409)
+    if data.get('outcome') not in OUTCOMES: s.fail('INVALID_FIELD', '배포 결과를 고르십시오.')
+    backout, now = data.get('backout_performed', False), timezone.now()
+    if type(backout) is not bool: s.fail('INVALID_FIELD', 'backout_performed는 참/거짓입니다.')
+    if backout and data['outcome'] == 'SUCCESSFUL': s.fail('INVALID_OUTCOME', '되돌림을 수행했으면 결과는 부분 성공이나 실패입니다.')
+    from .change_work import no_open_work
+    no_open_work(r)
+    r.outcome, r.backout_performed = data['outcome'], backout
+    r.outcome_notes = s.text(data, 'outcome_notes', 10000, r.outcome != 'SUCCESSFUL')
+    start, end = moment(data.get('actual_start'), 'actual_start'), moment(data.get('actual_end'), 'actual_end')
+    done = r.work_orders.filter(status='DONE', actual_start__isnull=False)
+    first, last = done.order_by('actual_start').first(), done.order_by('-actual_end').first()
+    r.actual_start = start or (first.actual_start if first else min(r.planned_start or now, now))
+    r.actual_end = end or (last.actual_end if last else now)
+    if r.actual_end > now or r.actual_start > r.actual_end: s.fail('INVALID_WINDOW', '실제 배포 시작·종료 일시를 확인하십시오.')
+
+
+def _finished(p, r, data):
+    settled(r)
+    r.review_notes = s.text(data, 'review_notes', 10000)
+
+
+STEPS = {'BUILD': _plan, 'BUILT': _built, 'DEPLOY': _built, 'TESTED': _tested, 'APPROVE': _approved, 'REJECT': _rejected, 'DEPLOYED': _deployed,
+         'CLOSE': lambda p, r, data: settled(r), 'FINISH': _finished, 'CANCEL': lambda p, r, data: 'CANCELLED'}
+
+
+def act(p, r, action, data):
+    """Checks one action and returns the status it leads to."""
+    return STEPS[action](p, r, data) or following(r)
+
+
+def after(p, r, action, old, reason, request_id):
+    """Records and notices that follow the move."""
+    from .process_marks import record_return, tell
+    from .permissions import people_with
+    if r.status == 'DEPLOY_APPROVAL':
+        tell('RELEASE', r, list(people_with(r.organization, 'change.manage').exclude(id=r.owner_id)), '배포 승인 요청', f'{r.name}의 배포를 승인하십시오.\n시험 결과: {RESULTS.get(r.test_result, "—")}', skip=p.id)
+    elif action == 'REJECT':
+        record_return(p, 'RELEASE', r, 'APPROVAL', old, reason)
+        tell('RELEASE', r, [r.owner], '배포 승인 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
+    elif action == 'APPROVE': tell('RELEASE', r, [r.owner], '배포 승인', f'{p.display_name}님이 배포를 승인했습니다.', skip=p.id)
+    elif r.status == 'CANCELLED':
+        from .change_work import cancel_open_work
+        cancel_open_work(p, r, request_id, '릴리스 취소')
+    elif r.status == 'CLOSED':
+        people = {c.assignee_id: c.assignee for c in r.changes.select_related('assignee') if c.assignee_id}
+        tell('RELEASE', r, list(people.values()), '릴리스 종료', f'{r.name} 릴리스가 끝났습니다.' + (f' 결과: {OUTCOMES[r.outcome]}' if r.outcome else ''), skip=p.id)

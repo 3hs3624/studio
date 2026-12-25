@@ -128,15 +128,17 @@ def pipelines_for(p):
     return PipelineConnector.objects.filter(organization=p.organization, active=True).order_by('code')
 
 
-def _change_running(c):
-    """The change is in its processing stage and its approved start time has come."""
-    from .change_work import window_open
+def _running(w):
+    """The record of the work order is being worked on; a change also needs its approved start time to have come."""
+    from .change_work import RUNNING, window_open
+    if not w.change_id: return w.parent.status in RUNNING[w.parent_key]
+    c = w.change
     return c.status == 'IMPLEMENTING' or c.status == 'SCHEDULED' and window_open(c)
 
 
 def can_run(p, w):
     from .change_work import can_do
-    return w.status == 'IN_PROGRESS' and _change_running(w.change) and can_do(p, w)
+    return w.status == 'IN_PROGRESS' and _running(w) and can_do(p, w)
 
 
 def trigger(p, data, request_id, target):
@@ -145,13 +147,13 @@ def trigger(p, data, request_id, target):
     s.check_fields(data, ['pipeline_id', 'expected_version'], ['pipeline_id', 'expected_version'])
     w = get_work(p, target, lock=True)
     if data['expected_version'] != w.row_version: s.fail('VERSION_CONFLICT', '다른 변경이 있습니다. 새로고침하십시오.', 409)
-    if not can_run(p, w): s.fail('INVALID_STATE', '진행 중인 변경의 작업 중인 작업지시를 맡은 작업자만 배포를 실행할 수 있습니다.', 409)
+    if not can_run(p, w): s.fail('INVALID_STATE', '진행 중인 건의 작업 중인 작업지시를 맡은 작업자만 배포를 실행할 수 있습니다.', 409)
     c = pipelines_for(p).filter(id=s.identifier(data['pipeline_id'])).first()
     if not c: s.fail('NOT_FOUND', '사용 중인 배포 파이프라인을 찾을 수 없습니다.', 404)
     if PipelineRun.objects.filter(work_order=w, connector=c, status__in=ACTIVE).exists():
         s.fail('RUN_IN_PROGRESS', '이 작업지시에서 같은 파이프라인이 이미 실행 중입니다.', 409)
     r = PipelineRun.objects.create(organization=p.organization, connector=c, work_order=w, requested_by=p)
-    s.record(p, r, 'PIPELINE_RUN_REQUESTED', request_id, after={'pipeline': c.code, 'work_order': w.number, 'change': w.change.number})
+    s.record(p, r, 'PIPELINE_RUN_REQUESTED', request_id, after={'pipeline': c.code, 'work_order': w.number, 'change': w.parent.number})
     return run_data(r), 201
 
 
@@ -196,7 +198,7 @@ def github_signature(secret, body):
 def _request(r):
     c, w = r.connector, r.work_order
     creds = _credentials(c)
-    params = {'studio_run': str(r.id), 'studio_change': w.change.number, 'studio_work_order': w.number}
+    params = {'studio_run': str(r.id), 'studio_change': w.parent.number, 'studio_work_order': w.number}
     if c.kind == 'JENKINS':
         auth = base64.b64encode(f"{creds['user']}:{creds['token']}".encode()).decode()
         body = urlencode({k.upper(): v for k, v in params.items()}).encode()
@@ -213,8 +215,8 @@ def send_one(r):
         r.status, r.last_error, r.finished_at = 'ERROR', 'PIPELINE_INACTIVE', timezone.now(); r.save(); return
     # Lock the work order (cancel paths lock it too) and re-check that the deployment may still run: a change or
     # work order cancelled or finished while the request waited must not start a deployment.
-    w = ChangeWorkOrder.objects.select_for_update(of=('self',)).select_related('change').get(id=r.work_order_id)
-    if w.status != 'IN_PROGRESS' or not _change_running(w.change):
+    w = ChangeWorkOrder.objects.select_for_update(of=('self',)).select_related('change', 'release', 'ticket').get(id=r.work_order_id)
+    if w.status != 'IN_PROGRESS' or not _running(w):
         r.status, r.last_error, r.finished_at = 'CANCELLED', 'WORK_NOT_RUNNABLE', timezone.now(); r.save(); return
     r.work_order = w
     url, headers, body = _request(r)
@@ -246,7 +248,7 @@ def run_due():
         with transaction.atomic():
             # Re-check state and due time under the lock: another worker may have sent or backed it off.
             r = (PipelineRun.objects.select_for_update(skip_locked=True, of=('self',)).filter(id=run_id, status='QUEUED').filter(_due())
-                 .select_related('organization', 'connector', 'work_order__change').first())
+                 .select_related('organization', 'connector', 'work_order__change', 'work_order__release', 'work_order__ticket').first())
             if r: send_one(r); handled += 1
     return handled
 

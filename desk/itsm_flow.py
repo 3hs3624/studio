@@ -23,9 +23,9 @@ from .access_cache import cached
 from .models import (Comment, Delegation, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
                      WorkAssignment)
 
-LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경'}
-API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROBLEM', 'changes': 'CHANGE'}
-ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE'], 'CHANGE': ['INCIDENT']}
+LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스'}
+API = {'incidents': 'INCIDENT', 'requests': 'SERVICE_REQUEST', 'problems': 'PROBLEM', 'changes': 'CHANGE', 'releases': 'RELEASE'}
+ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PROBLEM'], 'PROBLEM': ['CHANGE'], 'CHANGE': ['INCIDENT'], 'RELEASE': ['INCIDENT']}
 # statuses in which the owner may change at all; the stages of reassignment and transfers are operator settings
 # (stage_actions, ADR-063)
 ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS', 'PENDING'],
@@ -42,7 +42,7 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED'
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'FEEDBACK': '/feedback/{}'}[key].format(ident)
 
 
 def record_key(obj):
@@ -99,6 +99,7 @@ def _load(p, key, ident, lock=False):
     if key == 'SERVICE_REQUEST': return catalog.get_request(p, ident, lock)
     if key == 'PROBLEM': return cc.get_problem(p, ident, lock)
     if key == 'CHANGE': return cc.get_change(p, ident, lock)
+    if key == 'RELEASE': return cc.get_release(p, ident, lock)
     s.fail('NOT_FOUND', '지원하지 않는 업무입니다.', 404)
 
 
@@ -119,6 +120,7 @@ def _can_work(p, key, obj):
     if acts_for(p, obj.assignee_id): return True
     if key == 'INCIDENT': return s.staff(p, obj)
     if key == 'SERVICE_REQUEST': return catalog.request_staff(p, obj)
+    if key == 'RELEASE': return cc.change_manager(p)
     return cc.can_work(p, obj)
 
 
@@ -126,7 +128,7 @@ def group_manager(p, key, obj):
     """Manager of the owning group (그룹 매니저), or the organization's service manager (change manager for problems
     and changes), who manages every group."""
     from . import change_control as cc
-    if s.manager(p) or (key in ('PROBLEM', 'CHANGE') and cc.change_manager(p)): return True
+    if s.manager(p) or (key in ('PROBLEM', 'CHANGE', 'RELEASE') and cc.change_manager(p)): return True
     return Membership.objects.filter(organization_id=p.organization_id, group_id=obj.group_id, person=p, manager=True).exists()
 
 
@@ -277,6 +279,7 @@ def _sr_text(t):
 
 def _source_text(key, obj):
     if key == 'SERVICE_REQUEST': body = _sr_text(obj)
+    elif key == 'RELEASE': body = f'배포가 실패했습니다.\n결과 설명: {obj.outcome_notes}\n되돌림 수행: {"예" if obj.backout_performed else "아니오"}\n\n포함 변경: ' + ', '.join(obj.changes.values_list('number', flat=True))
     elif key == 'INCIDENT': body = obj.description + (f'\n\n처리 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
     elif key == 'CHANGE': body = f'변경이 실패했습니다.\n결과 설명: {obj.outcome_notes}\n복구 수행: {"예" if obj.backout_performed else "아니오"}\n\n변경 내용: {obj.description}'
     else: body = obj.description + ''.join(f'\n\n{label}: {v}' for label, v in (('근본 원인', obj.root_cause), ('임시 해결책', obj.workaround)) if v)
@@ -289,6 +292,9 @@ def _cis(key, obj):
     if key == 'PROBLEM':
         return [str(x) for x in TicketResource.objects.filter(ticket__problem_links__problem=obj, ci__isnull=False).values_list('ci_id', flat=True).distinct()]
     if key == 'CHANGE': return [str(x) for x in obj.ci_links.values_list('ci_id', flat=True)]
+    if key == 'RELEASE':
+        from .models import ChangeCI
+        return [str(x) for x in ChangeCI.objects.filter(change__release=obj).values_list('ci_id', flat=True).distinct()]
     return []
 
 
@@ -309,7 +315,7 @@ def _new_incident(p, src_key, src, data, request_id):
                               description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
     from .itsm_rules import priority
     Incident.objects.create(ticket=t, impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))
-    if src_key == 'CHANGE':
+    if src_key in ('CHANGE', 'RELEASE'):
         for ci in _cis(src_key, src): TicketResource.objects.create(organization=p.organization, ticket=t, ci_id=ci)
     else:
         for r in TicketResource.objects.filter(ticket=src):
@@ -375,6 +381,8 @@ def transfer(p, key, data, request_id, target):
         old, src.status = src.status, 'TRANSFERRED'
     s.bump(src)
     if closing:
+        from .change_work import cancel_open_work
+        cancel_open_work(p, src, request_id, '장애 이관')
         s.history(p, src, old, note(p, src, f'장애 {new.number}(으)로 이관. {reason}'))
         from .process_marks import tell
         tell(key, src, [src.requested_by], '장애 이관', f'장애 {new.number}(으)로 옮겨 처리합니다. 요청은 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
@@ -554,11 +562,12 @@ def screen_commands(key):
                        dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
         else:
             fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
-        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else f'{LABELS[to]} 이관'
-        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label='장애 만들기' if key == 'CHANGE' else name, title=name, url=f'{base}/transfer', version=True,
+        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else '실패한 배포의 장애 만들기' if key == 'RELEASE' else f'{LABELS[to]} 이관'
+        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label='장애 만들기' if key in ('CHANGE', 'RELEASE') else name, title=name, url=f'{base}/transfer', version=True,
                              choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
                              note='장애가 이 요청을 이어받습니다. 요청은 이관으로 종료되고 요청자에게 알림이 갑니다.' if key == 'SERVICE_REQUEST' and to == 'INCIDENT'
                              else '변경 내용과 결과 설명, 대상 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다. 재작업은 새 변경으로 진행하십시오.' if key == 'CHANGE'
+                             else '결과 설명과 포함 변경의 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다.' if key == 'RELEASE'
                              else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
                              constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
     return commands
@@ -587,7 +596,11 @@ def screen_data(p, key, obj, d):
     from .stage_actions import screen_rules
     d['stage_rules'] = screen_rules(key, obj)
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
-    if key == 'SERVICE_REQUEST' and d['itsm_open_transfers']: d['fulfill_blocked'] = f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다."
+    if key == 'SERVICE_REQUEST':
+        from .change_work import open_work
+        left = open_work(obj).count()
+        if d['itsm_open_transfers']: d['fulfill_blocked'] = f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다."
+        elif left: d['fulfill_blocked'] = f'완료되지 않은 작업지시가 {left}건 있습니다.'
     return d
 
 
@@ -614,10 +627,10 @@ def available(p, key, obj, action):
         return key == 'INCIDENT' and can_broadcast(p, obj)
     if action == 'WORK_ORDER':
         from .change_work import can_order
-        return key == 'CHANGE' and can_order(p, obj)
+        return key in ('CHANGE', 'RELEASE', 'SERVICE_REQUEST') and can_order(p, obj, key)
     if action in ('KB_SEARCH', 'KB_REGISTER'):
         from . import knowledge as kb
-        return key != 'CHANGE' and (kb.can_search if action == 'KB_SEARCH' else kb.can_register)(p, key, obj)
+        return key not in ('CHANGE', 'RELEASE') and (kb.can_search if action == 'KB_SEARCH' else kb.can_register)(p, key, obj)
     return action in transfer_targets(p, key, obj)
 
 
