@@ -420,11 +420,12 @@ class OperatorFlows(FlowBase):
             body = page.content.decode().replace(f'/search?q={t.number}', '').replace(f'value="{t.number}"', '')
             for hidden in (t.title, c.title, c.number, 'Mail'): self.assertNotIn(hidden, body, url)
         self.assertEqual(self.screen(self.foreign, '/api/v1/incidents').json()['items'], [])
-        import io, openpyxl
+        import io, zipfile
         book = self.screen(self.foreign, '/work/incidents?export=xlsx')
         self.assertEqual(book.status_code, 200)
-        cells = {str(v) for sheet in openpyxl.load_workbook(io.BytesIO(book.content)) for row in sheet.iter_rows(values_only=True) for v in row}
-        self.assertFalse({t.number, t.title} & cells)
+        with zipfile.ZipFile(io.BytesIO(book.content)) as parts: text = ''.join(parts.read(n).decode('utf-8', 'ignore') for n in parts.namelist())
+        self.assertIn('<sheetData', text)
+        for hidden in (t.number, t.title): self.assertNotIn(hidden, text)
 
     def test_e23_somebody_leaves(self):
         records = [self.incident(), self.incident()]
