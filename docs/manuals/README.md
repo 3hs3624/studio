@@ -10,7 +10,7 @@
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1LAX9fhlivNOMbIEnC7P7mWRgRlLXljhF/view) (`framework-manual.md`에서 변환, 2026-12-24)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1wP9tXUj0kXp0wbilauYjQRUtYCNjpyPL/view) (`framework-manual.md`에서 변환, 2026-12-24)
 - [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aovhpGFswpLAN_IyjkhY44su_P_0CRBp/view)
 - [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aPNDrOig8774mAVsJwQ_BTZiYJORYPdH/view)
 
