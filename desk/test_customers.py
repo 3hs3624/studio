@@ -1,6 +1,5 @@
 """고객사 관리, 공통 값과 고객사 값 (C-40) and 건 번호 (C-39), ADR-079."""
-from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import override_settings
 from django.utils import timezone
 
 from . import numbers, policies
