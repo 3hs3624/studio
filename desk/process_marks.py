@@ -56,6 +56,9 @@ def close_kind(key, obj):
             from .catalog import survey_data
             if (survey_data(obj) or {}).get('automatic'): return '미응답 종료'
         return '완료'
+    if obj.status == 'CANCELLED' and isinstance(obj, Ticket):
+        from .models import RecordDuplicate
+        if RecordDuplicate.objects.filter(ticket=obj).exists(): return '중복'
     return {'CANCELLED': '취소', 'TRANSFERRED': '이관', 'REJECTED': '반려'}.get(obj.status, '')  # REJECTED: before ADR-070
 
 
@@ -185,6 +188,8 @@ def hold(p, key, obj, data):
     if resume_on < timezone.localdate(): s.fail('RESUME_DATE_REQUIRED', '재개 예정일은 오늘 이후여야 합니다.')
     from .stage_actions import profile
     stops = profile(obj, key).get(f'hold_{code.lower()}') == 'STOP'
+    from .record_rules import check_length
+    check_length(p, key, obj, resume_on, stops, data.get('reason'))
     return RecordHold.objects.create(organization_id=obj.organization_id, object_key=key, object_id=obj.id, reason_code=code,
                                      note=s.text(data, 'reason', 2000, required=code == 'OTHER'), resume_on=resume_on, stops_clock=stops, actor=p)
 

@@ -86,8 +86,8 @@ class AutomationTests(NoCodeHelpers, Fixtures, TestCase):
         template.recipients = [{'kind': 'OBJECT_ROLE', 'role': 'requester'}, {'kind': 'OBJECT_ROLE', 'role': 'assignee'}]; template.save()
         created = automation.send(self.admin, template, 'INCIDENT', ticket)
         self.assertEqual(len(created), 2)
-        self.assertEqual(NotificationDelivery.objects.filter(channel=email).count(), 2)  # personal: per recipient
-        self.assertEqual(NotificationDelivery.objects.filter(channel=webhook).count(), 1)  # shared: once per send
+        self.assertEqual(NotificationDelivery.objects.filter(channel=email, notification__in=created).count(), 2)  # personal: per recipient
+        self.assertEqual(NotificationDelivery.objects.filter(channel=webhook, notification__in=created).count(), 1)  # shared: once per send
         self.assertFalse(NotificationDelivery.objects.filter(channel=slack).exists())  # channel filtered to SLA only
         from .notification_delivery import message
         content = message(created[0])

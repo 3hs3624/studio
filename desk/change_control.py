@@ -150,6 +150,8 @@ def number(prefix):
 def history(p, key, obj, old, reason=''):
     ChangeHistory.objects.create(organization=p.organization, object_key=key, object_id=obj.id, actor=p,
                                  from_status=old or '', to_status=obj.status, reason=reason or '')
+    from .record_notices import record_moved
+    record_moved(p, key, obj, old or '', reason)
 
 
 def move(p, key, obj, status, request_id, reason='', event=None, after=None):

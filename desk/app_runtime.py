@@ -2542,6 +2542,23 @@ def list_page(person, key, params, mode=None, open_only=False):
                 can_create=bool(sc.get('create') and sc['create']['allowed'](person)))
 
 
+EXPORT_ROWS = 5000
+
+
+def list_export(person, key, params, mode=None, open_only=False):
+    """엑셀 내려받기: the rows and columns of the list as this person sees it, with the chosen filters (C-23)."""
+    from .xlsx import workbook
+    given, rows, columns = {k: v for k, v in params.items() if k not in ('export', 'cursor', 'limit')}, [], []
+    page = dict(next_cursor='')
+    while len(rows) < EXPORT_ROWS and page['next_cursor'] is not None:
+        page = list_page(person, key, {**given, 'limit': '100', **({'cursor': page['next_cursor']} if page['next_cursor'] else {})}, mode, open_only)
+        columns = [c['label'] for c in page['columns']]
+        rows += [[*(['' if c['value'] is None else str(c['value']) for c in item['cells']]), item['sub'] or ''] for item in page['items']]
+    sub = any(r[-1] for r in rows)
+    notes = [] if page['next_cursor'] is None else [[f'{EXPORT_ROWS}건까지만 내려받았습니다. 조건을 좁혀 다시 내려받으십시오.']]
+    return page['sc']['title'], workbook([(page['sc']['title'], [columns + (['번호'] if sub else []), *(r if sub else r[:-1] for r in rows[:EXPORT_ROWS]), *notes])])
+
+
 def _field_value(field, data):
     if 'value' in field: return field['value']
     return data.get(field.get('source') or field['key'])

@@ -267,7 +267,7 @@ class ProblemStandardTests(Base):
         self.assertEqual((a.status, b.status, a.incident.resolution), ('CLOSED', 'ASSIGNED', '우회 적용'))
         self.step(pr, 'RESOLVE', resolution='패치')
         self.assertEqual(pr.status, 'CLOSED')  # no observation by default
-        self.assertEqual(self.told('RECORD_NOTICE', object_id=pr.id), set())  # the only assignee did it
+        self.assertEqual(self.told('RECORD_NOTICE', object_id=pr.id, subject__startswith='[문제 종료]'), set())  # the only assignee did it
 
 
 class PackageTests(Base):

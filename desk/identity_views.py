@@ -42,19 +42,22 @@ def users(request,id=None):
         c.update(selected_user=selected,new_user=id=='new',people=query.distinct()[:100],groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
         if selected:
             tab=request.GET.get('tab','profile')
-            if tab not in ('profile','roles','security','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
+            if tab not in ('profile','roles','security','handover','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
             reveal=request.GET.get('reveal')=='1'
             if reveal:require_recent(actor)
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=selected,
                 action='VIEW_REVEALED' if reveal else 'VIEW_MASKED',request_id=request.request_id)
             profile=selected.profile
-            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','조직·역할'),('security','인증·보안'),('sessions','세션'),('history','변경 이력')]),
+            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','조직·역할'),('security','인증·보안'),('handover','인계'),('sessions','세션'),('history','변경 이력')]),
                 reveal=reveal,profile=profile,masked_email=mask(profile.email),masked_phone=mask(profile.phone),masked_employee=mask(profile.employee_id),
                 credential=state(selected),user_sessions=LoginSession.objects.filter(person=selected).order_by('-started_at')[:30],
                 assigned_roles=RoleGrant.objects.filter(person=selected),custom_roles=CustomRoleGrant.objects.filter(person=selected,active=True).select_related('role'),
                 user_groups=Membership.objects.filter(person=selected).select_related('group'),
                 user_changes=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:50],
                 privacy_events=PrivacyAccessEvent.objects.filter(subject=selected,organization=actor.organization).select_related('actor').order_by('-created_at')[:30])
+            if tab=='handover':
+                from .handover import holds
+                c.update(holds=holds(selected),successors=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).exclude(id=selected.id).select_related('user').order_by('profile__full_name'))
         else:
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=actor,action='LIST_MASKED',request_id=request.request_id)
         return render(request,'desk/users.html',c)

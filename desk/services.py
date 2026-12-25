@@ -127,7 +127,8 @@ def version(obj, data):
     if type(value) is not int or value < 1:
         fail('INVALID_VERSION', 'expected_version은 양의 정수여야 합니다.')
     if obj.row_version != value:
-        fail('VERSION_CONFLICT', '최신 내용을 다시 확인하십시오.', 409)
+        from .record_rules import who_changed
+        fail('VERSION_CONFLICT', '최신 내용을 다시 확인하십시오.' + who_changed(obj), 409)
 
 def bump(obj):
     obj.row_version += 1
@@ -232,6 +233,8 @@ def history(p, t, old, reason=''):
     leaving(t.type, t, old)  # required actions of the stage it leaves (ADR-063)
     StatusHistory.objects.create(organization=p.organization,ticket=t,actor=p,
                                  from_status=old,to_status=t.status,reason=reason)
+    from .record_notices import ticket_moved
+    ticket_moved(p,t,old,reason)
 
 def attach(p, t, data):
     check_fields(data,['resource_type','resource_id'],['resource_type','resource_id'])
@@ -393,7 +396,7 @@ def authorize_command(p, operation, target):
             fail('NOT_FOUND','알림을 찾을 수 없습니다.',404)
     elif operation.startswith('admin_'):
         from .permissions import require
-        require(p, 'users.manage' if operation in ('admin_account','admin_revoke_sessions') else 'iam.manage')
+        require(p, 'users.manage' if operation in ('admin_account','admin_revoke_sessions','admin_handover') else 'iam.manage')
         if operation!='admin_members' and RoleGrant.objects.filter(person_id=target,role='ORG_ADMIN').exists() and not RoleGrant.objects.filter(person=p,role='ORG_ADMIN').exists():
             fail('PRIVILEGED_ACCOUNT','시스템 관리자 계정은 시스템 관리자만 변경할 수 있습니다.',403)
         model = Group if operation=='admin_members' else Person
@@ -804,6 +807,9 @@ def mutate(p, op, data, request_id, target, subtarget):
         reason = text(data,'reason',required=action in ('REOPEN','RETURN','CANCEL'))
         resolution = text(data,'resolution',required=action=='RESOLVE')
         old = t.status
+        if action=='RESOLVE':
+            from .record_rules import check_cause
+            check_cause(t)
         if action=='START':
             from .itsm_flow import receive
             from .incident_rules import answer_broadcast, settle
@@ -857,6 +863,8 @@ def mutate(p, op, data, request_id, target, subtarget):
         record(p,t,'COMMENT_ADDED',request_id,after={'comment_id':str(c.id),'visibility':visibility})
         from .process_marks import answered
         answered(p,t,visibility)
+        from .record_notices import commented
+        commented(p,t,visibility)
         return {**comment_data(c),'ticket_version':t.row_version},201
 
     if op in ('attach','detach'):
@@ -899,11 +907,8 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
                     fail('ADMIN_PROTECTED','본인 계정을 중지할 수 없습니다.',409)
                 if 'ORG_ADMIN' in roles(member) and not RoleGrant.objects.filter(organization=p.organization,role='ORG_ADMIN',person__active=True,person__user__is_active=True).exclude(person=member).exists():
                     fail('ADMIN_PROTECTED','마지막 활성 관리자를 중지할 수 없습니다.',409)
-                if Ticket.objects.filter(assignee=member).exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED']).exists():
-                    fail('OPEN_ASSIGNMENTS','열린 배정 건을 먼저 재배정하십시오.',409)
-                from .models import RequestApproval, PurchaseRequisition
-                if RequestApproval.objects.filter(approver=member,status='PENDING').exists() or PurchaseRequisition.objects.filter(approver=member,status='PENDING').exists():
-                    fail('PENDING_APPROVALS','대기 중인 승인을 먼저 정리하십시오.',409)
+                from .handover import check_free
+                check_free(member)
             member.active=data['active']
         member.session_epoch=uuid.uuid4()
         bump(member)
@@ -911,6 +916,9 @@ def admin_mutate(p,op,data,request_id,target,subtarget):
         record(p,member,'ACCOUNT_CHANGED' if op=='admin_account' else 'SESSIONS_REVOKED',request_id,
             before,{'active':member.active,'reason':reason})
         return {'person_version':member.row_version,'active':member.active},200
+    if op=='admin_handover':
+        from .handover import command as hand_over
+        return hand_over(p,Person.objects.select_for_update().get(id=target,organization=p.organization),data,request_id)
     if op=='admin_members':
         check_fields(data,['active','manager','expected_version','reason'],['active','expected_version'])
         if 'manager' in data and type(data['manager']) is not bool:

@@ -21,7 +21,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 from .models import Notification, NotificationChannel, NotificationDelivery, NOTIFICATION_CHANNEL_KINDS
 from .integrations.transport import request as http_request, seal, unseal, address, TransportError
-from . import services as s
+from . import mail_rules, services as s
 
 MAX_ATTEMPTS = 5  # default of system property notification.max_attempts
 EVENT_KINDS = ['SLA', 'APPROVAL_REQUESTED', 'APPROVAL_DECIDED', 'REQUEST_READY', 'REQUEST_FULFILLED', 'REQUEST_CANCELLED', 'TEMPLATE', 'CONTRACT_EXPIRY', 'REPORT_READY', 'INCIDENT_BROADCAST', 'WORK_ASSIGNED', 'RECORD_NOTICE', 'SLM_ALERT']
@@ -194,7 +194,7 @@ def enqueue(notification):
         if channel.event_kinds and notification.kind not in channel.event_kinds:
             continue
         NotificationDelivery.objects.get_or_create(channel=channel, dedupe_key=dedupe_key(channel, notification),
-            defaults=dict(organization_id=notification.organization_id, notification=notification))
+            defaults=dict(organization_id=notification.organization_id, notification=notification, next_attempt_at=mail_rules.send_at(notification, channel) if channel.kind == 'EMAIL' else None))
 
 
 @receiver(post_save, sender=Notification, dispatch_uid='desk.notification_fanout')
@@ -205,7 +205,8 @@ def fanout(sender, instance, created, raw=False, **kwargs):
 
 # ---- worker ----
 
-def deliver(delivery):
+def deliver(delivery, others=()):
+    """`others`: waiting e-mails to the same person that go out in the same mail (mail_rules)."""
     channel = delivery.channel
     notification = delivery.notification
     recipient = notification.recipient
@@ -219,8 +220,17 @@ def deliver(delivery):
         from .sla import visible_notifications
         if not visible_notifications(recipient).filter(id=notification.id).exists():
             raise DeliveryError('NOT_VISIBLE')
+    content = message(notification)
+    if channel.kind == 'EMAIL':
+        if mail_rules.refused(notification): raise DeliveryError('MAIL_OFF')
+        if others: content = mail_rules.together([content, *(message(d.notification) for d in others)])
     config = unseal(channel.encrypted_config) if channel.encrypted_config else {}
-    ADAPTERS[channel.kind][3](channel, config, recipient if personal(channel.kind) else None, message(notification))
+    ADAPTERS[channel.kind][3](channel, config, recipient if personal(channel.kind) else None, content)
+
+
+def _shown(delivery):
+    from .sla import visible_notifications
+    return visible_notifications(delivery.notification.recipient).filter(id=delivery.notification_id).exists()
 
 
 def process_one(delivery_id):
@@ -233,22 +243,29 @@ def process_one(delivery_id):
             return None
         delivery.attempts += 1
         from .metadata import prop
-        max_attempts = prop(delivery.organization, 'notification.max_attempts')
+        email = delivery.channel.kind == 'EMAIL'
+        chosen = mail_rules.attempts(delivery.organization) if email else None
+        max_attempts = chosen[0] if chosen else prop(delivery.organization, 'notification.max_attempts')
+        wait = lambda: timedelta(minutes=chosen[1][min(delivery.attempts, len(chosen[1])) - 1] if chosen else min(2 ** delivery.attempts, 60))
+        others = [d for d in mail_rules.siblings(delivery, now) if _shown(d)] if email else []
         try:
-            deliver(delivery)
+            deliver(delivery, others)
+            for d in others:
+                d.status, d.sent_at, d.attempts, d.next_attempt_at = 'SENT', now, 1, None
+                d.save()
             delivery.status = 'SENT'; delivery.sent_at = now; delivery.last_error = ''; delivery.next_attempt_at = None
         except DeliveryError as exc:
             delivery.last_error = exc.code[:80]
-            if exc.code in ('NO_EMAIL', 'CHANNEL_INACTIVE', 'RECIPIENT_INACTIVE', 'NOT_VISIBLE'):
+            if exc.code in ('NO_EMAIL', 'MAIL_OFF', 'CHANNEL_INACTIVE', 'RECIPIENT_INACTIVE', 'NOT_VISIBLE'):
                 delivery.status = 'SKIPPED'
             elif exc.retryable and delivery.attempts < max_attempts:
-                delivery.next_attempt_at = now + timedelta(minutes=min(2 ** delivery.attempts, 60))
+                delivery.next_attempt_at = now + wait()
             else:
                 delivery.status = 'FAILED'; delivery.next_attempt_at = None
         except Exception as exc:  # unexpected adapter bug: keep the class name, retry with backoff
             delivery.last_error = type(exc).__name__[:80]
             if delivery.attempts < max_attempts:
-                delivery.next_attempt_at = now + timedelta(minutes=min(2 ** delivery.attempts, 60))
+                delivery.next_attempt_at = now + wait()
             else:
                 delivery.status = 'FAILED'
         delivery.save()

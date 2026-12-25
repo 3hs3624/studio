@@ -37,10 +37,12 @@ def authorize(p, op, target):
 
 def mutate(p, op, data, request_id, target):
     if op != 'hr_sync': s.fail('INVALID_OPERATION', '지원하지 않는 인사 연동 동작입니다.', 400)
-    s.check_fields(data, ['records', 'dry_run', 'reason'], ['records', 'reason'])
+    s.check_fields(data, ['records', 'dry_run', 'confirm_leavers', 'reason'], ['records', 'reason'])
     dry_run = data.get('dry_run', False)
     if type(dry_run) is not bool: s.fail('INVALID_INPUT', '검증만 실행 여부를 확인하십시오.')
-    run = sync(p, data['records'], dry_run, 'API', request_id, s.text(data, 'reason', 500))
+    confirmed = data.get('confirm_leavers', False)
+    if type(confirmed) is not bool: s.fail('INVALID_INPUT', '대량 퇴직 확인 여부를 확인하십시오.')
+    run = sync(p, data['records'], dry_run, 'API', request_id, s.text(data, 'reason', 500), confirmed)
     return run_data(run), 200
 
 
@@ -129,7 +131,11 @@ def apply(p, rec, request_id, dry_run, counts, warnings):
                 organization=org, role='ORG_ADMIN', person__active=True, person__user__is_active=True).exclude(person=person).exists():
             raise ValueError('마지막 활성 시스템 관리자는 인사 연동으로 중지할 수 없습니다.')
         if person.id == p.id: raise ValueError('연동 실행자 본인 계정은 중지할 수 없습니다.')
-        open_work = _open_work(person)
+        open_work = _open_work(person)  # what the policy does not hand over
+        from .policies import values
+        place = values(org, 'person.leave')
+        given = {'열린 배정 건': place['records'] == 'GROUP', '대기 중인 승인': place['approvals'] == 'HEAD'}
+        open_work = [x for x in open_work if not given[x]]
         if open_work: warnings.append(f'{label}: 퇴직·휴직 처리됨, 재배정 필요 ({", ".join(open_work)})')
         changes['active'] = False
     elif not leaving and not person.active:
@@ -156,6 +162,10 @@ def apply(p, rec, request_id, dry_run, counts, warnings):
             for row in LicenseAssignment.objects.select_for_update().filter(person=person, revoked_at__isnull=True):
                 revoke_row(p, row, '인사 연동: 퇴직·휴직', request_id); revoked += 1
     s.bump(person)
+    if changes.get('active') is False:
+        from .handover import give
+        done = give(p, person, 'AUTO' if place['records'] == 'GROUP' else None, 'AUTO' if place['approvals'] == 'HEAD' else None, '인사 연동: 퇴직·휴직', request_id)
+        if done['left']: warnings.append(f'{label}: 넘겨받을 사람이 없어 남은 건: {", ".join(done["left"][:20])}')
     link.status, link.synced_at = rec['status'], now
     link.deactivated_by_hr = (not person.active) if 'active' in changes else link.deactivated_by_hr
     link.save(update_fields=['status', 'synced_at', 'deactivated_by_hr'])
@@ -163,9 +173,25 @@ def apply(p, rec, request_id, dry_run, counts, warnings):
              after={'fields': sorted(changes), 'active': person.active, 'licenses_revoked': revoked})
 
 
-def sync(p, records, dry_run, source, request_id, reason):
+def _too_many(p, records):
+    """A broken feed looks like everybody left: over the limit of the policy nothing is applied until a person confirms."""
+    from .policies import value
+    limit = value(p.organization, 'person.leave', 'stop_percent')
+    if not limit: return
+    leaving = set()
+    for raw in records:
+        try: rec = _clean(raw); person = _match(p.organization, rec)[2]
+        except (ValueError, s.BusinessError): continue
+        if rec['status'] != 'ACTIVE' and person and person.active: leaving.add(person.id)
+    active = Person.objects.filter(organization=p.organization, active=True).count()
+    if leaving and len(leaving) * 100 > active * limit:
+        s.fail('TOO_MANY_LEAVERS', f'활성 계정 {active}개 가운데 {len(leaving)}개가 꺼집니다. 한도({limit}%)를 넘어 아무것도 적용하지 않았습니다. 자료를 확인한 뒤 대량 퇴직 확인을 선택해 다시 실행하십시오.', 409)
+
+
+def sync(p, records, dry_run, source, request_id, reason, confirmed=False):
     if not isinstance(records, list) or not records: s.fail('INVALID_RECORDS', '인사 레코드 목록이 필요합니다.')
     if len(records) > MAX_RECORDS: s.fail('TOO_MANY_RECORDS', f'한 번에 최대 {MAX_RECORDS}건입니다.')
+    if not dry_run and not confirmed: _too_many(p, records)
     from django.db import transaction
     counts = {k: 0 for k in ('created', 'linked', 'updated', 'leaver', 'rehired', 'unchanged', 'skipped', 'failed')}
     errors, warnings, seen = [], [], set()

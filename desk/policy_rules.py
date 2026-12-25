@@ -15,7 +15,7 @@ A field: label and either options, or min, max and unit; default is the value wi
 from django.db.models import Count, F, OuterRef, Subquery
 
 from .models import (ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance,
-                     SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration)
+                     SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
 
 SWITCH = {'ON': '사용', 'OFF': '사용 안 함'}
 LIVE = ('NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING')
@@ -41,6 +41,11 @@ def answered_from(t): return _entered(t, 'FULFILLED')
 def ended(t): return _entered(t, 'CLOSED')
 
 
+def reopened_at(t):
+    from .record_rules import last_reopened
+    return last_reopened(t)
+
+
 def observed_from(pr):
     if pr.status != 'RESOLVED': return None
     return ChangeHistory.objects.filter(organization_id=pr.organization_id, object_key='PROBLEM', object_id=pr.id, to_status='RESOLVED').order_by('-created_at').values_list('created_at', flat=True).first()
@@ -62,6 +67,14 @@ def _gaps(model, first, then, **where):
 
 
 def _days(row): return row.gap.total_seconds() / 86400 if row.gap is not None else None
+
+
+def _waiting_approvals(o): return _requests(o, 'PENDING_APPROVAL').count() + ChangeRequest.objects.filter(organization=o, status='APPROVAL').count()
+
+
+def replay_rework(o, given, since):
+    rows = StatusHistory.objects.filter(organization=o, created_at__gte=since, from_status__in=('FULFILLED', 'RESOLVED', 'CLOSED'), to_status='IN_PROGRESS').values('ticket').annotate(n=Count('id'))
+    return f"재처리한 건 {len(rows)}건 가운데 알림 {sum(1 for r in rows if given['notice_from'] and r['n'] >= given['notice_from'])}건, 원인 입력 {sum(1 for r in rows if given['cause_from'] and r['n'] >= given['cause_from'])}건이 대상입니다."
 
 
 def replay_survey(o, given, since):
@@ -104,6 +117,10 @@ def replay_work(o, given, since):
 
 def _notice_first(v):
     if v['survey_days'] and v['survey_notice_days'] >= v['survey_days']: return '알림은 자동 종료보다 먼저여야 합니다. 알림 일수를 자동 종료 기간보다 작게 입력하십시오.'
+
+
+def _return_notice_first(v):
+    if v['cancel_days'] and v['notice_days'] >= v['cancel_days']: return '알림은 자동 취소보다 먼저여야 합니다. 알림 일수를 자동 취소 기간보다 작게 입력하십시오.'
 
 
 def recheck_clocks(organization, now):
@@ -158,6 +175,36 @@ POLICIES = {
     'slm.improvement': dict(no='SLM-09', area='서비스수준', label='미달 조치', control='NOW', effect='다음 달 평가부터', note='목표에 못 미친 지표마다 개선 조치를 등록해야 평가를 마칠 수 있습니다.',
                             process='SLA_EVALUATION', fields={'improvement': dict(label='개선 조치', options={'REQUIRED': '필수', 'OPTIONAL': '선택'}, default='OPTIONAL')}, at=registered,
                             count=lambda o: SlaEvaluation.objects.filter(organization=o).exclude(status='CLOSED').count()),
+    # --- common procedures (ADR-072): every default is what the product did before the policy existed
+    'record.return': dict(no='C-29', area='공통', label='반려된 건의 기한', control='NOW', effect='새로 반려되는 건부터', note='반려된 뒤 다시 등록하지 않으면 등록한 사람에게 알리고, 기한이 지나면 "미응답"으로 취소합니다. 0이면 하지 않습니다.',
+                          fields={'notice_days': _number('알림(반려 뒤)', 0, 30, 0, '일'), 'cancel_days': _number('자동 취소(반려 뒤)', 0, 90, 0, '일')}, at=registered,
+                          count=lambda o: RecordReturn.objects.filter(organization=o, ended_at__isnull=True, to_status='RETURNED').count(), check=_return_notice_first),
+    'approval.deadline': dict(no='C-30', area='공통', label='결재 기한과 다시 알림', control='NOW', effect='다음 상신부터', note='서비스 요청 승인과 변경 승인에 적용합니다. 기한을 넘겨도 자동으로 승인하지 않고, 승인자의 부서장과 업무 관리자에게 알립니다. 0이면 알리지 않습니다.',
+                              fields={'days': _number('결재 기한', 0, 20, 0, '영업일'), 'cab_days': _number('CAB 심의 기한', 0, 20, 0, '영업일'), 'remind_days': _number('다시 알리는 간격', 0, 20, 0, '영업일'),
+                                      'return_late': dict(label='예정 시작까지 승인되지 않은 변경', options={'ON': '변경계획으로 되돌림', 'OFF': '그대로 둠'}, default='OFF')}, at=registered, count=_waiting_approvals),
+    'record.hold': dict(no='C-31', area='공통', label='보류 한도', control='REVIEW', effect='새 보류부터', note='시계가 멈추는 보류의 한 번 최대 기간입니다. 넘기려면 그룹 매니저가 사유를 적습니다. 요청자 답변을 기다리는 보류는 간격마다 다시 알리고, 횟수를 채우면 담당자에게 처리 방법을 묻습니다. 0이면 하지 않습니다.',
+                        fields={'max_days': _number('최대 기간', 0, 60, 0, '영업일'), 'ask_days': _number('답변 요청 간격', 0, 20, 0, '영업일'), 'ask_times': _number('답변 요청 횟수', 1, 10, 3, '회')}, at=registered,
+                        count=lambda o: RecordHold.objects.filter(organization=o, ended_at__isnull=True).count(), owner='service.manage'),
+    'person.leave': dict(no='C-32', area='공통', label='퇴직·부서 이동 인계', control='NOW', effect='즉시', note='인사 연동으로 계정이 꺼질 때 열린 건과 결재를 넘기는 곳입니다. 손으로 계정을 끌 때는 이 설정과 관계없이 인계를 먼저 마쳐야 합니다.',
+                         fields={'records': dict(label='열린 건', options={'KEEP': '그대로 두고 경고', 'GROUP': '그룹 작업함으로'}, default='KEEP'),
+                                 'approvals': dict(label='대기 결재', options={'KEEP': '그대로 두고 경고', 'HEAD': '부서장에게'}, default='KEEP'),
+                                 'stop_percent': _number('한 번에 꺼지는 계정 한도(0은 한도 없음)', 0, 100, 0, '%')}, count=lambda o: 0),
+    'approval.substitute': dict(no='C-33', area='공통', label='대체 승인자', control='REVIEW', effect='다음 상신부터', note='서비스 요청의 승인자가 본인이거나 자리에 없으면(계정 중지, 부재 위임 중) 부서장이 승인합니다. 부서장도 없으면 상신을 막습니다. 본인 승인은 어떤 설정으로도 할 수 없습니다.',
+                                fields={'to': dict(label='대체 승인자', options={'NONE': '없음', 'HEAD': '상위 부서장'}, default='NONE')}, count=lambda o: _requests(o, 'PENDING_APPROVAL').count()),
+    'request.approver': dict(no='SR-05', area='서비스 요청', label='승인자', control='REVIEW', effect='다음 상신부터', note='승인이 필요한 서비스의 승인자입니다. 부서장은 요청자 부서에 연결한 그룹의 매니저입니다.',
+                             fields={'who': dict(label='승인자', options={'PERSON': '서비스마다 지정한 사람', 'HEAD': '요청자의 부서장'}, default='PERSON')}, count=lambda o: _requests(o, 'PENDING_APPROVAL').count()),
+    'record.duplicate': dict(no='C-37', area='공통', label='중복 종료', control='REVIEW', effect='새 건부터', note='같은 내용의 건이 이미 있으면 원래 건의 번호를 적고 끝냅니다. 원래 건이 끝나면 등록한 사람에게 결과를 알립니다. 만족도와 목표 준수율에서 빠집니다.',
+                             fields={'use': dict(_switch(), default='OFF')}, at=registered, count=lambda o: _incidents(o).count() + _requests(o, 'APPROVED', 'IN_PROGRESS', 'PENDING').count()),
+    'record.correction': dict(no='C-38', area='공통', label='관리자 교정', control='REVIEW', effect='즉시', note='시스템 관리자가 요청하고 다른 업무 관리자가 승인합니다. 승인 결과, 이력, 확정한 평가는 교정할 수 없습니다.',
+                              fields={'stage': dict(_switch('잘못 누른 단계'), default='OFF'), 'close_kind': dict(_switch('종료 구분'), default='OFF'), 'assignee': dict(_switch('담당자'), default='OFF')},
+                              count=lambda o: RecordCorrection.objects.filter(organization=o, status='REVIEW').count()),
+    'record.rework': dict(no='C-43', area='공통', label='되풀이되는 재처리', control='NOW', effect='새 재처리부터', note='서비스 요청과 장애에 적용합니다. 재처리 횟수 자체는 막지 않습니다. 0이면 하지 않습니다.',
+                          fields={'notice_from': _number('그룹 매니저에게 알림(몇 번째부터)', 0, 10, 0, '회'), 'cause_from': _number('원인 입력(몇 번째부터)', 0, 10, 0, '회')}, at=reopened_at, count=lambda o: 0, replay=replay_rework),
+    'notice.mail': dict(no='C-42', area='공통', label='알림 메일의 양과 실패', control='NOW', effect='즉시', note='앱 알림은 항상 바로 갑니다. 메일만 묶거나 업무 시간까지 미룹니다. 재시도는 1분, 5분, 30분 뒤입니다.',
+                        fields={'attempts': dict(_number('보내는 횟수', 1, 10, None, '회'), none='시스템 속성의 값'), 'bundle_minutes': _number('배정·댓글 메일 묶음(0은 묶지 않음)', 0, 60, 0, '분'),
+                                'after_hours': dict(label='업무 시간 밖', options={'SEND': '모두 바로 보냄', 'URGENT': 'P1·P2 장애와 긴급 변경만 바로 보냄'}, default='SEND')}, count=lambda o: 0),
+    'attachment': dict(no='C-19', area='공통', label='첨부', control='NOW', effect='새로 올리는 파일부터', note='실행 파일은 설정과 관계없이 올릴 수 없습니다. 개수는 한 건에 연결하는 문서 수이며 0이면 제한하지 않습니다.',
+                       fields={'size': _number('파일당 크기', 1, 50, 10, 'MB'), 'count': _number('건마다 개수', 0, 100, 0, '개'), 'types': dict(label='종류', options={'ANY': '실행 파일만 금지', 'DOCS': '문서·그림·압축 파일만'}, default='ANY')}, count=lambda o: 0),
 }
 PROCESS_POLICIES = {}
 for _key, _policy in POLICIES.items():

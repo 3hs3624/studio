@@ -366,6 +366,8 @@ def mutate(p,op,data,request_id,target):
         s.record(p,t,'REQUEST_COMMENT_ADDED',request_id,after={'comment_id':str(c.id),'visibility':visibility})
         from .process_marks import answered
         answered(p,t,visibility)
+        from .record_notices import commented
+        commented(p,t,visibility)
         return {**s.comment_data(c),'ticket_version':t.row_version},201
     if op=='req_assign':
         s.check_fields(data,['assignee_id','expected_version'],['assignee_id','expected_version'])
@@ -423,6 +425,8 @@ def mutate(p,op,data,request_id,target):
             no_open_work(t)
             from .resource_rules import need_asset
             need_asset(t)
+            from .record_rules import check_cause
+            check_cause(t)
         if action=='START':receive(p,'SERVICE_REQUEST',t,data,request_id)
         if action=='CLOSE':
             score=score_of(t,data.get('satisfaction'))
@@ -481,8 +485,7 @@ def ask_again(t):
     """[다시 등록]: the approval starts over under the same number; without one the request goes to the group again."""
     approval=approval_for(t)
     if not approval:return 'APPROVED'
-    if not approval.approver.active or not approval.approver.user.is_active:
-        s.fail('INVALID_APPROVER','승인자가 활성 상태가 아닙니다. 서비스 관리자에게 문의하십시오.')
+    approval.approver=approver_of(t.service_request.catalog_version,t.requested_by)
     approval.status='PENDING';approval.closed_at=None;approval.save()
     return 'PENDING_APPROVAL'
 
@@ -572,6 +575,16 @@ def requester_of(p,data):
     if not person:s.fail('INVALID_REQUESTER','요청자를 찾을 수 없습니다.')
     return person
 
+def approver_of(v,requester):
+    """The approver by the policies SR-05 and C-33; without one the request is not submitted."""
+    from .handover import request_approver
+    from .policies import value
+    if value(v.organization,'request.approver','who')=='PERSON' and not v.approver_id:
+        s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
+    person=request_approver(v,requester)
+    if not person:s.fail('INVALID_APPROVER','승인할 수 있는 사람이 없습니다. 활성 승인자가 필요하며 자기 승인은 허용되지 않습니다. 서비스 관리자에게 문의하십시오.')
+    return person
+
 def submit(p,data,request_id):
     actor,p=p,requester_of(p,data)  # from here on `p` is the person the request is for; `actor` typed it
     s.check_fields(data,['catalog_version_id','values','resubmission_of','requested_for_id'],['catalog_version_id','values'])
@@ -586,10 +599,7 @@ def submit(p,data,request_id):
     from .stage_actions import approval_needed
     own=own_flow(v)
     needs_approval=not own and approval_needed(p.organization,'SERVICE_REQUEST',v.approval_required)
-    if needs_approval and not v.approver_id:
-        s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
-    if needs_approval and (not v.approver.active or not v.approver.user.is_active or v.approver_id==p.id):
-        s.fail('INVALID_APPROVER','활성 승인자가 필요하며 자기 승인은 허용되지 않습니다.')
+    approver=approver_of(v,p) if needs_approval else None
     previous=None
     if data.get('resubmission_of') is not None:
         previous=Ticket.objects.filter(id=s.identifier(data['resubmission_of']),organization=p.organization,
@@ -609,7 +619,7 @@ def submit(p,data,request_id):
         keys={field['key'] for field in workflow.graph.get('fields',[])}
         start_run(p,workflow,t.title,{key:val for key,val in values.items() if key in keys},ticket=t);t.refresh_from_db()
     if needs_approval:
-        RequestApproval.objects.create(organization=p.organization,ticket=t,approver=v.approver)
+        RequestApproval.objects.create(organization=p.organization,ticket=t,approver=approver)
     if actor.id!=p.id:
         from .models import ProxyRegistration
         ProxyRegistration.objects.create(organization=p.organization,ticket=t,registered_by=actor)
@@ -629,7 +639,7 @@ def submit(p,data,request_id):
     if own or run:
         pass  # the steps of the workflow notify their people
     elif needs_approval:
-        notify(actor,t,event,'APPROVAL_REQUESTED',[v.approver_id])
+        notify(actor,t,event,'APPROVAL_REQUESTED',[approver.id])
     else:
         notify(actor,t,event,'REQUEST_READY',ready_recipients(t))
     return request_data(actor,t),201

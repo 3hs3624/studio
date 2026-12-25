@@ -135,6 +135,31 @@ def _post_approval():
     return overdue()
 
 
+def _returned_records():
+    from .record_deadlines import returned
+    return returned()
+
+
+def _approval_reminders():
+    from .record_deadlines import approvals
+    return approvals()
+
+
+def _hold_resume():
+    from .record_deadlines import resuming
+    return resuming()
+
+
+def _hold_limits():
+    from .record_deadlines import holds
+    return holds()
+
+
+def _job_watch():
+    from .record_deadlines import watch
+    return watch()
+
+
 # code: (label, function, default interval seconds). Order is the run order inside one worker cycle.
 JOBS = {
     'INTEGRATION_JOBS': ('API·데이터 연계 실행 큐', _integration_jobs, 2),
@@ -147,6 +172,11 @@ JOBS = {
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
     'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료', _problem_observation, 600),
     'CHANGE_POST_APPROVAL': ('긴급 변경 사후 결재 기한 알림', _post_approval, 600),
+    'RETURNED_RECORDS': ('반려된 건 알림·자동 취소', _returned_records, 3600),
+    'APPROVAL_REMINDERS': ('결재 다시 알림·기한 초과', _approval_reminders, 3600),
+    'HOLD_RESUME': ('보류 재개 예정 알림', _hold_resume, 3600),
+    'HOLD_LIMITS': ('보류 한도와 답변 다시 요청', _hold_limits, 3600),
+    'JOB_WATCH': ('자동 처리 감시', _job_watch, 300),
     'KNOWLEDGE_EXPIRY': ('지식 유효 기간 확인 요청', _knowledge_expiry, 3600),
     'INCIDENT_PROGRESS': ('P1 장애 진행 안내 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),

@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.6.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.7.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -153,6 +153,22 @@ def workflow(key):
                 nodes=[*nodes, dict(key='end', label='끝', type='END')])
 
 
+# values of the operating policies (ADR-071, ADR-072): installed as policy versions, changed afterwards in 정책 설정
+POLICY_VALUES = {
+    'record.return': dict(notice_days=7, cancel_days=14),
+    'approval.deadline': dict(days=2, cab_days=3, remind_days=1, return_late='ON'),
+    'record.hold': dict(max_days=10, ask_days=3, ask_times=3),
+    'person.leave': dict(records='GROUP', approvals='HEAD', stop_percent=10),
+    'approval.substitute': dict(to='HEAD'),
+    'request.approver': dict(who='HEAD'),
+    'record.duplicate': dict(use='ON'),
+    'record.correction': dict(stage='ON', close_kind='ON', assignee='ON'),
+    'notice.mail': dict(attempts=4, bundle_minutes=10, after_hours='URGENT'),  # the first mail and three retries
+    'record.rework': dict(notice_from=2, cause_from=3),
+    'attachment': dict(size=10, count=20, types='DOCS'),
+}
+
+
 def components():
     out = []
     for code, (name, items) in CODES_OF.items():
@@ -177,12 +193,13 @@ def components():
     for key, (title, name, owners, own) in COLUMNS.items():
         out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
                                           list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))
+    out += [('policy', key, '', dict(values=given)) for key, given in POLICY_VALUES.items()]
     return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
 
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
                             '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
                             '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
                 components=components())

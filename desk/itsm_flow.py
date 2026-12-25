@@ -570,7 +570,8 @@ def screen_commands(key):
                              else '결과 설명과 포함 변경의 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다.' if key == 'RELEASE'
                              else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
                              constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
-    return commands
+    from .record_rules import commands as record_commands
+    return commands + record_commands(key, base)
 
 
 def _priorities(p, key):
@@ -596,6 +597,8 @@ def screen_data(p, key, obj, d):
     from .stage_actions import screen_rules
     d['stage_rules'] = screen_rules(key, obj)
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
+    from .record_rules import screen_data as record_data
+    d.update(record_data(p, key, obj))
     if key == 'SERVICE_REQUEST':
         from .change_work import open_work
         from .resource_rules import ASSET_ACTIONS, asset_done
@@ -652,14 +655,18 @@ def decide(p, key, data, request_id, target):
 
 
 # commands on one kind of record (ADR-070): 주요 장애, 부모·자식, 우선순위 조정, 연결 장애 일괄 처리
-RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM']}
+RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM'],
+              'itsm_duplicate': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_hold': ['INCIDENT', 'SERVICE_REQUEST'], 'itsm_rework': ['INCIDENT', 'SERVICE_REQUEST'],  # ADR-072
+              'itsm_correct': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE'], 'itsm_correction': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE']}
+CORRECTIONS = ('itsm_correct', 'itsm_correction')  # done by administrators and managers, not by the people who work the record
 
 
 def _run(p, op, key, data, request_id, target):
-    from . import incident_rules, problem_rules
+    from . import incident_rules, problem_rules, record_rules
     if key not in RECORD_OPS[op]: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
     obj = _load(p, key, target, True)
-    _writable(p, key, obj)
+    if op not in CORRECTIONS: _writable(p, key, obj)
+    if op in record_rules.OPS: return record_rules.OPS[op](p, key, obj, data, request_id)
     if op == 'itsm_major': return incident_rules.major(p, obj, data, request_id)
     if op == 'itsm_children': return incident_rules.family(p, obj, data, request_id)
     if op == 'itsm_finish': return problem_rules.finish_incidents(p, obj, data, request_id)
@@ -676,6 +683,7 @@ def replay(p, op, data, result, target):
     key = data.get('object')
     if key not in API.values(): s.fail('INVALID_OBJECT', '업무 종류를 확인하십시오.')
     obj = _load(p, key, target)
+    if op in CORRECTIONS: return result  # its own rights are checked when it runs; the result holds no content of the record
     _writable(p, key, obj)
     if op == 'itsm_transfer' and not (acts_for(p, obj.assignee_id) or _can_work(p, key, obj)): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
     if op in ('itsm_decide', *RECORD_OPS) and not _can_work(p, key, obj): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
