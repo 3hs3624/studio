@@ -56,7 +56,7 @@ IncidentParent.child=자식 장애;helpful=도움 여부;MajorIncident.lead=책�
 reason_code=사유 코드;resume_on=재개 예정일;stops_clock=목표 시간 멈춤;replaced=고치기 전 값;SlaEvaluation.month=평가 월;correction_reason=정정 사유;approved_by=승인한 사람;approved_at=승인 일시;finalized_by=확정한 사람;finalized_at=확정 일시;
 SlaEvaluation.lines=지표별 점수;SlaEvaluation.summary=총평;customer_opinion=고객 의견;evaluation=월 평가;SlaImprovement.plan=개선 조치;due_on=기한;done_at=완료 일시;WorkTemplate.items=작업지시 목록;asset_action=자산 처리;IncidentBroadcast.point=전파 시점;
 edited_by=마지막 수정자;revises=개정 대상 지식;confirmed_at=유효 확인 일시;expiry_notified_at=유효 기간 알림 일시;views=조회 수;ChangeApproval.part=결재 구분;pre_approved=허용 목록 항목;emergency_reason=긴급 사유;start_report=착수 보고;
-freeze_override=동결 예외 승인;first_completed_at=첫 처리완료 일시;post_due_at=사후 결재 기한;known_error=알려진 오류 여부;resolution_kind=해결 구분;test_result=시험 결과;test_notes=시험 내용·결함;bands=점수 구간표;evidence=증빙;owner_group=담당 그룹;
+freeze_override=동결 예외 승인;cab_review=CAB 심의 여부;first_completed_at=첫 처리완료 일시;post_due_at=사후 결재 기한;known_error=알려진 오류 여부;resolution_kind=해결 구분;test_result=시험 결과;test_notes=시험 내용·결함;bands=점수 구간표;evidence=증빙;owner_group=담당 그룹;
 id=식별자;created_at=생성 일시;organization=조직;row_version=행 버전(동시 수정 확인);active=사용 여부;name=이름;updated_at=수정 일시;updated_by=수정자;code=코드;reason=사유;status=상태;actor=처리자;
 object_key=업무 객체;kind=구분;description=설명;person=사용자;ticket=접수 건;version=버전;created_by=생성자;group=그룹;source=출처;object_id=업무 데이터 식별자;number=번호;title=제목;key=키;label=표시 이름;
 action=동작;system=시스템 기본 제공 여부;asset=자산;request_id=요청 추적 번호;priority=우선순위;ci=구성항목;type=유형;target=대상;quantity=수량;definition=정의 내용;value=값;contract=계약;item=항목;note=비고;

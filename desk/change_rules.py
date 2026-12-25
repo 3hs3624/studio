@@ -6,6 +6,8 @@
 - 승인선: with `approval_line` = RISK nobody is named by hand. Low: one change manager. Medium: one change manager and more
   than half of the CAB. High: one change manager and the whole CAB. The CAB is the work group of the system property
   `change.cab_group`. The requester and the assignee are never in the line.
+- CAB 심의 여부: with `cab_review` = ASK [계획완료] asks 예 or 아니오, and the answer goes before the approval line. 예: the CAB votes
+  too, whatever the risk (high: everybody, else more than half). 아니오: no CAB. The rest of the line stays as it is set.
 - 사후 결재: with `post_approval` = EMERGENCY an emergency change goes from [처리완료] to its own approval stage: first somebody of
   the work group other than the assignee, then an approver of the requesting department. Refused, it goes back to 처리.
 - 사후검토: with `reviewer` = OTHER the assignee does not review a medium or high risk or emergency change.
@@ -27,6 +29,7 @@ TYPE_AT = {'REGISTER': '등록할 때 선택', 'RECEIVE': '접수할 때 변경 
 ALLOWED_LIST = {'OFF': '누구나 선택', 'ON': '허용 목록에 있는 작업만'}
 FREEZE = {'EMERGENCY': '긴급 변경만', 'MANAGER': '긴급 변경, 변경 관리자가 사유를 적은 변경'}
 LINE = {'NAMED': '계획완료할 때 승인자를 지정', 'RISK': '위험도별 자동 구성(변경 관리자, CAB)'}
+CAB_REVIEW = {'AUTO': '묻지 않음 · 승인선 설정을 따름', 'ASK': '계획완료할 때 예·아니오로 선택'}
 NO_SELF = {'REQUESTER': '등록자', 'BOTH': '등록자와 담당자'}
 POST = {'OFF': '사용 안 함', 'EMERGENCY': '긴급 변경만'}
 REVIEWER = {'ANY': '제한 없음', 'OTHER': '위험도 중·상과 긴급은 담당자가 아닌 변경 관리자'}
@@ -56,6 +59,7 @@ def unasked(organization):
     if not listed(organization): out.add('pre_approved_id')
     if not reports_start(organization): out |= {'emergency_reason', 'start_report'}
     if setting(organization, 'approval_line') == 'RISK': out.add('approver_ids')
+    if not asks_cab(organization): out.add('cab_review')
     return out
 
 
@@ -190,6 +194,23 @@ def not_accepted(c, rows):
 def by_risk(organization): return setting(organization, 'approval_line') == 'RISK'
 
 
+def asks_cab(c):
+    """True when [계획완료] asks CAB 심의 여부. `c` is a change, or the organization for the setting alone."""
+    return setting(c, 'cab_review') == 'ASK' and not (isinstance(c, ChangeRequest) and _staged(c))
+
+
+def settle_cab(c, data):
+    """Part of [계획완료]: keeps the answer. Returns the text of the status history."""
+    given = data.get('cab_review') or ''
+    if not asks_cab(c):
+        if given: s.fail('INVALID_FIELD', 'CAB 심의 여부는 선택하지 않습니다(워크플로우 설정).')
+        c.cab_review = None
+        return ''
+    if given not in ('Y', 'N'): s.fail('CAB_REVIEW_REQUIRED', 'CAB 심의 여부를 예 또는 아니오로 선택하십시오.')
+    c.cab_review = given == 'Y'
+    return f"CAB 심의: {'예' if c.cab_review else '아니오'}."
+
+
 def refused_as_self(p, c):
     return p.id == c.requested_by_id or p.id == c.assignee_id and (setting(c, 'self_approval') == 'BOTH' or c.status == 'POST_APPROVAL')
 
@@ -210,16 +231,27 @@ def line(c):
     """[(person, part)] of the approval by risk."""
     managers = {x.id: x for x in _managers(c)}
     if not managers: s.fail('NO_APPROVER', '등록자와 담당자가 아닌 변경 관리자가 없어 승인을 요청할 수 없습니다.', 409)
-    if c.risk == 'LOW': return [(x, 'MANAGER') for x in managers.values()]
+    if not (c.risk != 'LOW' if c.cab_review is None else c.cab_review): return [(x, 'MANAGER') for x in managers.values()]
+    cab = _cab(c)
+    if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
+        return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()]
+    return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab]
+
+
+def with_cab(c, people):
+    """The approvers named by hand, with the CAB when its review was chosen. A named member votes once, as an approver."""
+    named = {x.id for x in people}
+    return [(x, 'APPROVER') for x in people] + ([(x, 'CAB') for i, x in _cab(c).items() if i not in named] if c.cab_review else [])
+
+
+def _cab(c):
     from .metadata import prop
     code = prop(c.organization, 'change.cab_group')
     group = Group.objects.filter(organization=c.organization, code=code, active=True).first()
     cab = {x.id: x for x in _members([group.id], c)} if group else {}
     if len(cab) < MIN_CAB:
-        s.fail('CAB_TOO_SMALL', f'위험도 중·상 변경은 CAB(작업그룹 {code})에 등록자와 담당자를 뺀 구성원이 {MIN_CAB}명 이상 있어야 합니다.', 409)
-    if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
-        return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()]
-    return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab]
+        s.fail('CAB_TOO_SMALL', f'CAB 심의에는 CAB(작업그룹 {code})에 등록자와 담당자를 뺀 구성원이 {MIN_CAB}명 이상 있어야 합니다.', 409)
+    return cab
 
 
 def result(c, rows):
@@ -343,6 +375,8 @@ def screen_data(p, c, d):
     skip = unasked(c)
     d.update(ask_type='type' not in skip, ask_listed='pre_approved_id' not in skip, ask_start='start_report' not in skip, name_approvers='approver_ids' not in skip,
              pre_approved_id=str(c.pre_approved_id or ''), emergency_reason=c.emergency_reason, start_report=c.start_report)
+    d['ask_cab'] = 'cab_review' not in skip
+    d['cab_answer'] = 'N' if (c.risk == 'LOW' if c.cab_review is None else not c.cab_review) else 'Y'  # the last answer, else what the risk suggests
     d['freeze_by_manager'] = setting(c, 'freeze_exception') == 'MANAGER'
     d['freeze_by_type'] = not d['freeze_by_manager']
     return d

@@ -61,9 +61,10 @@ class ChangeBase(Base):
         self.do(self.manager, c, 'SUBMIT', type=kind, group_id=str(self.group.id), assignee_id=str(self.agent.id), **(extra or {}))
         return c
 
-    def asked(self, start=-1, **data):
+    def asked(self, start=-1, cab=None, **data):
+        """[계획완료], by default with the answer the risk suggests."""
         c = self.received(**data)
-        self.do(self.agent, c, 'REQUEST_APPROVAL', planned_start=iso(start), planned_end=iso(start + 4))
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review=cab or ('N' if c.risk == 'LOW' else 'Y'), planned_start=iso(start), planned_end=iso(start + 4))
         return c
 
     def emergency(self):
@@ -80,7 +81,9 @@ class TypeTests(ChangeBase):
         c = self.change(type='NORMAL')
         self.do(self.manager, c, 'SUBMIT', 422, 'INVALID_FIELD', type='EMERGENCY', group_id=str(self.group.id))
         self.do(self.manager, c, 'SUBMIT', group_id=str(self.group.id), assignee_id=str(self.agent.id))
-        self.do(self.manager, c, 'REQUEST_APPROVAL', planned_start=iso(-1), planned_end=iso(3), approver_ids=[str(self.boss.id)])
+        when = dict(planned_start=iso(-1), planned_end=iso(3))
+        self.do(self.manager, c, 'REQUEST_APPROVAL', 422, 'INVALID_FIELD', cab_review='Y', approver_ids=[str(self.boss.id)], **when)
+        self.do(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.boss.id)], **when)
         self.assertEqual(self.parts(c), {self.boss.id: 'APPROVER'})
         self.vote(self.boss, c)
         self.do(self.manager, c, 'COMPLETE', outcome='SUCCESSFUL')
@@ -165,14 +168,75 @@ class ApprovalTests(ChangeBase):
     def test_the_cab_needs_two_members_who_are_not_involved(self):
         Membership.objects.filter(group=self.cab_group).exclude(person=self.cab[0]).delete()
         c = self.received(impact=3, likelihood=3)
-        when = dict(planned_start=iso(-1), planned_end=iso(3))
+        when = dict(planned_start=iso(-1), planned_end=iso(3), cab_review='Y')
         self.do(self.agent, c, 'REQUEST_APPROVAL', 409, 'CAB_TOO_SMALL', **when)
         self.do(self.agent, c, 'REQUEST_APPROVAL', 422, 'INVALID_APPROVERS', approver_ids=[str(self.boss.id)], **when)
+        self.do(self.agent, c, 'REQUEST_APPROVAL', **dict(when, cab_review='N'))
+        self.assertEqual(self.parts(c), {self.manager.id: 'MANAGER', self.boss.id: 'MANAGER'})
+
+    def test_the_cab_review_is_chosen_by_the_assignee(self):
+        when = dict(planned_start=iso(-1), planned_end=iso(3))
+        c = self.received(impact=3, likelihood=3)
+        for wrong in ({}, {'cab_review': 'X'}): self.do(self.agent, c, 'REQUEST_APPROVAL', 422, 'CAB_REVIEW_REQUIRED', **wrong, **when)
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review='N', reason='단독 장비', **when)
+        self.assertIs(c.cab_review, False)
+        self.assertEqual(set(self.parts(c).values()), {'MANAGER'})
+        self.assertEqual(ChangeHistory.objects.filter(object_id=c.id, to_status='APPROVAL').get().reason, 'CAB 심의: 아니오. 단독 장비')
+        self.client.force_login(self.manager.user)
+        self.assertContains(self.client.get(f'/work/changes/{c.id}'), 'CAB 심의')
+        self.vote(self.boss, c)
+        self.assertEqual(c.status, 'SCHEDULED')
+
+    def test_a_low_risk_change_goes_to_the_cab_when_it_is_chosen(self):
+        c = self.asked(cab='Y', impact=1, likelihood=1)
+        self.assertEqual(set(self.parts(c).values()), {'MANAGER', 'CAB'})
+        self.vote(self.boss, c); self.vote(self.cab[0], c)
+        self.assertEqual(c.status, 'APPROVAL')
+        self.vote(self.cab[1], c)
+        self.assertEqual(c.status, 'SCHEDULED')
+
+    def test_the_answer_stays_for_a_new_round(self):
+        c = self.asked(cab='N', impact=3, likelihood=3)
+        self.do(self.manager, c, 'RESCHEDULE', reason='일정 변경', planned_start=iso(5), planned_end=iso(8))
+        self.assertEqual(set(self.parts(c).values()), {'MANAGER'})
+        self.vote(self.boss, c, 'REJECT', reason='CAB 심의 필요')
+        self.assertEqual(c.status, 'ASSESSMENT')
+        self.assertEqual(self.radio(c), 'N')
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review='Y', planned_start=iso(5), planned_end=iso(8))
+        self.assertIn('CAB', self.parts(c).values())
+
+    def radio(self, c):
+        """The preselected answer of the [계획완료] dialog."""
+        import re
+        self.client.force_login(self.agent.user)
+        page = self.client.get(f'/work/changes/{c.id}').content.decode()
+        found = re.findall(r'<input type="radio" name="cab_review"[^>]*value="(\w)"([^>]*)>', page)
+        self.assertEqual([v for v, _ in found], ['Y', 'N'])
+        self.assertTrue(all('required' in rest for _, rest in found))
+        return next(v for v, rest in found if 'checked' in rest)
+
+    def test_the_dialog_suggests_the_answer_by_risk(self):
+        self.assertEqual(self.radio(self.received(impact=1, likelihood=1)), 'N')
+        self.assertEqual(self.radio(self.received(impact=2, likelihood=2)), 'Y')
+
+    def test_the_cab_joins_the_approvers_named_by_hand(self):
+        self.use('CHANGE', **{**standard_process.SETTINGS['CHANGE'], 'APPROVAL': {'approval_line': 'NAMED', 'cab_review': 'ASK'}})
+        when = dict(planned_start=iso(-1), planned_end=iso(3), approver_ids=[str(self.boss.id)])
+        c = self.received(impact=2, likelihood=2)
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review='Y', **when)
+        self.assertEqual(self.parts(c), {self.boss.id: 'APPROVER', **{x.id: 'CAB' for x in self.cab}})
+        self.vote(self.boss, c); self.vote(self.cab[0], c)
+        self.assertEqual(c.status, 'APPROVAL')
+        self.vote(self.cab[1], c)
+        self.assertEqual(c.status, 'SCHEDULED')
+        c = self.received(impact=2, likelihood=2)
+        self.do(self.manager, c, 'REQUEST_APPROVAL', cab_review='N', override_reason='같은 시간 작업 확인', **when)
+        self.assertEqual(self.parts(c), {self.boss.id: 'APPROVER'})
 
     def test_the_assignee_neither_approves_nor_reviews(self):
         c = self.change(impact=2, likelihood=2)
         self.do(self.manager, c, 'SUBMIT', type='NORMAL', group_id=str(self.group.id), assignee_id=str(self.manager.id))
-        self.do(self.manager, c, 'REQUEST_APPROVAL', planned_start=iso(-1), planned_end=iso(3))
+        self.do(self.manager, c, 'REQUEST_APPROVAL', cab_review='Y', planned_start=iso(-1), planned_end=iso(3))
         self.assertNotIn(self.manager.id, self.parts(c))
         self.vote(self.boss, c); self.vote(self.cab[0], c); self.vote(self.cab[1], c)
         self.do(self.manager, c, 'COMPLETE', outcome='SUCCESSFUL', backout_performed=True, expected=422, code='INVALID_OUTCOME')
@@ -247,7 +311,7 @@ class CalendarTests(ChangeBase):
         self.apply()
         ChangeFreeze.objects.create(organization=self.org, name='연말 마감', starts_at=timezone.now(), ends_at=timezone.now() + timedelta(days=2), reason='결산', updated_by=self.manager)
         c = self.received(impact=1, likelihood=1)
-        when = dict(planned_start=iso(1), planned_end=iso(3))
+        when = dict(planned_start=iso(1), planned_end=iso(3), cab_review='N')
         self.do(self.agent, c, 'REQUEST_APPROVAL', 409, 'CHANGE_FREEZE', **when)
         self.do(self.agent, c, 'REQUEST_APPROVAL', 403, override_reason='급함', **when)
         self.do(self.manager, c, 'REQUEST_APPROVAL', override_reason='법정 기한', **when)
@@ -284,7 +348,7 @@ class WorkflowSettingTests(ChangeBase):
     def test_the_settings_are_offered_by_the_designer(self):
         rows = {st: {x['key'] for x in found} for st, found in sa.designer('CHANGE')['settings'].items()}
         self.assertLessEqual({'type_at', 'allowed_list'}, rows['DRAFT'])
-        self.assertLessEqual({'approval_line', 'self_approval'}, rows['APPROVAL'])
+        self.assertLessEqual({'approval_line', 'cab_review', 'self_approval'}, rows['APPROVAL'])
         self.assertLessEqual({'post_approval', 'post_days'}, rows['POST_APPROVAL'])
 
 

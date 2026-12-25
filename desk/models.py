@@ -1649,6 +1649,7 @@ class ChangeRequest(Base):
     pre_approved = models.ForeignKey('PreApprovedChange',null=True,on_delete=models.PROTECT,related_name='changes')
     emergency_reason = models.TextField(blank=True,default='',db_default='')
     start_report = models.TextField(blank=True,default='',db_default='')  # who was told that an emergency change starts, and when
+    cab_review = models.BooleanField(null=True)  # answer of [계획완료] to CAB 심의 여부; empty when the workflow does not ask
     freeze_override = models.JSONField(null=True)
     first_completed_at = models.DateTimeField(null=True)  # kept when a refused 사후 결재 sends the change back
     post_due_at = models.DateTimeField(null=True)

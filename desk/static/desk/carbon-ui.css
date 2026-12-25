@@ -344,6 +344,8 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .record-choice{padding:8px 0;border-top:1px solid #e0e0e0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-height:56px}.record-choice:first-of-type{border-top:0}
 .record-choice fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:16px}.record-choice legend{float:left;padding:0;margin-right:16px;font-size:13px}
 .record-choice>fieldset label{display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer}.record-choice input[type=radio]{width:auto;margin:0}
+.field-radio{border:0;margin:0 0 16px;padding:0;display:flex;flex-wrap:wrap;gap:8px 24px}.field-radio legend{padding:0;margin-bottom:8px;font-size:12px;font-weight:400}
+form .field-radio label{display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer}.field-radio input[type=radio]{width:auto;min-height:0;margin:0}
 .record-choice-run{margin-left:auto}.record-choice-run[hidden]{display:none}.record-choice-run>button{margin:0}.record-choice>.form-error{flex-basis:100%;margin:0}
 .record-dialog{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 64px);overflow:auto;border:0;padding:24px;background:#fff;color:#161616;box-shadow:0 8px 32px rgba(0,0,0,.3)}
 .record-dialog::backdrop{background:rgba(22,22,22,.5)}.record-dialog h2{font-size:18px;margin:0 0 12px}.record-dialog h3{font-size:14px;margin:16px 0 8px}

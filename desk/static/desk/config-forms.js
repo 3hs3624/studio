@@ -40,6 +40,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
     try{
       form.querySelectorAll('[data-field]').forEach(el=>{
         const name=el.dataset.field;
+        if(el.type==='radio'){if(el.checked)payload[name]=el.value;return;}
         if(el.type==='checkbox')payload[name]=el.checked;
         else if(el.multiple)payload[name]=Array.from(el.selectedOptions).map(o=>o.value);
         else if('nullEmpty' in el.dataset&&!el.value)payload[name]=null;

@@ -789,6 +789,7 @@ def _change():
             if d.get('emergency_reason'): pairs += [('긴급 사유', d['emergency_reason']), ('착수 보고', d['start_report'])]
             if d.get('first_completed_at') and d['approval_round'] and d.get('post_due_at'): pairs.append(('첫 처리완료', local_time(d['first_completed_at'])))
             if d.get('post_due_at') and d['status'] == 'POST_APPROVAL': pairs.append(('사후 결재 기한', local_time(d['post_due_at'])))
+            if d.get('cab_review') is not None: pairs.append(('CAB 심의', '예' if d['cab_review'] else '아니오'))
             if d.get('freeze_override'): pairs.append(('동결 기간 진행 승인', f"{', '.join(d['freeze_override']['names'])} · {d['freeze_override']['by']}: {d['freeze_override']['reason']}"))
             if d.get('conflict_override'): pairs.append(('일정 충돌 승인', d['conflict_override']))
             if d.get('freezes'): pairs.append(('동결 기간과 겹침', ', '.join(f"{f['name']} ({local_time(f['starts_at'])} ~ {local_time(f['ends_at'])})" for f in d['freezes'])))
@@ -928,6 +929,14 @@ def _change():
              dict(key='test_plan', label='시험 계획 (일반·긴급 변경은 필수)', type='textarea', default='test_plan')]
     reason = dict(key='reason', label='사유', type='text')
     type_options = [dict(value=t, label=change_label(t)) for t in ('NORMAL', 'EMERGENCY', 'STANDARD')]
+    cab = dict(key='cab_review', label='CAB 심의 여부', type='radio', options=[dict(value='Y', label='예'), dict(value='N', label='아니오')], required=True, when='ask_cab', default='cab_answer')
+
+    def approval_note(d):
+        if d['name_approvers']:
+            return '계획을 마치고 승인자에게 승인을 요청합니다.' + (" CAB 심의가 '예'이면 CAB도 함께 승인합니다(위험도 하·중은 과반, 상은 전원)." if d['ask_cab'] else '')
+        if d['ask_cab']: return "CAB 심의가 '예'이면 변경 관리자와 CAB(위험도 하·중은 과반, 상은 전원)에, '아니오'이면 변경 관리자에게 승인을 요청합니다."
+        return '위험도에 따라 변경 관리자와 CAB에 승인을 요청합니다. 하: 변경 관리자, 중: 변경 관리자와 CAB 과반, 상: 변경 관리자와 CAB 전원.'
+
     type_details = [dict(key='pre_approved_id', label='허용된 작업 (단순 변경은 필수)', type='select', choices='allowed_work', when='ask_listed', default='pre_approved_id', source='pre_approved_id', show_for='type:STANDARD'),
                     dict(key='emergency_reason', label='긴급 사유 (긴급 변경은 필수)', type='textarea', when='ask_start', default='emergency_reason', show_for='type:EMERGENCY'),
                     dict(key='start_report', label='착수 보고 · 누구에게, 언제 (긴급 변경은 필수)', type='textarea', when='ask_start', default='start_report', show_for='type:EMERGENCY')]
@@ -955,9 +964,9 @@ def _change():
                      decision=dict(url='/api/v1/changes/{id}/decision', allowed='can_decide'), blocked={'COMPLETE': 'complete_blocked'},
                      labels={'SUBMIT': '접수', 'REQUEST_APPROVAL': '계획완료', 'SCHEDULE': '계획완료', 'APPROVE': '승인', 'REJECT': '반려', 'RESCHEDULE': '계획 변경',
                              'COMPLETE': '처리완료', 'CLOSE': '검토완료', 'CANCEL': '변경 취소'},
-                     notes={'REQUEST_APPROVAL': lambda d: '계획을 마치고 승인자에게 승인을 요청합니다.' if d['name_approvers'] else '위험도에 따라 변경 관리자와 CAB에 승인을 요청합니다. 하: 변경 관리자, 중: 변경 관리자와 CAB 과반, 상: 변경 관리자와 CAB 전원.', 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.'},
+                     notes={'REQUEST_APPROVAL': approval_note, 'SCHEDULE': lambda d: '승인 단계가 없는 변경입니다. 계획을 마치면 바로 처리 단계가 됩니다.'},
                      inputs={'SUBMIT': [*settle, dict(reason, label='접수 의견')], 'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
-                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True, when='name_approvers'), *schedule, reason],
+                             'REQUEST_APPROVAL': [*plans, dict(key='approver_ids', label='승인자 (복수 선택, 위험도 높음은 2명 이상)', type='multiselect', choices='approvers', required=True, when='name_approvers'), cab, *schedule, reason],
                              'SCHEDULE': [*plans, *schedule, reason], 'RESCHEDULE': [*schedule, dict(reason, label='사유 (필수)', required=True)],
                              'COMPLETE': [dict(key='outcome', label='결과', type='select', options=[dict(value='SUCCESSFUL', label='성공'), dict(value='PARTIAL', label='부분 성공'), dict(value='FAILED', label='실패')], required=True, no_blank=True),
                                           dict(key='actual_start', label='실제 작업 시작 (작업지시가 있으면 가장 이른 작업 시작)', type='datetime', default='actual_start_local'),
