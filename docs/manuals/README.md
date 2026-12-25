@@ -2,7 +2,7 @@
 
 2026-11-18 통합본 기준. 만족도 프로세스에 개발 분기·독립 검토 게시·서비스 기준값을 합친 최종 구성은 로컬 검증 완료, 운영 DB 초기 적재는 main 병합·배포 후 신규 초기 비밀번호를 Render 비밀 환경변수로 전달해 실행합니다.
 
-- [프레임워크 개발 매뉴얼](framework-manual.md)(2026-12-24): 메타데이터 엔진, 폼 디자이너, 워크플로우, 담당자·프로세스 이관, 규칙, 연계, 구성 이관, 설치와 확장 방법.
+- [프레임워크 개발 매뉴얼](framework-manual.md)(2026-12-25): 메타데이터 엔진, 폼 디자이너, 워크플로우, 담당자·프로세스 이관, 규칙, 연계, 구성 이관, 설치와 확장 방법.
 - [운영자 매뉴얼](operator-manual.md): 접속, 구현 순서, 역할별 구성, 메뉴별 기능 및 활용 예, 개별 UI 항목 색인.
 - [사용자 매뉴얼](user-manual.md): 등록부터 만족도·자동 종료까지, 역할별 처리, 모든 업무 메뉴 및 활용 예.
 - [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경의 단계별 이관·변경유형·작업지시 비교표, 진행 상세, 적용 정책, 기준정보. 현재 단계형 프로세스(ADR-064) 기준이며, 아래 2026-11-18 통합본보다 우선합니다. [Word 문서](https://drive.google.com/file/d/1qvQJUFiPrUeD7A4ZzT5ESC8FwQd6pnJt/view)
@@ -10,7 +10,7 @@
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1wP9tXUj0kXp0wbilauYjQRUtYCNjpyPL/view) (`framework-manual.md`에서 변환, 2026-12-24)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1kd6duRTgSR2Da90S5HeiEJ_8-vvgiL_w/view) (`framework-manual.md`에서 변환, 2.1판 2026-12-25)
 - [운영자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aovhpGFswpLAN_IyjkhY44su_P_0CRBp/view)
 - [사용자 매뉴얼 — 최종 통합본](https://drive.google.com/file/d/1aPNDrOig8774mAVsJwQ_BTZiYJORYPdH/view)
 
