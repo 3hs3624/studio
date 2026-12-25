@@ -103,7 +103,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         act = lambda action, code=None, **x: self.call(self.agent, 'prb_action', {'action': action, 'expected_version': pr['version'], **x}, uuid.UUID(pr['id']), code)
         self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'START': '접수', 'RETURN': '접수 반려'})
         pr = act('START')
-        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'KNOWN_ERROR': '원인분석완료'})
+        self.assertEqual(self.buttons(self.agent, pr['id'], 'PROBLEM'), {'KNOWN_ERROR': '원인분석완료', 'GIVE_UP': '원인 미확인 종료'})
         act('RESOLVE', 'INVALID_TRANSITION', resolution='x')
         pr = act('KNOWN_ERROR', root_cause='누수', workaround='재시작')
         self.assertEqual([x['label'] for x in self.steps(self.agent, pr['id'], 'PROBLEM')], ['등록', '접수', '원인 분석', '해결', '종료'])
@@ -139,7 +139,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
     def test_setting_validation(self):
         for status, bad in (('IN_PROGRESS', {'button': ''}), ('IN_PROGRESS', {'reopen_days': 3}), ('CLOSED', {'reopen_days': 91}), ('CLOSED', {'reopen_days': True}), ('PENDING', {'button': 'x'})):
             with self.subTest(status=status, bad=bad), self.assertRaises(s.BusinessError): sa.validate_settings('INCIDENT', status, bad)
-        self.assertEqual(sa.validate_settings('INCIDENT', 'IN_PROGRESS', {}), {'button': '처리완료'})
+        self.assertEqual(sa.validate_settings('INCIDENT', 'IN_PROGRESS', {}), {'button': '처리완료', 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0})
 
     def test_draft_of_an_earlier_version_opens_with_the_current_stages(self):
         d = self.workflow('INCIDENT')

@@ -282,7 +282,7 @@ class SLAAlert(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['instance','goal','level'],name='sla_alert_once'),
                        models.CheckConstraint(condition=Q(goal__in=['RESPONSE','RESOLUTION']),name='sla_goal'),
-                       models.CheckConstraint(condition=Q(level__in=['WARNING','BREACH']),name='sla_alert_level')]
+                       models.CheckConstraint(condition=Q(level__in=['WARNING','BREACH','ESCALATE']),name='sla_alert_level')]
 
 class Notification(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
@@ -1542,10 +1542,17 @@ class Problem(Base):
     root_cause = models.TextField(blank=True)
     workaround = models.TextField(blank=True)
     resolution = models.TextField(blank=True)
+    impact = models.PositiveSmallIntegerField(null=True)  # with urgency: the priority table decides (ADR-070)
+    urgency = models.PositiveSmallIntegerField(null=True)
+    known_error = models.BooleanField(null=True)  # asked when the workflow says so; yes registers the known error
+    resolution_kind = models.CharField(max_length=20,blank=True,default='')
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(status__in=PROBLEM_STATUSES),name='problem_status'),
+                       models.CheckConstraint(condition=Q(impact__isnull=True)|Q(impact__range=(1,3)),name='problem_impact'),
+                       models.CheckConstraint(condition=Q(urgency__isnull=True)|Q(urgency__range=(1,3)),name='problem_urgency'),
+                       models.CheckConstraint(condition=Q(resolution_kind__in=['','PERMANENT','RISK_ACCEPTED','UNKNOWN']),name='problem_resolution_kind'),
                        models.CheckConstraint(condition=Q(priority__range=(1,5)),name='problem_priority'),
                        models.CheckConstraint(condition=~Q(status='KNOWN_ERROR')|(~Q(root_cause='')&~Q(workaround='')),name='problem_known_error_fields')]
         indexes = [models.Index(fields=['organization','status','-created_at'])]
@@ -2394,8 +2401,34 @@ class IncidentBroadcast(Base):
     person_ids = models.JSONField(default=list)
     recipients = models.PositiveIntegerField(default=0)
     sent_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    point = models.CharField(max_length=10, default='PROGRESS')  # RECEIVE and RECOVERY are sent by [접수] and [처리완료]
     class Meta:
+        constraints = [models.CheckConstraint(condition=Q(point__in=['RECEIVE', 'PROGRESS', 'RECOVERY']), name='broadcast_point'),
+                       models.UniqueConstraint(fields=['ticket'], condition=Q(point='RECEIVE'), name='broadcast_receive_once')]
         indexes = [models.Index(fields=['organization', 'ticket', 'created_at'])]
+
+
+class MajorIncident(Base):
+    """An incident with a person in charge and a review of its own (주요 장애, ADR-070)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    ticket = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='major')
+    lead = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    reason = models.TextField()
+    declared_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    review = models.TextField(blank=True)
+    ended_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(ended_at__isnull=True) | ~Q(review=''), name='major_incident_review')]
+
+
+class IncidentParent(Base):
+    """One incident handled with another one that has the same cause; one level (ADR-070)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    child = models.OneToOneField(Ticket, on_delete=models.PROTECT, related_name='parent_link')
+    parent = models.ForeignKey(Ticket, on_delete=models.PROTECT, related_name='child_links')
+    actor = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    class Meta:
+        constraints = [models.CheckConstraint(condition=~Q(child=models.F('parent')), name='incident_parent_not_self')]
 
 
 # --- Service level management (SLM): SLA contracts by 차수, service catalog, KPI pool and monthly results (ADR-021) ---

@@ -66,8 +66,8 @@ class StandardProcessTests(NoCodeHelpers, Fixtures, TestCase):
         self.new(422, fields={'service': '메일 서비스', 'resolution_code': 'PATCH'})  # not of this stage
         t = self.dispatched(fields={'service': '메일 서비스'})
         self.assertEqual(ObjectExtension.objects.get(object_id=t['id']).values['service'], '메일 서비스')
-        self.move(self.agent, t, 'START', 422)  # 분류
-        self.move(self.agent, t, 'START', fields={'category': 'ERROR'})
+        self.move(self.agent, t, 'START', 422, impact=2, urgency=2)  # 분류
+        self.move(self.agent, t, 'START', impact=2, urgency=2, fields={'category': 'ERROR'})
         self.client.force_login(self.agent.user)
         page = self.client.get(f"/work/incidents/{t['id']}")
         resolve = next(a for a in page.context['stage_buttons'] if a['action'] == 'RESOLVE')
@@ -112,7 +112,7 @@ class StandardProcessTests(NoCodeHelpers, Fixtures, TestCase):
     def test_transfer_carries_the_service_and_cannot_be_returned(self):
         self.install()
         t = self.dispatched(fields={'service': '메일 서비스'})
-        self.move(self.agent, t, 'START', fields={'category': 'DEFECT'})
+        self.move(self.agent, t, 'START', impact=2, urgency=2, fields={'category': 'DEFECT'})
         row = Ticket.objects.get(id=t['id'])
         out = self.ok(self.post(self.agent, f"/api/v1/itsm/incidents/{row.id}/transfer", dict(to='PROBLEM', reason='원인 확인', expected_version=row.row_version)), 201)
         problem = Problem.objects.get(id=out['transfer']['target']['id'])

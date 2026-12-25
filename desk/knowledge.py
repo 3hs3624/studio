@@ -283,20 +283,16 @@ def can_broadcast(p, t):
     return t.type == 'INCIDENT' and permitted(p, 'INCIDENT', t, 'BROADCAST')
 
 
-def broadcast(p, data, request_id, target):
-    s.check_fields(data, ['message', 'group_ids', 'person_ids', 'expected_version'], ['message', 'expected_version'])
-    t = s.get_ticket(p, target, True); s.version(t, data)
-    if not (s.staff(p, t) or s.manager(p)): s.fail('FORBIDDEN', '장애 전파 권한이 없습니다.', 403)
-    from .stage_actions import confirm, require
-    require(p, 'INCIDENT', t, 'BROADCAST')
-    confirm(p, 'INCIDENT', t, 'BROADCAST', request_id)
-    message = s.text(data, 'message', 4000)
+POINTS = {'RECEIVE': '장애 전파', 'PROGRESS': '장애 전파', 'RECOVERY': '장애 복구'}
 
-    def ids(key):
-        raw = data.get(key) or []
-        if not isinstance(raw, list) or len(raw) > 50: s.fail('INVALID_FIELD', f'{key}는 50개 이내 목록입니다.')
+
+def recipients(p, group_ids, person_ids):
+    """(groups, chosen people, everyone who is told by id) of an announcement."""
+    def ids(raw):
+        if raw in (None, ''): return []
+        if not isinstance(raw, list) or len(raw) > 50: s.fail('INVALID_FIELD', '전파 대상은 종류마다 50개 이내 목록입니다.')
         return [s.identifier(x) for x in raw]
-    group_ids, person_ids = ids('group_ids'), ids('person_ids')
+    group_ids, person_ids = ids(group_ids), ids(person_ids)
     groups = list(Group.objects.filter(organization=p.organization, id__in=group_ids, active=True))
     if len(groups) != len(set(group_ids)): s.fail('INVALID_GROUP', '활성 작업그룹을 선택하십시오.')
     people = {x.id: x for x in Person.objects.filter(organization=p.organization, id__in=person_ids, active=True, user__is_active=True)}
@@ -319,10 +315,16 @@ def broadcast(p, data, request_id, target):
     if departments:
         for person in Person.objects.filter(organization=p.organization, department_id__in=departments, active=True, user__is_active=True):
             people.setdefault(person.id, person)
+    return groups, [people[x] for x in dict.fromkeys(person_ids)], people
+
+
+def send_broadcast(p, t, message, groups, chosen, people, point, request_id):
+    """Announces an incident to `people` (id -> person) and keeps who was told. `point`: RECEIVE, PROGRESS or RECOVERY."""
     if not people: s.fail('NO_RECIPIENT', '전파 대상(작업그룹 또는 사용자)을 1개 이상 선택하십시오.')
+    title = POINTS[point]
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],
-                                           person_ids=[str(x) for x in set(person_ids)], recipients=len(people), sent_by=p)
-    subject = f'[장애 전파] {t.number} {t.title}'[:200]
+                                           person_ids=[str(x.id) for x in chosen], recipients=len(people), sent_by=p, point=point)
+    subject = f'[{title}] {t.number} {t.title}'[:200]
     for person in people.values():
         link = f'/work/incidents/{t.id}' if s.staff(person, t) else (f'/portal/incidents/{t.id}' if t.requested_by_id == person.id else '')
         Notification.objects.create(organization=p.organization, recipient=person, ticket=t, kind='INCIDENT_BROADCAST', subject=subject,
@@ -330,13 +332,29 @@ def broadcast(p, data, request_id, target):
     s.bump(t)
     from .models import Comment
     Comment.objects.create(organization=p.organization, ticket=t, author=p, visibility='INTERNAL',
-                           body=f'[장애 전파] {len(people)}명에게 알림: {message}')
-    s.record(p, t, 'INCIDENT_BROADCAST', request_id, after={'broadcast': str(row.id), 'recipients': len(people), 'groups': [g.name for g in groups]})
-    return dict(id=str(row.id), ticket_id=str(t.id), version=t.row_version, recipients=len(people)), 201
+                           body=f'[{title}] {len(people)}명에게 알림: {message}')
+    s.record(p, t, 'INCIDENT_BROADCAST', request_id, after={'broadcast': str(row.id), 'recipients': len(people), 'point': point, 'groups': [g.name for g in groups]})
+    return row
+
+
+def broadcast(p, data, request_id, target):
+    s.check_fields(data, ['message', 'group_ids', 'person_ids', 'expected_version'], ['message', 'expected_version'])
+    t = s.get_ticket(p, target, True); s.version(t, data)
+    if not (s.staff(p, t) or s.manager(p)): s.fail('FORBIDDEN', '장애 전파 권한이 없습니다.', 403)
+    from .stage_actions import confirm, require
+    require(p, 'INCIDENT', t, 'BROADCAST')
+    confirm(p, 'INCIDENT', t, 'BROADCAST', request_id)
+    groups, chosen, people = recipients(p, data.get('group_ids'), data.get('person_ids'))
+    row = send_broadcast(p, t, s.text(data, 'message', 4000), groups, chosen, people, 'PROGRESS', request_id)
+    return dict(id=str(row.id), ticket_id=str(t.id), version=t.row_version, recipients=row.recipients), 201
 
 
 def broadcasts(t):
     return list(IncidentBroadcast.objects.filter(ticket=t).select_related('sent_by').order_by('-created_at'))
+
+
+def read_count(row):
+    return Notification.objects.filter(organization_id=row.organization_id, kind='INCIDENT_BROADCAST', dispatch_key=str(row.id), read_at__isnull=False).count()
 
 
 def broadcast_targets(row):

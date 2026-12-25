@@ -34,7 +34,7 @@ ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVIC
 # statuses of the receiving stage: its button ([접수]) settles the assignee
 RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], 'PROBLEM': ['NEW'], 'CHANGE': ['DRAFT']}
 # inputs of [접수] that an assignment mode does not ask (work_groups.MODES, ADR-069)
-UNASKED = {'BOTH': (), 'GROUP': ('assignee_id',), 'PERSON': ('group_id',)}
+UNASKED = {'BOTH': (), 'STRICT': (), 'GROUP': ('assignee_id',), 'PERSON': ('group_id',)}
 RECEIVE_ACTION = {'CHANGE': 'SUBMIT'}  # the action behind [접수]; START for the others
 # a transferred record is finished in these statuses (its outcome is written back to the source)
 FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED'], 'CHANGE': ['CLOSED', 'CANCELLED', 'REJECTED'], 'PROBLEM': ['RESOLVED', 'CLOSED', 'CANCELLED']}
@@ -182,6 +182,7 @@ def receive(p, key, obj, data, request_id):
     if refused: s.fail('ASSIGN_MODE', '이 업무의 배정 방식은 ' + ('"그룹만"이므로 담당자를' if asks == 'GROUP' else '"담당자만"이므로 처리그룹을') + ' 지정하지 않습니다.')
     before = (obj.group, obj.assignee)
     group = _group(p, chosen, obj.group_id) if chosen else group_for(p, key, obj, raw) if raw and asks == 'PERSON' else obj.group
+    if asks == 'STRICT' and not raw: s.fail('ASSIGNEE_REQUIRED', '처리그룹과 담당자를 모두 선택하십시오.')
     if raw: person = _member(p, key, group, raw)
     elif asks == 'GROUP' or chosen: person = None
     else:
@@ -318,6 +319,7 @@ def _new_incident(p, src_key, src, data, request_id):
 
 
 def _new_change(p, src_key, src, data, request_id):
+    if src_key == 'INCIDENT' and data.get('change_type') == 'STANDARD': s.fail('INVALID_FIELD', '장애에서 만드는 변경은 일반 또는 긴급입니다.')
     from . import change_control as cc
     from .models import ChangeRequest
     payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
@@ -331,7 +333,7 @@ def _new_problem(p, src_key, src, data, request_id):
     from . import change_control as cc
     from .models import Problem
     payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
-               'priority': src.incident.priority, 'group_id': data.get('group_id') or str(src.group_id), 'incident_ids': [str(src.id)]}
+               'priority': src.incident.priority, 'impact': src.incident.impact, 'urgency': src.incident.urgency, 'group_id': data.get('group_id') or str(src.group_id), 'incident_ids': [str(src.id)]}
     result, _ = cc.create_problem(p, payload, request_id, None)
     return Problem.objects.get(id=result['id'])
 
@@ -530,8 +532,12 @@ def screen_commands(key):
              fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
                      dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
     ]
+    if key != 'CHANGE':
+        commands.append(dict(key='itsm_priority', label='우선순위 조정', title='우선순위 조정', dialog=True, url=f'{base}/priority', version=True, when=lambda p, d: d.get('can_adjust_priority'),
+                             choices=lambda p, obj: {'itsm_priorities': _priorities(p, key)}, note='영향도와 긴급도로 계산한 우선순위를 사유와 함께 바꿉니다. 바꾸기 전과 뒤의 값이 이력에 남습니다.',
+                             fields=[dict(key='priority', label='우선순위', type='select', choices='itsm_priorities', required=True, number=True), dict(reason, label='조정 사유 (필수)')]))
     levels = [dict(value='3', label='낮음'), dict(value='2', label='보통'), dict(value='1', label='높음')]
-    change_types = [dict(value='NORMAL', label='일반'), dict(value='EMERGENCY', label='긴급'), dict(value='STANDARD', label='단순')]
+    change_types = [dict(value='NORMAL', label='일반'), dict(value='EMERGENCY', label='긴급')] + ([] if key == 'INCIDENT' else [dict(value='STANDARD', label='단순')])
     for to in ROUTES.get(key, []):
         fields = [dict(key='title', label='제목 · 비우면 원 건 제목', type='text')]
         if to == 'INCIDENT':
@@ -551,6 +557,11 @@ def screen_commands(key):
     return commands
 
 
+def _priorities(p, key):
+    from .itsm_rules import lowest
+    return [dict(value=str(n), label=f'P{n}') for n in range(1, lowest(p.organization, 'SERVICE_REQUEST' if key == 'SERVICE_REQUEST' else 'INCIDENT') + 1)]
+
+
 def screen_data(p, key, obj, d):
     """Flags the generated screens read (added to the business serializer output)."""
     waiting = receiving(key, obj)  # in the receiving stage [접수] and [작업그룹 변경] take the place of these two
@@ -559,10 +570,13 @@ def screen_data(p, key, obj, d):
     d['itsm_can_dispatch'] = can_dispatch(p, key, obj)
     from .work_groups import mode
     asks = mode(p.organization, key) if waiting else ''
-    d['itsm_ask_group'], d['itsm_ask_person'], d['itsm_need_person'] = asks in ('BOTH', 'GROUP'), asks == 'BOTH', asks == 'PERSON'
+    d['itsm_ask_group'], d['itsm_ask_person'], d['itsm_need_person'] = asks in ('BOTH', 'STRICT', 'GROUP'), asks == 'BOTH', asks == 'PERSON'
+    d['itsm_need_both'] = asks == 'STRICT'
     d['itsm_group'] = str(obj.group_id)
     d['itsm_receiver'] = str(obj.assignee_id or (p.id if waiting and _eligible(p, key, obj) else '')) or None
     d['itsm_transfers'] = transfer_targets(p, key, obj)
+    from .incident_rules import can_adjust
+    d['can_adjust_priority'] = can_adjust(p, key, obj)
     from .stage_actions import screen_rules
     d['stage_rules'] = screen_rules(key, obj)
     d['itsm_open_transfers'] = open_transfers(key, obj).count()
@@ -615,8 +629,23 @@ def decide(p, key, data, request_id, target):
     return dict(id=str(obj.id), object=key, action=data['action'], value=data['value']), 200
 
 
+# commands on one kind of record (ADR-070): 주요 장애, 부모·자식, 우선순위 조정, 연결 장애 일괄 처리
+RECORD_OPS = {'itsm_major': ['INCIDENT'], 'itsm_children': ['INCIDENT'], 'itsm_priority': ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM'], 'itsm_finish': ['PROBLEM']}
+
+
+def _run(p, op, key, data, request_id, target):
+    from . import incident_rules, problem_rules
+    if key not in RECORD_OPS[op]: s.fail('NOT_FOUND', '지원하지 않는 작업입니다.', 404)
+    obj = _load(p, key, target, True)
+    _writable(p, key, obj)
+    if op == 'itsm_major': return incident_rules.major(p, obj, data, request_id)
+    if op == 'itsm_children': return incident_rules.family(p, obj, data, request_id)
+    if op == 'itsm_finish': return problem_rules.finish_incidents(p, obj, data, request_id)
+    return incident_rules.adjust(p, key, obj, data, request_id)
+
+
 def authorize(p, op, target):
-    if op not in ('itsm_assign', 'itsm_transfer', 'itsm_decide'): s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
+    if op not in ('itsm_assign', 'itsm_transfer', 'itsm_decide', *RECORD_OPS): s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
 
 
 def replay(p, op, data, result, target):
@@ -627,7 +656,7 @@ def replay(p, op, data, result, target):
     obj = _load(p, key, target)
     _writable(p, key, obj)
     if op == 'itsm_transfer' and not (acts_for(p, obj.assignee_id) or _can_work(p, key, obj)): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
-    if op == 'itsm_decide' and not _can_work(p, key, obj): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
+    if op in ('itsm_decide', *RECORD_OPS) and not _can_work(p, key, obj): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
     if op == 'itsm_assign' and not (_can_work(p, key, obj) or _assigned_by(p, key, obj)):
         s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)
     return result
@@ -647,4 +676,5 @@ def mutate(p, op, data, request_id, target):
     if op == 'itsm_assign': return assign(p, key, data, request_id, target)
     if op == 'itsm_transfer': return transfer(p, key, data, request_id, target)
     if op == 'itsm_decide': return decide(p, key, data, request_id, target)
+    if op in RECORD_OPS: return _run(p, op, key, data, request_id, target)
     s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)

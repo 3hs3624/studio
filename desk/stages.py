@@ -30,6 +30,7 @@ _unattended = ContextVar('workflow_step_without_a_person', default=False)
 _known = ContextVar('workflow_stage_model', default=None)
 AUTOMATIC = ('START', 'CONDITION', 'PARALLEL', 'JOIN', 'ACTION')  # nodes that take no stage of their own
 NODE_KINDS = ('START', 'TASK', 'APPROVAL', 'CONDITION', 'PARALLEL', 'JOIN', 'WAIT', 'ACTION', 'SUBPROCESS', 'API', 'END')
+UNUSED = {'PROBLEM': {'RESOLVED'}}  # 재발 관찰: a record run by a workflow is never in it (problem_rules)
 EDGES = ('next', 'true', 'false', 'reject', 'timeout')
 
 
@@ -134,7 +135,7 @@ def transitions(organization, key):
     rows = MetaStatusTransition.objects.filter(organization=organization, object__key=key, active=True, system=not is_custom(key)).order_by('action')
     # a system transition without `inputs` has no command the engine can run
     return [dict(action=r.action, label=r.label_override or r.label, sources=r.from_values, to=r.to_value, inputs=r.inputs or [])
-            for r in rows if is_custom(key) or r.inputs is not None]
+            for r in rows if (is_custom(key) or r.inputs is not None) and set(r.from_values) != UNUSED.get(key)]
 
 
 def between(moves, rows, source, target):
@@ -257,14 +258,17 @@ def completion_inputs(run, node, edge='next'):
     moves, out = transitions(run.organization, run.object_key), {}
     from .itsm_flow import UNASKED, RECEIVING
     from .work_groups import mode
-    unasked = UNASKED[mode(run.organization, run.object_key)] if run.object_key in RECEIVING else ()
+    from .incident_rules import needed, unasked as off
+    settled = run.object_key in RECEIVING
+    unasked = {*UNASKED[mode(run.organization, run.object_key)], *off(run.organization, run.object_key)} if settled else ()
+    required = needed(run.organization, run.object_key) if settled else ()
     for following in ahead(nodes, node[edge]):
         if following['stage'] == node['stage']: continue
         for move in between(moves, rows, node['stage'], following['stage'])[:1]:
             for field in move['inputs']:
                 if field['key'] in DESIGNATES and not _asks(following, DESIGNATES[field['key']]): continue  # the workflow names them itself
                 if field['key'] in unasked: continue
-                out.setdefault(field['key'], dict(field))
+                out.setdefault(field['key'], dict(field, required=field['required'] or field['key'] in required))
     return list(out.values())
 
 
@@ -293,7 +297,9 @@ def task_inputs(run, node, decision_edges=('next', 'reject'), actor=None):
             if field['key'] == 'assignee_id':
                 from .work_groups import mode, receive_choices
                 item['options'] = [dict(id=o['value'], name=o['label'], groups=o['groups']) for o in receive_choices(actor or run.started_by, run.object_key, obj)[1]]
-                if mode(run.organization, run.object_key) == 'BOTH': item.update(filter='group_id', blank='그룹 작업함으로 보냄')
+                asks = mode(run.organization, run.object_key)
+                if asks in ('BOTH', 'STRICT'): item.update(filter='group_id', blank='그룹 작업함으로 보냄' if asks == 'BOTH' else '')
+                if asks == 'STRICT': item['required'] = True
             elif field['key'] == 'group_id':
                 from .work_groups import receive_choices
                 item['options'] = [dict(id=o['value'], name=o['label'], selected=o['value'] == str(obj.group_id)) for o in receive_choices(actor or run.started_by, run.object_key, obj)[0]]

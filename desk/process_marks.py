@@ -46,7 +46,7 @@ def return_counts(organization, key, ids):
 def mark(key, obj):
     """The mark on the current stage: 반려됨, 보류 or ''. """
     if obj.status == RETURNED or open_return(key, obj): return '반려됨'
-    return '보류' if obj.status == 'PENDING' else ''
+    return '보류' if obj.status == 'PENDING' else '재발 관찰' if key == 'PROBLEM' and obj.status == 'RESOLVED' else ''
 
 
 def close_kind(key, obj):

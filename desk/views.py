@@ -139,7 +139,8 @@ def sla_settings(request):
     try:
         c=context(request)
         require_manager(c['actor'])
-        c.update(calendars=BusinessCalendar.objects.filter(organization=c['org']).order_by('-created_at'),
+        from .itsm_rules import lowest
+        c.update(priorities=range(1,lowest(c['org'],'INCIDENT')+1),calendars=BusinessCalendar.objects.filter(organization=c['org']).order_by('-created_at'),
                  policies=SLAPolicy.objects.filter(organization=c['org']).select_related('calendar').order_by('priority','-version'))
         return render(request,'desk/sla-settings.html',c)
     except s.BusinessError as exc:

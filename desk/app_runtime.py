@@ -635,6 +635,9 @@ def _incident():
 
     def create_choices(p):
         return {'resources': [dict(o, extra={'resources': [o['extra']]}) for o in resource_options(p)], 'levels': None}
+    def levels_here(p):
+        from .incident_rules import at_receipt
+        return not at_receipt(p.organization, 'INCIDENT')
     impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
     urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
     reason = dict(key='reason', label='사유', type='textarea')
@@ -672,8 +675,8 @@ def _incident():
         create=dict(allowed=lambda p: True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
                     description='발생한 현상을 알려주시면 담당자가 확인하겠습니다. 우선순위는 영향도와 긴급도를 기준으로 자동 계산됩니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='상세 내용', type='textarea', required=True),
-                            dict(key='impact', label='영향도', type='select', options=impact, required=True, no_blank=True, number=True),
-                            dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, no_blank=True, number=True),
+                            dict(key='impact', label='영향도', type='select', options=impact, required=True, no_blank=True, number=True, asked=levels_here),
+                            dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, no_blank=True, number=True, asked=levels_here),
                             dict(key='resource', label='관련 자산 또는 CI · 선택', type='select', choices='resources', extra_only=True)]),
     )
 
@@ -959,7 +962,9 @@ def _problem():
         def content(p, obj, params):
             d = obj._screen_data
             return dict(kind='pairs', pairs=[('현상 · 영향', d['description']), ('근본 원인', d['root_cause'] or '—'),
-                                             ('임시 해결책', d['workaround'] or '—'), ('해결 내용', d['resolution'] or '—')])
+                                             ('임시 해결책', d['workaround'] or '—'), ('해결 내용', d['resolution'] or '—'),
+                                             *([('해결 구분', d['resolution_kind_label'])] if d.get('resolution_kind') else []),
+                                             *([('재발 관찰 종료 예정', d['observed_until'][:10])] if d.get('observed_until') else [])])
 
         def incidents(p, obj, params):
             return dict(kind='timeline', empty='연결된 장애가 없습니다.',
@@ -984,8 +989,14 @@ def _problem():
                 'incidents': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in incidents]}
 
     def create_choices(p):
-        return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]}
-    priorities = [dict(value=str(n), label=f'P{n} · {l}') for n, l in [(1, '매우 높음'), (2, '높음'), (3, '보통'), (4, '낮음'), (5, '매우 낮음')]]
+        from .itsm_rules import lowest
+        names = ['매우 높음', '높음', '보통', '낮음', '매우 낮음'][:lowest(p.organization, 'INCIDENT')]
+        return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'priorities': [dict(value=str(n), label=f'P{n} · {name}') for n, name in enumerate(names, 1)]}
+
+    def levels_here(p):
+        from .incident_rules import at_receipt
+        return not at_receipt(p.organization, 'PROBLEM')
     reason = dict(key='reason', label='사유', type='text')
     required_reason = dict(reason, label='사유 (필수)', required=True)
     return dict(
@@ -994,7 +1005,7 @@ def _problem():
         links=[('/work/changes', '변경 관리 →')], list_title='문제 목록', empty='등록된 문제가 없습니다.', page_scope='problem_page',
         query=query, serialize=serialize, list_serialize=lambda o, p: cc.problem_data(p, o), get=get,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
-        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED', 'CANCELLED'],
+        filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.')],
         list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
         value_labels={'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
@@ -1017,7 +1028,7 @@ def _problem():
         create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/problems', title='문제 등록', eyebrow='PROBLEM MANAGEMENT', button='문제 등록', link='+ 문제 등록',
                     description='등록 후 상세 화면에서 [접수]를 누르면 담당자가 정해지고 원인 분석을 시작합니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='현상 · 영향', type='textarea', required=True),
-                            dict(key='priority', label='우선순위', type='select', options=priorities, value='3', required=True, no_blank=True, number=True),
+                            dict(key='priority', label='우선순위', type='select', choices='priorities', value='3', required=True, no_blank=True, number=True, asked=levels_here),
                             dict(key='group_id', label='담당 그룹', type='select', choices='groups', required=True, no_blank=True)]),
     )
 
@@ -1220,8 +1231,9 @@ def _with_itsm(key, build):
             person = dict(key='assignee_id', label='담당자', type='select', choices='itsm_receivers', default='itsm_receiver')
             sc['actions']['inputs'] = {**sc['actions']['inputs'], receive: [
                 dict(key='group_id', label='처리그룹', type='select', choices='itsm_receive_groups', when='itsm_ask_group', default='itsm_group', required=True, no_blank=True),
-                dict(person, when='itsm_ask_person', filter='group_id', blank='그룹 작업함으로 보냄'), dict(person, when='itsm_need_person', required=True)]}
-            sc['actions']['notes'] = {**(sc['actions'].get('notes') or {}), receive: lambda d: '처리할 담당자를 고르고 접수합니다.' if d.get('itsm_need_person') else '처리그룹과 담당자를 고르고 접수합니다. 담당자를 비우면 그룹 작업함으로 가고, 그룹의 담당자가 가져갑니다.' if d.get('itsm_ask_person')
+                dict(person, when='itsm_ask_person', filter='group_id', blank='그룹 작업함으로 보냄'), dict(person, when='itsm_need_person', required=True),
+                dict(person, when='itsm_need_both', filter='group_id', required=True)]}
+            sc['actions']['notes'] = {**(sc['actions'].get('notes') or {}), receive: lambda d: '처리할 담당자를 고르고 접수합니다.' if d.get('itsm_need_person') else '처리그룹과 담당자를 모두 고르고 접수합니다.' if d.get('itsm_need_both') else '처리그룹과 담당자를 고르고 접수합니다. 담당자를 비우면 그룹 작업함으로 가고, 그룹의 담당자가 가져갑니다.' if d.get('itsm_ask_person')
                                       else '처리그룹을 고르고 접수합니다. 그룹 작업함에서 담당자가 가져갑니다.'}
         sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
         sc.pop('filter', None)
@@ -1263,7 +1275,7 @@ def _with_knowledge(key, build):
             if not (s.staff(p, obj) or s.manager(p)): return None
             rows = kb.broadcasts(obj)
             if not rows: return None
-            return dict(kind='timeline', empty='', items=[dict(title=f'전파 {b.recipients}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message,
+            return dict(kind='timeline', empty='', items=[dict(title=f'{kb.POINTS[b.point]} · {b.recipients}명 · 읽음 {kb.read_count(b)}명', at=b.created_at.isoformat(), actor=b.sent_by.display_name, text=b.message,
                                                                facts=kb.broadcast_targets(b)) for b in rows])
         extra = {'knowledge': ('연결된 지식', related)}
         if key == 'INCIDENT': extra['broadcasts'] = ('장애 전파 이력', sent)
@@ -1301,6 +1313,115 @@ def _with_knowledge(key, build):
                      fields=[dict(key='message', label='전파 내용 (영향 범위·우회 방법·예상 복구 시각)', type='textarea', required=True),
                              dict(key='group_ids', label='작업그룹 (복수 선택)', type='multiselect', choices='brd_groups'),
                              dict(key='person_ids', label='사용자 (복수 선택)', type='multiselect', choices='brd_people')])]
+        return sc
+    return wrapped
+
+
+def _with_standard(key, build):
+    """Functions of the standard process (ADR-070) on incident and problem screens: levels and the announcement asked by
+    [접수], 주요 장애, 부모·자식, and for problems 알려진 오류 여부, 해결 구분, 재발 관찰 and the linked incidents."""
+    def wrapped():
+        from . import incident_rules as inc, problem_rules as prb
+        from .templatetags.desk_tags import local_time, state_label
+        sc = build()
+        serialize, tabs = sc['serialize'], sc['tabs']
+        spec = sc['actions'] = dict(sc['actions'])
+        inputs, labels = spec['inputs'], spec.get('labels') or {}
+        levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
+        ask = [dict(key='impact', label='영향도', type='select', options=levels, when='ask_levels', required=True, number=True),
+               dict(key='urgency', label='긴급도', type='select', options=levels, when='ask_levels', required=True, number=True)]
+        sections = list(sc['sections'])
+        api = {'INCIDENT': 'incidents', 'PROBLEM': 'problems'}[key]
+        yes_no = lambda yes, no: [dict(value='Y', label=yes), dict(value='N', label=no)]
+
+        if key == 'INCIDENT':
+            choices = sc['choices']
+
+            def ser(o, p):
+                d = inc.screen_data(p, o, serialize(o, p))
+                if s.staff(p, o): d.update(inc.major_data(p, o)); d.update(inc.family_data(p, o))
+                return d
+
+            def with_people(p, obj):
+                out = choices(p, obj)
+                if s.staff(p, obj):
+                    from .models import Group, Person
+                    from .itsm_flow import group_manager
+                    out['brd_groups'] = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
+                    out['brd_people'] = [dict(value=str(x.id), label=x.display_name) for x in
+                                         Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
+                return out
+            sc['choices'] = with_people
+            spec['inputs'] = {**inputs, 'START': ask + inputs['START'] + [
+                dict(key='broadcast', label='전파 여부', type='select', when='ask_broadcast', options=yes_no('전파함', '전파 안 함'), blank='우선순위에 따름 (기준 이내는 전파함)'),
+                dict(key='broadcast_reason', label='전파하지 않는 사유 · 전파가 기본인 우선순위는 필수', type='textarea', when='ask_broadcast'),
+                dict(key='broadcast_message', label='전파 내용', type='textarea', when='ask_broadcast', default='broadcast_draft'),
+                dict(key='broadcast_groups', label='전파할 작업그룹 · 비우면 처리그룹', type='multiselect', choices='brd_groups', when='ask_broadcast'),
+                dict(key='broadcast_people', label='전파할 사용자 · 비우면 P1은 서비스 관리자 포함', type='multiselect', choices='brd_people', when='ask_broadcast')]}
+
+            def major(p, obj, params):
+                m = obj._screen_data.get('major')
+                if not m: return None
+                pairs = [('책임자', m['lead']), ('지정', f"{m['declared_by']} · {local_time(m['at'])}"), ('사유 · 영향 범위', m['reason'])]
+                return dict(kind='pairs', pairs=pairs + ([('사후 검토', m['review']), ('종료', local_time(m['ended_at']))] if m['ended_at'] else [('상태', '진행 중')]))
+
+            def family(p, obj, params):
+                d, rows = obj._screen_data, []
+                if d.get('parent'): rows.append((d['parent'], '부모 장애 · 이 장애가 끝나면 함께 처리완료됩니다.'))
+                rows += [(c, f"자식 장애 · {state_label(c['status'])}") for c in d.get('children') or []]
+                return dict(kind='lines', rows=[dict(url=f"/work/incidents/{x['id']}", text=f"{x['number']} · {x['title']}", note=note) for x, note in rows]) if rows else None
+            sc['tabs'] = lambda: {**tabs(), 'major': ('주요 장애', major), 'family': ('묶인 장애', family)}
+            sc['sections'] = sections[:-1] + [dict(title='주요 장애', related='major'), dict(title='묶인 장애', related='family')] + sections[-1:]
+
+            def leads(p, obj):
+                from .models import Person
+                people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')
+                return {'major_leads': [dict(value=str(x.id), label=x.display_name) for x in people if s.staff(x, obj)]}
+
+            def others(p, obj):
+                from .models import IncidentParent
+                linked = IncidentParent.objects.filter(organization=p.organization)
+                rows = s.ticket_query(p, True).filter(status__in=inc.OPEN).exclude(id=obj.id).exclude(id__in=linked.values('child_id')).exclude(id__in=linked.values('parent_id')).order_by('-created_at')
+                return {'child_candidates': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in rows[:inc.MAX_CHILDREN] if s.staff(p, t)]}
+            sc['commands'] = list(sc['commands']) + [
+                dict(key='major_declare', label='주요 장애 지정', title='주요 장애 지정', dialog=True, url='/api/v1/itsm/incidents/{id}/major', version=True, choices=leads,
+                     when=lambda p, d: d.get('can_declare_major'), constants=lambda p, d: {'action': 'DECLARE'}, note='책임자를 정하고 서비스 관리자에게 알립니다. 처리완료 뒤 사후 검토를 적어 끝냅니다.',
+                     fields=[dict(key='lead_id', label='책임자', type='select', choices='major_leads', required=True), dict(key='reason', label='사유와 영향 범위', type='textarea', required=True)]),
+                dict(key='major_end', label='주요 장애 사후 검토', title='주요 장애 사후 검토', dialog=True, url='/api/v1/itsm/incidents/{id}/major', version=True,
+                     when=lambda p, d: d.get('can_end_major') and d['status'] == 'CLOSED', constants=lambda p, d: {'action': 'END'},
+                     fields=[dict(key='review', label='검토 내용 (경과·원인·개선할 점)', type='textarea', required=True)]),
+                dict(key='child_link', label='장애 묶기', title='같은 원인의 장애 묶기', dialog=True, url='/api/v1/itsm/incidents/{id}/children', version=True, choices=others,
+                     when=lambda p, d: d.get('can_link_child'), constants=lambda p, d: {'action': 'LINK'}, note=f'고른 장애가 이 장애의 자식이 됩니다(한 단계, 최대 {inc.MAX_CHILDREN}건). 이 장애를 처리완료하면 함께 끝납니다.',
+                     fields=[dict(key='ticket_ids', label='장애 (복수 선택)', type='multiselect', choices='child_candidates', required=True)]),
+                dict(key='child_unlink', label='묶음 해제', title='묶음 해제', dialog=True, url='/api/v1/itsm/incidents/{id}/children', version=True, when=lambda p, d: d.get('can_unlink_child'),
+                     choices=lambda p, obj: {'child_rows': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data.get('children') or []]},
+                     constants=lambda p, d: {'action': 'UNLINK'}, fields=[dict(key='ticket_ids', label='뺄 장애 (복수 선택)', type='multiselect', choices='child_rows', required=True)])]
+            sc['value_labels'] = {**sc['value_labels'], 'priority': lambda v, d: '접수에서 확정' if d.get('levels_pending') else v}
+        else:
+            def ser(o, p):
+                d = serialize(o, p)
+                d['ask_levels'], d['ask_known_error'] = inc.levels_pending(key, o), inc.setting(o.organization, key, 'known_error') == 'ASK'
+                if d['ask_levels']: d['levels_pending'] = True
+                d['finish_text'], d['kind_default'] = d.get('resolution') or d.get('workaround'), 'PERMANENT'
+                return d
+            reason = lambda label: [dict(key='reason', label=label, type='textarea', required=True)]
+            kinds = [dict(value=k, label=v) for k, v in prb.KINDS.items() if k != 'UNKNOWN']
+            known = dict(key='known_error', label='알려진 오류 여부 · 예이면 담당자용 지식으로 등록', type='select', options=yes_no('예', '아니오'), when='ask_known_error', required=True)
+            solution = [dict(key='resolution_kind', label='해결 구분', type='select', options=kinds, required=True, default='kind_default', no_blank=True)]
+            spec['inputs'] = {**inputs, 'START': ask + inputs['START'], 'KNOWN_ERROR': inputs['KNOWN_ERROR'][:2] + [known] + inputs['KNOWN_ERROR'][2:],
+                              'RESOLVE': inputs['RESOLVE'][:1] + solution + inputs['RESOLVE'][1:], 'RECUR': reason('재발 내용'), 'GIVE_UP': reason('원인을 찾지 못한 경위와 판단')}
+            spec['labels'] = {**labels, 'CLOSE': '관찰 종료', 'RECUR': '재발', 'GIVE_UP': '원인 미확인 종료'}
+            spec['notes'] = {**(spec.get('notes') or {}), 'RECUR': lambda d: '관찰하는 동안 같은 장애가 다시 생겼을 때 원인 분석으로 되돌립니다.', 'GIVE_UP': lambda d: '해결 구분을 "원인 미확인"으로 남기고 종료합니다.',
+                             'CLOSE': lambda d: '관찰 기간을 채우지 않고 종료합니다.'}
+            sc['commands'] = list(sc['commands']) + [
+                dict(key='finish_incidents', label='연결 장애 처리완료', title='연결 장애 처리완료', dialog=True, url='/api/v1/itsm/problems/{id}/finish', version=True, when=lambda p, d: d.get('can_finish_incidents'),
+                     choices=lambda p, obj: {'finish_rows': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in prb.open_incidents(p, obj)[:prb.MAX_FINISH] if s.staff(p, t)]},
+                     note='고른 장애를 이 문제의 해결 내용으로 함께 처리완료합니다.',
+                     fields=[dict(key='incident_ids', label='장애 (복수 선택)', type='multiselect', choices='finish_rows', required=True),
+                             dict(key='resolution', label='조치 내용', type='textarea', required=True, default='finish_text')])]
+            priority = sc['value_labels']['priority']
+            sc['value_labels'] = {**sc['value_labels'], 'priority': lambda v, d: '접수에서 확정' if d.get('levels_pending') else priority(v, d)}
+        sc['serialize'] = ser
         return sc
     return wrapped
 
@@ -1824,9 +1945,9 @@ def _with_documents(key, build):
 
 SCREENS = {'ASSET': _asset, 'CI': _with_documents('CI', _ci), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
            'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request)))))),
-           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident)))))),
+           'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_standard('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident))))))),
            'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change)))),
-           'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem))))),
+           'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_standard('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem)))))),
            'RELEASE': _release, 'WORK_ORDER': _work_order, 'KNOWLEDGE': _knowledge, 'SLA_CONTRACT': _sla_contract, 'FEEDBACK': _feedback}
 
 
@@ -2029,7 +2150,7 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 BACK_ACTIONS = ('RETURN', 'REJECT', 'CANCEL')  # sending back and cancelling stand at the right end
-SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', *BACK_ACTIONS}  # buttons that do not complete the current stage
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', *BACK_ACTIONS}  # buttons that do not complete the current stage
 STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'documents', 'links:record'},
@@ -2219,6 +2340,9 @@ def _notice(sc, key, data):
     if data.get('returned'):
         r = data['returned']
         return ('접수 반려되었습니다.' if r['kind'] == 'RECEIVE' else '승인 반려되었습니다.', f"{r['actor']} · 사유: {r['reason']}")
+    if data.get('major') and not data['major']['ended_at']: return ('주요 장애입니다.', f"책임자 {data['major']['lead']} · {data['major']['reason']}")
+    if data.get('major_candidate'): return ('주요 장애 후보입니다.', 'P1 장애입니다. 영향이 크면 [주요 장애 지정]으로 책임자를 정하십시오.')
+    if data.get('observed_until'): return ('재발 관찰 중입니다.', f"{data['observed_until'][:10]}까지 재발이 없으면 자동으로 종료합니다.")
     if data.get('hold'):
         h = data['hold']
         return ('보류 중입니다.', f"{h['label']} · 재개 예정일 {h['resume_on']} · 처리 목표 시간은 " + ('멈춰 있습니다.' if h['stops_clock'] else '계속 갑니다.'))
@@ -2232,7 +2356,7 @@ def create_page(person, key):
     if not create or not create['allowed'](person): s.fail('FORBIDDEN', '등록 권한이 없습니다.', 403)
     choices = create['choices'](person) if create.get('choices') else {}
     def fill(fields):
-        return [dict(f, options=choices[f['choices']]) if f.get('choices') else f for f in _form_fields(fields, None)]
+        return [dict(f, options=choices[f['choices']]) if f.get('choices') else f for f in _form_fields(fields, None) if not f.get('asked') or f['asked'](person)]
     over = app_dialogs.entry(app, 'create')
     from . import stage_fields
     from .stage_actions import SPEC

@@ -43,6 +43,9 @@ def publish(p,operation,data,request_id):
     for field,maximum in [('priority',5),('response_minutes',10080),('resolution_minutes',10080),('warning_percent',99)]:
         if type(data[field]) is not int or not 1<=data[field]<=maximum:
             s.fail('INVALID_SLA_POLICY',f'{field} 범위를 확인하십시오.')
+    from .itsm_rules import lowest
+    if data['priority']>lowest(p.organization,'INCIDENT'):
+        s.fail('INVALID_SLA_POLICY',f'우선순위 표에서 쓰지 않는 우선순위입니다: P{data["priority"]}')
     if data['response_minutes']>data['resolution_minutes'] or type(data['pause_on_pending']) is not bool:
         s.fail('INVALID_SLA_POLICY','응답 목표는 해결 목표 이하이고 대기 정지는 boolean이어야 합니다.')
     c=BusinessCalendar.objects.filter(id=s.identifier(data['calendar_id']),organization=p.organization).first()
@@ -93,15 +96,29 @@ def breached(instance,goal,at):
         return end>due(instance,goal)
     return not paused(instance,goal) and at>due(instance,goal)
 
+def escalation(instance):
+    """Minutes between a missed target and the notice to the service managers (workflow setting, ADR-070); 0: at once."""
+    from .incident_rules import setting
+    return setting(instance.organization,'INCIDENT','escalate_minutes',0)
+
+def escalates_at(instance,goal):
+    minutes=escalation(instance)
+    return due(instance,goal)+timedelta(minutes=minutes) if minutes else None
+
 def notify(instance,goal,level):
     alert,created=SLAAlert.objects.get_or_create(organization=instance.organization,instance=instance,goal=goal,level=level)
     if not created:
         return
     t=instance.ticket
     from .permissions import people_with
-    recipients=set(people_with(instance.organization,'service.manage').values_list('id',flat=True))
-    if t.assignee_id:
-        recipients.add(t.assignee_id)
+    managers=set(people_with(instance.organization,'service.manage').values_list('id',flat=True))
+    if level=='ESCALATE':
+        recipients=managers
+    else:
+        recipients={t.assignee_id} if t.assignee_id else set()
+        # with an escalation period the manager of the group hears first, the service managers only after that period
+        leads=set(t.group.membership_set.filter(manager=True).values_list('person_id',flat=True)) if level=='BREACH' and escalation(instance) else set()
+        recipients|=leads or managers
     from .services import staff
     for p in Person.objects.filter(id__in=recipients,organization=instance.organization,active=True,user__is_active=True):
         if staff(p,t):
@@ -113,6 +130,9 @@ def evaluate_instance(instance,at):
     for goal in GOALS:
         if breached(instance,goal,at):
             notify(instance,goal,'BREACH')
+            late=escalates_at(instance,goal)
+            if late and at>=late and not completed(instance,goal):
+                notify(instance,goal,'ESCALATE')
         elif not completed(instance,goal) and not paused(instance,goal) and elapsed(instance,goal)*100>=budget(instance,goal)*instance.snapshot['warning_percent']:
             notify(instance,goal,'WARNING')
 
@@ -120,7 +140,12 @@ def schedule(instance,at):
     fired=set(instance.slaalert_set.values_list('goal','level'))
     candidates=[]
     for goal in GOALS:
-        if completed(instance,goal) or paused(instance,goal) or (goal,'BREACH') in fired:
+        if completed(instance,goal) or paused(instance,goal):
+            continue
+        if (goal,'BREACH') in fired:
+            late=escalates_at(instance,goal)
+            if late and (goal,'ESCALATE') not in fired:
+                candidates.append(max(at,late))
             continue
         remaining_warning=budget(instance,goal)*instance.snapshot['warning_percent']//100-elapsed(instance,goal)
         if (goal,'WARNING') not in fired and remaining_warning>0:
@@ -147,6 +172,32 @@ def apply_to_new_ticket(t,actor):
     schedule(instance,t.created_at)
     instance.save()
     clock_event(instance,'APPLIED',t.created_at,actor)
+
+def reprioritize(t,actor,at=None):
+    """The priority was settled at receipt or adjusted: the targets of that priority count from the registration. The
+    time the clock stood still so far is measured again in the calendar of the new policy."""
+    policy=SLAPolicy.objects.filter(organization=t.organization,priority=t.incident.priority).select_related('calendar').order_by('-version').first()
+    instance=SLAInstance.objects.filter(ticket=t).first()
+    if not policy or instance and instance.policy_id==policy.id:
+        return
+    if not instance:
+        return apply_to_new_ticket(t,actor)
+    at=at or timezone.now()
+    advance(instance,at)
+    calendar=calendar_data(policy.calendar)
+    from .process_marks import stopped_time
+    def spent(until):
+        return max(0,business_microseconds(t.created_at,until,calendar)-stopped_time(t,calendar,until))
+    instance.policy,instance.snapshot=policy,{**policy_data(policy),'calendar':calendar}
+    for name,minutes,end in (('response',policy.response_minutes,instance.response_completed_at),('resolution',policy.resolution_minutes,instance.resolved_at)):
+        used=spent(end or at)
+        setattr(instance,name+'_elapsed_us',used)
+        left=minutes*MINUTE_US-used
+        setattr(instance,name+'_due_at',add_business_microseconds(end or at,left,calendar) if left>0 else add_business_microseconds(t.created_at,minutes*MINUTE_US,calendar))
+    evaluate_instance(instance,at)
+    schedule(instance,at)
+    instance.save()
+    clock_event(instance,'REPRIORITIZED',at,actor)
 
 def transition(t,action,actor,at=None,stops=True):
     """`stops`: whether the reason of a hold (WAIT) stops the clock. A record sent back to its requester always does."""
@@ -253,7 +304,7 @@ def notification_data(n):
         return {'id':str(n.id),'ticket_id':str(n.ticket_id) if n.ticket_id else None,'ticket_title':n.subject,'kind':n.kind,'label':{'CONTRACT_EXPIRY':'계약 만료 예정','REPORT_READY':'보고서 준비','INCIDENT_BROADCAST':'장애 전파','WORK_ASSIGNED':'업무 배정','RECORD_NOTICE':'처리 안내','SLM_ALERT':'SLA KPI 경보'}.get(n.kind,n.subject),
                 'ticket_url':n.link,'goal':'TEMPLATE','level':'INFO','body':n.body,'created_at':n.created_at.isoformat(),'read_at':n.read_at.isoformat() if n.read_at else None}
     sla=n.kind=='SLA'
-    label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+('기한 초과' if n.alert.level=='BREACH' else '기한 임박')) if sla else labels[n.kind]
+    label=(('응답' if n.alert.goal=='RESPONSE' else '해결')+' · '+{'BREACH':'기한 초과','ESCALATE':'기한 초과 지속'}.get(n.alert.level,'기한 임박')) if sla else labels[n.kind]
     return {'id':str(n.id),'ticket_id':str(n.ticket_id),'ticket_title':n.ticket.title,
             'kind':n.kind,'label':label,'ticket_url':('/work/incidents/' if sla else '/portal/requests/')+str(n.ticket_id),
             'goal':n.alert.goal if sla else 'REQUEST','level':n.alert.level if sla else 'INFO','created_at':n.created_at.isoformat(),

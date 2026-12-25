@@ -21,7 +21,12 @@ version applies to every record from then on. Without a published standard workf
 
 SPEC is what the code supports; closed and cancelled records never offer a transfer or a reassignment.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from . import services as s
+from .incident_rules import LEVELS_AT, SWITCH
+from .problem_rules import ASK
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
@@ -41,7 +46,7 @@ SPEC = {
     'INCIDENT': {
         'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'CHANGE': (['ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
-        'PROBLEM': (['ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'PROBLEM': (['ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['IN_PROGRESS', 'PENDING']),
         'BROADCAST': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['NEW', 'ASSIGNED', 'IN_PROGRESS']),
         'KB_SEARCH': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']),
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
@@ -69,22 +74,27 @@ SPEC = {
 # process -> status -> what the workflow can set on that stage besides its name: the button that completes the stage
 # (action or actions, standard label), whether the approval stage is used, and periods in days (standard value)
 SETTINGS = {
-    'INCIDENT': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료')},
+    'INCIDENT': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER', 'broadcast_priority': 0},
+                 'IN_PROGRESS': {'button': ('RESOLVE', '처리완료'), 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0},
                  'PENDING': dict(HOLD_SETTINGS), 'CLOSED': {'reopen_days': 3}},
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
                         'IN_PROGRESS': {'button': ('FULFILL', '처리완료')}, 'PENDING': dict(HOLD_SETTINGS),
                         'FULFILLED': {'button': ('CLOSE', '만족도조사완료'), 'survey_days': 7, 'survey_notice_days': 2}},
-    'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료')},
-                'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'CLOSED': {'reopen_days': 3}},
+    'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
+                'KNOWN_ERROR': {'button': ('RESOLVE', '해결')}, 'RESOLVED': {'observe_days': 0}, 'CLOSED': {'reopen_days': 3}},
     'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH'}, 'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료')},
                'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'SCHEDULED': {'button': ('COMPLETE', '처리완료')},
                'REVIEW': {'button': ('CLOSE', '검토완료')}},
 }
-ADDED = {'PENDING'}  # statuses that joined a process later (보류 of service requests, ADR-070)
-PERIODS = {'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
+ADDED = {'PENDING', 'RESOLVED'}  # statuses that joined a process later (보류 of service requests, 재발 관찰 of problems, ADR-070)
+PERIODS = {'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
+           'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
+           'reopen_days': '종료 후 재처리 가능 기간(일) · 0이면 사용 안 함', 'survey_days': '미응답 자동 종료 기간(일) · 0이면 사용 안 함', 'survey_notice_days': '자동 종료 며칠 전에 요청자에게 알림(일) · 0이면 알리지 않음'}
 # use of the approval stage: OPTIONAL follows the catalog item (service requests) or the change type
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
+LIMITS = {'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
+PICKS = {'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
 
 
@@ -92,6 +102,7 @@ def options_of(key, name):
     """Label and choices of a stage setting that is picked from a list, else None."""
     if name == 'approval': return APPROVAL_LABEL[key], MODES
     if name == 'assign': return ASSIGN_LABEL, ASSIGN_MODES
+    if name in PICKS: return PICKS[name]
     if name in HOLD_SETTINGS: return f'보류 사유 "{HOLD_REASONS[name[5:].upper()]}" · 목표 시간', CLOCK
     return None
 
@@ -269,6 +280,8 @@ def check_answer(key, obj, action, value):
     if not found['ask']: s.fail('INVALID_FIELD', '여부를 묻지 않는 액션입니다.')
     if value: return
     if found['required']: s.fail('ACTION_REQUIRED', f'이 단계에서 "{LABELS[action]}"은(는) 필수입니다.', 409)
+    if action == 'BROADCAST' and done(key, obj, action):
+        s.fail('BROADCAST_SENT', '이미 전파한 장애입니다. N으로 바꿀 수 없습니다. 정정 내용을 다시 전파하십시오.', 409)
     if action == 'WORK_ORDER' and ChangeWorkOrder.objects.filter(change=obj, status__in=['OPEN', 'IN_PROGRESS']).exists():
         s.fail('WORK_ORDERS_OPEN', '진행 중인 작업지시가 있습니다. 완료하거나 취소한 뒤 N으로 바꾸십시오.', 409)
 
@@ -303,6 +316,17 @@ def done(key, obj, action):
     return True
 
 
+_free = ContextVar('status_change_without_requirements', default=False)
+
+
+@contextmanager
+def without_requirements():
+    """A record finished as part of another one, or ended without a result: nobody answers the questions of its stage."""
+    token = _free.set(True)
+    try: yield
+    finally: _free.reset(token)
+
+
 def leaving(key, obj, old):
     """Every status change: moving forward from a stage needs its required actions. Going back, pausing, cancelling
     and rejecting do not; service requests run by an executable workflow follow that workflow."""
@@ -314,7 +338,9 @@ def leaving(key, obj, old):
     here, there = stage_index(key, old), stage_index(key, obj.status)
     from . import stage_fields
     if old == 'RETURNED' and there is not None: stage_fields.check(key, obj, stage_fields.REGISTER)
-    if here is None or there is None or there <= here or workflow_managed(key, obj): return
+    observing = key == 'PROBLEM' and obj.status == 'RESOLVED'  # 재발 관찰 stays in the stage, but its questions are answered now
+    if key == 'PROBLEM' and old == 'RESOLVED' or _free.get(): return
+    if here is None or there is None or there <= here and not observing or workflow_managed(key, obj): return
     stage_fields.check(key, obj, stage_fields.stage_code(key, old))
     # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
     from .service_desk import STAGES
@@ -377,7 +403,7 @@ def validate_settings(key, status, raw):
         elif options_of(key, name):
             title, allowed = options_of(key, name)
             if not isinstance(value, str) or value not in allowed: s.fail('INVALID_STAGE_SETTING', f'{title.split(" · ")[0]}: 목록에서 선택하십시오.')
-        elif type(value) is not int or not 0 <= value <= MAX_DAYS: s.fail('INVALID_STAGE_SETTING', f'기간은 0~{MAX_DAYS}일입니다.')
+        elif type(value) is not int or not 0 <= value <= LIMITS.get(name, MAX_DAYS): s.fail('INVALID_STAGE_SETTING', f'{PERIODS[name].split(" · ")[0]}: 0~{LIMITS.get(name, MAX_DAYS)} 사이로 입력하십시오.')
     return out
 
 

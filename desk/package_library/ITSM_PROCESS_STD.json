@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.0.0",
+ "package_version": "1.1.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
@@ -961,7 +961,9 @@
        },
        "settings": {
         "button": "접수",
-        "assign": "BOTH"
+        "assign": "BOTH",
+        "levels": "RECEIVE",
+        "broadcast_priority": 2
        },
        "fields": {
         "service": "READ",
@@ -1065,7 +1067,10 @@
         }
        },
        "settings": {
-        "button": "처리완료"
+        "button": "처리완료",
+        "recovery_notice": "ON",
+        "progress_minutes": 60,
+        "escalate_minutes": 240
        },
        "fields": {
         "service": "READ",
@@ -1142,6 +1147,16 @@
        "next": "end",
        "status": "CLOSED",
        "stage_actions": {
+        "PROBLEM": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        },
         "KB_REGISTER": {
          "ask": false,
          "default": "",
@@ -1478,7 +1493,8 @@
        },
        "settings": {
         "button": "접수",
-        "assign": "BOTH"
+        "assign": "STRICT",
+        "levels": "RECEIVE"
        },
        "fields": {
         "service": "READ",
@@ -1526,7 +1542,8 @@
         }
        },
        "settings": {
-        "button": "원인분석완료"
+        "button": "원인분석완료",
+        "known_error": "ASK"
        },
        "fields": {
         "service": "READ",
@@ -1539,7 +1556,7 @@
        "key": "known_error",
        "label": "해결",
        "type": "STAGE",
-       "next": "closed",
+       "next": "resolved",
        "status": "KNOWN_ERROR",
        "stage_actions": {
         "ASSIGN": {
@@ -1581,6 +1598,17 @@
         "category": "READ",
         "target_date": "READ",
         "cause_class": "READ"
+       }
+      },
+      {
+       "key": "resolved",
+       "label": "해결 · 재발 관찰",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "RESOLVED",
+       "stage_actions": {},
+       "settings": {
+        "observe_days": 14
        }
       },
       {

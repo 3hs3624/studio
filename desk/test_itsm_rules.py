@@ -59,7 +59,7 @@ class ItsmRuleTests(CatalogFixtures, TestCase):
         self.post(self.agent, path, {**base, 'active': False, 'expected_version': 0}, 403)
         self.post(self.manager, path, {**base, 'source': 'CHANGE', 'active': False, 'expected_version': 0}, 422)
         self.post(self.manager, path, {**base, 'target': 'INCIDENT', 'active': False, 'expected_version': 0}, 422)
-        self.post(self.manager, path, {**base, 'from_statuses': ['CLOSED'], 'active': False, 'expected_version': 0}, 422)
+        self.post(self.manager, path, {**base, 'from_statuses': ['NEW'], 'active': False, 'expected_version': 0}, 422)
         self.post(self.manager, path, {**base, 'from_statuses': [], 'active': False, 'expected_version': 0}, 422)
         out = self.post(self.manager, path, {**base, 'active': False, 'expected_version': 0})
         self.assertEqual((out['active'], out['version']), (False, 1))

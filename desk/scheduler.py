@@ -70,6 +70,16 @@ def _request_surveys():
     return close_unanswered()
 
 
+def _problem_observation():
+    from .problem_rules import close_observed
+    return close_observed()
+
+
+def _incident_progress():
+    from .incident_rules import progress_reminders
+    return progress_reminders()
+
+
 def _contract_expiry():
     from .lifecycle import expiry_notices
     return expiry_notices()
@@ -114,6 +124,8 @@ JOBS = {
     'WORKFLOW_TIMEOUTS': ('워크플로우 태스크 기한', _workflow_timeouts, 2),
     'WORKFLOW_WAITS': ('워크플로우 시간 대기', _workflow_waits, 2),
     'REQUEST_SURVEYS': ('서비스 요청 만족도 미응답 자동 종료', _request_surveys, 600),
+    'PROBLEM_OBSERVATION': ('문제 재발 관찰 종료', _problem_observation, 600),
+    'INCIDENT_PROGRESS': ('P1 장애 진행 안내 요청', _incident_progress, 60),
     'CONTRACT_EXPIRY': ('계약 만료 알림', _contract_expiry, 600),
     'SLM_MONTHLY': ('SLA 월 실적 집계', _slm_monthly, 600),
     'SLM_LIVE': ('실시간 SLM 경보', _slm_live, 600),

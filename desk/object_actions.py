@@ -13,7 +13,7 @@ from .process_marks import HOLD_REASONS
 _PLAN = ('implementation_plan', 'backout_plan', 'test_plan', 'planned_start', 'planned_end', 'override_reason')
 STATUS_ACTIONS = {
     'INCIDENT': {
-        'START': ('transition', 'action', ('group_id', 'assignee_id'), ()), 'WAIT': ('transition', 'action', ('hold_reason', 'resume_on', 'reason'), ('hold_reason', 'resume_on')),
+        'START': ('transition', 'action', ('impact', 'urgency', 'group_id', 'assignee_id', 'broadcast', 'broadcast_message', 'broadcast_reason'), ()), 'WAIT': ('transition', 'action', ('hold_reason', 'resume_on', 'reason'), ('hold_reason', 'resume_on')),
         'RETURN': ('transition', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('transition', 'action', ('title', 'description', 'reason'), ()),
         'CANCEL': ('transition', 'action', ('reason',), ('reason',)),
         'RESUME': ('transition', 'action', ('reason',), ()), 'RESOLVE': ('transition', 'action', ('resolution', 'reason'), ('resolution',)),
@@ -41,10 +41,10 @@ STATUS_ACTIONS = {
         'CANCEL': ('buy_order_action', 'action', ('reason',), ('reason',)),
     },
     'PROBLEM': {
-        'START': ('prb_action', 'action', ('group_id', 'assignee_id', 'reason'), ()),
+        'START': ('prb_action', 'action', ('impact', 'urgency', 'group_id', 'assignee_id', 'reason'), ()),
         'RETURN': ('prb_action', 'action', ('reason',), ('reason',)), 'RESUBMIT': ('prb_action', 'action', ('title', 'description', 'reason'), ()),
-        'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'reason'), ('root_cause', 'workaround')),
-        'RESOLVE': ('prb_action', 'action', ('resolution', 'reason'), ('resolution',)),
+        'KNOWN_ERROR': ('prb_action', 'action', ('root_cause', 'workaround', 'known_error', 'reason'), ('root_cause', 'workaround')),
+        'RESOLVE': ('prb_action', 'action', ('resolution', 'resolution_kind', 'reason'), ('resolution',)),
         'REOPEN': ('prb_action', 'action', ('reason',), ('reason',)),
         'CLOSE': ('prb_action', 'action', ('reason',), ()), 'CANCEL': ('prb_action', 'action', ('reason',), ('reason',)),
     },
@@ -68,9 +68,14 @@ INPUT_LABELS = {'reason': '사유', 'resolution': '해결 내용', 'location': '
                 'approver_ids': '승인자(쉼표로 구분)', 'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획',
                 'planned_start': '작업 시작 예정', 'planned_end': '작업 종료 예정', 'override_reason': '일정 충돌 시 진행 사유', 'outcome': '결과(SUCCESSFUL·PARTIAL·FAILED)',
                 'outcome_notes': '결과 설명', 'actual_start': '실제 작업 시작', 'satisfaction': '만족도(1~5)', 'comment': '의견',
-                'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용'}
+                'hold_reason': '보류 사유', 'resume_on': '재개 예정일', 'title': '제목', 'description': '상세 내용', 'impact': '영향도', 'urgency': '긴급도',
+                'broadcast': '전파 여부', 'broadcast_message': '전파 내용', 'broadcast_reason': '전파하지 않는 사유', 'known_error': '알려진 오류 여부', 'resolution_kind': '해결 구분'}
+LEVELS = [('1', '높음'), ('2', '보통'), ('3', '낮음')]
+YES_NO = [('Y', '예'), ('N', '아니오')]
 
-INPUT_CHOICES = {'hold_reason': list(HOLD_REASONS.items()), 'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
+INPUT_CHOICES = {'impact': LEVELS, 'urgency': LEVELS, 'broadcast': [('Y', '전파함'), ('N', '전파 안 함')], 'known_error': YES_NO,
+                 'resolution_kind': [('PERMANENT', '영구 해결'), ('RISK_ACCEPTED', '위험 수용')],
+                 'hold_reason': list(HOLD_REASONS.items()), 'outcome': [('SUCCESSFUL', '성공'), ('PARTIAL', '부분 성공'), ('FAILED', '실패')],
                  'satisfaction': [('5', '5 · 매우 만족'), ('4', '4 · 만족'), ('3', '3 · 보통'), ('2', '2 · 불만족'), ('1', '1 · 매우 불만족')]}
 INPUT_TYPES = {'resume_on': 'date', 'title': 'text', 'planned_start': 'datetime-local', 'planned_end': 'datetime-local', 'actual_start': 'datetime-local'}
 

@@ -402,7 +402,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_dialogs_follow_roles(self):
         t = self.create()
         manager = self.get(self.manager, f"/work/incidents/{t['id']}")
-        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_dispatch', 'kb_search', 'broadcast'])  # service manager is staff
+        self.assertEqual([c['key'] for c in manager.context['commands']], ['attach', 'comment', 'itsm_dispatch', 'itsm_priority', 'kb_search', 'broadcast', 'major_declare', 'child_link'])  # service manager is staff
         start = next(a for a in manager.context['stage_buttons'] if a['action'] == 'START')
         self.assertEqual((start['label'], [i['key'] for i in start['inputs']], start['inputs'][1]['value']), ('접수', ['group_id', 'assignee_id'], str(self.manager.id)))
         option = next(c for c in manager.context['commands'] if c['key'] == 'itsm_dispatch')['inputs'][0]['options'][0]

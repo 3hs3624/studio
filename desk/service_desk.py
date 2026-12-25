@@ -22,18 +22,19 @@ from .models import (AssignmentRule, CatalogItem, ChangeHistory, Department, Fee
 
 # Process stages (ADR-064). A stage is what people see ("진행 중" or "완료"); the statuses behind it are what the business
 # rules use. The first stage is complete as soon as the record exists, the last one completes with the stage before it.
-# RESOLVED is the former "waiting for confirmation" status of incidents and problems: nothing enters it any more.
+# RESOLVED is the former "waiting for confirmation" status of incidents: nothing enters it any more. A problem is in it while
+# its solution is observed (재발 관찰, ADR-070).
 STAGES = {
     'INCIDENT': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW', 'ASSIGNED']), ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']),
                  ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
     'SERVICE_REQUEST': [('REGISTER', '등록', []), ('APPROVE', '요청승인', ['PENDING_APPROVAL']), ('RECEIVE', '접수', ['APPROVED']),
                         ('PROCESS', '처리', ['IN_PROGRESS', 'PENDING']), ('CONFIRM', '요청자 확인', ['FULFILLED']), ('CLOSE', '종료', ['CLOSED'])],
-    'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR']),
-                ('CLOSE', '종료', ['CLOSED', 'RESOLVED'])],
+    'PROBLEM': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['NEW']), ('ANALYSE', '원인 분석', ['ANALYSIS']), ('PROCESS', '해결', ['KNOWN_ERROR', 'RESOLVED']),
+                ('CLOSE', '종료', ['CLOSED'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
 }
-RETIRED = {'RESOLVED'}
+RETIRED = {'INCIDENT': {'RESOLVED'}}
 WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
 
@@ -58,12 +59,12 @@ def stage_names(organization, key):
 
 def stage_label(key, status, names):
     at = stage_index(key, status)
-    return _label(key, status) if at is None else names[STAGES[key][at][0]] + (f' · {WAIT_LABEL}' if status == 'PENDING' else '')
+    return _label(key, status) if at is None else names[STAGES[key][at][0]] + (f' · {WAIT_LABEL}' if status == 'PENDING' else ' · 재발 관찰' if key == 'PROBLEM' and status == 'RESOLVED' else '')
 
 
 def status_order(key):
     """Statuses a record can be in, in stage order (the workflow designer has one node for each)."""
-    return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED]
+    return [st for _, _, statuses in STAGES[key] for st in statuses if st not in RETIRED.get(key, ())]
 
 
 def steps(key, status, approval=True, names=None, mark=''):
@@ -387,6 +388,8 @@ def matches(r, t):
         hay = f'{t.title}\n{t.description}'.casefold()
         if not any(w in hay for w in words): return False
     if r.max_priority:
+        from .incident_rules import levels_pending
+        if levels_pending('INCIDENT', t): return False  # its priority is settled later, by [접수]
         inc = Incident.objects.filter(ticket=t).first()
         if not inc or inc.priority > r.max_priority: return False
     if r.catalog_item_id:
