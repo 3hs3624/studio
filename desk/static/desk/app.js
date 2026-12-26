@@ -385,3 +385,6 @@ document.querySelectorAll('[data-copy-load]').forEach(button=>button.addEventLis
 
 // Clear JSON parse errors when the user corrects the input.
 document.querySelectorAll('[data-entity-value]').forEach(input=>input.addEventListener('input',()=>input.setCustomValidity('')));
+
+// a choice that applies at once (고객사 at the top of the screen)
+document.querySelectorAll('select[data-auto-submit]').forEach(el=>el.addEventListener('change',()=>el.form.submit()));

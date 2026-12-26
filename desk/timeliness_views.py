@@ -3,7 +3,7 @@ from django.shortcuts import render
 from django.http import HttpResponse
 from django.utils import timezone
 from .views import context
-from . import timeliness as kpi,services as s
+from . import timeliness as kpi,services as s,tenancy
 from .models import TimelinessPolicy,TimelinessReport,BusinessCalendar
 
 @login_required
@@ -15,8 +15,8 @@ def manage(request,report_id=None,csv=False):
         totals,rows,asof=kpi.calculate(actor,starts,ends,cohort)
         policies=[]
         for kind,label in [('SERVICE_REQUEST','서비스요청'),('INCIDENT','장애')]:
-            current=TimelinessPolicy.objects.filter(organization=actor.organization,ticket_type=kind).order_by('-version').first();policies.append(dict(kind=kind,label=label,current=current))
-        c.update(kpi_totals=totals,kpi_rows=rows[:100],kpi_asof=asof,kpi_from=starts.isoformat(),kpi_to=ends.isoformat(),kpi_cohort=cohort,kpi_policies=policies,kpi_bases=kpi.BASES.items(),kpi_calendars=BusinessCalendar.objects.filter(organization=actor.organization).order_by('name'),kpi_reports=TimelinessReport.objects.filter(organization=actor.organization).order_by('-created_at')[:30])
+            current=TimelinessPolicy.objects.filter(organization=actor.organization,tenant_id=tenancy.current(),ticket_type=kind).order_by('-version').first();policies.append(dict(kind=kind,label=label,current=current))
+        c.update(kpi_totals=totals,kpi_rows=rows[:100],kpi_asof=asof,kpi_from=starts.isoformat(),kpi_to=ends.isoformat(),kpi_cohort=cohort,kpi_policies=policies,kpi_bases=kpi.BASES.items(),kpi_calendars=BusinessCalendar.objects.filter(organization=actor.organization).order_by('name'),kpi_reports=[r for r in TimelinessReport.objects.filter(organization=actor.organization).select_related('generated_by').order_by('-created_at')[:30] if tenancy.covers(actor,r.generated_by)])
         return render(request,'desk/timeliness.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
 

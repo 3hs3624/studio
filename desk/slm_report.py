@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.db.models import F, Max, Q
 from django.utils import timezone
 
-from . import services as s, slm, slm_evaluation as ev
+from . import services as s, slm, slm_evaluation as ev, tenancy
 from .models import (ChangeRequest, MajorIncident, Problem, RecordHold, Release, SlaEvaluation, SlaReport, SLAInstance, Ticket, TimelinessTarget)
 from .process_marks import HOLD_REASONS
 from .slm_metrics import STANDARD
@@ -91,7 +91,9 @@ def _cut(rows): return [dict(kind='text', text=f'전체 {len(rows)}건 가운데
 def _holds(e):
     lo, hi = _bounds(*_month(e))
     found, spent = Counter(), Counter()
-    for row in RecordHold.objects.filter(organization=e.organization, created_at__lt=hi).filter(Q(ended_at__isnull=True) | Q(ended_at__gte=lo)):
+    own = Q(object_id__in=Ticket.objects.filter(organization=e.organization).values('id'))
+    for kind in ('PROBLEM', 'CHANGE', 'RELEASE'): own |= Q(object_id__in=_records(e.organization, kind).values('id'))
+    for row in RecordHold.objects.filter(own, organization=e.organization, created_at__lt=hi).filter(Q(ended_at__isnull=True) | Q(ended_at__gte=lo)):
         found[row.reason_code] += 1
         if row.stops_clock: spent[row.reason_code] += (min(row.ended_at or timezone.now(), hi) - max(row.created_at, lo)).total_seconds() / 3600
     return [dict(kind='table', columns=['사유', '건수', '시계가 멈춘 시간'], rows=[[label, found[k], f'{spent[k]:.1f}시간'] for k, label in HOLD_REASONS.items() if found[k]], empty='보류한 건이 없습니다.')]
@@ -154,6 +156,10 @@ def _compared(e):
 
 
 def _build(e, report):
+    with tenancy.only(tenancy.of(e.contract)): return _sections(e, report)
+
+
+def _sections(e, report):
     points = report.points if report else []
     first = [dict(kind='text', text=e.summary or '요약을 쓰지 않았습니다.'), dict(kind='text', text=_compared(e)), *([dict(kind='text', text='주의할 점\n' + '\n'.join(f'{n}. {x}' for n, x in enumerate(points, 1)))] if points else [])]
     parts = [('요약', first), ('건수', _volume(e)), ('서비스수준', _levels(e)), ('목표를 넘긴 건', _late(e, report.causes if report else {})), ('보류', _holds(e)), ('주요 장애', _majors(e)),

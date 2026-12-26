@@ -342,7 +342,7 @@ def start_post(p, c):
     from .change_control import current_round
     now = timezone.now()
     days = setting(c, 'post_days', 0)
-    c.post_due_at = business_day_end(c.organization, now, days) if days else None
+    c.post_due_at = business_day_end(c, now, days) if days else None
     rnd = current_round(c) + 1
     _add(c, rnd, _members([c.group_id], c) or _managers(c), 'OPERATION', _post_text(c))
     return rnd
@@ -369,9 +369,12 @@ def returned_from_post(p, c, reason):
         tell('CHANGE', c, _managers(c), '사후 결재 반복 반려', f'사후 결재가 {times}번 반려되었습니다.\n사유: {reason}', skip=p.id)
 
 
-def business_day_end(organization, start, days):
-    """End of the n-th working day after `start`, by the latest calendar with working days (else Monday to Friday, 18:00)."""
-    rows = [c for c in BusinessCalendar.objects.filter(organization=organization).order_by('-created_at')[:20] if len(c.weekdays) < 7]
+def business_day_end(source, start, days):
+    """End of the n-th working day after `start`, by the calendar of the customer of `source` (a record), else the latest one
+    of the organization with working days (else Monday to Friday, 18:00)."""
+    from .tenancy import calendar
+    own, organization = calendar(source), getattr(source, 'organization', source)
+    rows = [own] if own else [c for c in BusinessCalendar.objects.filter(organization=organization).order_by('-created_at')[:20] if len(c.weekdays) < 7]
     zone = ZoneInfo(rows[0].timezone) if rows else timezone.get_default_timezone()
     weekdays, holidays = (set(rows[0].weekdays), set(rows[0].holidays)) if rows else ({0, 1, 2, 3, 4}, set())
     ends = rows[0].ends_at if rows else '18:00'

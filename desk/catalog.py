@@ -306,7 +306,8 @@ def request_data(p,t,detail=True):
     return result
 
 def notify(p,t,event,kind,recipients):
-    for person in Person.objects.filter(id__in=set(recipients),organization=p.organization,active=True,user__is_active=True):
+    from . import tenancy
+    for person in tenancy.handlers(Person.objects.filter(id__in=set(recipients),organization=p.organization,active=True,user__is_active=True),t):
         if request_query(person).filter(id=t.id).exists():
             Notification.objects.get_or_create(organization=p.organization,recipient=person,ticket=t,event=event,defaults={'kind':kind})
 
@@ -593,7 +594,7 @@ def approver_of(v,requester):
     """The approver by the policies SR-05 and C-33; without one the request is not submitted."""
     from .handover import request_approver
     from .policies import value
-    if value(v.organization,'request.approver','who')=='PERSON' and not v.approver_id:
+    if value(requester,'request.approver','who')=='PERSON' and not v.approver_id:
         s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
     person=request_approver(v,requester)
     if not person:s.fail('INVALID_APPROVER','승인할 수 있는 사람이 없습니다. 활성 승인자가 필요하며 자기 승인은 허용되지 않습니다. 서비스 관리자에게 문의하십시오.')

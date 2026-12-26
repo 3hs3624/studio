@@ -4,7 +4,7 @@ from django.http import HttpResponse,JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 from .views import context
-from . import services as s
+from . import services as s, tenancy
 from .api import endpoint,error,body
 from .permissions import require,people_with
 from .models import IntegrationDefinition,IntegrationCredential,IntegrationJob,IntegrationNetworkPolicy,IntegrationClient,GroupwareConnector,PipelineConnector
@@ -100,7 +100,9 @@ def receive(request,client_id,job_id=None):
                 if not value:s.fail('NOT_FOUND','호출 결과를 찾을 수 없습니다.',404)
                 result={'id':str(value.id),'status':value.status,'error_code':value.error_code,'result':unseal(value.mapped_cipher) if value.status=='SUCCESS' else None};status=200
             else:
-                data=body(request);value=service.enqueue(actor,client.version,data,external_key);result={'id':str(value.id),'status':value.status};status=202
+                data=body(request)
+                with tenancy.acting(actor):value=service.enqueue(actor,client.version,data,external_key)
+                result={'id':str(value.id),'status':value.status};status=202
         return JsonResponse(result,status=status)
     except s.BusinessError as exc:return error(request,exc.code,exc.message,exc.status)
     except (ValueError,TypeError,KeyError):return error(request,'INVALID_PAYLOAD','인증·JSON 입력을 확인하십시오.',400)

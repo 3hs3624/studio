@@ -34,9 +34,10 @@ def urgent(n):
     return n.object_key == 'CHANGE' and ChangeRequest.objects.filter(id=n.object_id, type='EMERGENCY').exists()
 
 
-def _opening(organization, now):
+def _opening(person, now):
     """None inside working hours, else when they begin again. Without a calendar with working days: Monday to Friday 9 to 18."""
-    row = next((c for c in BusinessCalendar.objects.filter(organization=organization).order_by('-created_at')[:20] if len(c.weekdays) < 7), None)
+    from .tenancy import calendar
+    row = calendar(person) or next((c for c in BusinessCalendar.objects.filter(organization=person.organization).order_by('-created_at')[:20] if len(c.weekdays) < 7), None)
     calendar = dict(weekdays=row.weekdays, starts_at=row.starts_at, ends_at=row.ends_at) if row else dict(weekdays=[0, 1, 2, 3, 4], starts_at='09:00', ends_at='18:00')
     zone, holidays = ZoneInfo(row.timezone) if row else timezone.get_default_timezone(), set(row.holidays) if row else set()
     day = now.astimezone(zone).date()
@@ -51,7 +52,7 @@ def send_at(notification, channel, now=None):
     """When the first attempt of an e-mail is due; None: at once."""
     now, given = now or timezone.now(), _policy(notification.organization)
     at = None
-    if given['after_hours'] == 'URGENT' and not urgent(notification): at = _opening(notification.organization, now)
+    if given['after_hours'] == 'URGENT' and not urgent(notification): at = _opening(notification.recipient, now)
     if at is None and given['bundle_minutes'] and bundled(notification):
         waiting = NotificationDelivery.objects.filter(channel=channel, status='PENDING', attempts=0, next_attempt_at__gt=now, notification__recipient_id=notification.recipient_id).select_related('notification')
         first = next((d for d in waiting.order_by('next_attempt_at') if bundled(d.notification)), None)

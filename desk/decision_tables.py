@@ -114,8 +114,9 @@ def _open_load(group, people, key):
     return {r['assignee_id']: r['n'] for r in rows}
 
 
-def choose(table, index, row, key):
-    """The person a row assigns to (or None for the group queue). Locks the table for round-robin cursors."""
+def choose(table, index, row, key, t):
+    """The person a row assigns the ticket to (or None for the group queue). Locks the table for round-robin cursors."""
+    from . import tenancy
     from .service_desk import eligible
     then = row['then']
     group = Group.objects.filter(organization=table.organization, id=then['group_id'], active=True).first()
@@ -123,9 +124,9 @@ def choose(table, index, row, key):
     strategy = then.get('strategy', 'FIXED')
     if strategy == 'FIXED':
         person = Person.objects.filter(organization=table.organization, id=then['assignee_id']).first() if then.get('assignee_id') else None
-        return group, person if person and eligible(group, person) else None
+        return group, person if person and eligible(group, person) and tenancy.handlers([person], t) else None
     members = [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person', 'person__user').order_by('person_id')]
-    members = [m for m in members if eligible(group, m)]
+    members = tenancy.handlers([m for m in members if eligible(group, m)], t)
     if not members: return group, None
     locked = DecisionTable.objects.select_for_update().get(id=table.id)
     last = (locked.state or {}).get(str(index))

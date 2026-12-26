@@ -15,7 +15,7 @@ from datetime import date
 
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import (ChangeHistory, Membership, Person, Problem, RecordCorrection, RecordDuplicate, ReworkCause, StatusHistory, Ticket, WorkAssignment)
 
 LIVE = {'INCIDENT': ('NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'), 'SERVICE_REQUEST': ('APPROVED', 'IN_PROGRESS', 'PENDING')}
@@ -137,16 +137,16 @@ def duplicate_data(p, key, t):
 
 # ---------------------------------------------------------------- 보류 한도 · 연장
 
-def longest(organization, now=None):
+def longest(obj, now=None):
     """The latest resume date of a hold that starts now, None without a limit."""
     from .change_rules import business_day_end
     from .policies import value
-    days = value(organization, 'record.hold', 'max_days')
-    return timezone.localtime(business_day_end(organization, now or timezone.now(), days)).date() if days else None
+    days = value(obj, 'record.hold', 'max_days')
+    return timezone.localtime(business_day_end(obj, now or timezone.now(), days)).date() if days else None
 
 
 def check_length(p, key, obj, resume_on, stops, reason):
-    limit = longest(obj.organization) if stops else None
+    limit = longest(obj) if stops else None
     if not limit or resume_on <= limit: return
     from .itsm_flow import group_manager
     if not group_manager(p, key, obj): s.fail('HOLD_TOO_LONG', f'시계가 멈추는 보류는 한 번에 {limit.isoformat()}까지입니다. 더 길게 하려면 그룹 매니저가 사유를 적고 정합니다.', 409)
@@ -229,9 +229,9 @@ def reopened(p, key, t, reason):
 
 # ---------------------------------------------------------------- 관리자 교정
 
-def _allowed_items(organization):
+def _allowed_items(obj):
     from .policies import values
-    chosen = values(organization, 'record.correction')
+    chosen = values(obj, 'record.correction')
     return [item for item, name in (('STAGE', 'stage'), ('CLOSE_KIND', 'close_kind'), ('ASSIGNEE', 'assignee')) if chosen[name] == 'ON']
 
 
@@ -271,7 +271,7 @@ def correction_choices(p, key, obj):
     """[(value, label)] of the correction dialog."""
     from .itsm_flow import workflow_managed
     from .stages import engine_moves
-    items = _allowed_items(obj.organization)
+    items = _allowed_items(obj)
     if not items or key == 'RELEASE' or not _administrator(p) or workflow_managed(key, obj) or engine_moves(key, obj.id): return []
     out = []
     back = step_back(key, obj) if 'STAGE' in items else ''
@@ -279,7 +279,7 @@ def correction_choices(p, key, obj):
     if 'CLOSE_KIND' in items: out += [(f'CLOSE_KIND:{k}', f'종료 구분: {KINDS[obj.status]} → {v}') for k, v in _kind_choices(key, obj).items()]
     if 'ASSIGNEE' in items and obj.group_id:
         from .work_groups import fits
-        rows = Membership.objects.filter(group_id=obj.group_id, person__active=True, person__user__is_active=True).exclude(person_id=obj.assignee_id).select_related('person__user').order_by('person__profile__full_name')
+        rows = tenancy.members(Membership.objects.filter(group_id=obj.group_id, person__active=True, person__user__is_active=True), obj).exclude(person_id=obj.assignee_id).select_related('person__user').order_by('person__profile__full_name')
         out += [(f'ASSIGNEE:{m.person_id}', f'담당자: {obj.assignee.display_name if obj.assignee_id else "없음"} → {m.person.display_name}') for m in rows if fits(key, obj.group, m.person)]
     return out
 

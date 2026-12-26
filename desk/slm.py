@@ -20,7 +20,7 @@ from django.db import transaction
 from django.db.models import Avg, Count, F, Q
 from django.utils import timezone
 
-from . import numbers, services as s
+from . import numbers, services as s, tenancy
 from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDefinition, SlaKpiResult, SlaServiceNode,
                      SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
 from .slm_metrics import NOTES, STANDARD
@@ -316,8 +316,9 @@ def aggregate_month(contract, y, m, actor=None):
         if not period or line.kpi.metric not in METRICS: continue
         start, end = max(period[0], contract.starts_on), min(period[1], contract.ends_on)
         lo, hi = _bounds(start, end)
-        out.append(_save_result(line, period[0], period[1], METRICS[line.kpi.metric][3](contract.organization, lo, hi, line.group), 'AUTO', actor,
-                                NOTES[line.kpi.metric](contract.organization, lo, hi, line.group) if line.kpi.metric in NOTES else ''))
+        with tenancy.only(tenancy.of(contract)):  # the records of the customer the contract is with
+            out.append(_save_result(line, period[0], period[1], METRICS[line.kpi.metric][3](contract.organization, lo, hi, line.group), 'AUTO', actor,
+                                    NOTES[line.kpi.metric](contract.organization, lo, hi, line.group) if line.kpi.metric in NOTES else ''))
     return out
 
 

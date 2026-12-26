@@ -9,6 +9,7 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from .models import (Ticket,TimelinessPolicy,TimelinessTarget,TimelinessEvent,TimelinessReport,BusinessCalendar)
 from . import services as s
+from .tenancy import current,of,own
 from .business_time import add_business_microseconds
 from .sla import calendar_data,require_manager
 
@@ -41,7 +42,7 @@ def retarget(ticket,minutes):
 def ensure(ticket):
     existing=TimelinessTarget.objects.filter(ticket=ticket).first()
     if existing:return existing
-    policy=TimelinessPolicy.objects.filter(organization=ticket.organization,ticket_type=ticket.type,created_at__lte=ticket.created_at).order_by('-version').first()
+    policy=own(TimelinessPolicy.objects.filter(organization=ticket.organization,ticket_type=ticket.type,created_at__lte=ticket.created_at),of(ticket)).order_by('-version').first()
     target=TimelinessTarget(organization=ticket.organization,ticket=ticket,policy=policy,snapshot=policy_snapshot(policy) if policy else dict(DEFAULT),received_at=ticket.created_at,status_observed=ticket.status)
     target.due_at=deadline(target)
     # Historical completion must come from an actual transition, never last-modified time.
@@ -97,7 +98,7 @@ def mutate(actor,operation,data,request_id,target):
     if operation=='kpi_policy':
         s.check_fields(data,['name','ticket_type','basis','target_minutes','calendar_id','expected_version','reason'],['name','ticket_type','basis','target_minutes','expected_version','reason'])
         if data['ticket_type'] not in ('INCIDENT','SERVICE_REQUEST') or data['basis'] not in BASES or type(data['target_minutes']) is not int or not 1<=data['target_minutes']<=525600:s.fail('INVALID_KPI_POLICY','대상 업무·기준·목표 시간을 확인하십시오.')
-        latest=TimelinessPolicy.objects.filter(organization=actor.organization,ticket_type=data['ticket_type']).aggregate(value=Max('version'))['value'] or 0
+        latest=TimelinessPolicy.objects.filter(organization=actor.organization,tenant_id=current(),ticket_type=data['ticket_type']).aggregate(value=Max('version'))['value'] or 0
         if data['expected_version']!=latest:s.fail('VERSION_CONFLICT','정책 버전이 변경되었습니다.',409)
         calendar=None
         if data.get('calendar_id'):

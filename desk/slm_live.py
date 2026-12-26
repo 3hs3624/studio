@@ -17,7 +17,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.utils import timezone
 
-from . import services as s, slm
+from . import services as s, slm, tenancy
 from .models import Notification, SLAInstance, SlaContract, SlaKpiResult
 
 WARN_HOURS = 4
@@ -46,6 +46,10 @@ def _risk(contract, groups, now):
 
 
 def snapshot(contract, now=None):
+    with tenancy.only(tenancy.of(contract)): return _snapshot(contract, now)
+
+
+def _snapshot(contract, now):
     now = now or timezone.now()
     today = timezone.localdate(now)
     scoring = slm.setting(contract.organization, 'scoring')
@@ -121,7 +125,7 @@ def alert_due(now=None):
             subject = f"SLA KPI {row['level_label']} · {c.code}"
             body = (f"{c.name} ({c.degree}차) · {row['service']} · {row['kpi']}: 현재 {row['value']}{row['unit']} "
                     f"(목표 {row['target']}, 최소 {row['minimum']}, 기간 {row['period_start']}~{row['period_end']}).")
-            for person in people_with(c.organization, 'service.manage'):
+            for person in tenancy.handlers(people_with(c.organization, 'service.manage'), c):
                 # only managers who may read this contract (ROW restrictions on SLA_CONTRACT apply, as in slm.query)
                 if not s.manager(person) or not slm.query(person).filter(id=c.id).exists(): continue
                 _, made = Notification.objects.get_or_create(organization=c.organization, recipient=person, kind='SLM_ALERT', dispatch_key=key,

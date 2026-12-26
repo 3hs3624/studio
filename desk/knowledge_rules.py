@@ -197,7 +197,7 @@ def known_error_checks(now=None):
     now = now or timezone.now()
 
     def late(a):
-        if not unchecked(a) or _business_days(a.published_at, value(a, 'knowledge.known_error', 'days'), a.organization) > now: return 0
+        if not unchecked(a) or _business_days(a.published_at, value(a, 'knowledge.known_error', 'days'), a) > now: return 0
         return _once('KNOWLEDGE', a, _reviewers(a.organization, a), '알려진 오류 확인 기한 지남', '공개한 뒤 기한까지 확인하지 않은 알려진 오류입니다. 내용을 확인하고 [유효 확인]을 누르십시오.', 'checked', a.published_at.isoformat())
     return _each(KnowledgeArticle.objects.filter(status='PUBLISHED', source_key='PROBLEM', kind='KEDB', confirmed_at__isnull=True, revision=1).select_related('organization'), late)
 

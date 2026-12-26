@@ -22,7 +22,7 @@ from contextvars import ContextVar
 from django.db import transaction
 from django.db.models import Q
 
-from . import services as s
+from . import services as s, tenancy
 from .models import MetaStage, MetaStageAction, MetaStatusTransition, ProcessRun, ProcessVote
 
 _moving = ContextVar('workflow_moving_record', default=None)
@@ -618,7 +618,7 @@ def record_people(run, role):
     if not run or not run.object_id: return []
     obj, key = bound(run), run.object_key
     group = getattr(obj, 'group_id', None)
-    members = Membership.objects.filter(organization=run.organization, group_id=group, person__active=True, person__user__is_active=True)
+    members = tenancy.members(Membership.objects.filter(organization=run.organization, group_id=group, person__active=True, person__user__is_active=True), obj)
     if role == 'GROUP': return list(members.values_list('person_id', flat=True)) if group else []
     if role == 'GROUP_MANAGER': return list(members.filter(manager=True).values_list('person_id', flat=True)) if group else []
     if is_custom(key): return [v for v in [values(run.organization, key, obj).get(role)] if v]

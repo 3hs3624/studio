@@ -36,7 +36,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
-from . import services as s
+from . import services as s, tenancy
 from .models import AuditEvent, ChatAccountLink, ChatEvent, ChatLinkCode, ChatOpsConnector, CHATOPS_KINDS, Ticket
 
 KIND_LABELS = {'SLACK': 'Slack', 'TEAMS': 'Microsoft Teams'}
@@ -294,6 +294,10 @@ def _run(c, user, command, args, event, request_id):
         person = _link(c, user, args[0])
         return f'{person.display_name} 계정과 연결했습니다. "help"로 명령을 확인하십시오.', person
     link, p = _linked(c, user)
+    with tenancy.acting(p): return _command(c, link, p, command, args, event, request_id)
+
+
+def _command(c, link, p, command, args, event, request_id):
     if command == 'unlink':
         _revoke(link, 'USER_UNLINKED')
         AuditEvent.objects.create(organization=p.organization, actor=p, action='CHAT_UNLINKED', entity_type='ChatAccountLink', entity_id=link.id,

@@ -16,7 +16,7 @@ Rules (ADR-004):
 import re
 import uuid
 from django.db import transaction
-from . import services as s
+from . import services as s, tenancy
 from .access_cache import read_cached
 from .models import (ObjectAttribute, ObjectExtension, ObjectScreen, ObjectProcessBinding, ProcessRun,
                      Ticket, Asset, ConfigurationItem, PurchaseRequisition, PurchaseOrder, Contract,
@@ -498,7 +498,7 @@ def attribute_field(attribute):
 def fields(organization, key, relations=False):
     """Base attributes (read-only) followed by active extension attributes, in data-type catalogue form.
     relations=True adds relationship fields (`rel.attr`, `rel.count`) for conditions, lists and templates."""
-    result = base_fields(key) + [attribute_field(a) for a in attributes(organization, key)]
+    result = base_fields(key) + ([CUSTOMER] if _divided(organization, key) else []) + [attribute_field(a) for a in attributes(organization, key)]
     from .metadata import label_overrides
     overrides = label_overrides(organization, key)
     if overrides: result = [dict(f, label=overrides[f['key']]) if f['key'] in overrides else f for f in result]
@@ -506,6 +506,14 @@ def fields(organization, key, relations=False):
         from .object_lists import relation_fields
         result += relation_fields(organization, key)
     return result
+
+
+CUSTOMER = dict(key='tenant', label='고객사', type='text', required=False, base=True)
+
+
+def _divided(organization, key):
+    """Objects whose records name their customer, from the second customer of the organization on (ADR-081)."""
+    return spec(key)['model'].__name__ in {*tenancy.OWN, *tenancy.SETTING} and tenancy.several(getattr(organization, 'id', organization))
 
 
 def queryset(organization, key):
@@ -527,6 +535,7 @@ def extension(organization, key, obj_id):
 def values(organization, key, obj, relations=False):
     """Base and extension values keyed by attribute key; used by screens, workflows and conditions."""
     result = {k: getter(obj) for k, _, _, getter in spec(key)['base']}
+    if _divided(organization, key): result['tenant'] = tenancy.name_of(obj)
     active = {a.key for a in attributes(organization, key)}
     row = obj if is_custom(key) else extension(organization, key, obj.id)
     if row: result.update({k: v for k, v in row.values.items() if k in active})
@@ -598,7 +607,7 @@ def validate_attribute(actor, key, data, existing):
     s.check_fields(data, ['key', 'label', 'type', 'required', 'active', 'options', 'code_group_id', 'position', 'expected_version', 'reason'],
                    ['key', 'label', 'type', 'required', 'active', 'expected_version', 'reason'])
     code = data['key']
-    if not isinstance(code, str) or not KEY.fullmatch(code) or code in {f['key'] for f in base_fields(key)}:
+    if not isinstance(code, str) or not KEY.fullmatch(code) or code in {CUSTOMER['key'], *(f['key'] for f in base_fields(key))}:
         s.fail('INVALID_ATTRIBUTE', '속성 키는 영문 소문자·숫자·밑줄이며 기본 속성과 겹칠 수 없습니다.')
     if data['type'] not in extension_types(): s.fail('INVALID_ATTRIBUTE', '지원하는 자료형을 선택하십시오.')
     if existing and existing.type != data['type']: s.fail('IMMUTABLE_TYPE', '저장된 값과의 호환을 위해 속성 자료형은 변경할 수 없습니다.')

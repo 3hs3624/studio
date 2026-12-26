@@ -25,7 +25,7 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import ScheduledJob, ScheduledJobRun, WorkerHeartbeat
 
 LEASE = timedelta(minutes=5)
@@ -291,7 +291,7 @@ def run(code, worker, trigger='SCHEDULE'):
     renewer = _Renewer(code, worker)
     renewer.start()
     try:
-        count = _count(func())
+        with tenancy.everything(): count = _count(func())  # "run now" of an operator is no work of one person
     except Exception as exc:  # one failing job must not stop the others
         status, error = 'ERROR', f'{type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ""}'[:300]
     finally:

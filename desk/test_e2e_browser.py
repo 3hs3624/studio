@@ -533,6 +533,34 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertGreater(self.page.locator('.record-facts dt').count(), 1)
         self.assert_clean()
 
+    def test_customers_are_registered_and_chosen_at_the_top(self):
+        """One customer shows no selector. After a second one is registered, a handler chooses between them."""
+        self.create_incident('기본 고객사 장애')
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/customers'))
+        self.assertEqual(self.page.locator('.tenant-picker').count(), 0)
+        form = self.page.locator('#customer-create')
+        for field, value in (('code', 'BETA'), ('name', '베타물산'), ('reason', '계열사 등록')): form.locator(f'[data-field={field}]').fill(value)
+        with self.page.expect_navigation(): form.locator('button[type=submit]').click()
+        beta = self.page.locator('[data-customer=BETA]')
+        beta.locator('summary', has_text='소속과 담당').click()
+        people = beta.locator('form[data-url$="/people"]')
+        manager = people.locator('[data-field=person_id] option', has_text='(manager)').get_attribute('value')
+        people.locator('[data-field=person_id]').select_option(manager)
+        people.locator('[data-field=reason]').fill('담당 지정')
+        with self.page.expect_navigation(): people.locator('button[type=submit]').click()
+        self.assertEqual(self.page.locator('.tenant-picker').count(), 0)  # the administrator handles the own customer only
+        self.login('manager')
+        self.page.goto(self.url('/work/incidents'))
+        table = self.page.locator('table.list-cards')
+        self.assertIn('고객사', table.locator('thead').inner_text())
+        self.assertIn('기본 고객사 장애', table.inner_text())
+        with self.page.expect_navigation(): self.page.locator('.tenant-picker select').select_option(label='베타물산')
+        self.assertNotIn('기본 고객사 장애', self.page.locator('main').inner_text())
+        with self.page.expect_navigation(): self.page.locator('.tenant-picker select').select_option(label='모든 고객사')
+        self.assertIn('기본 고객사 장애', self.page.locator('main').inner_text())
+        self.assert_clean()
+
     def test_11_change_request_submit_approve_schedule(self):
         """Generated change screens (ADR-017): register, submit, request approval, decide."""
         from datetime import timedelta

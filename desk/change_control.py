@@ -19,7 +19,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from . import release_rules, services as s
+from . import release_rules, services as s, tenancy
 from .contacts import hides_contacts, shown
 from .numbers import new as new_number
 from .models import (ChangeApproval, ChangeCI, ChangeFreeze, ChangeHistory, ChangeRequest, ConfigurationItem, Group,
@@ -204,8 +204,9 @@ def refresh_risk(change):
     if change.risk != before and change.status in ('DRAFT', 'RETURNED', 'ASSESSMENT'): change.cab_review = None  # another grade suggests its own answer
 
 
-def freezes(org, start, end):
-    return ChangeFreeze.objects.filter(organization=org, active=True, starts_at__lt=end, ends_at__gt=start)
+def freezes(change, start, end):
+    """The common windows and those of the customer of the change."""
+    return ChangeFreeze.objects.filter(organization_id=change.organization_id, active=True, starts_at__lt=end, ends_at__gt=start).filter(Q(tenant__isnull=True) | Q(tenant_id=tenancy.of(change)))
 
 
 def conflicts(change, start, end):
@@ -225,7 +226,7 @@ def check_window(p, change, data):
     if end - start > timedelta(days=30): s.fail('INVALID_WINDOW', '작업 기간은 30일 이내여야 합니다.')
     from .change_rules import freeze_blocks, setting
     override = s.text(data, 'override_reason', 2000, False) if 'override_reason' in data else ''
-    blocked = [] if _flags(change)['expedite'] else list(freezes(p.organization, start, end))
+    blocked = [] if _flags(change)['expedite'] else list(freezes(change, start, end))
     if freeze_blocks(p, change, blocked, override):
         s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked[:3]) + '. ' +
                ('긴급 변경이거나 변경 관리자가 사유를 남겨야' if setting(change, 'freeze_exception') == 'MANAGER' else '긴급 변경만') + ' 동결 기간에 진행할 수 있습니다.', 409)
@@ -402,7 +403,7 @@ def change_data(p, c, detail=False):
                     process=_process_data(p, c),
                     conflicts=[{'id': str(x.id), 'number': x.number, 'status': x.status} for x in conflicts(c, c.planned_start, c.planned_end)[:10]]
                     if c.planned_start and c.planned_end and c.status in OPEN_CHANGE else [],
-                    freezes=[{'name': f.name, 'starts_at': _iso(f.starts_at), 'ends_at': _iso(f.ends_at)} for f in freezes(c.organization, c.planned_start, c.planned_end)[:5]]
+                    freezes=[{'name': f.name, 'starts_at': _iso(f.starts_at), 'ends_at': _iso(f.ends_at)} for f in freezes(c, c.planned_start, c.planned_end)[:5]]
                     if c.planned_start and c.planned_end and c.status in OPEN_CHANGE else [])
     return data
 
@@ -937,7 +938,7 @@ def decide_change(p, data, request_id, target):
 def _check_freeze(p, c):
     """The window at the moment of final approval: a freeze may have appeared meanwhile."""
     from .change_rules import not_accepted
-    if not _flags(c)['expedite'] and not_accepted(c, freezes(p.organization, c.planned_start, c.planned_end)):
+    if not _flags(c)['expedite'] and not_accepted(c, freezes(c, c.planned_start, c.planned_end)):
         s.fail('CHANGE_FREEZE', '승인 대기 중에 변경 동결 기간이 등록되었습니다. 일정을 다시 잡으십시오.', 409)
 
 

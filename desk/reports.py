@@ -17,7 +17,7 @@ from datetime import timedelta
 from django.db.models import Count
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import ReportDefinition, ReportRun, Notification, Person, REPORT_SCHEDULES
 
 MAX_ROWS = 2000
@@ -211,6 +211,7 @@ def get_results(p, ident):
     for owners too (losing the capability revokes access to earlier results)."""
     d = get(p, ident)
     if not can_read(p, d.dataset, d.params): s.fail('FORBIDDEN', '이 보고서의 데이터를 볼 권한이 없습니다.', 403)
+    if not tenancy.covers(p, d.owner): s.fail('FORBIDDEN', '이 보고서에는 맡지 않은 고객사의 자료가 있습니다.', 403)
     return d
 
 
@@ -254,6 +255,7 @@ def save(p, data, request_id, target):
         person = Person.objects.filter(organization=p.organization, id=s.identifier(raw), active=True).first()
         if not person: s.fail('INVALID_RECIPIENTS', '활성 사용자만 수신자로 지정할 수 있습니다.')
         if not can_read(person, dataset, params): s.fail('INVALID_RECIPIENTS', f'{person.display_name}님은 이 데이터셋을 볼 권한이 없습니다.')
+        if not tenancy.covers(person, owner): s.fail('INVALID_RECIPIENTS', f'{person.display_name}님은 이 보고서에 들어가는 고객사를 모두 맡고 있지 않습니다.')
         if str(person.id) not in ids: ids.append(str(person.id))
     active = data.get('active', True)
     if type(active) is not bool: s.fail('INVALID_INPUT', '사용 여부를 확인하십시오.')
@@ -274,7 +276,7 @@ def execute(d, trigger):
     try:
         if not owner.active or not owner.user.is_active: s.fail('OWNER_INACTIVE', '보고서 소유자 계정이 중지되었습니다.')
         if not can_read(owner, d.dataset, d.params): s.fail('FORBIDDEN', '보고서 소유자에게 데이터셋 권한이 없습니다.')
-        columns, rows = DATASETS[d.dataset][2](owner, _params(d.dataset, d.params, owner))
+        with tenancy.acting(owner): columns, rows = DATASETS[d.dataset][2](owner, _params(d.dataset, d.params, owner))
         from .contacts import in_report
         from .metadata import prop
         rows = [[v if isinstance(v, (int, float, str)) or v is None else str(v) for v in row] for row in rows[:min(MAX_ROWS, prop(d.organization, 'report.max_rows'))]]
@@ -296,7 +298,7 @@ def notify(d, r):
     created = 0
     for raw in d.recipients:
         person = Person.objects.filter(organization=d.organization, id=s.identifier(raw), active=True, user__is_active=True).first()
-        if not person or not can_read(person, d.dataset, d.params): continue
+        if not person or not can_read(person, d.dataset, d.params) or not tenancy.covers(person, d.owner): continue
         _, made = Notification.objects.get_or_create(organization=d.organization, recipient=person, kind='REPORT_READY', dispatch_key=str(r.id),
                                                      defaults=dict(subject=f'보고서 · {d.name}'[:200], body=f'{d.name} 보고서가 준비되었습니다 ({r.row_count}행).' if r.status == 'OK' else f'{d.name} 보고서 실행이 실패했습니다: {r.error}',
                                                                    link=f'/reports/{d.id}', object_key='REPORT', object_id=d.id))

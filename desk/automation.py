@@ -130,7 +130,8 @@ def send(actor, template, key, obj, extra_people=()):
     rendered = {}  # one rendering per set of restricted attributes, so prices never reach readers who may not see them
     uses_relations = any('.' in m for m in PLACEHOLDER.findall(template.subject + template.body))
     created = []
-    for person in people.values():
+    from . import tenancy
+    for person in tenancy.handlers(people.values(), obj):
         hidden = frozenset(hidden_keys(person, key, obj))
         if uses_relations: subject, body, link = render(template, actor.organization, key, obj, hidden, person)
         else:

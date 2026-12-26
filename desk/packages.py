@@ -35,7 +35,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import package_business as business, services as s
+from . import package_business as business, services as s, tenancy
 
 FORMAT = 'studio-package'
 FORMAT_VERSION = 1
@@ -228,6 +228,7 @@ def _package_of(key):
     return OBJECT_PACKAGES.get(key, 'CORE')
 
 
+@tenancy.everything()  # a package holds the common configuration, whichever customer is chosen
 def components(organization):
     """Every exportable component of the organization, as (kind, key, object_key, data)."""
     from .models import (CommonCodeGroup, EntityDefinition, ObjectAttribute, ObjectRelationship, ConditionDefinition, CommTemplate,
@@ -312,7 +313,7 @@ def components(organization):
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').exclude(key__in=ENVIRONMENT_PROPERTIES).order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
     from .models import PolicyValue
-    for p in PolicyValue.objects.filter(organization=organization, status='APPLIED').order_by('key'):  # values in force (ADR-071)
+    for p in PolicyValue.objects.filter(organization=organization, tenant__isnull=True, status='APPLIED').order_by('key'):  # values in force (ADR-071)
         result.append(('policy', p.key, '', dict(values=p.values)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
     for d in ProcessDefinition.objects.filter(organization=organization, published__isnull=False).select_related('published').order_by('code'):
@@ -699,6 +700,7 @@ def authorize(actor, operation, target):
     require(actor, 'workflow.review' if operation in ('pkg_review', 'pkg_std_review') else 'config.manage'); require_recent(actor)
 
 
+@tenancy.everything()
 def mutate(actor, operation, data, request_id, target):
     if operation == 'pkg_std_install':
         from .standard_packages import install

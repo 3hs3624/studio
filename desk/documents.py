@@ -18,7 +18,7 @@ import re
 from django.db import transaction
 from django.db.models import Q
 
-from . import numbers, services as s
+from . import numbers, services as s, tenancy
 from .models import DOCUMENT_LINK_KINDS, Document, DocumentFolder, DocumentLink, DocumentVersion, Group
 
 # never stored, whatever the policy says: programs and scripts Windows, macOS and Linux start by a click
@@ -206,6 +206,11 @@ def link(p, data, request_id, target):
         from .policies import value
         most, linked = value(p.organization, 'attachment', 'count'), DocumentLink.objects.filter(organization=p.organization, kind=data['kind'], object_id=obj.id)
         if most and linked.count() >= most and not linked.filter(document=d).exists(): s.fail('TOO_MANY_FILES', f'한 건에는 문서를 {most}개까지 연결합니다.', 409)
+        owner = tenancy.of(obj)
+        if owner and owner != tenancy.of(d):  # a document written for a record belongs to the customer of that record
+            if DocumentLink._base_manager.filter(document=d).exists(): s.fail('TENANT_MIXED', '다른 고객사의 자료에 이미 연결한 문서입니다. 문서를 새로 등록하십시오.', 409)
+            d.tenant_id = owner
+            d.save(update_fields=['tenant'])
         DocumentLink.objects.get_or_create(organization=p.organization, document=d, kind=data['kind'], object_id=obj.id, defaults={'created_by': p})
     s.record(p, d, 'DOCUMENT_UNLINKED' if remove else 'DOCUMENT_LINKED', request_id, after={'kind': data['kind'], 'object': _label(data['kind'], obj)})
     return document_data(p, d, True), 200

@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, contacts, services as s
+from . import app_dialogs, contacts, services as s, tenancy
 from .itsm_flow import api_url as itsm_api_url
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
@@ -560,7 +560,7 @@ def _service_request():
 
     def choices(p, obj):
         from .assets import query as asset_query
-        members = Membership.objects.filter(group=obj.group, person__active=True, person__user__is_active=True).select_related('person')
+        members = tenancy.members(Membership.objects.filter(group=obj.group, person__active=True, person__user__is_active=True), obj).select_related('person')
         stock = asset_query(p).filter(status='STOCK')
         if 'STOCK_MANAGER' not in s.roles(p): stock = stock.filter(stock_record__isnull=True)
         return {'assignees': [dict(value=str(m.person.id), label=m.person.display_name) for m in members if 'AGENT' in s.roles(m.person)],
@@ -691,7 +691,7 @@ def _incident():
         if not s.manager(p): groups = groups.filter(id=obj.group_id)
         assignees = []
         for g in groups:
-            for m in Membership.objects.filter(group=g, person__active=True, person__user__is_active=True).select_related('person'):
+            for m in tenancy.members(Membership.objects.filter(group=g, person__active=True, person__user__is_active=True), obj).select_related('person'):
                 if 'AGENT' in s.roles(m.person):
                     assignees.append(dict(value=f'{g.id}:{m.person_id}', label=f'{g.name} / {m.person.display_name}', extra={'group_id': str(g.id), 'assignee_id': str(m.person_id)}))
         staff = s.staff(p, obj)
@@ -2578,8 +2578,12 @@ def list_page(person, key, params, mode=None, open_only=False):
     meta = {f['key']: f for f in fields(person.organization, key)}
     names = labels(person, key)
     status = status_labels(person.organization, key)
-    computed = sc.get('computed') or {}
+    computed = dict(sc.get('computed') or {})
+    if 'tenant' in meta:
+        customers = {t.id: t.name for t in tenancy.choices()}
+        computed['tenant'] = (names['tenant'], lambda data, obj: customers.get(tenancy.of(obj)), 'tenant')
     cols = [k for k in columns_of(app, sc) if (k in meta or k in computed) and k not in _withheld(person, key)]
+    if 'tenant' in meta and 'tenant' not in cols and len(customers) > 1 and not tenancy.picked(): cols.insert(1, 'tenant')  # the rows are of several customers
     kinds = {k: meta[k]['type'] for k in meta}
     badge = sc['heading'].get('badge')
     headers = {k: computed[k][0] if k in computed else names.get(k, k) for k in cols}
@@ -2739,6 +2743,11 @@ def _stage_groups(sections, actions, commands, links):
 SIDE_TABS = ('progress', 'comments', 'history', 'broadcasts', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
 
 
+def _customer(obj):
+    """고객사 in the line under the title, for a reader who handles more than one."""
+    return [('고객사', tenancy.name_of(obj))] if len(tenancy.choices()) > 1 else []
+
+
 def detail_page(person, key, ident, params, mode=None):
     from .stage_actions import SPEC
     sc = screen(key)
@@ -2850,7 +2859,7 @@ def detail_page(person, key, ident, params, mode=None):
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
                 action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
                 decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=sorted(actions, key=lambda a: (not a['main'], a['action'] in BACK_ACTIONS, a['action'] == 'CANCEL')) if buttons else [], record_buttons=[c for c in commands if c.get('dialog') and not c.get('in_section')], record_links=_links(person, sc, data),
-                object_panel=object_panel, panel_asks=panel_asks, past_stages=past, facts=facts(person, key, obj, object_hidden(person, key, obj)))
+                object_panel=object_panel, panel_asks=panel_asks, past_stages=past, facts=_customer(obj) + facts(person, key, obj, object_hidden(person, key, obj)))
 
 
 def _stage_inputs(person, key, obj, action, data):

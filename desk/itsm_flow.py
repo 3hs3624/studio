@@ -18,7 +18,7 @@
 from django.db.models import Q
 from django.utils import timezone
 
-from . import secret_incidents, services as s
+from . import secret_incidents, services as s, tenancy
 from .access_cache import cached
 from .models import (Comment, Delegation, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
                      WorkAssignment)
@@ -322,7 +322,7 @@ def _new_incident(p, src_key, src, data, request_id):
     requester = src.requested_by if src_key == 'SERVICE_REQUEST' else p
     from .numbers import new as new_number
     t = Ticket.objects.create(organization=p.organization, number=new_number(p.organization, 'INC', 32), title=s.text(data, 'title', 200, False) or src.title[:200],
-                              description=_source_text(src_key, src), requested_by=requester, group=group, status=status)
+                              description=_source_text(src_key, src), requested_by=requester, group=group, status=status, tenant_id=tenancy.of(src))
     from .itsm_rules import priority
     Incident.objects.create(ticket=t, channel='TRANSFER', impact=impact, urgency=urgency, priority=priority(p.organization, 'INCIDENT', impact, urgency, t))
     if src_key in ('CHANGE', 'RELEASE'):
@@ -346,7 +346,7 @@ def _new_change(p, src_key, src, data, request_id):
     payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
                'type': data.get('change_type') or 'NORMAL', 'group_id': data.get('group_id') or str(src.group_id), 'ci_ids': _cis(src_key, src)}
     if src_key == 'PROBLEM': payload['problem_id'] = str(src.id)
-    result, _ = cc.create_change(p, payload, request_id, None)
+    with tenancy.made_from(src): result, _ = cc.create_change(p, payload, request_id, None)
     return ChangeRequest.objects.get(id=result['id'])
 
 
@@ -379,7 +379,7 @@ def _new_problem(p, src_key, src, data, request_id):
     from .models import Problem
     payload = {'title': s.text(data, 'title', 200, False) or src.title[:200], 'description': _source_text(src_key, src),
                'priority': src.incident.priority, 'impact': src.incident.impact, 'urgency': src.incident.urgency, 'group_id': data.get('group_id') or str(src.group_id), 'incident_ids': [str(src.id)]}
-    result, _ = cc.create_problem(p, payload, request_id, None)
+    with tenancy.made_from(src): result, _ = cc.create_problem(p, payload, request_id, None)
     return Problem.objects.get(id=result['id'])
 
 
@@ -538,7 +538,7 @@ def assignment_choices(p, key, obj):
     out = []
     for g in groups:
         out.append(dict(value=f'{g.id}:', label=f'{g.name} · 그룹 큐(담당자 미지정)', extra={'group_id': str(g.id), 'assignee_id': None}))
-        for m in Membership.objects.filter(group=g, person__active=True, person__user__is_active=True).select_related('person').order_by('person__profile__full_name'):
+        for m in tenancy.members(Membership.objects.filter(group=g, person__active=True, person__user__is_active=True), obj).select_related('person').order_by('person__profile__full_name'):
             if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(m.person): continue
             out.append(dict(value=f'{g.id}:{m.person_id}', label=f'{g.name} / {m.person.display_name}', extra={'group_id': str(g.id), 'assignee_id': str(m.person_id)}))
     return out

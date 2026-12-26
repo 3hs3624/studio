@@ -42,8 +42,8 @@ def custody_of(a): return AssetCustody.objects.filter(asset=a, returned_at__isnu
 def in_use(a):
     from . import policies
     out = []
-    if policies.on(a.organization, 'asset.reassign'): out.append('REASSIGN')
-    if policies.on(a.organization, 'asset.lost'): out.append('LOSE')
+    if policies.on(a, 'asset.reassign'): out.append('REASSIGN')
+    if policies.on(a, 'asset.lost'): out.append('LOSE')
     if out:
         custody = custody_of(a)
         if custody and custody.accept_asked and not custody.accepted_at: out.append('ACCEPT')
@@ -161,7 +161,7 @@ def tasks(p):
 def task_row(a):
     from . import policies
     from .resource_rules import setting
-    if a.lost_at: label, due = '분실 확인', a.lost_at + timedelta(days=policies.value(a.organization, 'asset.lost', 'days'))
+    if a.lost_at: label, due = '분실 확인', a.lost_at + timedelta(days=policies.value(a, 'asset.lost', 'days'))
     else:
         gone = a.cis.filter(status='RETIRED', retired_at__isnull=False).order_by('-retired_at').first()
         label, due = '구성항목 폐기 뒤 처리', gone.retired_at + timedelta(days=setting(a.organization, 'CI', 'asset_days')) if gone else None
@@ -177,12 +177,12 @@ def times(now=None):
     today = timezone.localdate(now)
 
     def back(c):
-        days = policies.value(c.organization, 'asset.return_notice', 'days')
+        days = policies.value(c, 'asset.return_notice', 'days')
         if not days or not today <= c.return_due <= today + timedelta(days=days): return 0
         return _once('ASSET', c.asset, holders(c.asset), '자산 반납 예정', f'반납 예정일은 {c.return_due}입니다. 계속 쓰려면 자산 관리자에게 알리십시오.', 'return', c.id, c.return_due)
 
     def lost(a):
-        given = policies.values(a.organization, 'asset.lost')
+        given = policies.values(a, 'asset.lost')
         if given['use'] != 'ON' or now < a.lost_at + timedelta(days=given['days']): return 0
         return _once('ASSET', a, managers(a.organization), '분실 자산 확인', f"신고한 지 {given['days']}일이 지났습니다. 찾았으면 [찾음]을, 찾지 못했으면 [폐기]를 누르십시오.", 'lost', a.lost_at.isoformat())
     return (_each(AssetCustody.objects.filter(returned_at__isnull=True, return_due__gte=today, return_due__lte=today + timedelta(days=30)).select_related('organization', 'asset__custodian', 'asset__department'), back)

@@ -45,7 +45,7 @@ def mask_for(person, obj):
     """What of this record is hidden from this reader: NONE, PHONE, MAIL or BOTH."""
     from .policies import values
     if key_of(obj) is None: return 'NONE'
-    given = values(obj.organization, 'privacy.contacts')
+    given = values(obj, 'privacy.contacts')
     return 'NONE' if given['mask'] == 'NONE' or sees(person, obj, given['viewers']) else given['mask']
 
 

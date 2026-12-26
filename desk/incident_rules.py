@@ -246,11 +246,14 @@ def major_candidate(t):
     return t.incident.priority <= given['priority'] and (given['critical'] != 'ON' or critical_service(t))
 
 
-def _business_days(start, days, organization):
-    """The end of the n-th working day after `start`: Monday to Friday without the holidays of the P1 calendar."""
+def _business_days(start, days, source):
+    """The end of the n-th working day after `start`: Monday to Friday without the holidays of the
+    customer's own calendar or of the P1 calendar."""
+    from . import tenancy
     from .models import SLAPolicy
-    policy = SLAPolicy.objects.filter(organization=organization, calendar__isnull=False).select_related('calendar').order_by('-priority', '-version').first()
-    off = set(policy.calendar.holidays if policy else [])
+    mine = tenancy.calendar(source)
+    policy = None if mine else tenancy.own(SLAPolicy.objects.filter(organization=getattr(source, 'organization', source), calendar__isnull=False), None).select_related('calendar').order_by('-priority', '-version').first()
+    off = set(mine.holidays if mine else policy.calendar.holidays if policy else [])
     day = timezone.localtime(start)
     while days:
         day += timedelta(days=1)
@@ -272,7 +275,7 @@ def major_reminders(now=None):
             return _once('INCIDENT', t, [row.lead], '주요 장애 보고', f'주요 장애로 지정한 뒤 {turn * minutes}분이 지났습니다. 현재 상황과 예상 복구 시각을 보고하십시오.', 'major', row.id, turn) if turn else 0
         ended = StatusHistory.objects.filter(ticket=t, to_status=t.status).order_by('-created_at').values_list('created_at', flat=True).first()
         if not given['review_days'] or not ended: return 0
-        due = _business_days(ended, given['review_days'], t.organization)
+        due = _business_days(ended, given['review_days'], t)
         if now < due - timedelta(days=1): return 0
         late = now > due
         return _once('INCIDENT', t, [row.lead, *(_managers(t.organization) if late else [])], '주요 장애 검토 보고서',
@@ -332,7 +335,7 @@ def family_data(p, t):
     worker = s.staff(p, t) and t.status in OPEN
     return dict(parent=link and dict(id=str(link.parent_id), number=link.parent.number, title=link.parent.title if secret_incidents.cleared(p, link.parent) else secret_incidents.TITLE),
                 children=[dict(id=str(c.id), number=c.number, title=c.title, status=c.status) for c in visible],
-                can_link_child=worker and not link and on(p.organization, 'incident.family'), can_unlink_child=worker and visible.exists())
+                can_link_child=worker and not link and on(t, 'incident.family'), can_unlink_child=worker and visible.exists())
 
 
 def family(p, t, data, request_id):
@@ -345,7 +348,7 @@ def family(p, t, data, request_id):
     if not isinstance(raw, list) or not raw or len(raw) > MAX_CHILDREN: s.fail('INVALID_FIELD', f'장애를 1~{MAX_CHILDREN}건 선택하십시오.')
     if data['action'] not in ('LINK', 'UNLINK'): s.fail('INVALID_ACTION', '지원하지 않는 동작입니다.')
     from .policies import values
-    policy = values(p.organization, 'incident.family')
+    policy = values(t, 'incident.family')
     if data['action'] == 'LINK' and policy['use'] != 'ON': s.fail('POLICY_OFF', '장애 묶기를 사용하지 않는 설정입니다.', 409)
     changed = []
     for ident in dict.fromkeys(raw):
