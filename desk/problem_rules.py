@@ -15,7 +15,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
-from . import services as s
+from . import numbers, services as s
 from .incident_rules import OPEN, setting
 from .models import ChangeHistory, KnowledgeArticle, Organization, Problem, Ticket
 
@@ -163,7 +163,7 @@ def answer_known_error(p, pr, data, request_id):
     from .policies import values
     given, now = values(pr.organization, 'knowledge.known_error'), timezone.now()
     direct = given['mode'] == 'DIRECT'
-    a = KnowledgeArticle.objects.create(organization=pr.organization, number=f'KB-{uuid.uuid4().hex[:10].upper()}', kind='KEDB', title=pr.title[:200], symptom=pr.description,
+    a = KnowledgeArticle.objects.create(organization=pr.organization, number=numbers.new(pr.organization, 'KB'), kind='KEDB', title=pr.title[:200], symptom=pr.description,
                                         cause=pr.root_cause, resolution=pr.workaround, audience='INTERNAL', status='PUBLISHED' if direct else 'REVIEW', created_by=p, published_by=p if direct else None, published_at=now if direct else None,
                                         source_key='PROBLEM', source_id=pr.id, source_number=pr.number)
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': pr.number, 'known_error': True})

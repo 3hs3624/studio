@@ -1,6 +1,6 @@
 # 고객사와 건 번호
 
-결정 근거는 [ADR-079](adr/079-customers-numbers.md)입니다. 고객사는 `desk/customers.py`, 정책 값의 순서는 `desk/policies.py`, 번호는 `desk/numbers.py`에 있고 시험은 `desk/test_customers.py`에 있습니다.
+결정 근거는 [ADR-079](adr/079-customers-numbers.md)와 [ADR-080](adr/080-record-number-default.md)입니다. 고객사는 `desk/customers.py`, 정책 값의 순서는 `desk/policies.py`, 번호는 `desk/numbers.py`에 있고 시험은 `desk/test_customers.py`에 있습니다.
 
 ## 고객사 관리 (C-40)
 
@@ -22,11 +22,11 @@
 
 | 시스템 속성 | 기본값 | 내용 |
 |---|---|---|
-| `number.sequential` | false | true이면 `INC-2026-000123` 형식 |
+| `number.sequential` | true | true이면 `INC-2026-000123` 형식, false이면 임의 문자 |
 | `number.year` | true | 연도를 넣고 해마다 1번부터 시작 |
 | `number.digits` | 6 | 4~8자리 |
 
-약자는 SR, INC, PRB, CHG, REL, WO입니다. 순번으로 건을 하나라도 등록하면 세 속성을 바꿀 수 없습니다(`NUMBER_FIXED`). 취소한 건의 번호도 다시 쓰지 않습니다.
+약자는 SR(서비스 요청), INC(장애), PRB(문제), CHG(변경), REL(릴리스), WO(작업지시), KB(지식), SLA(SLA 계약), SLE(SLA 평가), DOC(문서), FB(의견), CNT(재고 실사)입니다. 2026-12-26 전에 등록한 건은 예전 번호를 그대로 씁니다. 업무 건(SR, INC, PRB, CHG, REL, WO)을 순번으로 하나라도 등록하면 세 속성을 바꿀 수 없습니다(`NUMBER_FIXED`). 취소한 건의 번호도 다시 쓰지 않습니다.
 
 ## API
 

@@ -19,7 +19,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.utils import timezone
 
-from . import services as s, slm
+from . import numbers, services as s, slm
 from .models import (ChangeRequest, Notification, Organization, Problem, SlaContract, SlaEvaluation, SlaImprovement, SlaKpiResult)
 
 KEY = 'SLA_EVALUATION'
@@ -81,7 +81,7 @@ def confirmed(contract, year):
 
 def _open(contract, month, actor, previous=None, reason=''):
     from .change_control import history
-    e = SlaEvaluation.objects.create(organization=contract.organization, contract=contract, number=f'SLE-{uuid.uuid4().hex[:8].upper()}', month=month,
+    e = SlaEvaluation.objects.create(organization=contract.organization, contract=contract, number=numbers.new(contract.organization, 'SLE', 8), month=month,
                                      revision=previous.revision + 1 if previous else 1, previous=previous, correction_reason=reason, created_by=actor)
     history(actor, KEY, e, '', reason)
     return e

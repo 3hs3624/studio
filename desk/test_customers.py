@@ -101,13 +101,19 @@ class CustomerTests(Base):
 
 class NumberTests(Base):
     def sequential(self, **more):
-        for key, value in {'number.sequential': 'true', **more}.items(): SystemProperty.objects.create(organization=self.org, key=key, value=value, updated_by=self.admin, row_version=1)
+        for key, value in more.items(): SystemProperty.objects.create(organization=self.org, key=key, value=value, updated_by=self.admin, row_version=1)
 
-    def test_the_form_stays_until_it_is_chosen(self): self.assertRegex(self.new(impact=2, urgency=2)['number'], r'^INC-[0-9A-F]{32}$')
+    def random(self): SystemProperty.objects.create(organization=self.org, key='number.sequential', value='false', updated_by=self.admin, row_version=1)
+
+    def test_an_organization_can_keep_the_random_form(self):
+        self.random()
+        self.assertRegex(self.new(impact=2, urgency=2)['number'], r'^INC-[0-9A-F]{32}$')
+        self.assertFalse(numbers.fixed(self.org))
 
     def test_numbers_run_on_by_kind_and_year_and_are_not_used_twice(self):
+        self.random()
         old = self.new(impact=2, urgency=2)['number']
-        self.sequential()
+        SystemProperty.objects.filter(organization=self.org, key='number.sequential').delete()  # the default is the standard form
         year = timezone.localdate().year
         first = Ticket.objects.get(id=self.new(impact=2, urgency=2)['id'])
         self.assertEqual(first.number, f'INC-{year}-000001')
@@ -121,12 +127,12 @@ class NumberTests(Base):
         self.assertEqual([numbers.new(self.org, 'WO') for _ in range(2)], ['WO-0001', 'WO-0002'])
 
     def test_the_form_cannot_change_once_records_have_it(self):
-        self.sequential(); self.new(impact=2, urgency=2)
+        self.new(impact=2, urgency=2)
         self.client.force_login(self.admin.user)
         for key, value in (('number.sequential', False), ('number.digits', 5)):
             from . import metadata, services as s
             with self.assertRaises(s.BusinessError) as caught:
-                metadata.mutate(self.admin, 'meta_property', dict(value=value, expected_version=1 if key == 'number.sequential' else 0, reason='x'), None, key)
+                metadata.mutate(self.admin, 'meta_property', dict(value=value, expected_version=0, reason='x'), None, key)
             self.assertEqual(caught.exception.code, 'NUMBER_FIXED')
 
     def test_a_mail_reply_finds_the_record_by_either_form(self):
