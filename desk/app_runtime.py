@@ -2297,7 +2297,7 @@ def _intake_panel(p, out):
                     '발급됨' if c.issued else '미발급', '사용' if c.active else '중지'] for c in channels])),
         dict(title='최근 접수 이력', related=dict(kind='table', columns=['채널', '수신 ID', '보낸 사람·경보 키', '제목', '처리', '장애', '비고'], empty='접수 이력이 없습니다.',
              rows=[[m.channel.code, m.external_id[:40], m.sender or m.alert_key, m.subject, intake.OUTCOME_LABELS[m.outcome],
-                    dict(text=m.ticket.number[:12], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '—', m.note] for m in recent]))]
+                    dict(text=m.ticket.number[:20], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '—', m.note] for m in recent]))]
     people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
     levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
     severities = [dict(value=k, label=v) for k, v in intake.SEVERITY_LABELS.items()]

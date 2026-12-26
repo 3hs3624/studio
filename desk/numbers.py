@@ -1,7 +1,7 @@
-"""건 번호 (C-39, ADR-079): 약자-연도-순번, or the random form the product used before.
+"""건 번호 (C-39, ADR-079, ADR-080): 약자-연도-순번, or the random form the product used before.
 
-The form is chosen once, before records are registered: system properties `number.sequential`, `number.year` and
-`number.digits`. Records keep the number they have. A number is taken from a counter inside the transaction that creates
+The sequential form is the default. An organization can choose another one before its first record is registered: system
+properties `number.sequential`, `number.year` and `number.digits`. Records keep the number they have. A number is taken from a counter inside the transaction that creates
 the record, and a cancelled record keeps its number, so no number is used twice.
 """
 import re
@@ -11,6 +11,8 @@ from django.utils import timezone
 
 PROPERTIES = ('number.sequential', 'number.year', 'number.digits')
 INCIDENT = re.compile(r'INC-[0-9A-F]{32}|INC-(?:\d{4}-)?\d{4,10}(?![0-9A-Za-z])')  # as it stands in the subject of a mail
+
+SEQUENTIAL = r'^[A-Z]+-([0-9]{4}-)?[0-9]{4,8}$'  # the random form is longer: 10 or 32 characters
 
 
 def new(organization, prefix, length=10):
@@ -27,6 +29,5 @@ def new(organization, prefix, length=10):
 
 def fixed(organization):
     """Records have been registered with the sequential form: from then on it does not change."""
-    from .models import ChangeRequest, ChangeWorkOrder, Problem, Release, SystemProperty, Ticket
-    row = SystemProperty.objects.filter(organization=organization, key='number.sequential', value='true').first()
-    return bool(row) and any(m.objects.filter(organization=organization, created_at__gt=row.updated_at).exists() for m in (Ticket, Problem, ChangeRequest, Release, ChangeWorkOrder))
+    from .models import ChangeRequest, ChangeWorkOrder, Problem, Release, Ticket
+    return any(m.objects.filter(organization=organization, number__regex=SEQUENTIAL).exists() for m in (Ticket, Problem, ChangeRequest, Release, ChangeWorkOrder))

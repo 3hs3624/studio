@@ -13,7 +13,6 @@
 """
 import calendar
 import re
-import uuid
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -21,7 +20,7 @@ from django.db import transaction
 from django.db.models import Avg, Count, F, Q
 from django.utils import timezone
 
-from . import services as s
+from . import numbers, services as s
 from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDefinition, SlaKpiResult, SlaServiceNode,
                      SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
 from .slm_metrics import NOTES, STANDARD
@@ -440,7 +439,7 @@ def _history(p, c):
 def create(p, payload, request_id, target):
     require(p)
     s.check_fields(payload, CONTRACT_FIELDS, ['code', 'name', 'starts_on', 'ends_on'])
-    c = SlaContract(organization=p.organization, number=f'SLA-{uuid.uuid4().hex[:8].upper()}', created_by=p)
+    c = SlaContract(organization=p.organization, number=numbers.new(p.organization, 'SLA', 8), created_by=p)
     _contract_fields(c, payload, True)
     if SlaContract.objects.filter(organization=p.organization, code=c.code).exists():
         s.fail('DUPLICATE_CODE', '같은 계약 코드가 있습니다. 기존 계약의 [차수 갱신]으로 다음 차수를 만드십시오.', 409)
@@ -630,7 +629,7 @@ def renew(p, payload, request_id, target):
     s.check_fields(payload, ['starts_on', 'ends_on', 'name', 'expected_version'], ['starts_on', 'ends_on', 'expected_version'])
     c = get(p, target, True); s.version(c, payload)
     if not can_renew(c): s.fail('INVALID_STATE', '적용 중이거나 종료된 마지막 차수만 갱신할 수 있습니다.', 409)
-    n = SlaContract(organization=p.organization, number=f'SLA-{uuid.uuid4().hex[:8].upper()}', code=c.code, degree=c.degree + 1, name=c.name,
+    n = SlaContract(organization=p.organization, number=numbers.new(p.organization, 'SLA', 8), code=c.code, degree=c.degree + 1, name=c.name,
                     customer=c.customer, provider=c.provider, description=c.description, previous=c, created_by=p)
     _contract_fields(n, {k: v for k, v in payload.items() if k in ('starts_on', 'ends_on', 'name')}, False)
     if n.starts_on <= c.starts_on: s.fail('INVALID_PERIOD', '다음 차수의 시작일은 이전 차수 시작일 이후여야 합니다.')

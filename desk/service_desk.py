@@ -16,7 +16,7 @@ from datetime import timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
+from . import numbers, services as s
 from .release_rules import SWITCH_OF as RELEASE_SWITCHES
 from .models import (AssetHistory, AssignmentRule, CatalogItem, ChangeHistory, Department, Feedback, Group, Incident, Membership, Notification, Person,
                      RequestPriority, StatusHistory, Ticket, WorkAssignment, FEEDBACK_STATUSES)
@@ -556,7 +556,7 @@ def feedback_create(p, data, request_id, target):
     if data['kind'] not in FEEDBACK_KINDS: s.fail('INVALID_FIELD', '유형은 IMPROVEMENT 또는 DEFECT입니다.')
     page = s.text(data, 'page', 300, False)
     if page and not page.startswith('/'): s.fail('INVALID_FIELD', '화면 주소는 /로 시작하는 경로입니다.')
-    f = Feedback.objects.create(organization=p.organization, number=f'FB-{uuid.uuid4().hex[:10].upper()}', kind=data['kind'],
+    f = Feedback.objects.create(organization=p.organization, number=numbers.new(p.organization, 'FB'), kind=data['kind'],
                                 title=s.text(data, 'title', 200), body=s.text(data, 'body', 10000), page=page, created_by=p)
     s.record(p, f, 'FEEDBACK_CREATED', request_id, after={'number': f.number, 'kind': f.kind})
     return feedback_data(p, f, True), 201

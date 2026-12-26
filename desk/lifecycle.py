@@ -4,7 +4,6 @@ renewal and expiry notices, and cost views.
 Commands are dispatched from ``procurement`` (``stock_count_*``, ``buy_return``, ``buy_contract_renew``)
 so they share its role checks, idempotency and audit path.
 """
-import uuid
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
@@ -12,7 +11,7 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.utils import timezone
 
-from . import services as s
+from . import numbers, services as s
 from .models import (Asset, AssetContractLink, Contract, ContractRenewal, GoodsReceipt, Notification, Person, PurchaseOrder,
                      StockAsset, StockBalance, StockCount, StockCountLine, StockItem, Stockroom, SupplierReturn)
 
@@ -60,7 +59,7 @@ def open_count(p, data, request_id):
     s.check_fields(data, ['stockroom_id', 'reason'], ['stockroom_id', 'reason'])
     room = _p().get(Stockroom, p, data['stockroom_id'])
     if StockCount.objects.filter(stockroom=room, status='OPEN').exists(): s.fail('COUNT_IN_PROGRESS', '이 창고에 진행 중인 실사가 있습니다.', 409)
-    c = StockCount.objects.create(organization=p.organization, stockroom=room, number='CNT-' + uuid.uuid4().hex[:10].upper(),
+    c = StockCount.objects.create(organization=p.organization, stockroom=room, number=numbers.new(p.organization, 'CNT'),
                                   opened_by=p, reason=s.text(data, 'reason'))
     balances = {b.item_id: b for b in StockBalance.objects.filter(organization=p.organization, stockroom=room)}
     for item in StockItem.objects.filter(organization=p.organization, tracking='BULK').order_by('code'):

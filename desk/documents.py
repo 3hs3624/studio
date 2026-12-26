@@ -14,12 +14,11 @@
 """
 import hashlib
 import re
-import uuid
 
 from django.db import transaction
 from django.db.models import Q
 
-from . import services as s
+from . import numbers, services as s
 from .models import DOCUMENT_LINK_KINDS, Document, DocumentFolder, DocumentLink, DocumentVersion, Group
 
 # never stored, whatever the policy says: programs and scripts Windows, macOS and Linux start by a click
@@ -169,7 +168,7 @@ def create(p, data, request_id, target):
     s.check_fields(data, ['folder_id', 'title', 'description'], ['folder_id', 'title'])
     folder = folders(p, True).filter(id=s.identifier(data['folder_id'])).first()
     if not folder: s.fail('INVALID_FOLDER', '문서를 등록할 수 있는 폴더를 지정하십시오.')
-    d = Document.objects.create(organization=p.organization, number=f'DOC-{uuid.uuid4().hex[:10].upper()}', folder=folder,
+    d = Document.objects.create(organization=p.organization, number=numbers.new(p.organization, 'DOC'), folder=folder,
                                 title=s.text(data, 'title', 200), description=s.text(data, 'description', 5000, False) or '', created_by=p)
     s.record(p, d, 'DOCUMENT_CREATED', request_id, after={'number': d.number, 'folder': folder.name})
     return document_data(p, d), 201

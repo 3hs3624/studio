@@ -3924,8 +3924,8 @@ SSO는 샌드박스 IdP(Dex)로 검증했고 실제 고객 IdP 연동은 **실�
 
 | 설정 | 선택할 수 있는 방식 | 차이 |
 |---|---|---|
-| `number.sequential` | false(기본값) | 지금까지의 번호 형식 |
-| `number.sequential` | true | 새 건부터 순번 번호 |
+| `number.sequential` | true(기본값) | 새 건부터 약자-연도-순번 |
+| `number.sequential` | false | 임의 문자로 된 예전 형식 |
 | `number.year`, `number.digits` | true, 6(기본값) | 연도 사용, 4~8자리 |
 
 **6. 적용 범위**
