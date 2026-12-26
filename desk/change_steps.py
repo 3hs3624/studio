@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import CabMember, ChangeApproval, ChangeRequest, Notification, Person, Ticket
 
 ORDER = {'TOGETHER': '변경 관리자와 동시에', 'AFTER': '변경 관리자가 승인한 뒤'}
@@ -64,7 +64,7 @@ def members(c):
     """[(person who votes, member)] of the committee for the service of the change; None when nobody is registered."""
     from .change_control import staff
     from .handover import away
-    rows = CabMember.objects.filter(organization=c.organization, active=True)
+    rows = tenancy.own(CabMember.objects.filter(organization=c.organization, active=True), tenancy.of(c))
     if not rows.exists(): return None
     out = {}
     for row in rows.filter(service__in={'', service_of(c)}).select_related('person__user', 'deputy__user').order_by('service', 'created_at'):
@@ -173,7 +173,7 @@ def decide_proposal(p, row, data, request_id, put, what):
 
 def _tell_list(row, people, what, body):
     """These entries have no screen of their own: the notice opens the settings under the list of changes."""
-    for person in people:
+    for person in tenancy.handlers(people, row):
         Notification.objects.create(organization=row.organization, recipient=person, kind='RECORD_NOTICE', subject=f'[{what}] {_name(row)}'[:200], body=body, link='/work/changes',
                                     object_key='SYSTEM', object_id=row.id, dispatch_key=f'{row.id.hex}v{row.row_version}{what[-2:]}')
 
@@ -211,7 +211,7 @@ def save_member(p, data, request_id, target):
         if data['expected_version'] != 0: s.fail('INVALID_VERSION', '새 위원은 expected_version 0입니다.')
         person, service = cc._person(p, data['person_id'], 'CAB 위원'), s.text(data, 'service', 100, False)
         if not cc.staff(person): s.fail('INVALID_PERSON', f'{person.display_name}에게 변경을 볼 권한이 없습니다.')
-        if CabMember.objects.filter(organization=p.organization, service=service, person=person).exists(): s.fail('DUPLICATE', '같은 서비스에 이미 등록된 위원입니다.', 409)
+        if CabMember.objects.filter(organization=p.organization, tenant_id=tenancy.current(), service=service, person=person).exists(): s.fail('DUPLICATE', '같은 서비스에 이미 등록된 위원입니다.', 409)
         row = CabMember(organization=p.organization, service=service, person=person, active=False)
     deputy = cc._person(p, data['deputy_id'], '대리자') if data.get('deputy_id') else row.deputy if 'deputy_id' not in data else None
     if deputy and deputy.id == row.person_id: s.fail('INVALID_PERSON', '위원과 대리자는 다른 사람이어야 합니다.')
@@ -271,15 +271,17 @@ def watch_ratio(c):
     from .permissions import people_with
     from .policies import value
     from .process_marks import tell
-    limit = value(c.organization, 'change.emergency', 'percent')
+    limit = value(c, 'change.emergency', 'percent')
     if not limit or c.type != 'EMERGENCY': return
     now = timezone.localtime()
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     from .models import ChangeHistory
     received = ChangeHistory.objects.filter(organization=c.organization, object_key='CHANGE', from_status='DRAFT', to_status='ASSESSMENT', created_at__gte=start).values('object_id')
-    rows = ChangeRequest.objects.filter(organization=c.organization, id__in=received).exclude(status='CANCELLED')
-    total, urgent = rows.count(), rows.filter(type='EMERGENCY').count()
-    key = f'emergency-ratio-{now:%Y%m}'
+    several = tenancy.several(c.organization_id)
+    with tenancy.only(tenancy.of(c) if several else None):  # each customer has its own ratio
+        rows = ChangeRequest.objects.filter(organization=c.organization, id__in=received).exclude(status='CANCELLED')
+        total, urgent = rows.count(), rows.filter(type='EMERGENCY').count()
+    key = f'emergency-ratio-{now:%Y%m}' + (f'-{tenancy.of(c).hex[:16]}' if several else '')
     if not total or urgent * 100 <= limit * total or Notification.objects.filter(organization=c.organization, dispatch_key=key).exists(): return
     tell('CHANGE', c, list(people_with(c.organization, 'change.manage')), '긴급 변경 비율 경고', f'{now:%Y-%m}에 접수한 변경 {total}건 가운데 긴급이 {urgent}건({urgent * 100 // total}%)입니다. 기준은 {limit}%입니다.', dispatch=key)
 
@@ -406,7 +408,7 @@ def check_deployed(c, outcome):
 
 def freeze_warns(c):
     from .policies import value
-    return value(c.organization, 'change.freeze', 'mode') == 'WARN'
+    return value(c, 'change.freeze', 'mode') == 'WARN'
 
 
 def tell_frozen(p, f):

@@ -15,7 +15,7 @@ import uuid
 from django.db import transaction
 from django.utils import timezone
 
-from . import numbers, services as s
+from . import numbers, services as s, tenancy
 from .incident_rules import OPEN, setting
 from .models import ChangeHistory, KnowledgeArticle, Organization, Problem, Ticket
 
@@ -61,7 +61,7 @@ def managers(organization):
 
 def risk_policy(pr):
     from .policies import values
-    return values(pr.organization, 'problem.risk')
+    return values(pr, 'problem.risk')
 
 
 def can_accept_risk(pr): return pr.status == 'KNOWN_ERROR' and not _staged(pr) and risk_policy(pr)['use'] == 'ON'
@@ -133,10 +133,10 @@ def deadlines(now=None):
     today = timezone.localtime(now).date()
 
     def target(pr):
-        days = values(pr.organization, 'problem.due')['days']
+        days = values(pr, 'problem.due')['days']
         row = extension(pr.organization, 'PROBLEM', pr.id) if days else None
         due = (row.values if row else {}).get('target_date')
-        if not due or _business_days(now, days, pr.organization).date().isoformat() < due: return 0
+        if not due or _business_days(now, days, pr).date().isoformat() < due: return 0
         return _once('PROBLEM', pr, [pr.assignee] if pr.assignee_id else managers(pr.organization), '문제 목표일', f'목표일은 {due}입니다.' + (' 목표일이 지났습니다.' if due < today.isoformat() else ''), 'target', due)
 
     def observed(pr):
@@ -161,9 +161,9 @@ def answer_known_error(p, pr, data, request_id):
     from .knowledge import registered
     if not pr.known_error or registered('PROBLEM', pr): return
     from .policies import values
-    given, now = values(pr.organization, 'knowledge.known_error'), timezone.now()
+    given, now = values(pr, 'knowledge.known_error'), timezone.now()
     direct = given['mode'] == 'DIRECT'
-    a = KnowledgeArticle.objects.create(organization=pr.organization, number=numbers.new(pr.organization, 'KB'), kind='KEDB', title=pr.title[:200], symptom=pr.description,
+    a = KnowledgeArticle.objects.create(organization=pr.organization, number=numbers.new(pr.organization, 'KB'), tenant_id=tenancy.of(pr), kind='KEDB', title=pr.title[:200], symptom=pr.description,
                                         cause=pr.root_cause, resolution=pr.workaround, audience='INTERNAL', status='PUBLISHED' if direct else 'REVIEW', created_by=p, published_by=p if direct else None, published_at=now if direct else None,
                                         source_key='PROBLEM', source_id=pr.id, source_number=pr.number)
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': pr.number, 'known_error': True})
@@ -238,7 +238,7 @@ def open_incidents(p, pr):
 def can_finish(p, pr):
     from .change_control import can_work
     from .policies import on
-    return pr.status in ('KNOWN_ERROR', 'RESOLVED', 'CLOSING', 'CLOSED') and on(p.organization, 'problem.finish') and can_work(p, pr) and open_incidents(p, pr).exists()
+    return pr.status in ('KNOWN_ERROR', 'RESOLVED', 'CLOSING', 'CLOSED') and on(pr, 'problem.finish') and can_work(p, pr) and open_incidents(p, pr).exists()
 
 
 def finish_incidents(p, pr, data, request_id):
@@ -249,7 +249,7 @@ def finish_incidents(p, pr, data, request_id):
     if not can_work(p, pr): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
     raw = data['incident_ids']
     from .policies import values
-    policy = values(p.organization, 'problem.finish')
+    policy = values(pr, 'problem.finish')
     if policy['use'] != 'ON': s.fail('POLICY_OFF', '연결 장애 일괄 처리를 사용하지 않는 설정입니다.', 409)
     if not isinstance(raw, list) or not 1 <= len(raw) <= policy['incidents']: s.fail('INVALID_FIELD', f"장애를 1~{policy['incidents']}건 선택하십시오.")
     resolution = s.text(data, 'resolution', 10000, required=False) or pr.resolution or pr.workaround

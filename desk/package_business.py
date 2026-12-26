@@ -107,9 +107,9 @@ def _organization(organization):
 def _service_levels(organization):
     from .models import CiTypeAttribute, SLAPolicy, SlaKpiDefinition, TimelinessPolicy
     out = []
-    for priority, p in _latest(SLAPolicy.objects.filter(organization=organization).select_related('calendar').order_by('version'), lambda p: p.priority).items():
+    for priority, p in _latest(SLAPolicy.objects.filter(organization=organization, tenant__isnull=True).select_related('calendar').order_by('version'), lambda p: p.priority).items():
         out.append(('sla_policy', f'P{priority}', 'INCIDENT', dict(_pick(p, SLA_FIELDS), calendar=_calendar(p.calendar))))
-    for kind, p in _latest(TimelinessPolicy.objects.filter(organization=organization).select_related('calendar').order_by('version'), lambda p: p.ticket_type).items():
+    for kind, p in _latest(TimelinessPolicy.objects.filter(organization=organization, tenant__isnull=True).select_related('calendar').order_by('version'), lambda p: p.ticket_type).items():
         out.append(('timeliness_policy', kind, kind, dict(name=p.name, basis=p.basis, target_minutes=p.target_minutes, calendar=_calendar(p.calendar))))
     for k in SlaKpiDefinition.objects.filter(organization=organization):
         out.append(('slm_kpi', k.code, 'INCIDENT', _pick(k, KPI_FIELDS)))
@@ -123,7 +123,7 @@ def _rules(organization):
     from .models import DecisionTable, PriorityRule, ProcessVariant, TransferRoute
     from .packages import _binding_ref, _strip, _symbolic_assignment
     out = []
-    for process in sorted(set(PriorityRule.objects.filter(organization=organization).values_list('process', flat=True))):
+    for process in sorted(set(PriorityRule.objects.filter(organization=organization, tenant__isnull=True).values_list('process', flat=True))):
         out.append(('priority_matrix', process, process, dict(matrix=itsm_rules.matrix(organization, process))))
     managed = {}
     for r in TransferRoute.objects.filter(organization=organization):
@@ -247,7 +247,7 @@ def _sla_policy(actor, key, data, run):
 
 def _timeliness_policy(actor, key, data, run):
     from .models import TimelinessPolicy
-    latest = TimelinessPolicy.objects.filter(organization=actor.organization, ticket_type=key).order_by('-version').values_list('version', flat=True).first()
+    latest = TimelinessPolicy.objects.filter(organization=actor.organization, tenant__isnull=True, ticket_type=key).order_by('-version').values_list('version', flat=True).first()
     run('kpi_policy', None, dict(name=data['name'], ticket_type=key, basis=data['basis'], target_minutes=data['target_minutes'], expected_version=latest or 0,
                                  calendar_id=_calendar_id(actor, data['calendar'], run) if data.get('calendar') else None))
 

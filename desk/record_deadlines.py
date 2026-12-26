@@ -9,7 +9,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import ChangeApproval, ChangeRequest, Notification, Organization, RecordHold, RecordReturn, RequestApproval, ScheduledJob, StatusHistory, ChangeHistory, Ticket
 
 LATE_FACTOR, LATE_FLOOR = 2, timedelta(minutes=5)
@@ -94,7 +94,7 @@ def _cancel(actor, key, obj, reason):
 
 class _Asked:
     """When an approval was asked for: decides which version of the policy counts."""
-    def __init__(self, organization, at): self.organization, self.created_at = organization, at
+    def __init__(self, record, at): self.organization, self.tenant_id, self.created_at = record.organization, tenancy.of(record), at
 
 
 def _remind(key, obj, asked, waiting, days, every, now, what):
@@ -103,9 +103,9 @@ def _remind(key, obj, asked, waiting, days, every, now, what):
     from .handover import heads
     from .permissions import people_with
     org, sent = obj.organization, 0
-    due = business_day_end(org, asked, days) if days else None
+    due = business_day_end(obj, asked, days) if days else None
     if every:
-        step = next((n for n in range(30, 0, -1) if business_day_end(org, asked, n * every) <= now), 0)  # only the newest one after a pause
+        step = next((n for n in range(30, 0, -1) if business_day_end(obj, asked, n * every) <= now), 0)  # only the newest one after a pause
         if step: sent += _once(key, obj, waiting, '결재 다시 알림', f'{what}을(를) 기다리고 있습니다.' + (f' 결재 기한: {_day(due)}' if due else ''), 'ask', asked.isoformat(), step)
     if due and now >= due:
         above = {x.id: x for person in waiting for x in heads(person, person.id)}
@@ -122,12 +122,12 @@ def approvals(now=None):
     def request(a):
         t = a.ticket
         asked = StatusHistory.objects.filter(ticket=t, to_status='PENDING_APPROVAL').order_by('-created_at').values_list('created_at', flat=True).first() or a.created_at
-        given = values(_Asked(t.organization, asked), 'approval.deadline')
+        given = values(_Asked(t, asked), 'approval.deadline')
         return _remind('SERVICE_REQUEST', t, asked, [a.approver], given['days'], given['remind_days'], now, '요청 승인')
 
     def change(c):
         asked = ChangeHistory.objects.filter(object_key='CHANGE', object_id=c.id, to_status='APPROVAL').order_by('-created_at').values_list('created_at', flat=True).first() or c.updated_at
-        given = values(_Asked(c.organization, asked), 'approval.deadline')
+        given = values(_Asked(c, asked), 'approval.deadline')
         if given['return_late'] == 'ON' and c.planned_start and c.planned_start <= now:
             _late_change(c)
             return 1
@@ -179,10 +179,10 @@ def holds(now=None):
         if t.status != 'PENDING': return 0
         every, times = given['ask_days'], given['ask_times']
         if row.reason_code == 'REQUESTER' and every:
-            step = next((n for n in range(times + 1, 0, -1) if business_day_end(t.organization, row.created_at, n * every) <= now), 0)
+            step = next((n for n in range(times + 1, 0, -1) if business_day_end(t, row.created_at, n * every) <= now), 0)
             if step > times: sent += _once(row.object_key, t, [t.assignee], '답변 없음', f'요청자에게 {times}번 물었으나 답변이 없습니다. 처리를 재개하거나 취소하는 등 처리 방법을 정하십시오.', 'silent', row.id)
             elif step: sent += _once(row.object_key, t, [t.requested_by], '답변 다시 요청', f'답변을 기다리고 있습니다({step}/{times}). 댓글로 답변하시면 처리가 다시 시작됩니다.\n질문: {row.note or "댓글을 확인하십시오."}', 'answer', row.id, step)
-        if row.stops_clock and given['max_days'] and now >= business_day_end(t.organization, row.created_at, given['max_days']):
+        if row.stops_clock and given['max_days'] and now >= business_day_end(t, row.created_at, given['max_days']):
             sent += _once(row.object_key, t, [t.assignee, *leads(t)], '보류 한도', f'보류한 지 {given["max_days"]}영업일이 되었습니다. 재개하거나 그룹 매니저가 사유를 적고 연장하십시오.', 'limit', row.id)
         return sent
     return _each(_open_holds(), work)

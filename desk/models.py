@@ -4,6 +4,8 @@ from django.db import models
 from django.db.models import Q, F
 from django.utils import timezone
 
+from . import tenancy
+
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER',
          'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER', 'SERVICE_OWNER', 'RESULT_ENTRY']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED','CANCELLED']
@@ -13,15 +15,21 @@ REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_P
 class Base(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    objects = tenancy.TenantManager()  # leaves out the rows of customers the person asking does not handle (ADR-081)
     class Meta:
         abstract = True
 
+    def save(self, *args, **kwargs):
+        tenancy.fill(self)
+        if not kwargs.get('update_fields'): tenancy.check(self)
+        super().save(*args, **kwargs)
+
 class Organization(Base):
-    """A customer or an affiliate (고객사): every record and every setting belongs to one, and nobody sees another one's."""
+    """The operation this installation is run by. Its customers are its Tenants (ADR-081)."""
     access_version = models.PositiveIntegerField(default=1)
     name = models.CharField(max_length=200)
     active = models.BooleanField(default=True)
-    # ADR-079: policy values this customer did not set come from the organization that gives the common values
+    # ADR-079: policy values this organization did not set come from the organization that gives the common values
     code = models.CharField(max_length=30, blank=True, default='', db_default='')
     common = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='followers')
     row_version = models.PositiveIntegerField(default=1, db_default=1)
@@ -29,10 +37,41 @@ class Organization(Base):
         constraints = [models.UniqueConstraint(fields=['code'], condition=~Q(code=''), name='organization_code'),
                        models.CheckConstraint(condition=Q(common__isnull=True) | ~Q(common=models.F('id')), name='organization_common_other')]
 
+    def save(self, *args, **kwargs):
+        new = self._state.adding
+        super().save(*args, **kwargs)
+        if new: Tenant.objects.create(organization=self, code=self.code or 'MAIN', name=self.name, is_default=True)
+
+
+class Tenant(Base):
+    """고객사 (C-40, ADR-081): the unit that records and settings are divided by. An affiliate is a customer as well."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT, related_name='tenants')
+    code = models.CharField(max_length=30)
+    name = models.CharField(max_length=200)
+    is_default = models.BooleanField(default=False)
+    active = models.BooleanField(default=True)
+    calendar = models.ForeignKey('BusinessCalendar', null=True, on_delete=models.PROTECT, related_name='+')
+    row_version = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['organization', 'code'], name='tenant_code'), models.UniqueConstraint(fields=['organization'], condition=Q(is_default=True), name='tenant_default_once'),
+                       models.CheckConstraint(condition=Q(is_default=False) | Q(active=True), name='tenant_default_active')]
+
+
+class TenantMember(Base):
+    """A person who handles a customer besides the own one (Person.tenant)."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    person = models.ForeignKey('Person', on_delete=models.PROTECT, related_name='handled_tenants')
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name='members')
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['person', 'tenant'], name='tenant_member_once')]
+
+
 class Person(Base):
     department = models.ForeignKey('Department',null=True,blank=True,on_delete=models.PROTECT)
     session_epoch = models.UUIDField(default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='person')
     active = models.BooleanField(default=True)
     row_version = models.PositiveIntegerField(default=1)
@@ -99,6 +138,7 @@ class RoleGrant(Base):
 
 class Asset(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     asset_no = models.CharField(max_length=80)
     name = models.CharField(max_length=200)
     model = models.CharField(max_length=200, blank=True)
@@ -127,6 +167,7 @@ class Asset(Base):
 
 class ConfigurationItem(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     ci_no = models.CharField(max_length=80)
     name = models.CharField(max_length=200)
     type = models.CharField(max_length=80)
@@ -152,6 +193,7 @@ class ConfigurationItem(Base):
 
 class Ticket(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40, unique=True)
     type = models.CharField(max_length=20, default='INCIDENT', editable=False)
     title = models.CharField(max_length=200)
@@ -260,6 +302,7 @@ class BusinessCalendar(Base):
 
 class SLAPolicy(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     calendar = models.ForeignKey(BusinessCalendar, on_delete=models.PROTECT)
     name = models.CharField(max_length=200)
     priority = models.PositiveSmallIntegerField()
@@ -269,7 +312,8 @@ class SLAPolicy(Base):
     warning_percent = models.PositiveSmallIntegerField(default=80)
     pause_on_pending = models.BooleanField(default=True)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization','priority','version'],name='sla_policy_version'),
+        constraints = [models.UniqueConstraint(fields=['organization', 'priority', 'version'], condition=Q(tenant__isnull=True), name='sla_policy_version'),
+                       models.UniqueConstraint(fields=['tenant', 'priority', 'version'], condition=Q(tenant__isnull=False), name='sla_policy_version_own'),
             models.CheckConstraint(condition=Q(priority__range=(1,5)),name='sla_priority_range'),
             models.CheckConstraint(condition=Q(response_minutes__gt=0,resolution_minutes__gt=0),name='sla_positive_budgets'),
             models.CheckConstraint(condition=Q(warning_percent__range=(1,99)),name='sla_warning_range')]
@@ -342,6 +386,7 @@ class Notification(Base):
 
 class CatalogItem(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     code = models.CharField(max_length=40)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization','code'],name='catalog_item_code')]
@@ -449,6 +494,7 @@ class Supplier(Base):
 
 class Contract(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT)
     code = models.CharField(max_length=80)
     name = models.CharField(max_length=200)
@@ -492,6 +538,7 @@ class StockBalance(Base):
 
 class PurchaseRequisition(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     item = models.ForeignKey(StockItem, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
     currency = models.CharField(max_length=3)
@@ -653,6 +700,7 @@ class EntitySchemaVersion(Base):
 
 class EntityRecord(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     entity = models.ForeignKey(EntityDefinition, on_delete=models.PROTECT)
     schema_version = models.ForeignKey(EntitySchemaVersion, on_delete=models.PROTECT)
     values = models.JSONField()
@@ -980,6 +1028,7 @@ class ProcessRun(Base):
     root_run = models.ForeignKey('self',null=True,on_delete=models.PROTECT,related_name='descendant_runs')
     ticket = models.OneToOneField(Ticket,null=True,on_delete=models.PROTECT,related_name='process_run')
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     version = models.ForeignKey(ProcessVersion,on_delete=models.PROTECT)
     started_by = models.ForeignKey(Person,on_delete=models.PROTECT)
     title = models.CharField(max_length=300)
@@ -1076,6 +1125,7 @@ class RoleDataPolicy(Base):
 
 class TimelinessPolicy(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     ticket_type = models.CharField(max_length=20,default='SERVICE_REQUEST')
     version = models.PositiveIntegerField()
     name = models.CharField(max_length=200)
@@ -1085,7 +1135,8 @@ class TimelinessPolicy(Base):
     published_by = models.ForeignKey(Person,on_delete=models.PROTECT)
     reason = models.CharField(max_length=500)
     class Meta:
-        constraints=[models.UniqueConstraint(fields=['organization','ticket_type','version'],name='timeliness_policy_version'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','STAGE','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
+        constraints=[models.UniqueConstraint(fields=['organization', 'ticket_type', 'version'], condition=Q(tenant__isnull=True), name='timeliness_policy_version'),
+                       models.UniqueConstraint(fields=['tenant', 'ticket_type', 'version'], condition=Q(tenant__isnull=False), name='timeliness_policy_version_own'),models.CheckConstraint(condition=Q(basis__in=['RECEIPT','STAGE','AGREED_START','REQUESTED_DUE','AGREED_DUE']),name='timeliness_basis'),models.CheckConstraint(condition=Q(ticket_type__in=['INCIDENT','SERVICE_REQUEST']),name='timeliness_ticket_type'),models.CheckConstraint(condition=Q(target_minutes__gte=1,target_minutes__lte=525600),name='timeliness_budget')]
 
 class TimelinessTarget(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
@@ -1574,6 +1625,7 @@ RELEASE_TYPES = ['REGULAR','EMERGENCY']
 
 class Problem(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40,unique=True)
     title = models.CharField(max_length=200)
     description = models.TextField()
@@ -1612,6 +1664,7 @@ class ProblemIncident(Base):
 
 class Release(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40,unique=True)
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
@@ -1652,6 +1705,7 @@ class Release(Base):
 
 class ChangeRequest(Base):
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40,unique=True)
     title = models.CharField(max_length=200)
     description = models.TextField()
@@ -1735,6 +1789,7 @@ class CabMember(Base):
     """A member of the CAB for a service (empty: every service) and the deputy who votes while the member is away (ADR-075).
     Without any row the members of the CAB work group vote."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     service = models.CharField(max_length=100,blank=True,default='')
     person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     deputy = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')
@@ -1745,7 +1800,8 @@ class CabMember(Base):
     updated_at = models.DateTimeField(auto_now=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization','service','person'],name='cab_member_unique')]
+        constraints = [models.UniqueConstraint(fields=['organization', 'service', 'person'], condition=Q(tenant__isnull=True), name='cab_member_unique'),
+                       models.UniqueConstraint(fields=['tenant', 'service', 'person'], condition=Q(tenant__isnull=False), name='cab_member_unique_own')]
 
 
 class ChangeCI(Base):
@@ -1789,6 +1845,7 @@ class ChangeHistory(Base):
 class ChangeFreeze(Base):
     """Change freeze (blackout) window. NORMAL/STANDARD changes cannot be scheduled into an active window."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     name = models.CharField(max_length=200)
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
@@ -1824,6 +1881,7 @@ class CIRelation(Base):
 class DiscoverySource(Base):
     """A data source for CIs. Lower priority numbers win; manual edits use priority 0 and always win."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     code = models.CharField(max_length=40)
     name = models.CharField(max_length=200)
     priority = models.PositiveSmallIntegerField(default=50)
@@ -1904,6 +1962,7 @@ class CICheck(Base):
 class CIBaseline(Base):
     """An immutable snapshot of CIs and relations used to compare configuration over time."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     name = models.CharField(max_length=200)
     note = models.TextField(blank=True)
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT)
@@ -2014,6 +2073,7 @@ class SoftwareInstall(Base):
 class Entitlement(Base):
     """A purchased right to use a product, optionally backed by a contract."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     product = models.ForeignKey(SoftwareProduct, on_delete=models.PROTECT, related_name='entitlements')
     contract = models.ForeignKey(Contract, null=True, blank=True, on_delete=models.PROTECT)
     quantity = models.PositiveIntegerField()
@@ -2068,6 +2128,7 @@ class ReportDefinition(Base):
 
 class ReportRun(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     definition = models.ForeignKey(ReportDefinition, on_delete=models.PROTECT, related_name='runs')
     actor = models.ForeignKey(Person, on_delete=models.PROTECT)
     trigger = models.CharField(max_length=10)
@@ -2475,6 +2536,7 @@ class ChangeWorkOrder(Base):
     """Work order (작업지시) of a change, a release or a service request (ADR-070): one unit of work for a person or a
     work group. The record can only be completed after every work order is done or cancelled."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     change = models.ForeignKey('ChangeRequest', null=True, on_delete=models.PROTECT, related_name='work_orders')
     release = models.ForeignKey('Release', null=True, on_delete=models.PROTECT, related_name='work_orders')
     ticket = models.ForeignKey(Ticket, null=True, on_delete=models.PROTECT, related_name='work_orders')
@@ -2570,6 +2632,7 @@ KNOWLEDGE_AUDIENCES = ['PUBLIC', 'INTERNAL', 'GROUP']
 class KnowledgeArticle(Base):
     """A knowledge article: FAQ for requesters, KEDB (known error: symptom, cause, workaround) or a work guide."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40, unique=True)
     kind = models.CharField(max_length=10, default='KEDB')
     title = models.CharField(max_length=200)
@@ -2721,6 +2784,7 @@ class SlaKpiDefinition(Base):
 class SlaContract(Base):
     """An SLA contract revision (차수). Renewal creates the next 차수 as a draft copy of the structure."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40, unique=True)
     code = models.CharField(max_length=40)
     degree = models.PositiveSmallIntegerField(default=1)
@@ -2851,6 +2915,7 @@ NOTICE_KINDS = ['OUTAGE', 'MAINTENANCE', 'INFO']
 class ServiceNotice(Base):
     """공지: an interruption, a maintenance window or other news for everybody of the organization."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     kind = models.CharField(max_length=20)
     title = models.CharField(max_length=200)
     body = models.TextField()
@@ -2936,6 +3001,7 @@ class AssignmentRule(Base):
 class Feedback(Base):
     """User feedback on the system: improvement idea or defect report, handled by operators."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40, unique=True)
     kind = models.CharField(max_length=12)
     title = models.CharField(max_length=200)
@@ -2962,6 +3028,7 @@ INTAKE_OUTCOMES = ['CREATED', 'COMMENTED', 'CLEARED', 'IGNORED', 'REJECTED']
 class IntakeChannel(Base):
     """A machine entry point (mail gateway, monitoring tool) authenticated by its own bearer token."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     code = models.CharField(max_length=40)
     name = models.CharField(max_length=200)
     kind = models.CharField(max_length=10)
@@ -3141,6 +3208,7 @@ class DocumentFolder(Base):
 
 class Document(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     number = models.CharField(max_length=40, unique=True)
     folder = models.ForeignKey(DocumentFolder, on_delete=models.PROTECT, related_name='documents')
     title = models.CharField(max_length=200)
@@ -3188,6 +3256,7 @@ class DocumentLink(Base):
 class PriorityRule(Base):
     """No-code priority matrix (ADR-030): impact x urgency -> priority per process. Missing cells use impact+urgency-1."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     process = models.CharField(max_length=20)
     impact = models.PositiveSmallIntegerField()
     urgency = models.PositiveSmallIntegerField()
@@ -3197,7 +3266,8 @@ class PriorityRule(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(process__in=['INCIDENT', 'SERVICE_REQUEST']), name='priority_rule_process'),
                        models.CheckConstraint(condition=Q(impact__range=(1, 3), urgency__range=(1, 3), priority__range=(1, 5)), name='priority_rule_ranges'),
-                       models.UniqueConstraint(fields=['organization', 'process', 'impact', 'urgency'], name='priority_rule_cell')]
+                       models.UniqueConstraint(fields=['organization', 'process', 'impact', 'urgency'], condition=Q(tenant__isnull=True), name='priority_rule_cell'),
+                       models.UniqueConstraint(fields=['tenant', 'process', 'impact', 'urgency'], condition=Q(tenant__isnull=False), name='priority_rule_cell_own')]
 
 
 class TransferRoute(Base):
@@ -3624,6 +3694,7 @@ class PolicyValue(Base):
     """One version of an operating policy of an organization (ADR-071). Policies are registered in policies.POLICIES; a
     version that was applied is never edited or deleted, so the value a record started with can always be found."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common value
     key = models.CharField(max_length=60)
     version = models.PositiveIntegerField()
     values = models.JSONField()
@@ -3641,9 +3712,12 @@ class PolicyValue(Base):
     error = models.CharField(max_length=300, blank=True, default='')
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'key', 'version'], name='policy_value_version'),
-                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(status='APPLIED'), name='policy_value_applied_once'),
-                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(status__in=['DRAFT', 'REVIEW', 'APPROVED']), name='policy_value_open_once'),
+        constraints = [models.UniqueConstraint(fields=['organization', 'key', 'version'], condition=Q(tenant__isnull=True), name='policy_value_version'),
+                       models.UniqueConstraint(fields=['tenant', 'key', 'version'], condition=Q(tenant__isnull=False), name='policy_value_version_own'),
+                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(tenant__isnull=True) & Q(status='APPLIED'), name='policy_value_applied_once'),
+                       models.UniqueConstraint(fields=['tenant', 'key'], condition=Q(tenant__isnull=False) & Q(status='APPLIED'), name='policy_value_applied_once_own'),
+                       models.UniqueConstraint(fields=['organization', 'key'], condition=Q(tenant__isnull=True) & Q(status__in=['DRAFT', 'REVIEW', 'APPROVED']), name='policy_value_open_once'),
+                       models.UniqueConstraint(fields=['tenant', 'key'], condition=Q(tenant__isnull=False) & Q(status__in=['DRAFT', 'REVIEW', 'APPROVED']), name='policy_value_open_once_own'),
                        models.CheckConstraint(condition=Q(status__in=POLICY_STATUSES), name='policy_value_status'),
                        models.CheckConstraint(condition=~Q(status__in=['APPLIED', 'PAST']) | Q(applied_at__isnull=False), name='policy_value_applied_at')]
         indexes = [models.Index(fields=['starts_at'], condition=Q(status='APPROVED'), name='policy_value_due')]
@@ -3676,6 +3750,7 @@ class ReworkCause(Base):
 class RecordCorrection(Base):
     """관리자 교정: a system administrator asks to correct a wrong step, closing kind or assignee, and another manager decides."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     object_key = models.CharField(max_length=20)
     object_id = models.UUIDField()
     item = models.CharField(max_length=10)
@@ -3698,6 +3773,7 @@ class RecordCorrection(Base):
 class RetentionHold(Base):
     """보존 지정 (ADR-078): a record kept beyond its retention period, for a lawsuit or an audit."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     object_key = models.CharField(max_length=20)
     object_id = models.UUIDField()
     number = models.CharField(max_length=40)
@@ -3718,6 +3794,7 @@ DESTRUCTION_ITEM_STATUSES = ['PENDING', 'RUNNING', 'DONE', 'KEPT']
 class DestructionBatch(Base):
     """파기 목록 of a month (ADR-078): two people confirm it, and it is carried out when the waiting time is over."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer
     month = models.DateField()  # first day
     status = models.CharField(max_length=10, default='LISTED')
     before = models.DateTimeField()  # records that ended before this moment
@@ -3736,7 +3813,7 @@ class DestructionBatch(Base):
     error = models.CharField(max_length=300, blank=True)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'month'], name='destruction_batch_month'),
+        constraints = [models.UniqueConstraint(fields=['organization', 'tenant', 'month'], name='destruction_batch_month'),
                        models.CheckConstraint(condition=Q(status__in=DESTRUCTION_STATUSES), name='destruction_batch_status'),
                        models.CheckConstraint(condition=Q(second_by__isnull=True) | Q(first_by__isnull=False) & ~Q(second_by=models.F('first_by')), name='destruction_batch_two_people'),
                        models.CheckConstraint(condition=Q(status__in=['LISTED', 'CANCELLED'], logs_running=False) | Q(second_by__isnull=False, run_after__isnull=False), name='destruction_batch_confirmed')]

@@ -86,7 +86,7 @@ def ready(r):
 def not_frozen(r):
     from .change_control import freezes
     if r.type == 'EMERGENCY' and not strict(r) or not r.planned_start or not r.planned_end: return
-    blocked = list(freezes(r.organization, r.planned_start, r.planned_end)[:3])
+    blocked = list(freezes(r, r.planned_start, r.planned_end)[:3])
     if blocked: s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 배포 일정을 옮기' + ('십시오.' if strict(r) else '거나 긴급 릴리스로 진행하십시오.'), 409)
 
 

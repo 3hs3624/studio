@@ -11,7 +11,7 @@ from decimal import Decimal
 from django.db.models import Sum
 from django.utils import timezone
 
-from . import numbers, services as s
+from . import numbers, services as s, tenancy
 from .models import (Asset, AssetContractLink, Contract, ContractRenewal, GoodsReceipt, Notification, Person, PurchaseOrder,
                      StockAsset, StockBalance, StockCount, StockCountLine, StockItem, Stockroom, SupplierReturn)
 
@@ -190,7 +190,7 @@ def renew_contract(p, data, request_id, target):
     ends = pr.day(data['ends_on'])
     if ends < starts: s.fail('INVALID_DATE', '종료일은 시작일 이후여야 합니다.')
     if starts <= previous.starts_on: s.fail('INVALID_DATE', '갱신 계약은 기존 계약 시작일 이후에 시작해야 합니다.')
-    contract = Contract.objects.create(organization=p.organization, supplier=previous.supplier, code=code,
+    contract = Contract.objects.create(organization=p.organization, tenant_id=previous.tenant_id, supplier=previous.supplier, code=code,
                                        name=s.text(data, 'name', 200, False) or previous.name, starts_on=starts, ends_on=ends,
                                        currency=previous.currency, amount=pr.money(data['amount'], previous.currency),
                                        notes=s.text(data, 'notes', 5000, False))
@@ -219,7 +219,7 @@ def expiry_notices(today=None):
         key = f'{contract.id.hex[:16]}:{contract.ends_on:%Y%m%d}:{threshold}'
         subject = f'계약 만료 {"오늘" if left == 0 else f"{left}일 전"} · {contract.code}'
         body = f'{contract.name} ({contract.supplier.name}) 계약이 {contract.ends_on.isoformat()}에 끝납니다. 갱신 또는 종료를 결정하십시오.'
-        for person in people_with(contract.organization, 'procurement.manage'):
+        for person in tenancy.handlers(people_with(contract.organization, 'procurement.manage'), contract):
             _, made = Notification.objects.get_or_create(organization=contract.organization, recipient=person, kind='CONTRACT_EXPIRY', dispatch_key=key,
                                                          defaults=dict(subject=subject[:200], body=body, link='/contracts', object_key='CONTRACT', object_id=contract.id))
             created += int(made)

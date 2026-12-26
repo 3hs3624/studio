@@ -5,6 +5,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from .business_time import validate_calendar, add_business_microseconds, business_microseconds, CalendarError
+from . import tenancy
+from .tenancy import current, of, own
 from .models import (Organization, BusinessCalendar, SLAPolicy, SLAInstance, SLAClockEvent,
                      SLAAlert, Notification, Person, RoleGrant, OutboxEvent)
 
@@ -53,7 +55,7 @@ def publish(p,operation,data,request_id):
         s.fail('NOT_FOUND','업무 달력을 찾을 수 없습니다.',404)
     # Reject calendars/policies that cannot produce a deadline within our supported horizon.
     add_business_microseconds(timezone.now(),data['resolution_minutes']*MINUTE_US,calendar_data(c))
-    latest=SLAPolicy.objects.filter(organization=p.organization,priority=data['priority']).order_by('-version').first()
+    latest=SLAPolicy.objects.filter(organization=p.organization,tenant_id=current(),priority=data['priority']).order_by('-version').first()
     policy=SLAPolicy.objects.create(organization=p.organization,calendar=c,name=s.text(data,'name',200),
             priority=data['priority'],version=(latest.version+1 if latest else 1),
             response_minutes=data['response_minutes'],resolution_minutes=data['resolution_minutes'],
@@ -108,7 +110,7 @@ def escalates_at(instance,goal):
 def warning(instance):
     """Share of the target after which people are warned: the operating policy, or the rate of the SLA policy version."""
     from .policies import value
-    return value(instance.organization,'sla.warning','percent') or instance.snapshot['warning_percent']
+    return value(instance,'sla.warning','percent') or instance.snapshot['warning_percent']
 
 def notify(instance,goal,level):
     alert,created=SLAAlert.objects.get_or_create(organization=instance.organization,instance=instance,goal=goal,level=level)
@@ -126,7 +128,7 @@ def notify(instance,goal,level):
         recipients|=leads or managers
         if level=='WARNING' and t.group_id:recipients|=set(t.group.membership_set.values_list('person_id',flat=True))
     from .services import staff
-    for p in Person.objects.filter(id__in=recipients,organization=instance.organization,active=True,user__is_active=True):
+    for p in tenancy.handlers(Person.objects.filter(id__in=recipients,organization=instance.organization,active=True,user__is_active=True),t):
         if staff(p,t):
             Notification.objects.get_or_create(organization=instance.organization,recipient=p,ticket=t,alert=alert)
     OutboxEvent.objects.create(organization=instance.organization,event_type='SLA_'+level,
@@ -168,7 +170,7 @@ def clock_event(instance,kind,at,actor=None):
         'resolution_due_at':instance.resolution_due_at.isoformat()})
 
 def apply_to_new_ticket(t,actor):
-    policy=SLAPolicy.objects.filter(organization=t.organization,priority=t.incident.priority).select_related('calendar').order_by('-version').first()
+    policy=own(SLAPolicy.objects.filter(organization=t.organization,priority=t.incident.priority),of(t)).select_related('calendar').order_by('-version').first()
     if not policy:
         return
     snapshot={**policy_data(policy),'calendar':calendar_data(policy.calendar)}
@@ -182,7 +184,7 @@ def apply_to_new_ticket(t,actor):
 def reprioritize(t,actor,at=None):
     """The priority was settled at receipt or adjusted: the targets of that priority count from the registration. The
     time the clock stood still so far is measured again in the calendar of the new policy."""
-    policy=SLAPolicy.objects.filter(organization=t.organization,priority=t.incident.priority).select_related('calendar').order_by('-version').first()
+    policy=own(SLAPolicy.objects.filter(organization=t.organization,priority=t.incident.priority),of(t)).select_related('calendar').order_by('-version').first()
     instance=SLAInstance.objects.filter(ticket=t).first()
     if not policy or instance and instance.policy_id==policy.id:
         return

@@ -229,7 +229,7 @@ def work_actions(p, w):
             if w.assignee_id is None: acts.append('TAKE')
             if startable(w) and not waiting_for(w): acts.append('START')
         else: acts.append('DONE')
-        if w.assignee_id and on(p.organization, 'work.give_back'): acts.append('GIVE_BACK')
+        if w.assignee_id and on(w, 'work.give_back'): acts.append('GIVE_BACK')
     if w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent): acts.append('CANCEL')
     off = disabled(p.organization, 'WORK_ORDER')
     return [a for a in acts if a not in off]

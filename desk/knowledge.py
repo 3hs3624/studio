@@ -15,7 +15,7 @@ import re
 from django.db.models import Q
 from django.utils import timezone
 
-from . import knowledge_rules as rules, numbers, secret_incidents, services as s
+from . import knowledge_rules as rules, numbers, secret_incidents, services as s, tenancy
 from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
@@ -230,7 +230,7 @@ def register(p, data, request_id, target):
     if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
     confirm(p, key, obj, 'KB_REGISTER', request_id)
     a = KnowledgeArticle(organization=p.organization, number=numbers.new(p.organization, 'KB'), created_by=p, edited_by=p,
-                         source_key=key, source_id=obj.id, source_number=obj.number)
+                         source_key=key, source_id=obj.id, source_number=obj.number, tenant_id=tenancy.of(obj))
     _fields(a, {'kind': draft_values(key, obj)['kind'], **{k: v for k, v in data.items() if k != 'expected_version'}}, True)
     a.save()
     rules.set_groups(p, a, data.get('group_ids'))
@@ -265,7 +265,7 @@ def from_record(p, key, obj, request_id):
     values = draft_values(key, obj)
     values['resolution'] = values['resolution'] or '(해결 내용 보완 필요)'
     a = KnowledgeArticle.objects.create(organization=p.organization, number=numbers.new(p.organization, 'KB'), keywords='', created_by=p, edited_by=p, **values,
-                                        source_key=key, source_id=obj.id, source_number=obj.number)
+                                        source_key=key, source_id=obj.id, source_number=obj.number, tenant_id=tenancy.of(obj))
     s.record(p, a, 'KNOWLEDGE_CREATED', request_id, after={'number': a.number, 'source': obj.number})
     _cc().history(p, 'KNOWLEDGE', a, '')
     return a
@@ -370,7 +370,7 @@ def recipients(p, group_ids, person_ids):
 
 def send_broadcast(p, t, message, groups, chosen, people, point, request_id):
     """Announces an incident to `people` (id -> person) and keeps who was told. `point`: RECEIVE, PROGRESS or RECOVERY."""
-    people = {x.id: x for x in secret_incidents.audience(t, people.values())}
+    people = {x.id: x for x in tenancy.handlers(secret_incidents.audience(t, people.values()), t)}
     if not people: s.fail('NO_RECIPIENT', '전파 대상(작업그룹 또는 사용자)을 1개 이상 선택하십시오.')
     title = POINTS[point]
     row = IncidentBroadcast.objects.create(organization=p.organization, ticket=t, message=message, group_ids=[str(g.id) for g in groups],

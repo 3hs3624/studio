@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
-from .. import services as s
+from .. import services as s, tenancy
 from ..permissions import require,allowed
 from ..access_graph import role_rows
 from ..security_policy import require_recent
@@ -298,7 +298,8 @@ def sink(job,data,settings,actor):
 
 def finish_mapping(job,data,actor=None):
     api=job.mapping_version or job.version;executor=job.version.definition.run_as
-    mapped=apply(data,api.settings['response_mapping']);counts=sink(job,data,api.settings,executor)
+    mapped=apply(data,api.settings['response_mapping'])
+    with tenancy.acting(executor):counts=sink(job,data,api.settings,executor)
     job.mapped_cipher=seal(mapped);job.status='SUCCESS';job.completed_at=timezone.now();job.error_code='';job.save(update_fields=['mapped_cipher','status','completed_at','error_code'])
     IntegrationEvent.objects.create(organization=job.organization,job=job,actor=actor,action='MAPPED',details={'fields':list(mapped),'counts':counts,'mapping_version':str(api.id)})
     if job.process_task_id:

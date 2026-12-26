@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.4)
+# 화면 목록 (화면설계서 2.5)
 
-기준: 표준 프로세스 반영본(마이그레이션 0089), 2026-12-25. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0091), 2026-12-26. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -133,7 +133,7 @@
 | CFG-26 | 운영 콘솔: 구성 | 플러그인 | `/console/plugins` | 콘솔 접근, plugin.read | PLUG-01 |
 | CFG-27 | 운영 콘솔: 구성 | 정책 설정 | `/console/policies` | config.manage, policy.approve | OPS-06 |
 | CFG-28 | 운영 콘솔: 구성 | 정책 상세 | `/console/policies/{key}` | config.manage, policy.approve | OPS-06 |
-| CFG-29 | 운영 콘솔: 구성 | 고객사 관리 | `/console/customers` | 플랫폼 운영자 | IAM-07 |
+| CFG-29 | 운영 콘솔: 구성 | 고객사 관리 | `/console/customers` | iam.manage | IAM-07 |
 | LNK-01 | 운영 콘솔: 연계 | API·데이터 연계 | `/console/integrations` | 콘솔 접근, integration.manage | API-01, API-02, API-03 |
 | LNK-02 | 운영 콘솔: 연계 | 연계 상태 | `/console/integration-health` | 콘솔 접근, integration.manage | API-06 |
 | LNK-03 | 운영 콘솔: 연계 | 외부 시스템 | `/console/external-systems/{id}` | 콘솔 접근, integration.manage | API-04 |

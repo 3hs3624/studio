@@ -465,12 +465,12 @@ def _apply(p, key, t, group, assignee, reason, request_id, audit):
 def auto_assign(p, key, t, request_id):
     """Apply the active ASSIGNMENT decision table (ADR-036) or, without one, the first matching active rule to a
     just-created record. Returns the rule, the decision table, or None."""
-    from . import decision_tables as dt
+    from . import decision_tables as dt, tenancy
     decided = dt.assignment(t.organization, key, t)
     if decided is not None:
         table, index, row = decided
         if row is None: return None
-        group, assignee = dt.choose(table, index, row, key)
+        group, assignee = dt.choose(table, index, row, key, t)
         if not group: return None
         name = f'{table.name} · {row["label"] or index + 1}'
         _apply(p, key, t, group, assignee, f'결정 테이블: {name}', request_id,
@@ -479,7 +479,7 @@ def auto_assign(p, key, t, request_id):
         return table
     for r in AssignmentRule.objects.filter(organization=t.organization, object_key=key, active=True, group__active=True).select_related('group', 'assignee').order_by('order', 'created_at'):
         if not matches(r, t): continue
-        assignee = r.assignee if r.assignee_id and eligible(r.group, r.assignee) else None  # otherwise the group queue
+        assignee = r.assignee if r.assignee_id and eligible(r.group, r.assignee) and tenancy.handlers([r.assignee], t) else None  # otherwise the group queue
         _apply(p, key, t, r.group, assignee, f'자동 할당 규칙: {r.name}', request_id, {'rule': str(r.id)})
         if r.notify: _notify(t, r.name, r.group, assignee, '자동 할당 규칙')
         return r
@@ -504,7 +504,8 @@ def notify_assigned(t, group, assignee, why, skip=None, reason=''):
     subject = f'[{label} 배정] {t.number} {t.title}'[:200]
     body = f'{why} {group.name}' + (f' / {assignee.display_name}' if assignee else '') + '에 배정되었습니다.' + (f'\n사유: {reason}' if reason else '')
     key = uuid.uuid4().hex
-    for person in {x.id: x for x in people if x.id != skip}.values():
+    from . import tenancy
+    for person in {x.id: x for x in tenancy.handlers(people, t) if x.id != skip}.values():
         Notification.objects.create(organization=t.organization, recipient=person, ticket=t if isinstance(t, Ticket) else None, kind='WORK_ASSIGNED',
                                     subject=shown(person, t, subject), body=shown(person, t, body), link=link, object_key=object_key, object_id=t.id, dispatch_key=key)
 

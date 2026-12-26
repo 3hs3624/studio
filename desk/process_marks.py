@@ -235,7 +235,8 @@ def stopped_time(ticket, calendar, until=None, since=None):
 
 def inform(obj, people, what, body, link):
     """An app notice about something that is no record of a process, such as a list or a round of checks."""
-    for person in {x.id: x for x in people if x and x.active}.values():
+    from . import tenancy
+    for person in {x.id: x for x in tenancy.handlers(people, obj) if x.active}.values():
         Notification.objects.create(organization_id=obj.organization_id, recipient=person, kind='RECORD_NOTICE', subject=f'[{what}]'[:200], body=body, link=link,
                                     object_key='SYSTEM', object_id=obj.id, dispatch_key=uuid.uuid4().hex)
 
@@ -248,7 +249,8 @@ def tell(key, obj, people, what, body, skip=None, dispatch=None):
     if key == 'INCIDENT':
         from .secret_incidents import audience
         people = audience(obj, people)
-    for person in {x.id: x for x in people if x and x.id != skip and x.active}.values():
+    from . import tenancy
+    for person in {x.id: x for x in tenancy.handlers(people, obj) if x.id != skip and x.active}.values():
         link = f'/portal/incidents/{obj.id}' if key == 'INCIDENT' and person.id == asked else url(key, obj.id)
         name = getattr(obj, 'title', None) or getattr(obj, 'name', '')
         subject, words = shown(person, obj, [f'[{what}] {getattr(obj, "number", None) or getattr(obj, "asset_no", "")} {name}'[:200], body])

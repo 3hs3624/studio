@@ -253,7 +253,7 @@ urlpatterns = [
     path('api/v1/slm/kpis',slm_api.kpis),path('api/v1/slm/kpis/<uuid:id>',slm_api.kpi),
     path('slm/scores',slm_views.scores),path('slm/services',slm_views.services),path('slm/kpis',slm_views.kpis),
     path('slm/evaluations/<uuid:id>/report',slm_views.report),path('slm/evaluations/<uuid:id>/report.<slug:kind>',slm_views.report),
-    path('console/customers',customers.page),path('api/v1/customers',customers.api),path('api/v1/customers/<uuid:id>',customers.api),
+    path('console/customers',customers.page),path('api/v1/customers',customers.api),path('api/v1/customers/<uuid:id>',customers.api),path('api/v1/customers/<uuid:id>/people',customers.assignment),path('customer',customers.choose),
     path('console/retention',retention_views.page),path('console/retention/<uuid:id>',retention_views.batch),path('api/v1/retention',retention_views.api),path('api/v1/retention/holds',retention_views.holds),path('api/v1/retention/holds/<uuid:id>/release',retention_views.release),path('api/v1/retention/batches/<uuid:id>/<str:action>',retention_views.act),
     path('notices',notices.page),path('api/v1/notices',notices.api),path('api/v1/notices/<uuid:id>',notices.api),
     path('slm/contracts',metadata_views.system_list,{'key':'SLA_CONTRACT'}),path('slm/contracts/new',metadata_views.system_new,{'key':'SLA_CONTRACT'}),

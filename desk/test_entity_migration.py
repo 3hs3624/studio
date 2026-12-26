@@ -32,8 +32,11 @@ class EntityUpgradeTests(TransactionTestCase):
                 schema_digest='source-original', published_by=actor, reason='기존 게시', request_id=uuid.uuid4())
             source_record = Record.objects.create(organization=org, entity=source, schema_version=source_schema,
                 values={'target': str(target_record.id)}, created_by=actor, request_id=uuid.uuid4())
-            MigrationExecutor(connection).migrate([self.migrate_to])
-            from .models import EntityRecord, EntityRecordLink, EntitySchemaVersion
+            upgraded = MigrationExecutor(connection)
+            upgraded.migrate([self.migrate_to])
+            # the models as of migrate_to: the present ones have columns that later migrations add
+            apps = upgraded.loader.project_state([self.migrate_to]).apps
+            EntityRecord, EntityRecordLink, EntitySchemaVersion = (apps.get_model('desk', name) for name in ('EntityRecord', 'EntityRecordLink', 'EntitySchemaVersion'))
             restored = EntityRecord.objects.get(id=source_record.id)
             self.assertEqual(restored.updated_at, restored.created_at)
             self.assertEqual(restored.updated_by_id, actor.id)

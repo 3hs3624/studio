@@ -17,7 +17,7 @@ from django.db import transaction
 from django.utils import timezone
 from .inbound import token_matches
 
-from . import services as s
+from . import services as s, tenancy
 from .models import DiscoveryCollector, DiscoverySource, Organization, Person
 
 FIELDS = ['code', 'name', 'source', 'adapter', 'run_as_id', 'rate_limit', 'active']
@@ -173,6 +173,7 @@ def receive(collector_id, token, raw, request_id):
         c.save(update_fields=['calls', 'window_started'])
     # The call counter commits on its own; the reconciliation keeps each record in its own savepoint.
     records = _records(c, raw)
-    run = reconcile(actor, c.source, records, request_id=request_id or None, reason=f'자동 수집 · {c.code}')
+    with tenancy.only(c.source.tenant_id) if c.source.tenant_id else tenancy.acting(actor):
+        run = reconcile(actor, c.source, records, request_id=request_id or None, reason=f'자동 수집 · {c.code}')
     DiscoveryCollector.objects.filter(id=c.id).update(last_run=run)
     return {'run': str(run.id), 'source': c.source.code, 'adapter': c.adapter, 'counts': run.counts, 'errors': run.errors[:20]}, 200

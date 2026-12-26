@@ -8,7 +8,7 @@ table, field name or code value has no entry: add it here together with the migr
 AREAS = [
     ('공통·계정', 'auth.Group=Django 기본 그룹;auth.Group_permissions=Django 기본 그룹 권한;auth.Permission=Django 기본 권한;auth.User=로그인 계정;'
      'auth.User_groups=로그인 계정 그룹;auth.User_user_permissions=로그인 계정 권한;contenttypes.ContentType=모델 종류;sessions.Session=서버 세션;'
-     'Organization=조직;Person=사용자;UserProfile=사용자 개인정보;Department=부서;Group=작업 그룹;GroupDepartment=그룹 연결 부서;Membership=그룹 구성원'),
+     'Tenant=고객사;TenantMember=담당 고객사;Organization=조직;Person=사용자;UserProfile=사용자 개인정보;Department=부서;Group=작업 그룹;GroupDepartment=그룹 연결 부서;Membership=그룹 구성원'),
     ('권한·보안', 'RoleGrant=기본 역할 부여;ScopedRoleGrant=범위 지정 역할 부여;RoleDefinition=사용자 정의 역할;CustomRoleGrant=사용자 정의 역할 부여;'
      'RoleMenuPolicy=역할별 메뉴 정책;RoleDataPolicy=역할별 데이터 범위 정책;CredentialState=계정 인증 상태;PasswordHistory=비밀번호 이력;LoginSession=로그인 세션;'
      'LoginThrottle=로그인 시도 제한;SecurityPolicy=보안 정책;SecurityEvent=보안 이벤트;PrivacyAccessEvent=개인정보 접속기록;ObjectSignature=작업 실행 권한;'
@@ -58,9 +58,9 @@ AREAS = [
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
-CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
+tenant=고객사;Tenant.is_default=기본 고객사 여부;Tenant.calendar=업무 달력;CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
 grace_days=유예 기간(일);first_by=첫 확인자;first_at=첫 확인 일시;second_by=두 번째 확인자;second_at=두 번째 확인 일시;run_after=파기 예정 일시;cancel_reason=취소 사유;DestructionItem.batch=파기 목록;DestructionItem.files=지운 첨부 수;Group.security=보안 사고 담당;
-NumberCounter.prefix=번호 약자;NumberCounter.year=연도;NumberCounter.last=마지막 번호;Organization.common=공통 값을 주는 조직;reverts_to=되돌린 버전;RecordCorrection.after=교정 값;RecordDuplicate.original=원래 건;told_at=결과 안내 일시;released_at=해제 일시;released_by=해제한 사람;release_reason=해제 사유;
+NumberCounter.prefix=번호 약자;NumberCounter.year=연도;NumberCounter.last=마지막 번호;Organization.common=공통 정책 값을 주는 조직;reverts_to=되돌린 버전;RecordCorrection.after=교정 값;RecordDuplicate.original=원래 건;told_at=결과 안내 일시;released_at=해제 일시;released_by=해제한 사람;release_reason=해제 사유;
 ReworkCause.times=재처리 횟수;marked_by=지정한 사람;SlaReport.points=주의할 점;SlaReport.causes=목표 초과 이유와 조치;mail_off=알림 메일 끔;ChangeCIUpdate.chosen=반영 대상 선택;cab_skip_reason=CAB 심의 제외 사유;emergency_kind=긴급 기준;emergency_ref=긴급 근거;
 decide_by=되돌리기 결정 시각;backout_choice=되돌리기 결정;backout_reason=결정 사유;backout_chosen_at=결정 일시;backout_confirmed_by=계속 확인자;deploy_outcome=배포 결과;follow_up=실패 처리 결정;follow_reason=실패 처리 사유;Problem.review_on=재검토일;stage_at=접수 단계 시작 일시;
 item_minutes=항목 목표 시간(분);lost_at=분실 일시;lost_note=분실 경위;return_due=반납 예정일;accept_asked=인수 확인 요청;accepted_at=인수 확인 일시;accepted_by=인수 확인자;ConfigurationItem.critical=핵심 서비스;ConfigurationItem.retired_at=폐기 일시;

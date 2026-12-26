@@ -7,7 +7,7 @@ from django.core.validators import validate_email
 from django.db.models.deletion import ProtectedError
 from django.db.models import Q
 from django.utils import timezone
-from . import services as s
+from . import services as s, tenancy
 from .permissions import PERMISSIONS, BUILTIN, effective, require
 from .security_policy import require_recent, policy, state, validate, password_check, change_password, allowed_ip, FIELDS
 from .models import (Person,UserProfile,PrivacyAccessEvent,RoleDefinition,CustomRoleGrant,Group,group_code,
@@ -200,7 +200,7 @@ def mutate(actor,operation,data,request_id,target):
         if type(data['invite']) is not bool:s.fail('INVALID_INPUT','초대 여부를 확인하십시오.')
         if User.objects.filter(username=username).exists():s.fail('USER_EXISTS','이미 사용 중인 로그인 ID입니다.',409)
         user=User.objects.create_user(username=username,password=None)
-        member=Person.objects.create(organization=actor.organization,user=user,display_name=s.text(data,'full_name',200))
+        member=Person.objects.create(organization=actor.organization,tenant_id=tenancy.current(),user=user,display_name=s.text(data,'full_name',200))
         values=profile_values(data);UserProfile.objects.filter(person=member).update(**values)
         days=policy(actor.organization,'account')['default_expiry_days']
         if days:member.expires_on=timezone.localdate()+timedelta(days=days);member.save(update_fields=['expires_on'])

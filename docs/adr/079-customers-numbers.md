@@ -1,6 +1,6 @@
 # ADR-079 고객사 구분과 공통 정책 값, 건 번호 형식
 
-- 상태: 채택 (2026-12-25). 결정 5는 [ADR-080](080-record-number-default.md)이 대신함
+- 상태: 채택 (2026-12-25). 결정 1~4는 [ADR-081](081-customer-on-every-record.md)이, 결정 5는 [ADR-080](080-record-number-default.md)이 대신함
 - 관련: [ADR-070 표준 프로세스](070-standard-process.md), [ADR-071 운영 정책](071-operating-policies.md)
 - 명세: [고객사와 건 번호](../customers-numbers.md)
 

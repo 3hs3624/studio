@@ -57,6 +57,10 @@ def context(request):
     if security_password['max_age_days']:
         days=(state(p).password_changed_at+timedelta(days=security_password['max_age_days'])-timezone.now()).days
         if 0<=days<=security_password['warning_days']:c['password_notice']=str(days)+'일 이내 비밀번호가 만료됩니다. 내 계정 보안에서 변경하십시오.'
+    from . import tenancy
+    choices=tenancy.choices()
+    if len(choices)>1: c.update(tenant_choices=choices,tenant_picked=tenancy.picked())
+    c['tenant_name']=next((t.name for t in choices if t.id==tenancy.current()),'')
     c['can_console'] = s.can_console(p)
     c['can_entity_write'] = s.has_permission(p,'entity.write')
     c['can_plugin_configure'] = s.has_permission(p,'plugin.configure')

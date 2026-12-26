@@ -1,20 +1,20 @@
 # 통합 ITSM 운영·사용 매뉴얼
 
-2026-12-25 기준(마이그레이션 0089, 표준 프로세스 패키지 1.13.0). 11월 18일 판의 사용자·운영자 매뉴얼을 현재 화면과 표준 프로세스 기준으로 다시 썼습니다.
+2026-12-26 기준(마이그레이션 0091, 표준 프로세스 패키지 1.13.0). 11월 18일 판의 사용자·운영자 매뉴얼을 현재 화면과 표준 프로세스 기준으로 다시 썼습니다.
 
 - [사용자 매뉴얼](user-manual.md): 등록부터 확인까지, 요청자·처리 담당자·관리자의 업무별 화면과 활용 예.
 - [운영자 매뉴얼](operator-manual.md): 접속, 운영 시작 순서, 권한, 워크플로우, 정책 설정, 연계, 보관과 파기, 정기 점검.
-- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.5판).
-- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.5판).
+- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.6판).
+- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.6판).
 
 표준 프로세스를 설치하지 않은 조직은 제품 기본값으로 동작합니다. 두 경우가 다르면 매뉴얼에 함께 적었습니다.
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1HFEGaq7WjWTzkB54p-BmQZCrEsU23T_d/view) (`framework-manual.md`에서 변환, 2.5판 2026-12-25)
-- [운영자 매뉴얼](https://drive.google.com/file/d/10_QAduOreQYIBLAfN9di4r0i6_jFLxt-/view) (2.0판 2026-12-25)
-- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1v0sWkO1GLRYNUWljudAima7iIm0aRxP_/view) (2.5판 2026-12-25)
-- [사용자 매뉴얼](https://drive.google.com/file/d/1YVq08bCHNmjnjJYzcbEBQyl99jXA-eoz/view) (2.0판 2026-12-25)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1bZeJON_1MvcfQ2ny0hCvbduVnxIp00rz/view) (`framework-manual.md`에서 변환, 2.6판 2026-12-26)
+- [운영자 매뉴얼](https://drive.google.com/file/d/1Wdv4AYf8mWqv5TVOVWKx39_PysZjO5QS/view) (2.1판 2026-12-26)
+- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1lyR9KaHB-bFAYwxy6uRLKAMibGFDYeM4/view) (2.6판 2026-12-26)
+- [사용자 매뉴얼](https://drive.google.com/file/d/1Y-BxCUke7DQsa_U2yfj-VrdDZU1_VY5g/view) (2.1판 2026-12-26)
 
 위 문서는 표준 Word 양식(A형)으로 만든 `.docx` 파일입니다. 표지, 문서 변경 이력, 목차, 머리글(사업명·문서명), 바닥글(쪽 번호·회사명)을 갖추고 장 번호는 로마 숫자, 글꼴은 함초롬바탕입니다. 이전 Google 문서는 제목에 `[이전본]`이 붙어 있습니다. 새 산출물도 표준 양식으로 만든 실제 파일(문서 `.docx`, 표 `.xlsx`, 발표 자료 `.pptx`)로 만들고 Google 형식으로 변환하지 않습니다.
 

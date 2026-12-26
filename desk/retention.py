@@ -14,8 +14,8 @@ from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 
-from . import services as s
-from .models import (ChangeHistory, ChangeRequest, DestructionBatch, DestructionItem, DownloadLog, IdempotencyRecord, Organization, PrivacyAccessEvent, Problem, Release, ReportRun, RetentionHold, StatusHistory, Ticket)
+from . import services as s, tenancy
+from .models import (ChangeHistory, ChangeRequest, DestructionBatch, DestructionItem, DownloadLog, IdempotencyRecord, Organization, PrivacyAccessEvent, Problem, Release, ReportRun, RetentionHold, StatusHistory, Tenant, Ticket)
 
 GONE = '[파기됨]'
 LABELS = {'SERVICE_REQUEST': '서비스 요청', 'INCIDENT': '장애', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스'}
@@ -97,7 +97,12 @@ def expired_count(organization, years): return len(expired(organization, years))
 
 
 def _logs(organization, before):
+    """The access logs are about people and belong to no customer: they go with the list of the default one."""
+    if not _with_logs(organization): return []
     return [model.objects.filter(organization=organization, created_at__lt=before) for model in (PrivacyAccessEvent, DownloadLog)]
+
+
+def _with_logs(organization): return tenancy.current() in (None, tenancy.default_id(organization.id))
 
 
 def _logs_before(organization, given, now):
@@ -115,7 +120,10 @@ def managers(organization):
 
 def due(now=None):
     now = now or timezone.now()
-    return sum(_listed(org, now) + _carried_out(org, now) for org in Organization.objects.filter(active=True))
+    done = 0
+    for tenant in Tenant.objects.filter(organization__active=True).select_related('organization'):  # each customer has a list of its own, by its own period
+        with tenancy.only(tenant): done += _listed(tenant.organization, now) + _carried_out(tenant.organization, now)
+    return done
 
 
 def _on(organization):
@@ -198,7 +206,7 @@ def _finished(batch, now):
         batch.logs_running = True; batch.save()
         gone = sum(q.delete()[0] for q in _logs(batch.organization, batch.logs_before))
         # copies: answers kept for repeated commands and the rows of stored reports
-        IdempotencyRecord.objects.filter(organization=batch.organization, created_at__lt=batch.before).delete()
+        if _with_logs(batch.organization): IdempotencyRecord.objects.filter(organization=batch.organization, created_at__lt=batch.before).delete()
         ReportRun.objects.filter(organization=batch.organization, created_at__lt=batch.before).exclude(rows=[]).update(rows=[])
         batch.logs_running, batch.logs_done, batch.status, batch.done_at, batch.error = False, gone, 'DONE', now, ''
         batch.row_version += 1

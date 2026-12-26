@@ -17,8 +17,9 @@ was in force when the record entered the stage the policy is about (`at`), so sh
 that is already waiting. Without any version the value is the one of the workflow stage setting (stage_actions), of the
 published SLA policy, or the default here: installing this feature changes nothing by itself.
 
-A customer (고객사, ADR-079) can take its values from the organization that gives the common ones. A version without values
-says "follow the common value again"; a policy the customer never set follows it as well.
+A customer (고객사, ADR-081) can set its own value. Everything it did not set follows the common value, and a version
+without values says "follow the common value again". On the screens a value belongs to the customer that is chosen at the
+top of the page, or is the common one when none is chosen.
 
 Reading goes through value(); stage settings are overlaid in stage_actions.profile(). Values are read from the database
 on every request (memoized within a GET), so every server uses a new version at once.
@@ -29,9 +30,9 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .access_cache import read_cached
-from .models import Notification, Organization, PolicyValue
+from .models import Notification, Organization, PolicyValue, Tenant
 from .policy_rules import FIXED, POLICIES, PROCESS_POLICIES
 
 LABELS = {'DRAFT': '초안', 'REVIEW': '승인 대기', 'APPROVED': '적용 예약', 'APPLIED': '적용', 'PAST': '지난 값',
@@ -44,10 +45,10 @@ MAX_AHEAD = timedelta(days=366)
 # ---------------------------------------------------------------- reading
 
 @read_cached('policy_versions')
-def _versions(organization):
-    """key -> [(applied_at, values)], the newest first."""
+def _versions(organization, tenant_id=None):
+    """key -> [(applied_at, values)] of the common values or of one customer, the newest first."""
     out = {}
-    for key, at, values in PolicyValue.objects.filter(organization=organization, status__in=('APPLIED', 'PAST')).order_by('-applied_at', '-version').values_list('key', 'applied_at', 'values'):
+    for key, at, values in PolicyValue._base_manager.filter(organization=organization, tenant_id=tenant_id, status__in=('APPLIED', 'PAST')).order_by('-applied_at', '-version').values_list('key', 'applied_at', 'values'):
         out.setdefault(key, []).append((at, values))
     return out
 
@@ -55,13 +56,19 @@ def _versions(organization):
 def _source(source): return source if isinstance(source, Organization) else source.organization
 
 
+def _tenant(source):
+    """The customer whose values apply: of the record or the person, or the one this request is about."""
+    if isinstance(source, Tenant): return source.id
+    return tenancy.current() if isinstance(source, Organization) else tenancy.of(source)
+
+
 def _saved(source, key):
     """Values of the version that applies to this record (or to a new one), None when no version does."""
     entered = POLICIES[key].get('at')
-    when = entered(source) if entered and not isinstance(source, Organization) else None
-    def version(organization): return next((values for at, values in _versions(organization).get(key, ()) if when is None or at <= when), None)
-    organization = _source(source)
-    return version(organization) or (version(organization.common) if organization.common_id else None) or None
+    when = entered(source) if entered and not isinstance(source, (Organization, Tenant)) else None
+    def version(organization, tenant_id=None): return next((values for at, values in _versions(organization, tenant_id).get(key, ()) if when is None or at <= when), None)
+    organization, tenant_id = _source(source), _tenant(source)
+    return (version(organization, tenant_id) if tenant_id else None) or version(organization) or (version(organization.common) if organization.common_id else None) or None
 
 
 def defaults(source, key):
@@ -69,6 +76,7 @@ def defaults(source, key):
     definition = POLICIES[key]
     if definition.get('process'):
         from .stage_actions import stage_profile
+        if isinstance(source, Tenant): source = source.organization  # a new record; the workflows are common to every customer
         current = stage_profile(source, definition['process'])
         return {name: current.get(name, field['default']) for name, field in definition['fields'].items()}
     return {name: field['default'] for name, field in definition['fields'].items()}
@@ -91,22 +99,39 @@ def overlay(source, process, current):
     return current
 
 
-def origin(organization, key):
-    """Where the value of a customer comes from; empty for an organization that follows nobody."""
-    if not organization.common_id: return ''
-    own, common = (next((values for at, values in _versions(o).get(key, ())), None) for o in (organization, organization.common))
+def origin(tenant, key):
+    """Where the value of a customer comes from; empty for the common value itself."""
+    if not tenant: return ''
+    own, common = (next((values for at, values in _versions(tenant.organization, t).get(key, ())), None) for t in (tenant.id, None))
     return '고객사 값' if own else '공통 값' if common else '기본값'
 
 
 def followers(organization, key):
-    """The customers whose value changes with the one of this organization."""
-    return [o for o in Organization.objects.filter(common=organization, active=True).order_by('name') if origin(o, key) != '고객사 값']
+    """The customers whose value changes with the common one."""
+    if not tenancy.several(organization.id): return []
+    return [t for t in Tenant.objects.filter(organization=organization, active=True).select_related('organization').order_by('name') if origin(t, key) != '고객사 값']
 
 
-def differences(organization):
+def _now(owner, key):
+    """The values in force for a customer, or the common ones for the organization."""
+    return values(owner, key) if isinstance(owner, Tenant) else common(owner, key)
+
+
+def common(organization, key):
+    """The common values, whichever customer is chosen."""
+    with tenancy.everything(): return values(organization, key)
+
+
+def differences(tenant):
     """The policies this customer set for itself, beside the common value."""
-    return [dict(key=key, no=d['no'], label=d['label'], own=text_of(key, values(organization, key)), common=text_of(key, values(organization.common, key)))
-            for key, d in POLICIES.items() if origin(organization, key) == '고객사 값']
+    return [dict(key=key, no=d['no'], label=d['label'], own=text_of(key, values(tenant, key)), common=text_of(key, common(tenant.organization, key)))
+            for key, d in POLICIES.items() if origin(tenant, key) == '고객사 값']
+
+
+def target(actor):
+    """The customer whose values the person is looking at; None: the common ones, for those who handle several customers."""
+    chosen = tenancy.current()
+    return Tenant.objects.select_related('organization').get(id=chosen) if chosen else None
 
 
 def show(key, given):
@@ -141,15 +166,19 @@ def checked(key, given):
     return out
 
 
-def impact(organization, key, given, now=None):
-    """What the new values change: records that use them at once, records that keep the old ones, and the last 30 days."""
-    definition = POLICIES[key]
-    others = followers(organization, key)
-    count = definition['count'](organization) + sum(definition['count'](o) for o in others)
-    kept = bool(definition.get('at'))
-    replay = definition.get('replay')
-    since = (now or timezone.now()) - timedelta(days=30)
-    return dict(new=0 if kept else count, kept=count if kept else 0, customers=[o.name for o in others], replay=replay(organization, given, since) if replay else '')
+def impact(owner, key, given, now=None):
+    """What the new values change: records that use them at once, records that keep the old ones, and the last 30 days.
+    `owner` is a customer, or the organization for the common value, which also counts for the customers that follow it."""
+    definition, organization = POLICIES[key], _source(owner)
+    kept, replay, since = bool(definition.get('at')), definition.get('replay'), (now or timezone.now()) - timedelta(days=30)
+    others = [] if isinstance(owner, Tenant) else followers(organization, key)
+    if isinstance(owner, Tenant) or tenancy.several(organization.id): scopes = [tenancy.only(t) for t in ([owner] if isinstance(owner, Tenant) else others)]
+    else: scopes = [tenancy.everything()]
+    count = 0
+    for scope in scopes:
+        with scope: count += definition['count'](organization)
+    with tenancy.only(owner) if isinstance(owner, Tenant) else tenancy.everything(): story = replay(organization, given, since) if replay else ''
+    return dict(new=0 if kept else count, kept=count if kept else 0, customers=[t.name for t in others], replay=story)
 
 
 # ---------------------------------------------------------------- screens
@@ -167,20 +196,24 @@ def data(row):
 def _iso(at): return at.isoformat() if at else None
 
 
-def _rows(organization, **where):
-    return PolicyValue.objects.filter(organization=organization, **where).select_related('created_by', 'decided_by', 'reverts_to').order_by('-version')
+def _owner(row): return row.tenant if row.tenant_id else row.organization
+
+
+def _rows(owner, **where):
+    return PolicyValue.objects.filter(organization=_source(owner), tenant=owner if isinstance(owner, Tenant) else None, **where).select_related('created_by', 'decided_by', 'reverts_to').order_by('-version')
 
 
 def listing(actor):
-    organization = actor.organization
-    applied = {row.key: row for row in _rows(organization, status='APPLIED')}
-    waiting = {row.key: row for row in _rows(organization, status__in=OPEN)}
+    organization, tenant = actor.organization, target(actor)
+    owner = tenant or organization
+    applied = {row.key: row for row in _rows(owner, status='APPLIED')}
+    waiting = {row.key: row for row in _rows(owner, status__in=OPEN)}
     out = []
     for key, d in POLICIES.items():
         row = applied.get(key)
         out.append(dict(key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'],
-                        current=text_of(key, values(organization, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
-                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin=origin(organization, key)))
+                        current=text_of(key, _now(owner, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
+                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin=origin(tenant, key)))
     for d in FIXED:
         kept = d['kept'](organization) if d.get('kept') else True
         out.append(dict(key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
@@ -195,17 +228,18 @@ def _range(definition):
 def detail(actor, key):
     definition = _definition(key)
     from .permissions import allowed
-    organization = actor.organization
-    current = values(organization, key)
-    rows = list(_rows(organization, key=key))
+    organization, tenant = actor.organization, target(actor)
+    owner = tenant or organization
+    current = _now(owner, key)
+    rows = list(_rows(owner, key=key))
     waiting = next((r for r in rows if r.status in OPEN), None)
     can_edit = allowed(actor, 'config.manage')
     fields = [dict(name=name, label=f['label'], value=(waiting.values if waiting and waiting.values and waiting.status == 'DRAFT' else current).get(name), minimum=f.get('min'), maximum=f.get('max'), unit=f.get('unit', ''),
                    options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None) for name, f in definition['fields'].items()]
-    fresh = impact(organization, key, _given(waiting)) if waiting else None
-    came = origin(organization, key)
+    fresh = impact(owner, key, _given(waiting)) if waiting else None
+    came = origin(tenant, key)
     return dict(key=key, no=definition['no'], area=definition['area'], label=definition['label'], control=definition['control'], control_label=CONTROLS[definition['control']],
-                effect=definition['effect'], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, values(organization.common, key)) if came else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
+                effect=definition['effect'], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, common(organization, key)) if came else '', customer=tenant.name if tenant else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
                 waiting=dict(data(waiting), impact=fresh, before=text_of(key, current)) if waiting else None, can_edit=can_edit and (not waiting or waiting.status == 'DRAFT'),
                 can_submit=bool(waiting) and can_edit and waiting.status == 'DRAFT', can_cancel=bool(waiting) and can_edit,
                 can_decide=bool(waiting) and waiting.status == 'REVIEW' and allowed(actor, 'policy.approve') and waiting.created_by_id != actor.id,
@@ -224,7 +258,7 @@ def export(actor, key=None):
         _definition(key)
         writer.writerow(['버전', '상태', '값', '사유', '바꾼 사람', '바꾼 일시', '승인자', '승인 일시', '승인 의견', '적용 일시', '끝난 일시'])
         lines = [(r['version'], r['status_label'], r['text'], r['reason'], r['created_by'], r['created_at'], r['decided_by'] or '', r['decided_at'] or '', r['decision_reason'],
-                  r['applied_at'] or '', r['ended_at'] or '') for r in map(data, _rows(actor.organization, key=key))]
+                  r['applied_at'] or '', r['ended_at'] or '') for r in map(data, _rows(target(actor) or actor.organization, key=key))]
     for line in lines: writer.writerow([_cell(x) for x in line])
     return ('\ufeff' + out.getvalue()).encode('utf-8')
 
@@ -260,13 +294,13 @@ def _definition(key):
 
 def _given(row):
     """The values a version stands for: its own, or the common ones it follows."""
-    return row.values or (values(row.organization.common, row.key) if row.organization.common_id else defaults(row.organization, row.key))
+    return row.values or common(row.organization, row.key)
 
 
 def _checked(row):
     """Follows the common value when it has none of its own; anything else is checked against the ranges again."""
     if row.values: return checked(row.key, row.values)
-    if not row.organization.common_id: s.fail('NO_COMMON', '공통 값을 주는 조직이 없습니다. 값을 직접 정하십시오.', 409)
+    if not row.tenant_id: s.fail('NO_COMMON', '공통 값 자신은 따를 값이 없습니다. 값을 직접 정하십시오.', 409)
     return {}
 
 
@@ -282,32 +316,34 @@ def draft(actor, given, request_id, key):
     """Writes the draft of a policy: new values, those of an earlier version (`reverts_to`), or the common ones (`follow`)."""
     _definition(key)
     s.check_fields(given, ['values', 'reverts_to', 'follow', 'reason', 'starts_at', 'expected_version'], ['reason'])
-    organization = actor.organization
-    row = PolicyValue.objects.select_for_update().filter(organization=organization, key=key, status__in=OPEN).first()
+    organization, tenant = actor.organization, target(actor)
+    owner = tenant or organization
+    mine = PolicyValue.objects.filter(organization=organization, tenant=tenant, key=key)
+    row = mine.select_for_update().filter(status__in=OPEN).first()
     if row:
         if row.status != 'DRAFT': s.fail('POLICY_WAITING', f'{LABELS[row.status]} 중인 값이 있습니다. 끝나거나 취소한 뒤에 바꾸십시오.', 409)
         s.version(row, given)
     earlier = None
     if given.get('reverts_to'):
-        earlier = PolicyValue.objects.filter(organization=organization, key=key, status='PAST', id=s.identifier(given['reverts_to'])).first()
+        earlier = mine.filter(status='PAST', id=s.identifier(given['reverts_to'])).first()
         if not earlier: s.fail('NOT_FOUND', '되돌릴 버전을 찾을 수 없습니다.', 404)
     follow = given.get('follow') is True or bool(earlier) and not earlier.values
-    if follow and origin(organization, key) != '고객사 값': s.fail('NOTHING_CHANGED' if organization.common_id else 'NO_COMMON', '이 정책에 고객사 값이 없습니다.', 409)
+    if follow and origin(tenant, key) != '고객사 값': s.fail('NOTHING_CHANGED' if tenant else 'NO_COMMON', '이 정책에 고객사 값이 없습니다.', 409)
     new = {} if follow else checked(key, earlier.values if earlier else given.get('values'))
-    if new and new == values(organization, key): s.fail('NOTHING_CHANGED', '현재 값과 같습니다.', 409)
+    if new and new == _now(owner, key) and (not tenant or origin(tenant, key) == '고객사 값'): s.fail('NOTHING_CHANGED', '현재 값과 같습니다.', 409)
     from .change_control import moment
     starts = moment(given.get('starts_at'), 'starts_at')
     now = timezone.now()
     if starts and not now < starts <= now + MAX_AHEAD: s.fail('INVALID_DATETIME', '적용 시작 일시는 지금부터 1년 안의 시각이어야 합니다.')
     created = row is None
     if created:
-        last = PolicyValue.objects.filter(organization=organization, key=key).order_by('-version').values_list('version', flat=True).first() or 0
-        row = PolicyValue(organization=organization, key=key, version=last + 1)
+        last = mine.order_by('-version').values_list('version', flat=True).first() or 0
+        row = PolicyValue(organization=organization, tenant=tenant, key=key, version=last + 1)
     else: row.row_version += 1
     row.values, row.reason, row.starts_at, row.reverts_to, row.created_by = new, s.text(given, 'reason', 500), starts, earlier, actor
-    row.impact = impact(organization, key, _given(row))
+    row.impact = impact(owner, key, _given(row))
     row.save()
-    s.record(actor, row, 'POLICY_DRAFTED', request_id, before=values(organization, key), after=dict(policy=key, version=row.version, values=new, reason=row.reason))
+    s.record(actor, row, 'POLICY_DRAFTED', request_id, before=_now(owner, key), after=dict(policy=key, customer=tenant.name if tenant else '', version=row.version, values=new, reason=row.reason))
     return data(row), 201 if created else 200
 
 
@@ -319,7 +355,7 @@ def submit(actor, given, request_id, target):
     given_ = _given(row)
     missing = POLICIES[row.key].get('ready', lambda o, v: None)(actor.organization, given_)
     if missing: s.fail('POLICY_NOT_READY', missing, 409)
-    row.impact = impact(actor.organization, row.key, given_)
+    row.impact = impact(_owner(row), row.key, given_)
     if (row.impact['new'] or row.impact['kept']) and given.get('confirmed') is not True:
         s.fail('IMPACT_NOT_CONFIRMED', '영향을 받는 건이 있습니다. 영향을 확인했다는 표시를 한 뒤 진행하십시오.', 409)
     if row.starts_at and row.starts_at <= timezone.now(): row.starts_at = None
@@ -370,13 +406,14 @@ def _settle(actor, row, request_id):
 
 
 def _apply(actor, row, request_id, quiet=False):
-    now, before = timezone.now(), values(row.organization, row.key)
+    now, before = timezone.now(), _now(_owner(row), row.key)
     row.values = _checked(row)
-    PolicyValue.objects.filter(organization_id=row.organization_id, key=row.key, status='APPLIED').update(status='PAST', ended_at=now)
+    PolicyValue.objects.filter(organization_id=row.organization_id, tenant_id=row.tenant_id, key=row.key, status='APPLIED').update(status='PAST', ended_at=now)
     row.status, row.applied_at, row.error = 'APPLIED', now, ''
     s.bump(row)
     after = POLICIES[row.key].get('applied')
-    if after: after(row.organization, now)
+    if after:
+        with tenancy.only(row.tenant) if row.tenant_id else tenancy.everything(): after(row.organization, now)
     s.record(actor, row, 'POLICY_APPLIED', request_id, before=before, after=dict(policy=row.key, version=row.version, values=row.values, reason=row.reason))
     if not quiet: _tell(row, _concerned(row), '정책 값 적용')
 
@@ -387,7 +424,7 @@ def imported(actor, key, given, reason, reviewer, request_id):
     require(actor, 'config.manage')
     _definition(key)
     new = checked(key, given)
-    last = PolicyValue.objects.filter(organization=actor.organization, key=key).order_by('-version').values_list('version', flat=True).first() or 0
+    last = PolicyValue.objects.filter(organization=actor.organization, tenant__isnull=True, key=key).order_by('-version').values_list('version', flat=True).first() or 0
     reviewed = POLICIES[key]['control'] == 'REVIEW' and reviewer.id != actor.id
     row = PolicyValue(organization=actor.organization, key=key, version=last + 1, values=new, reason=reason, created_by=actor, status='REVIEW',
                       decided_by=reviewer if reviewed else None, decided_at=timezone.now() if reviewed else None)

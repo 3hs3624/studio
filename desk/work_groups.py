@@ -14,7 +14,7 @@ import json
 from django.db.models import F
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .access_cache import cached, clear
 from .models import (AssignmentRule, CatalogVersion, ChangeRequest, ChangeWorkOrder, CommTemplate, DecisionTable, DocumentFolder, Group,
                      GroupDepartment, Membership, Organization, Problem, ProcessDefinition, ProcessRun, ProcessTask, ProcessVersion, ScopedRoleGrant,
@@ -293,7 +293,7 @@ def receive_choices(p, key, obj):
     """Groups and people of the [접수] dialog; each person carries the groups they can be chosen in."""
     groups = work_groups(p.organization, obj.group)
     people = {}
-    rows = Membership.objects.filter(group__in=groups, person__active=True, person__user__is_active=True).select_related('person__profile', 'person__user', 'group').order_by('person__profile__full_name')
+    rows = tenancy.members(Membership.objects.filter(group__in=groups, person__active=True, person__user__is_active=True), obj).select_related('person__profile', 'person__user', 'group').order_by('person__profile__full_name')
     for m in rows:
         if key in ('INCIDENT', 'SERVICE_REQUEST') and 'AGENT' not in s.roles(m.person): continue
         people.setdefault(m.person_id, (m.person, []))[1].append(m.group)

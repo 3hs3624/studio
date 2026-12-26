@@ -14,7 +14,7 @@ import re
 
 from django.db import IntegrityError, transaction
 
-from . import conditions, objects, services as s
+from . import conditions, objects, services as s, tenancy
 from .models import IntegrationDefinition, ObjectStructure, PublishChannel, PublishMessage
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
@@ -88,7 +88,7 @@ def dispatch(event):
         reader = definition.run_as
         if not definition.published_id or not definition.active:
             _skip(channel, event, key, obj.id, '게시된 활성 연계가 없습니다.'); continue
-        if not _visible(reader, key, obj):
+        if not tenancy.handlers([reader], obj) or not _visible(reader, key, obj):
             _skip(channel, event, key, obj.id, '연계 실행 계정이 이 기록을 볼 수 없습니다.'); continue
         if channel.condition:
             values = objects.readable_values(reader, key, obj, relations=True)
@@ -213,7 +213,7 @@ def preview(p, channel, record_id):
     key = channel.structure.object_key
     obj = objects.visible(p, key, record_id)
     reader = channel.integration.run_as
-    if not _visible(reader, key, obj): s.fail('NOT_VISIBLE', '연계 실행 계정이 이 기록을 볼 수 없어 발행되지 않습니다.', 409)
+    if not tenancy.handlers([reader], obj) or not _visible(reader, key, obj): s.fail('NOT_VISIBLE', '연계 실행 계정이 이 기록을 볼 수 없어 발행되지 않습니다.', 409)
     from django.utils import timezone
     body = message(channel.structure, obj, 'PREVIEW', timezone.now(), reader)
     # the operator sees no more than they may read, relationship fields included (ROW and HIDDEN of related objects)

@@ -8,7 +8,7 @@
 """
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .models import (ChangeApproval, ChangeRequest, ChangeWorkOrder, Delegation, GroupDepartment, Person, Problem, ProcessAssignment,
                      PurchaseRequisition, Release, RequestApproval, Ticket, WorkAssignment)
 
@@ -39,12 +39,12 @@ def request_approver(v, requester):
     """Who approves a request of this service: the person of the service or the head of the requester's department, and the
     substitute when that person is the requester or away. None when nobody may."""
     from .policies import value
-    if value(v.organization, 'request.approver', 'who') == 'HEAD':
+    if value(requester, 'request.approver', 'who') == 'HEAD':
         found = heads(requester, requester.id)
         person = next((x for x in found if not away(x)), found[0] if found else None)
     else: person = v.approver
-    if person and person.id != requester.id and not (away(person) if value(v.organization, 'approval.substitute', 'to') == 'HEAD' else not person.active or not person.user.is_active): return person
-    if value(v.organization, 'approval.substitute', 'to') != 'HEAD': return None
+    if person and person.id != requester.id and not (away(person) if value(requester, 'approval.substitute', 'to') == 'HEAD' else not person.active or not person.user.is_active): return person
+    if value(requester, 'approval.substitute', 'to') != 'HEAD': return None
     return next((x for x in heads(person or requester, requester.id, person.id if person else None) if not away(x)), None)
 
 
@@ -81,10 +81,15 @@ def holds(person):
     votes += [dict(kind='변경 승인', number=a.change.number, title=a.change.title, url=url('CHANGE', a.change_id)) for a in waiting['changes'][:100]]
     votes += [dict(kind='구매 승인', number='', title=a.item.name, url='/procurement') for a in waiting['purchases'][:100]]
     votes += [dict(kind='워크플로우', number='', title=f'{a.task.run.title} · {a.task.label}', url=f'/processes/{a.task.run_id}') for a in waiting['steps'][:100]]
+    seen = _count(person)
+    with tenancy.everything(): others = _count(person) - seen  # of customers the administrator does not handle
     from .catalog import latest_versions
     services = latest_versions(person, False).filter(approver=person)[:100]
     return dict(records=rows, approvals=votes, services=[dict(name=v.name) for v in services], roles=[dict(name=r['name'], paths=r['paths']) for r in role_rows(person) if r['key'] != 'EVERYONE'],
-                open=bool(rows or votes))
+                open=bool(rows or votes), others=others)
+
+
+def _count(person): return sum(q.count() for _, q in open_records(person)) + sum(q.count() for q in open_approvals(person).values())
 
 
 def anything_open(person): return any(q.exists() for _, q in open_records(person)) or any(q.exists() for q in open_approvals(person).values())
@@ -92,6 +97,10 @@ def anything_open(person): return any(q.exists() for _, q in open_records(person
 
 def check_free(person):
     """계정을 끄기 전: refuses while something is open."""
+    with tenancy.everything(): _check_free(person)
+
+
+def _check_free(person):
     if any(q.exists() for _, q in open_records(person)): s.fail('OPEN_ASSIGNMENTS', '열린 배정 건을 먼저 재배정하십시오. 사용자 화면의 [인계]에서 한 번에 넘길 수 있습니다.', 409)
     if any(q.exists() for q in open_approvals(person).values()): s.fail('PENDING_APPROVALS', '대기 중인 승인을 먼저 정리하십시오. 사용자 화면의 [인계]에서 한 번에 넘길 수 있습니다.', 409)
 
@@ -116,7 +125,7 @@ def _records(actor, person, to, why, request_id, left):
     for key, query in open_records(person):
         for obj in list(query.select_for_update(of=('self',))):
             if key == 'RELEASE':
-                new = to or next((x for x in _managers(person.organization, person.id)), None)
+                new = to or next(iter(tenancy.handlers(_managers(person.organization, person.id), obj)), None)
                 if not new: left.append(obj.number); continue
                 obj.owner = new
                 s.bump(obj)
@@ -124,7 +133,7 @@ def _records(actor, person, to, why, request_id, left):
                 _tell(key, obj, new, person, why, actor)
                 moved += 1
                 continue
-            new = to if to and obj.group_id and fits(key if key != 'WORK_ORDER' else 'CHANGE', obj.group, to) else None
+            new = to if to and obj.group_id and fits(key if key != 'WORK_ORDER' else 'CHANGE', obj.group, to) and tenancy.handlers([to], obj) else None
             obj.assignee = new
             s.bump(obj)
             s.record(actor, obj, f'{key}_HANDED_OVER', request_id, {'assignee_id': str(person.id)}, {'assignee_id': str(new.id) if new else None, 'reason': why})
@@ -153,7 +162,7 @@ def _approvals(actor, person, to, why, request_id, left):
     service = list(people_with(person.organization, 'service.manage').exclude(id=person.id).order_by('created_at', 'id'))
     def pick(people, *without): return next((x for x in people if x.id not in without and x.id != person.id), None)
     for a in list(waiting['requests']):
-        new = pick(line + service, a.ticket.requested_by_id)
+        new = pick(tenancy.handlers(line + service, a.ticket), a.ticket.requested_by_id)
         if not new: left.append(a.ticket.number); continue
         a.approver = new
         a.save(update_fields=['approver'])
@@ -165,7 +174,7 @@ def _approvals(actor, person, to, why, request_id, left):
         c = a.change
         voters = set(ChangeApproval.objects.filter(change=c, round=a.round).values_list('approver_id', flat=True)) if a.round == current_round(c) else set()
         able = [x for x in line if (change_manager(x) if a.part in ('APPROVER', 'MANAGER', 'BOTH') else change_staff(x))] + _managers(person.organization, person.id)
-        new = pick(able, c.requested_by_id, c.assignee_id, *voters)
+        new = pick(tenancy.handlers(able, c), c.requested_by_id, c.assignee_id, *voters)
         if not new: left.append(c.number); continue
         a.approver = new
         a.save(update_fields=['approver'])
@@ -175,7 +184,7 @@ def _approvals(actor, person, to, why, request_id, left):
         moved += 1
     buyers = list(people_with(person.organization, 'procurement.manage').exclude(id=person.id).order_by('created_at', 'id'))
     for a in list(waiting['purchases']):
-        new = pick(line + buyers, a.requester_id)
+        new = pick(tenancy.handlers(line + buyers, a), a.requester_id)
         if not new: left.append(a.item.name); continue
         a.approver = new
         s.bump(a)
@@ -184,7 +193,7 @@ def _approvals(actor, person, to, why, request_id, left):
     for a in list(waiting['steps']):
         run = a.task.run
         others = set(ProcessAssignment.objects.filter(task=a.task).values_list('person_id', flat=True)) - {person.id}
-        new = pick(line + service, run.started_by_id, *others)
+        new = pick(tenancy.handlers(line + service, run), run.started_by_id, *others)
         if not new and not others: left.append(run.title); continue
         task, old = a.task, str(person.id)
         for name in ('person_ids', 'required_ids'):

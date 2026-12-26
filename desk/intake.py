@@ -22,7 +22,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import services as s
+from . import services as s, tenancy
 from .numbers import INCIDENT
 from .models import (IntakeChannel, IntakeMessage, Person, Ticket, ConfigurationItem, Organization,
                      INTAKE_KINDS, INTAKE_SEVERITIES)
@@ -340,8 +340,12 @@ def receive(channel_id, kind, token, raw, request_id):
         if c.calls >= c.rate_limit: s.fail('RATE_LIMITED', '분당 호출 한도를 초과했습니다.', 429)
         c.calls += 1
         c.save(update_fields=['calls', 'window_started'])
-        items, adapted = _items(c, raw)
-        handle = _email if kind == 'EMAIL' else _event
-        if not adapted: return handle(c, items[0], request_id)
-        results = [handle(c, item, request_id) for item in items]
-        return {'adapter': c.adapter, 'items': [r for r, _ in results]}, max(code for _, code in results)
+        with tenancy.only(c.tenant_id) if c.tenant_id else tenancy.acting(c.run_as): return _receive(c, kind, raw, request_id)
+
+
+def _receive(c, kind, raw, request_id):
+    items, adapted = _items(c, raw)
+    handle = _email if kind == 'EMAIL' else _event
+    if not adapted: return handle(c, items[0], request_id)
+    results = [handle(c, item, request_id) for item in items]
+    return {'adapter': c.adapter, 'items': [r for r, _ in results]}, max(code for _, code in results)
