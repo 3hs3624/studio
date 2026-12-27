@@ -76,7 +76,7 @@ class LocalConfigurationTests(unittest.TestCase):
             control.change_access(self.arguments(hostname='studio.example'))
         after = control.read_values('ap')
         self.assertEqual(after['PUBLIC_ORIGIN'], 'https://studio.example')
-        self.assertEqual((after['BIND_ADDRESS'], after['HTTP_PORT'], after['HTTPS_PORT']), ('0.0.0.0', '80', '443'))
+        self.assertEqual((after['BIND_ADDRESS'], after['HTTP_PORT'], after['HTTPS_PORT']), ('0.0.0.0', '80', '443'))  # nosec B104 - expected value, nothing is bound
         for name in ('SECRET_KEY', 'DB_PASSWORD', 'MIGRATION_PASSWORD', 'STACK_NAME'):
             self.assertEqual(after[name], before[name])
         if os.name == 'posix':
