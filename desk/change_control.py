@@ -80,7 +80,7 @@ def change_query(p):
 def release_query(p):
     if not staff(p): return Release.objects.none()
     from .object_security import row_filter
-    return row_filter(p, 'RELEASE', Release.objects.filter(organization=p.organization).select_related('owner'))
+    return row_filter(p, 'RELEASE', Release.objects.filter(organization=p.organization).select_related('owner', 'tester'))
 
 
 def _get(query, ident, label, lock=False):
@@ -434,7 +434,7 @@ def _returned(r):
 
 @hides_contacts
 def release_data(p, r, detail=False):
-    data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'type': r.type, 'status': r.status, 'test_result': r.test_result, 'outcome': r.outcome, 'owner': _person_data(r.owner),
+    data = {'id': str(r.id), 'number': r.number, 'name': r.name, 'type': r.type, 'status': r.status, 'test_result': r.test_result, 'outcome': r.outcome, 'owner': _person_data(r.owner), 'tester': _person_data(r.tester) if r.tester_id else None,
             'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'created_at': _iso(r.created_at),
             'version': r.row_version, 'change_count': r.changes.count(), 'allowed_actions': release_actions(p, r), 'not_started': _not_started(r)}
     if detail:
@@ -457,7 +457,8 @@ def freeze_data(f):
 def authorize(p, op, target):
     require_staff(p)
     if op in ('chg_freeze', 'chg_allowed', 'chg_cab'): require_manager(p)
-    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action') and not (release_manager(p) or op == 'rel_action' and change_manager(p)):  # change managers approve the deployment
+    # change managers approve the deployment, the named tester records the test
+    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action') and not (release_manager(p) or op == 'rel_action' and (change_manager(p) or release_query(p).filter(id=target, tester=p).exists())):
         s.fail('FORBIDDEN', '릴리스 관리자 권한이 필요합니다.', 403)
     if op in ('prb_assign', 'prb_link', 'prb_action'): get_problem(p, target, lock=True)
     if op in ('chg_update', 'chg_ci', 'chg_assign', 'chg_action', 'chg_decide'): get_change(p, target, lock=True)
@@ -984,15 +985,22 @@ def save_freeze(p, data, request_id, target):
 # ---------------------------------------------------------------- releases
 
 def create_release(p, data, request_id, target):
-    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end'], ['name'])
+    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end', 'tester_id'], ['name'])
     r = Release(organization=p.organization, number=new_number(p.organization, 'REL'), owner=p)
     release_rules.edit(r, data)
+    if 'tester_id' in data: _name_tester(p, r, data)
     r.save()
     history(p, 'RELEASE', r, '')
     s.record(p, r, 'RELEASE_CREATED', request_id, after={'number': r.number})
     from .objects import created
     created(p, 'RELEASE', r)
     return release_data(p, r, True), 201
+
+
+def _name_tester(p, r, data):
+    """Who tests the release; empty gives the test back to the owner."""
+    r.tester = None if data['tester_id'] in (None, '') else _person(p, data['tester_id'], '시험 담당')
+    if r.tester and not staff(r.tester): s.fail('INVALID_PERSON', '시험 담당은 릴리스 화면을 볼 수 있는 처리 담당자 중에서 고르십시오.')
 
 
 def release_change(p, data, request_id, target):
@@ -1005,7 +1013,7 @@ def release_change(p, data, request_id, target):
         c.release = None
     else:
         if c.status not in OPEN_CHANGE: s.fail('INVALID_STATE', '진행 중인 변경만 릴리스에 넣을 수 있습니다.', 409)
-        if c.release_id and c.release_id != r.id: s.fail('INVALID_STATE', '다른 릴리스에 포함된 변경입니다.', 409)
+        if c.release_id and c.release_id != r.id and c.release.status != 'CANCELLED': s.fail('INVALID_STATE', '다른 릴리스에 포함된 변경입니다.', 409)
         if c.release_id == r.id: s.fail('DUPLICATE_LINK', '이미 포함된 변경입니다.', 409)
         c.release = r
     s.bump(c); s.bump(r)
@@ -1015,19 +1023,22 @@ def release_change(p, data, request_id, target):
 
 def update_release(p, data, request_id, target):
     """The plan of a release that is not approved for deployment yet, and who runs it."""
-    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end', 'owner_id', 'expected_version'], ['expected_version'])
+    s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end', 'owner_id', 'tester_id', 'expected_version'], ['expected_version'])
     r = get_release(p, target, True); s.version(r, data)
     if r.status not in RELEASE_EDITABLE: s.fail('INVALID_STATE', '계획·빌드·시험 단계의 릴리스만 고칠 수 있습니다.', 409)
-    before = {'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id)}
+    before = {'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id), 'tester': str(r.tester_id or '')}
     release_rules.edit(r, data)
+    if 'tester_id' in data: _name_tester(p, r, data)
     if 'owner_id' in data:
         r.owner = _person(p, data['owner_id'], '책임자')
         if not release_manager(r.owner): s.fail('INVALID_PERSON', '책임자는 릴리스 관리자 중에서 고르십시오.')
     s.bump(r)
-    s.record(p, r, 'RELEASE_UPDATED', request_id, before=before, after={'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id)})
+    s.record(p, r, 'RELEASE_UPDATED', request_id, before=before, after={'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id), 'tester': str(r.tester_id or '')})
+    from .process_marks import tell
     if before['owner'] != str(r.owner_id):
-        from .process_marks import tell
         tell('RELEASE', r, [r.owner], '릴리스 책임자 지정', f'{r.name} 릴리스의 책임자로 지정되었습니다.', skip=p.id)
+    if r.tester_id and before['tester'] != str(r.tester_id):
+        tell('RELEASE', r, [r.tester], '시험 담당 지정', f'{r.name} 릴리스의 시험 담당으로 지정되었습니다.' + (' 시험하고 결과를 등록하십시오.' if r.status == 'TESTING' else ''), skip=p.id)
     return release_data(p, r, True), 200
 
 
@@ -1039,6 +1050,9 @@ def release_action(p, data, request_id, target):
     if action not in release_actions(p, r): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작입니다.', 409)
     reason, old = s.text(data, 'reason', 10000, action in ('CANCEL', 'REJECT')), r.status
     status = release_rules.act(p, r, action, data)
+    if action == 'CANCEL':  # the links go, the history keeps what the release held
+        held = ', '.join(r.changes.order_by('number').values_list('number', flat=True))
+        reason += f'\n포함했던 변경: {held}' if held else ''
     move(p, 'RELEASE', r, status, request_id, reason, 'RELEASE_STATUS_CHANGED')
     release_rules.after(p, r, action, old, reason, request_id)
     return release_data(p, r, True), 200

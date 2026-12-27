@@ -176,4 +176,6 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 
 고객사 관리와 공통 정책 값, 건 번호 형식(2026-12-25): 구현, [ADR-079](adr/079-customers-numbers.md), [명세](customers-numbers.md). 순번 번호를 기본값으로 변경(2026-12-26, [ADR-080](adr/080-record-number-default.md)). 모든 자료에 고객사를 두고 한 사람이 여러 고객사를 처리하는 구조로 변경(2026-12-26, [ADR-081](adr/081-customer-on-every-record.md)).
 
+남은 차이 1차: 반영에 실패한 구성정보의 정리, 릴리스의 시험 담당과 취소 시 변경 연결 해제, 계약 차수의 작성 취소, 구성항목의 요청자 공개 화면(2026-12-27): 구현, [ADR-082](adr/082-closing-gaps-change-release-slm.md).
+
 표준 프로세스 전체 흐름 시험 23건(2026-12-25): 모두 통과, [결과](standard-flows.md).

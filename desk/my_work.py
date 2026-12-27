@@ -100,11 +100,14 @@ def todo(p, scope=''):
             qs = qs.exclude(status='PENDING_APPROVAL').filter(process_run__isnull=True)
         if key in AWAITING: qs = qs.exclude(status=AWAITING[key])
         mine = Q(**{owner + '_id__in': acting_ids(p)})
+        if key == 'RELEASE': mine |= Q(status='TESTING', tester_id__in=acting_ids(p))
         queue = Q(group_id__in=groups, assignee__isnull=True) if owner == 'assignee' else Q(pk__in=[])
         parts.append((qs.filter(mine if scope == 'MINE' else queue if scope == 'GROUP' else mine | queue), _record(p, key, base)))
     if scope != 'GROUP':
         from . import resource_steps as steps
         parts.append((steps.tasks(p), steps.task_row))
+        from .change_work import failed_cis, failed_row
+        parts.append((failed_cis(p).select_related('owner_group'), failed_row))
     return parts
 
 

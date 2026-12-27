@@ -40,6 +40,23 @@
 - 부분 성공으로 처리완료하면 `apply_ci_ids`로 값을 반영할 구성항목을 고릅니다. 나머지 예정 값은 버립니다.
 - 배포완료에서 `failed_change_ids`, `partial_change_ids`로 실패하거나 부분 성공한 변경을 고릅니다.
 
+## 구성정보 반영 실패
+
+변경이 성공이나 부분 성공으로 종료될 때 예정 값을 한 건씩 반영합니다. 쓰지 못한 값(가동 중인 서비스가 의존하는 구성항목의 폐기, 병합된 구성항목, 저장 오류)은 **반영 실패**로 남고 변경은 그대로 종료됩니다. 구성 관리자와 변경 담당자에게 알림이 가고, 구성 관리자의 할 일에 나옵니다.
+
+| 메서드·경로 | 내용 |
+|---|---|
+| `GET /api/v1/cmdb/failed-updates` | 정리하지 않은 값. `cmdb.manage` 필요 |
+| `POST /api/v1/cmdb/failed-updates` | `update_id`, `decision`(`RETRY` 다시 반영, `DISCARD` 반영하지 않음), `reason`(`DISCARD`는 필수) |
+
+화면에서는 변경이나 구성항목의 [반영 실패 정리]를 씁니다. 다시 반영해도 원인이 남아 있으면 같은 이유로 거절합니다.
+
+## 릴리스의 시험 담당과 취소
+
+- 시험 단계를 쓰면 [시험 담당 지정]으로 한 사람을 정합니다(`POST /api/v1/releases/{id}/update`의 `tester_id`). 시험 담당은 시험 요청을 받고 `TESTED`만 할 수 있습니다. 비우면 책임자가 시험합니다.
+- 시험 담당이 퇴직이나 인계로 빠지면 이어받는 사람에게 넘기고, 없으면 책임자에게 돌아갑니다.
+- 릴리스를 취소하면 끝나지 않은 변경의 연결이 풀려 다른 릴리스에 넣을 수 있습니다. 포함했던 번호는 상태 이력에 남습니다.
+
 ## CAB 위원 API
 
 | 메서드·경로 | 내용 |
@@ -60,11 +77,16 @@
 | 작업 완료, 작업 실패 | 원 건의 담당자 |
 | 변경 동결 기간과 겹침 | 겹치는 변경의 담당자 |
 | 긴급 변경 비율 경고 | 변경 관리자, 달마다 한 번 |
-| 시험 요청, 시험 불합격, 배포 검토 요청 | 릴리스 책임자 |
+| 시험 요청 | 시험 담당, 없으면 릴리스 책임자 |
+| 시험 불합격 | 릴리스 책임자 |
+| 배포 승인 반려 | 릴리스 책임자, 시험으로 돌아가면 시험 담당도 |
+| 배포 검토 요청 | 릴리스 책임자, 릴리스 관리자 |
+| 릴리스 취소 | 연결이 풀린 변경의 담당자 |
+| 구성정보 반영 실패 | 구성 관리자, 변경 담당자 |
 | 배포 결과 | 포함된 변경의 담당자 |
 
 ## 거절 코드
 
 `CAB_REASON_REQUIRED`, `CAB_TOO_SMALL`, `INVALID_APPROVERS`, `EMERGENCY_CRITERIA`, `EMERGENCY_EVIDENCE`, `DECIDE_BY_REQUIRED`, `BACKOUT_DECISION_REQUIRED`, `CONTINUE_NOT_CONFIRMED`, `OUTCOME_REQUIRED`, `WORK_FAILED`, `CI_CHOICE_REQUIRED`, `RELEASE_NOT_DEPLOYED`, `DEPLOY_FAILED`, `CHANGE_RESULTS_REQUIRED`, `CHANGES_NOT_READY`, `SELF_APPROVAL`
 
-검증은 `desk/test_change_steps.py`입니다.
+검증은 `desk/test_change_steps.py`, `desk/test_next_gaps_1.py`입니다.

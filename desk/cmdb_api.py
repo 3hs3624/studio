@@ -85,6 +85,15 @@ def review(request):
     return {'items': [steps.review_data(x) for x in CIReview.objects.filter(organization=request.actor.organization).order_by('-created_at')[:12]]}
 
 
+@endpoint(['GET', 'POST'])
+def failed_updates(request):
+    """Values of closed changes that could not be written to their CI (ADR-082); POST applies one again or drops it."""
+    if request.method == 'POST': return command(request, 'wo_ci_failed')
+    from . import change_work as cw
+    cmdb.require_manager(request.actor)
+    return {'items': [dict(id=str(u.id), change=u.change.number, ci=u.ci.ci_no, attribute=u.attribute, proposed=u.proposed, reason=u.note) for u in cw.failed_updates(request.actor)[:200]]}
+
+
 @endpoint(['POST'])
 def merge(request):
     return command(request, 'cmdb_merge')

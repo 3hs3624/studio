@@ -60,7 +60,7 @@ class SlmStandardTests(Base):
 
     def test_product_default_stays(self):
         c = self.contract('DRAFT')
-        self.assertEqual(slm.actions(self.manager, c), ['ACTIVATE'])
+        self.assertEqual(slm.actions(self.manager, c), ['ACTIVATE', 'CANCEL'])
         self.act(self.manager, c, 'ACTIVATE')
         slm.run_due()
         self.assertFalse(SlaEvaluation.objects.exists())

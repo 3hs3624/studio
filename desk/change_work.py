@@ -7,10 +7,12 @@
 - Work orders (작업지시): 1..n units of work of a change, a release or a service request (ADR-070) for people or work groups; the change completes only
   after all of them are done or cancelled, and takes its actual start/end from them.
 - Planned CI updates (구성정보 변경 예정): attribute values compared with the current CI, kept with the change and
-  applied when the change closes with a successful or partial outcome; discarded otherwise.
+  applied when the change closes with a successful or partial outcome; discarded otherwise. A value that cannot be
+  written then stays FAILED until a configuration manager settles it (ADR-082).
 """
 import uuid
 
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -562,41 +564,108 @@ def plan_ci(p, data, request_id, target):
     return _cc().change_data(p, c, True), 200
 
 
+def _apply_ci(p, u, request_id):
+    """Writes one planned value to its CI; raises when that is not possible."""
+    from .cmdb import _set, CORE
+    c, now = u.change, timezone.now()
+    ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
+    if ci.status == 'MERGED': s.fail('CI_MERGED', '다른 구성항목에 병합된 구성항목입니다.', 409)
+    before, warned = ci_value(ci, u.attribute), None
+    drift = before != u.baseline
+    if u.attribute == 'status':
+        if u.proposed == 'RETIRED' and ci.status != 'RETIRED': warned = retirable(ci); ci.retired_at = now
+        ci.status = u.proposed
+    elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
+    else:
+        # CMDB attribute namespace: never routed to a core field even when the key is e.g. "name"
+        key = u.attribute[len('attributes.'):]
+        if u.proposed is None: ci.attributes.pop(key, None)
+        else: ci.attributes[key] = u.proposed
+        if key not in CORE: ci.attribute_sources[key] = 'MANUAL'
+    ci.row_version += 1
+    ci.save()
+    u.status, u.applied_at = 'APPLIED', now
+    u.note = f'계획 시점 값({u.baseline!r})과 반영 직전 값({before!r})이 달랐음'[:300] if drift else ''
+    u.save(update_fields=['status', 'applied_at', 'note'])
+    s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number, **({'warning': warned} if warned else {})})
+    if warned is not None: retired(p, ci, warned)
+
+
 def settle_ci_updates(p, c, request_id):
-    """On a final change status: apply the planned CI updates (closed, successful or partial outcome) or discard them."""
-    pending = list(ChangeCIUpdate.objects.filter(change=c, status='PENDING').select_related('ci'))
+    """On a final change status: apply the planned CI updates (closed, successful or partial outcome) or discard them.
+    A value that cannot be written does not keep the change open: it stays as FAILED for the configuration managers."""
+    pending = list(ChangeCIUpdate.objects.filter(change=c, status='PENDING').select_related('ci', 'change'))
     if not pending: return
     if c.status == 'CLOSED' and c.outcome in ('SUCCESSFUL', 'PARTIAL'):
-        from .cmdb import _set, CORE
-        now = timezone.now()
+        failed = []
         for u in pending:
             if u.chosen is False:
                 u.status, u.note = 'DISCARDED', '부분 성공: 반영하지 않기로 함'
                 u.save(update_fields=['status', 'note'])
                 continue
-            ci = ConfigurationItem.objects.select_for_update().get(id=u.ci_id)
-            before, warned = ci_value(ci, u.attribute), None
-            drift = before != u.baseline
-            if u.attribute == 'status':
-                if u.proposed == 'RETIRED' and ci.status != 'RETIRED': warned = retirable(ci); ci.retired_at = now
-                ci.status = u.proposed
-            elif u.attribute in CI_FIELDS: _set(ci, u.attribute, u.proposed, 'MANUAL')  # manual edits win (ADR-008)
-            else:
-                # CMDB attribute namespace: never routed to a core field even when the key is e.g. "name"
-                key = u.attribute[len('attributes.'):]
-                if u.proposed is None: ci.attributes.pop(key, None)
-                else: ci.attributes[key] = u.proposed
-                if key not in CORE: ci.attribute_sources[key] = 'MANUAL'
-            ci.row_version += 1
-            ci.save()
-            u.status, u.applied_at = 'APPLIED', now
-            u.note = f'계획 시점 값({u.baseline!r})과 반영 직전 값({before!r})이 달랐음' if drift else ''
-            u.save(update_fields=['status', 'applied_at', 'note'])
-            s.record(p, ci, 'CI_UPDATED_BY_CHANGE', request_id, before={u.attribute: before}, after={u.attribute: u.proposed, 'change': c.number, **({'warning': warned} if warned else {})})
-            if warned is not None: retired(p, ci, warned)
+            try:
+                with transaction.atomic(): _apply_ci(p, u, request_id)
+            except (s.BusinessError, DatabaseError) as exc:
+                why = exc.message if isinstance(exc, s.BusinessError) else '저장 오류'
+                u.status, u.applied_at, u.note = 'FAILED', None, why[:300]
+                u.save(update_fields=['status', 'applied_at', 'note'])
+                failed.append(u)
+        if failed:
+            s.record(p, c, 'CHANGE_CI_UPDATE_FAILED', request_id, after={'failed': [dict(ci=u.ci.ci_no, attribute=u.attribute, reason=u.note) for u in failed]})
+            _tell_failed(p, c, failed)
     else:
         reason = '변경 실패로 반영하지 않음' if c.status == 'CLOSED' else '변경 반려·취소로 반영하지 않음'
         ChangeCIUpdate.objects.filter(change=c, status='PENDING').update(status='DISCARDED', note=reason)
+
+
+def _tell_failed(p, c, failed):
+    """The configuration managers who may open the change; the assignee learns it as well."""
+    from .permissions import people_with
+    from .process_marks import tell
+    people = [x for x in people_with(c.organization, 'cmdb.manage') if _cc().change_query(x).filter(id=c.id).exists()]
+    lines = '\n'.join(f'{u.ci.ci_no} {attribute_label(u.attribute)}: {u.note}' for u in failed[:10])
+    tell('CHANGE', c, [*people, *([c.assignee] if c.assignee_id else [])], '구성정보 반영 실패', f'변경은 끝났지만 구성항목 값 {len(failed)}건을 반영하지 못했습니다. 구성 관리자가 다시 반영하거나 반영하지 않음으로 정리합니다.\n{lines}')
+
+
+def failed_updates(p, **where):
+    """Values the configuration manager still has to settle."""
+    from . import cmdb
+    if not cmdb.manager(p): return ChangeCIUpdate.objects.none()
+    return ChangeCIUpdate.objects.filter(organization=p.organization, status='FAILED', ci__in=cmdb.ci_query(p), **where).select_related('ci', 'change').order_by('created_at')
+
+
+def failed_choices(p, **where):
+    return [dict(value=str(u.id), label=f'{u.change.number} · {u.ci.ci_no} · {attribute_label(u.attribute)} → {"(삭제)" if u.proposed is None else u.proposed}') for u in failed_updates(p, **where)[:100]]
+
+
+def failed_cis(p):
+    """The CIs of these values, for 내 할 일."""
+    from . import cmdb
+    return cmdb.ci_query(p).filter(id__in=failed_updates(p).order_by().values('ci_id'))
+
+
+def failed_row(ci):
+    return dict(type='구성항목', number=ci.ci_no, title=ci.name, url=f'/cis/{ci.id}', status=ci.status, status_label='변경 값 반영 실패', owner=ci.owner_group.name if ci.owner_group_id else '—', created_at=ci.created_at, due=None)
+
+
+def settle_failed(p, data, request_id, target):
+    """The configuration manager applies a failed value again, or drops it with a reason."""
+    s.check_fields(data, ['update_id', 'decision', 'reason'], ['update_id', 'decision'])
+    from .cmdb import require_manager
+    require_manager(p)
+    u = failed_updates(p).select_for_update(of=('self',)).filter(id=s.identifier(data['update_id'])).first()
+    if not u: s.fail('NOT_FOUND', '반영하지 못한 변경 값을 찾을 수 없습니다.', 404)
+    if data['decision'] not in FAILED_CHOICES: s.fail('INVALID_FIELD', '다시 반영과 반영하지 않음 중에서 고르십시오.')
+    reason = s.text(data, 'reason', 200, data['decision'] == 'DISCARD')
+    if data['decision'] == 'RETRY': _apply_ci(p, u, request_id)
+    else:
+        u.status, u.note = 'DISCARDED', f'구성 관리자가 반영하지 않기로 함: {reason}'[:300]
+        u.save(update_fields=['status', 'note'])
+    s.record(p, u.change, f'CHANGE_CI_UPDATE_{data["decision"]}', request_id, after={'ci': u.ci.ci_no, 'attribute': u.attribute, 'status': u.status, 'reason': reason})
+    return dict(id=str(u.id), change=u.change.number, ci=u.ci.ci_no, attribute=u.attribute, status=u.status, note=u.note), 200
+
+
+FAILED_CHOICES = {'RETRY': '다시 반영', 'DISCARD': '반영하지 않음'}
 
 
 def status_changed(p, c, request_id=None):
@@ -659,6 +728,9 @@ def pending_for_ci(p, ci):
 
 def authorize(p, op, target):
     if op == 'vrt_save': return
+    if op == 'wo_ci_failed':
+        from .cmdb import require_manager
+        require_manager(p); return
     if op in ('wo_create', 'wo_ci', 'wo_release', 'wo_apply_change', 'wo_apply_release'):
         _cc().require_staff(p); return
     if op in ('wo_request', 'wo_apply_request'):
@@ -682,6 +754,7 @@ def replay(p, op, data, result, target):
         w = get_work(p, target)
         if not (can_do(p, w) or can_manage(p, w.parent_key, w.parent)): s.fail('FORBIDDEN', '작업지시 처리 권한이 없습니다.', 403)
     elif op == 'wo_template': _allow(p, result['object'])
+    elif op == 'wo_ci_failed': authorize(p, op, target)
     elif op in ORDERING and ORDERING[op] != 'CHANGE':
         from .itsm_flow import _load
         if not can_manage(p, ORDERING[op], _load(p, ORDERING[op], target)): s.fail('FORBIDDEN', '작업지시 권한이 없습니다.', 403)
@@ -697,6 +770,6 @@ ORDERING = {'wo_create': 'CHANGE', 'wo_release': 'RELEASE', 'wo_request': 'SERVI
 
 def mutate(p, op, data, request_id, target):
     if op in ORDERING: return (apply_bundle if '_apply_' in op else create_work)(p, ORDERING[op], data, request_id, target)
-    handlers = {'vrt_save': save_variant, 'wo_action': work_action, 'wo_arrange': arrange, 'wo_template': save, 'wo_ci': plan_ci}
+    handlers = {'vrt_save': save_variant, 'wo_action': work_action, 'wo_arrange': arrange, 'wo_template': save, 'wo_ci': plan_ci, 'wo_ci_failed': settle_failed}
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 동작입니다.', 400)
     return handlers[op](p, data, request_id, target)

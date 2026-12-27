@@ -1672,6 +1672,7 @@ class Release(Base):
     planned_start = models.DateTimeField(null=True)
     planned_end = models.DateTimeField(null=True)
     owner = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
+    tester = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')  # empty: the owner tests (ADR-082)
     # standard process (ADR-070, release_rules)
     type = models.CharField(max_length=10,default='REGULAR',db_default='REGULAR')
     test_result = models.CharField(max_length=10,blank=True,default='',db_default='')
@@ -2604,7 +2605,8 @@ class WorkTemplate(Base):
 
 class ChangeCIUpdate(Base):
     """Planned CI attribute change (구성정보 변경 예정): kept with the change and applied to the CI when the change closes
-    successfully; discarded when the change fails, is rejected or cancelled."""
+    successfully; discarded when the change fails, is rejected or cancelled. FAILED: the change closed but the value could
+    not be written; a configuration manager applies it again or drops it (ADR-082)."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     change = models.ForeignKey('ChangeRequest', on_delete=models.PROTECT, related_name='ci_updates')
     ci = models.ForeignKey(ConfigurationItem, on_delete=models.PROTECT, related_name='planned_updates')
@@ -2617,7 +2619,7 @@ class ChangeCIUpdate(Base):
     note = models.CharField(max_length=300, blank=True)
     created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(status__in=['PENDING', 'APPLIED', 'DISCARDED']), name='change_ci_update_status'),
+        constraints = [models.CheckConstraint(condition=Q(status__in=['PENDING', 'APPLIED', 'DISCARDED', 'FAILED']), name='change_ci_update_status'),
                        models.UniqueConstraint(fields=['change', 'ci', 'attribute'], condition=Q(status='PENDING'), name='change_ci_update_pending_once')]
         indexes = [models.Index(fields=['organization', 'ci', 'status'])]
 
@@ -2751,7 +2753,7 @@ class IncidentParent(Base):
 
 
 # --- Service level management (SLM): SLA contracts by 차수, service catalog, KPI pool and monthly results (ADR-021) ---
-SLA_CONTRACT_STATUSES = ['DRAFT', 'APPLYING', 'ACTIVE', 'CLOSED']
+SLA_CONTRACT_STATUSES = ['DRAFT', 'APPLYING', 'ACTIVE', 'CLOSED', 'CANCELLED']
 SLA_EVALUATION_STATUSES = ['COLLECT', 'RESULT_APPROVAL', 'EVALUATE', 'FINALIZE', 'REPORT', 'CLOSED']
 SLA_EXCLUSIONS = ['DISASTER', 'CUSTOMER', 'AGREED_WORK', 'MEASURE_ERROR', 'DUPLICATE', 'OTHER']
 KPI_MEASURES = ['AUTO', 'MANUAL']
