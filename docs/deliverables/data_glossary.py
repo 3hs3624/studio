@@ -58,7 +58,7 @@ AREAS = [
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
-tenant=고객사;Tenant.is_default=기본 고객사 여부;Tenant.calendar=업무 달력;CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
+Release.tester=시험 담당;tenant=고객사;Tenant.is_default=기본 고객사 여부;Tenant.calendar=업무 달력;CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
 grace_days=유예 기간(일);first_by=첫 확인자;first_at=첫 확인 일시;second_by=두 번째 확인자;second_at=두 번째 확인 일시;run_after=파기 예정 일시;cancel_reason=취소 사유;DestructionItem.batch=파기 목록;DestructionItem.files=지운 첨부 수;Group.security=보안 사고 담당;
 NumberCounter.prefix=번호 약자;NumberCounter.year=연도;NumberCounter.last=마지막 번호;Organization.common=공통 정책 값을 주는 조직;reverts_to=되돌린 버전;RecordCorrection.after=교정 값;RecordDuplicate.original=원래 건;told_at=결과 안내 일시;released_at=해제 일시;released_by=해제한 사람;release_reason=해제 사유;
 ReworkCause.times=재처리 횟수;marked_by=지정한 사람;SlaReport.points=주의할 점;SlaReport.causes=목표 초과 이유와 조치;mail_off=알림 메일 끔;ChangeCIUpdate.chosen=반영 대상 선택;cab_skip_reason=CAB 심의 제외 사유;emergency_kind=긴급 기준;emergency_ref=긴급 근거;
@@ -146,7 +146,7 @@ SecurityPolicy.configuration=정책 값
 # 'value=label'; 'Model.field:value=label' wins over the plain value.
 CODES = '''
 PHONE=전화;MAIL=메일;POLICY=정책;ChangeRequest.emergency_kind:=정하지 않음;ChangeRequest.emergency_kind:SECURITY=보안 취약점;LEGAL=법규 기한;ChangeRequest.backout_choice:=결정 전;CONTINUE=계속 진행;BACKOUT=되돌리기;SAME=일치;DIFFERENT=차이 있음;MISSING=실물 없음;
-ChangeWorkOrder.outcome:=결과 없음;ChangeWorkOrder.follow_up:=결정 전;REWORK=재작업;ChangeWorkOrder.follow_up:BACKOUT=복구;ChangeWorkOrder.follow_up:CONTINUE=계속;OUTAGE=서비스 중단;MAINTENANCE=점검;ServiceNotice.kind:INFO=안내;RecommendationFeedback.kind:CATEGORY=분류;PolicyValue.status:DRAFT=초안;PolicyValue.status:REVIEW=승인 대기;
+ChangeCIUpdate.status:FAILED=반영 실패;SlaContract.status:CANCELLED=작성 취소;ChangeWorkOrder.outcome:=결과 없음;ChangeWorkOrder.follow_up:=결정 전;REWORK=재작업;ChangeWorkOrder.follow_up:BACKOUT=복구;ChangeWorkOrder.follow_up:CONTINUE=계속;OUTAGE=서비스 중단;MAINTENANCE=점검;ServiceNotice.kind:INFO=안내;RecommendationFeedback.kind:CATEGORY=분류;PolicyValue.status:DRAFT=초안;PolicyValue.status:REVIEW=승인 대기;
 PolicyValue.status:APPROVED=적용 예약;PAST=지난 값;PolicyValue.status:FAILED=적용 실패;CLOSE_KIND=종료 구분;RecordCorrection.status:REVIEW=승인 대기;CatalogProposal.status:REVIEW=승인 대기;LISTED=확인 대기;CONFIRMED=유예 중;KEPT=보존;
 ESCALATE=초과 뒤 추가 알림;RECORD_NOTICE=업무 진행 알림;SLA_CONTRACT=SLA 계약;SLA_EVALUATION=SLA 월 평가;ASSET=자산;MAJORITY=과반;Problem.resolution_kind:=정하지 않음;PERMANENT=영구 해결;RISK_ACCEPTED=위험 수용;Problem.resolution_kind:UNKNOWN=원인 미확인;
 REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=해결 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;

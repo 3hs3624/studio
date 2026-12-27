@@ -34,6 +34,14 @@ def approver(p, r):
     return change_manager(p) and p.id != r.owner_id
 
 
+def tests(p, r):
+    """The named tester, besides the release managers (ADR-082)."""
+    return r.tester_id is not None and p.id == r.tester_id
+
+
+def tester(r): return r.tester or r.owner
+
+
 def started(r, now=None): return not r.planned_start or (now or timezone.now()) >= r.planned_start or r.type == 'EMERGENCY'
 
 
@@ -47,7 +55,7 @@ def actions(p, r):
         'DEPLOY': r.status == 'BUILD' and ahead == 'DEPLOYMENT', 'DEPLOYED': r.status == 'DEPLOYMENT' and ahead == 'DEPLOY_REVIEW',
         'CLOSE': r.status == 'DEPLOYMENT' and ahead == 'CLOSED', 'FINISH': r.status == 'DEPLOY_REVIEW',
         'CANCEL': r.status in ('PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL') or r.status == 'DEPLOYMENT' and uses(r, 'DEPLOY_APPROVAL') and not started(r) and not begun(r),
-    }.items() if ok and manager]
+    }.items() if ok and (manager or a == 'TESTED' and tests(p, r))]
 
 
 def begun(r):
@@ -167,6 +175,18 @@ def _finished(p, r, data):
     r.review_notes = s.text(data, 'review_notes', 10000)
 
 
+def release_changes(p, r, request_id):
+    """A cancelled release lets go of its open changes, so another release can take them; the ones that ended keep the link."""
+    from .process_marks import tell
+    freed = list(r.changes.select_for_update(of=('self',)).exclude(status__in=['CLOSED', 'CANCELLED', 'REJECTED']).order_by('id'))
+    for c in freed:
+        c.release = None
+        s.bump(c)
+        s.record(p, c, 'CHANGE_RELEASE_CANCELLED', request_id, before={'release': r.number}, after={'release': None})
+        if c.assignee_id: tell('CHANGE', c, [c.assignee], '릴리스 취소', f'포함되어 있던 릴리스 {r.number}이(가) 취소되어 연결을 풀었습니다. 다른 릴리스에 넣거나 변경 일정으로 진행하십시오.', skip=p.id)
+    if freed: s.record(p, r, 'RELEASE_CHANGE_REMOVED', request_id, after={'changes': [c.number for c in freed], 'reason': '릴리스 취소'})
+
+
 STEPS = {'BUILD': _plan, 'BUILT': _built, 'DEPLOY': _built, 'TESTED': _tested, 'APPROVE': _approved, 'REJECT': _rejected, 'DEPLOYED': _deployed,
          'CLOSE': lambda p, r, data: settled(r), 'FINISH': _finished, 'CANCEL': lambda p, r, data: 'CANCELLED'}
 
@@ -184,17 +204,19 @@ def after(p, r, action, old, reason, request_id):
         tell('RELEASE', r, list(people_with(r.organization, 'change.manage').exclude(id=r.owner_id)), '배포 승인 요청', f'{r.name}의 배포를 승인하십시오.\n시험 결과: {RESULTS.get(r.test_result, "—")}', skip=p.id)
     elif action == 'REJECT':
         record_return(p, 'RELEASE', r, 'APPROVAL', old, reason)
-        tell('RELEASE', r, [r.owner], '배포 승인 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
+        tell('RELEASE', r, [r.owner, *([r.tester] if r.tester_id and r.status == 'TESTING' else [])], '배포 승인 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)
     elif action == 'APPROVE': tell('RELEASE', r, [r.owner], '배포 승인', f'{p.display_name}님이 배포를 승인했습니다.', skip=p.id)
-    elif r.status == 'TESTING': tell('RELEASE', r, [r.owner], '시험 요청', f'{r.name}의 빌드가 끝났습니다. 시험하고 결과를 등록하십시오.', skip=p.id)
+    elif r.status == 'TESTING': tell('RELEASE', r, [tester(r)], '시험 요청', f'{r.name}의 빌드가 끝났습니다. 시험하고 결과를 등록하십시오.', skip=p.id)
     elif r.status == 'BUILD' and action == 'TESTED': tell('RELEASE', r, [r.owner], '시험 불합격', f'{r.name}이(가) 빌드로 돌아갔습니다.\n{r.test_notes}', skip=p.id)
     elif r.status == 'DEPLOY_REVIEW':
-        tell('RELEASE', r, [r.owner], '배포 검토 요청', f'{r.name}의 배포가 끝났습니다. 결과: {OUTCOMES[r.outcome]}. 검토 의견을 등록하십시오.', skip=p.id)
+        from .duties import people
+        tell('RELEASE', r, [r.owner, *people(r.organization, 'RELEASE')], '배포 검토 요청', f'{r.name}의 배포가 끝났습니다. 결과: {OUTCOMES[r.outcome]}. 검토 의견을 등록하십시오.', skip=p.id)
         for c in r.changes.exclude(deploy_outcome='').select_related('assignee'):
             tell('CHANGE', c, [c.assignee], '배포 결과', f'릴리스 {r.number}의 배포가 끝났습니다. 이 변경의 결과: {OUTCOMES[c.deploy_outcome]}. 확인하고 처리완료하십시오.', skip=p.id)
     elif r.status == 'CANCELLED':
         from .change_work import cancel_open_work
         cancel_open_work(p, r, request_id, '릴리스 취소')
+        release_changes(p, r, request_id)
     elif r.status == 'CLOSED':
         people = {c.assignee_id: c.assignee for c in r.changes.select_related('assignee') if c.assignee_id}
         tell('RELEASE', r, list(people.values()), '릴리스 종료', f'{r.name} 릴리스가 끝났습니다.' + (f' 결과: {OUTCOMES[r.outcome]}' if r.outcome else ''), skip=p.id)

@@ -6,6 +6,7 @@
   the 사후 결재 of an emergency change asks).
 - Nobody approves their own record: a new approver is never the requester, nor for a change its assignee.
 """
+from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s, tenancy
@@ -60,7 +61,7 @@ def open_records(person):
             ('PROBLEM', Problem.objects.filter(organization_id=org, assignee=person).exclude(status__in=DONE)),
             ('CHANGE', ChangeRequest.objects.filter(organization_id=org, assignee=person).exclude(status__in=DONE)),
             ('WORK_ORDER', ChangeWorkOrder.objects.filter(organization_id=org, assignee=person, status__in=('OPEN', 'IN_PROGRESS'))),
-            ('RELEASE', Release.objects.filter(organization_id=org, owner=person).exclude(status__in=DONE))]
+            ('RELEASE', Release.objects.filter(Q(owner=person) | Q(tester=person), organization_id=org).exclude(status__in=DONE))]
 
 
 def open_approvals(person):
@@ -124,6 +125,16 @@ def _records(actor, person, to, why, request_id, left):
     moved = 0
     for key, query in open_records(person):
         for obj in list(query.select_for_update(of=('self',))):
+            if key == 'RELEASE' and obj.tester_id == person.id:  # without a tester the owner tests
+                from .change_control import staff
+                keep = to if to and staff(to) and to.id != obj.owner_id and tenancy.handlers([to], obj) else None
+                obj.tester = keep
+                if obj.owner_id != person.id:
+                    s.bump(obj)
+                    s.record(actor, obj, 'RELEASE_HANDED_OVER', request_id, {'tester': str(person.id)}, {'tester': str(keep.id) if keep else None, 'reason': why})
+                    _tell(key, obj, keep or obj.owner, person, why, actor)
+                    moved += 1
+                    continue
             if key == 'RELEASE':
                 new = to or next(iter(tenancy.handlers(_managers(person.organization, person.id), obj)), None)
                 if not new: left.append(obj.number); continue

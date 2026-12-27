@@ -189,7 +189,7 @@ urlpatterns = [
     path('portal/incidents/<uuid:id>',metadata_views.system_record,{'key':'INCIDENT'}),
     path('work/cmdb',cmdb_views.home),path('work/cmdb/cis/<uuid:id>',cmdb_views.ci_detail),path('work/cmdb/baselines/<uuid:id>',cmdb_views.baseline),
     path('api/v1/cmdb/cis',cmdb_api.cis),path('api/v1/cmdb/cis/<uuid:id>',cmdb_api.ci),path('api/v1/cmdb/cis/<uuid:id>/impact',cmdb_api.impact),
-    path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/collectors',cmdb_api.collectors),path('api/v1/cmdb/collectors/<uuid:id>',cmdb_api.collectors),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
+    path('api/v1/cmdb/failed-updates',cmdb_api.failed_updates),path('api/v1/cmdb/relations',cmdb_api.relations),path('api/v1/cmdb/sources',cmdb_api.sources),path('api/v1/cmdb/collectors',cmdb_api.collectors),path('api/v1/cmdb/collectors/<uuid:id>',cmdb_api.collectors),path('api/v1/cmdb/reconcile',cmdb_api.reconcile),
     path('api/v1/cmdb/conflicts',cmdb_api.conflicts),path('api/v1/cmdb/conflicts/<uuid:id>',cmdb_api.conflict),path('api/v1/cmdb/merge',cmdb_api.merge),path('api/v1/cmdb/cis/<uuid:id>/check',cmdb_api.check),path('api/v1/cmdb/review',cmdb_api.review),
     path('work/licenses',sam_views.licenses),path('reports',sam_views.report_list),path('reports/<uuid:id>',sam_views.report_detail),path('reports/<uuid:id>/runs/<uuid:run>.csv',sam_views.report_csv),path('reports/<uuid:id>/runs/<uuid:run>.xlsx',sam_views.report_xlsx),path('console/hr',sam_views.hr),
     path('api/v1/sam/products',sam_api.products),path('api/v1/sam/products/<uuid:id>',sam_api.product),path('api/v1/sam/rules',sam_api.rules),path('api/v1/sam/installs',sam_api.installs),

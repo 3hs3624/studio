@@ -95,6 +95,7 @@ TRANSITIONS = {
     'SLA_CONTRACT': {
         'APPLY': (['DRAFT'], 'APPLYING', '적용 요청'), 'REJECT': (['APPLYING'], 'DRAFT', '승인 반려'),
         'ACTIVATE': (['DRAFT', 'APPLYING'], 'ACTIVE', '적용(이전 차수 종료)'), 'CLOSE': (['ACTIVE'], 'CLOSED', '계약 종료'),
+        'CANCEL': (['DRAFT'], 'CANCELLED', '작성 취소'),
     },
     'SLA_EVALUATION': {
         'SUBMIT': (['COLLECT'], 'RESULT_APPROVAL', '승인 요청'), 'APPROVE': (['RESULT_APPROVAL'], 'EVALUATE', '승인'), 'REJECT': (['RESULT_APPROVAL'], 'COLLECT', '승인 반려'),

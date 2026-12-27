@@ -174,8 +174,18 @@ def _asset():
     )
 
 
+def _failed_command(when, choices):
+    """Settles a value a closed change could not write (ADR-082), on the change and on the CI."""
+    from .change_work import FAILED_CHOICES
+    from .cmdb import manager
+    return dict(key='wo_ci_failed', label='반영 실패 정리', title='반영하지 못한 구성정보 변경', dialog=True, url='/api/v1/cmdb/failed-updates', choices=choices, when=lambda p, d: manager(p) and when(p, d),
+                note='원인을 없앤 뒤 다시 반영하거나, 반영하지 않음으로 정리합니다. 변경의 상태는 바뀌지 않습니다.',
+                fields=[dict(key='update_id', label='변경 값', type='select', choices='ci_failed', required=True, no_blank=True),
+                        dict(key='decision', label='처리', type='radio', required=True, options=[dict(value=k, label=v) for k, v in FAILED_CHOICES.items()]), dict(key='reason', label='사유 (반영하지 않음은 필수)', type='textarea')])
+
+
 def _ci():
-    from . import cmdb, resource_rules as rules
+    from . import change_work as cw, cmdb, resource_rules as rules
     from .models import ConfigurationItem, Group
 
     def query(p): return s.resources_query(p, ConfigurationItem)
@@ -190,11 +200,12 @@ def _ci():
         live = o.status not in ('RETIRED', 'MERGED')
         d.update(owner_group=dict(id=str(o.owner_group_id), name=o.owner_group.name) if o.owner_group_id else None, group_id=str(o.owner_group_id or ''), version=o.row_version,
                  location=o.attributes.get('location'), note=o.attributes.get('description'), subtitle='담당 그룹 ' + o.owner_group.name if o.owner_group_id else '',
-                 critical=o.critical, critical_line='핵심 서비스' if o.critical else '아니오', can_describe=live and (manages or rules.owns(p, o)), can_control=live and manages, manages=manages, change_only=rules.change_only(p.organization))
+                 public=o.portal_visible, public_line='공개' if o.portal_visible else '비공개', critical=o.critical, critical_line='핵심 서비스' if o.critical else '아니오', failed=manages and cw.failed_updates(p, ci=o).exists(), can_describe=live and (manages or rules.owns(p, o)), can_control=live and manages, manages=manages, change_only=rules.change_only(p.organization))
         return d
 
     def choices(p, obj):
         return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'ci_failed': cw.failed_choices(p, ci=obj),
                 'changes': [dict(value=ident, label=label) for ident, label in rules.running_changes(p, obj)]}
     url, reason = '/api/v1/cmdb/cis/{id}', dict(key='reason', label='사유', type='text', required=True)
     change = dict(key='change_id', label='처리 중인 변경', type='select', choices='changes', required=True, when='change_only')
@@ -208,10 +219,14 @@ def _ci():
         dict(key='ci_critical', label='핵심 서비스 지정 · 해제', title='핵심 서비스', dialog=True, url=url, version=True, when=lambda p, d: d.get('can_control'),
              note='멈추면 업무에 큰 영향을 주는 서비스에 표시합니다. 주요 장애 후보를 가릴 때 씁니다(정책 설정 INC-06).',
              fields=[dict(key='critical', label='핵심 서비스', type='checkbox', default='critical'), reason]),
+        dict(key='ci_publish', label='요청자 공개 · 해제', title='요청자에게 공개', dialog=True, url=url, version=True, when=lambda p, d: d.get('can_control'),
+             note='공개하면 장애·서비스 요청을 등록하는 모든 사용자가 대상 서비스로 고를 수 있습니다. 공개하지 않은 구성항목은 구성정보 조회 권한이 있는 사람만 봅니다.',
+             fields=[dict(key='portal_visible', label='요청자에게 공개', type='checkbox', default='public'), reason]),
         dict(key='ci_switch', label='가동 · 중지', title='운영 구분 변경', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              fields=[dict(key='status', label='운영 구분', type='select', required=True, no_blank=True, default='status', options=[dict(value='ACTIVE', label='가동'), dict(value='INACTIVE', label='중지')]), change, reason]),
         dict(key='ci_retire', label='폐기', title='구성항목 폐기', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              constants=lambda p, d: {'status': 'RETIRED'}, note='폐기한 구성항목은 장애와 변경에서 고를 수 없습니다. 대체 항목이 있으면 사유에 적으십시오.', fields=[change, dict(reason, label='폐기 사유', type='textarea')]),
+        _failed_command(lambda p, d: d.get('failed'), choices),
     ]
     return dict(
         object='CI', base='/cis', eyebrow='ASSET & CONFIGURATION', title='구성항목 · CI', description='조회 권한이 있는 항목을 확인할 수 있습니다.',
@@ -221,7 +236,7 @@ def _ci():
         list_columns=['ci_no', 'name', 'type', 'status'],
         heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle='subtitle', subtitle_empty='조회 전용', badge='status'),
         choices=choices, commands=commands,
-        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group', 'critical_line']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group', 'critical_line', 'public_line']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
                   dict(title='프로세스 이력', related='processes')],
         tabs=_ci_tabs, list_extras=_ci_attribute_panel,
     )
@@ -872,17 +887,18 @@ def _change():
         def ci_updates(p, obj, params):
             d = obj._screen_data.get('process')
             if not d or not d['ci_updates']: return None
-            labels = {'PENDING': '반영 예정', 'APPLIED': '반영됨', 'DISCARDED': '미반영'}
+            labels = {'PENDING': '반영 예정', 'APPLIED': '반영됨', 'DISCARDED': '미반영', 'FAILED': '반영 실패'}
             rows = [[dict(text=f"{u['ci']['ci_no']} · {u['ci']['name']}", url=f"/cis/{u['ci']['id']}"), u['label'], _dash(u['current']), _dash(u['proposed']),
                      labels.get(u['status'], u['status']), ('현재 값이 계획 시점과 다름 · ' if u['drift'] else '') + (u['note'] or '')]
                     for u in d['ci_updates']]
-            return dict(kind='table', note='변경이 성공 또는 부분 성공으로 종료되면 변경 값이 구성항목에 반영됩니다. 실패·반려·취소되면 반영하지 않습니다.',
+            return dict(kind='table', note='변경이 성공 또는 부분 성공으로 종료되면 변경 값이 구성항목에 반영됩니다. 실패·반려·취소되면 반영하지 않습니다. 반영 실패는 구성 관리자가 다시 반영하거나 반영하지 않음으로 정리합니다.',
                         columns=['구성항목', '속성', '현재 값', '변경 값', '상태', '비고'], rows=rows, empty='')
         return {'risk': ('위험 · 일정', risk), 'plan': ('변경 내용 · 계획', plan), 'approvals': ('승인 현황', approvals),
                 'cis': ('대상 구성항목', cis), 'process': ('유형별 프로세스 · 작업지시', process), 'ci_updates': ('구성정보 변경(예정)', ci_updates),
                 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
 
     def choices(p, obj):
+        from . import change_work as cw
         from .permissions import people_with
         linked = {c['id'] for c in obj._screen_data['cis']}
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
@@ -902,6 +918,7 @@ def _change():
                 'ci_planned': [dict(value=f"{u['ci']['id']}|{u['attribute']}", label=f"{u['ci']['ci_no']} · {u['label']} → {u['proposed']}",
                                     extra={'ci_id': u['ci']['id'], 'attribute': u['attribute']})
                                for u in (obj._screen_data.get('process') or {}).get('ci_updates', []) if u['status'] == 'PENDING'],
+                'ci_failed': cw.failed_choices(p, change=obj),
                 'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
                 'add_cis': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300] if str(c.id) not in linked],
                 'linked_cis': [dict(value=c['id'], label=f"{c['ci_no']} · {c['name']}") for c in obj._screen_data['cis']]}
@@ -1079,6 +1096,7 @@ def _change():
                  when=lambda p, d: (d.get('process') or {}).get('can_plan_ci') and any(u['status'] == 'PENDING' for u in d['process']['ci_updates']),
                  constants=lambda p, d: {'remove': True},
                  fields=[dict(key='wo_ci_planned', label='예정된 변경', type='select', choices='ci_planned', required=True, extra_only=True)]),
+            _failed_command(lambda p, d: any(u['status'] == 'FAILED' for u in (d.get('process') or {}).get('ci_updates', [])), choices),
         ],
         create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/changes', title='변경 요청 등록', eyebrow='CHANGE MANAGEMENT', button='초안 저장', link='+ 변경 요청',
                     description='초안으로 저장한 뒤 상세 화면에서 평가 요청(제출)합니다.', choices=create_choices,
@@ -1203,7 +1221,7 @@ def _local_input(value):
 def _release():
     from . import change_control as cc
     from .models import RELEASE_STATUSES
-    from .release_rules import OUTCOMES, RESULTS, TYPES
+    from .release_rules import OUTCOMES, RESULTS, TYPES, uses
     from .templatetags.desk_tags import change_label, local_time
 
     def serialize(o, p):
@@ -1211,7 +1229,9 @@ def _release():
         d['heading_line'] = f"{d['number']} · {TYPES[d['type']]} 릴리스"
         d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"
         for name in ('planned_start', 'planned_end', 'actual_start'): d[f'{name}_local'] = _local_input(d.get(name))
-        d['owner_id'] = d['owner']['id']
+        d['owner_id'], d['tester_id'] = d['owner']['id'], d['tester']['id'] if d['tester'] else ''
+        if uses(o, 'TESTING') and d['tester']: d['subtitle'] += f" · 시험 담당 {display(d['tester'])}"
+        d['can_name_tester'] = d['can_update'] and uses(o, 'TESTING')
         from .change_steps import shares_results
         d['ask_results'] = shares_results(o)
         if d['not_started']: d['subtitle'] += ' · 예정 시작 전'
@@ -1257,10 +1277,12 @@ def _release():
 
     def choices(p, obj):
         from . import duties
-        candidates = cc.change_query(p).filter(release__isnull=True, status__in=cc.OPEN_CHANGE).order_by('-created_at')[:100]
+        from .permissions import people_with
+        candidates = cc.change_query(p).filter(Q(release__isnull=True) | Q(release__status='CANCELLED'), status__in=cc.OPEN_CHANGE).order_by('-created_at')[:100]
         return {'candidates': [dict(value=str(c.id), label=f'{c.number} · {c.title} ({change_label(c.status)})') for c in candidates],
                 'included': [dict(value=c['id'], label=f"{c['number']} · {c['title']}") for c in obj._screen_data['changes']],
-                'owners': [dict(value=str(x.id), label=x.display_name) for x in sorted(duties.people(p.organization, 'RELEASE'), key=lambda x: x.display_name)]}
+                'owners': [dict(value=str(x.id), label=x.display_name) for x in sorted(duties.people(p.organization, 'RELEASE'), key=lambda x: x.display_name)],
+                'testers': [dict(value=str(x.id), label=x.display_name) for x in sorted(people_with(p.organization, 'service.work'), key=lambda x: x.display_name)]}
     picked = lambda names: [dict(value=k, label=v) for k, v in names.items()]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
@@ -1282,7 +1304,8 @@ def _release():
                      labels={'BUILD': '빌드 단계로', 'BUILT': '빌드완료', 'DEPLOY': '배포 단계로', 'TESTED': '시험완료', 'APPROVE': '승인', 'REJECT': '승인 반려', 'DEPLOYED': '배포완료',
                              'CLOSE': '릴리스 종료', 'FINISH': '검토완료', 'CANCEL': '릴리스 취소'},
                      notes={'TESTED': lambda d: '합격이면 다음 단계로, 불합격이면 빌드 단계로 돌아갑니다.', 'APPROVE': lambda d: '포함된 변경이 모두 승인되었고 배포 일정이 동결 기간과 겹치지 않아야 합니다.',
-                            'REJECT': lambda d: '바로 앞 단계로 돌려보냅니다. 릴리스는 끝나지 않습니다.', 'FINISH': lambda d: '포함된 변경과 작업지시가 모두 끝나야 종료할 수 있습니다.'},
+                            'REJECT': lambda d: '바로 앞 단계로 돌려보냅니다. 릴리스는 끝나지 않습니다.', 'FINISH': lambda d: '포함된 변경과 작업지시가 모두 끝나야 종료할 수 있습니다.',
+                            'CANCEL': lambda d: '진행 중인 포함 변경은 연결이 풀려 다른 릴리스에 넣을 수 있습니다. 포함했던 변경 번호는 이력에 남습니다.'},
                      inputs={**{a: [reason] for a in ('BUILD', 'BUILT', 'DEPLOY', 'APPROVE', 'CLOSE')},
                              **{a: [dict(reason, label='사유 (필수)', required=True)] for a in ('REJECT', 'CANCEL')},
                              'TESTED': [dict(key='test_result', label='시험 결과', type='select', options=picked(RESULTS), required=True), dict(key='test_notes', label='시험 내용', type='textarea', required=True)],
@@ -1299,6 +1322,8 @@ def _release():
         commands=[
             dict(key='rel_owner', label='책임자 변경', title='책임자 변경', dialog=True, url='/api/v1/releases/{id}/update', when=lambda p, d: d.get('can_update'), version=True, choices=choices,
                  fields=[dict(key='owner_id', label='책임자', type='select', choices='owners', default='owner_id', required=True, no_blank=True)]),
+            dict(key='rel_tester', label='시험 담당 지정', title='시험 담당 지정', dialog=True, url='/api/v1/releases/{id}/update', when=lambda p, d: d.get('can_name_tester'), version=True, choices=choices,
+                 note='시험 요청을 받고 시험 결과를 등록할 사람입니다. 비우면 책임자가 시험합니다.', fields=[dict(key='tester_id', label='시험 담당', type='select', choices='testers', default='tester_id', null_empty=True)]),
             dict(key='add_change', label='추가', title='변경 추가', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
                  fields=[dict(key='change_id', label='변경', type='select', choices='candidates', required=True)]),
             dict(key='remove_change', label='제외', title='변경 제외', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit') and d.get('changes'), version=True,
@@ -2076,9 +2101,9 @@ def _sla_contract():
                   dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='실시간 현황', related='live'), dict(title='종합점수', related='scores'),
                   dict(title='월별 실적', related='results'), dict(title='월 평가', related='evaluations'), dict(title='이전 차수와 비교', related='compare'), dict(title='차수 이력', related='degrees'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
-        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리', buttons=True, leave='/slm/contracts', labels={'CLOSE': '계약 종료'},
-                     notes={'ACTIVATE': lambda d: '적용하면 같은 계약 코드의 이전 차수는 종료되고, 적용한 차수는 고칠 수 없습니다.', 'APPLY': lambda d: '작성자가 아닌 서비스 관리자에게 적용을 요청합니다.'},
-                     inputs={'APPLY': [reason], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'ACTIVATE': [dict(reason, label='의견')], 'CLOSE': [reason]}),
+        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리', buttons=True, leave='/slm/contracts', labels={'CLOSE': '계약 종료', 'CANCEL': '작성 취소'},
+                     notes={'ACTIVATE': lambda d: '적용하면 같은 계약 코드의 이전 차수는 종료되고, 적용한 차수는 고칠 수 없습니다.', 'APPLY': lambda d: '작성자가 아닌 서비스 관리자에게 적용을 요청합니다.', 'CANCEL': lambda d: '쓰지 않을 차수를 지우지 않고 취소로 남깁니다. 취소한 차수 번호는 다시 쓰지 않습니다.'},
+                     inputs={'APPLY': [reason], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'ACTIVATE': [dict(reason, label='의견')], 'CLOSE': [reason], 'CANCEL': [dict(reason, label='취소 사유 (필수)', required=True)]}),
         edit=dict(when='can_edit', method='POST', url=url + 'update', title='계약 정보 수정', button='수정 저장', fields=fields),
         commands=[
             dict(key='slm_group', label='서비스그룹 추가', title='1단계 · 서비스그룹 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'),

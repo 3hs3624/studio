@@ -236,7 +236,7 @@ OBJECTS = {
         query=_ci_query, natural='ci_no', search=['ci_no', 'name'],
         base=[('ci_no', 'CI 번호', 'text', lambda c: c.ci_no), ('name', '이름', 'text', lambda c: c.name),
               ('type', '유형', 'text', lambda c: c.type), ('status', '상태', 'text', lambda c: c.status),
-              ('owner_group', '담당 그룹', 'text', lambda c: c.owner_group.name if c.owner_group_id else ''), ('critical_line', '핵심 서비스', 'text', lambda c: '핵심 서비스' if c.critical else '아니오'),
+              ('owner_group', '담당 그룹', 'text', lambda c: c.owner_group.name if c.owner_group_id else ''), ('critical_line', '핵심 서비스', 'text', lambda c: '핵심 서비스' if c.critical else '아니오'), ('public_line', '요청자 공개', 'text', lambda c: '공개' if c.portal_visible else '비공개'),
               ('created_at', '등록 시각', 'datetime', lambda c: _iso(c.created_at))],
         people={}),
     'PURCHASE_REQUISITION': dict(label='구매 요청', model=PurchaseRequisition, filter={}, get=_requisition_get, write=_buyer,

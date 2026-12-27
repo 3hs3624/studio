@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import transaction
-from django.db.models import Avg, Count, F, Q
+from django.db.models import Avg, Count, F, Max, Q
 from django.utils import timezone
 
 from . import numbers, services as s, tenancy
@@ -25,7 +25,7 @@ from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDe
                      SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
 from .slm_metrics import NOTES, STANDARD
 
-STATUS_LABELS = {'DRAFT': '작성 중', 'APPLYING': '적용 승인 대기', 'ACTIVE': '적용 중', 'CLOSED': '종료'}
+STATUS_LABELS = {'DRAFT': '작성 중', 'APPLYING': '적용 승인 대기', 'ACTIVE': '적용 중', 'CLOSED': '종료', 'CANCELLED': '작성 취소'}
 MEASURE_LABELS = {'AUTO': '자동 집계', 'MANUAL': '수기 입력'}
 PERIOD_LABELS = {'MONTHLY': '월', 'QUARTERLY': '분기', 'YEARLY': '연'}
 DIRECTION_LABELS = {'HIGHER': '높을수록 좋음', 'LOWER': '낮을수록 좋음'}
@@ -368,8 +368,8 @@ def line_data(l):
 
 def actions(p, c):
     manages = can_manage(p)
-    acts = {'DRAFT': [] if not manages else ['APPLY'] if approval_used(c) else ['ACTIVATE'], 'APPLYING': ['ACTIVATE', 'REJECT'] if applies(p, c) else [],
-            'ACTIVE': ['CLOSE'] if manages else [], 'CLOSED': []}[c.status]
+    acts = {'DRAFT': [] if not manages else ['APPLY' if approval_used(c) else 'ACTIVATE', 'CANCEL'], 'APPLYING': ['ACTIVATE', 'REJECT'] if applies(p, c) else [],
+            'ACTIVE': ['CLOSE'] if manages else [], 'CLOSED': [], 'CANCELLED': []}[c.status]
     from .statemachine import disabled
     off = disabled(p.organization, 'SLA_CONTRACT')
     return [a for a in acts if a not in off]
@@ -391,7 +391,13 @@ def waiting(p):
 
 
 def can_renew(c):
-    return c.status in ('ACTIVE', 'CLOSED') and not SlaContract.objects.filter(organization=c.organization, code=c.code, degree__gt=c.degree).exists()
+    """The last degree in use; a draft that was cancelled does not count (ADR-082)."""
+    return c.status in ('ACTIVE', 'CLOSED') and not SlaContract.objects.filter(organization=c.organization, code=c.code, degree__gt=c.degree).exclude(status='CANCELLED').exists()
+
+
+def next_degree(organization, code):
+    """Numbers are not used again: a cancelled degree keeps its own."""
+    return (SlaContract.objects.filter(organization=organization, code=code).aggregate(last=Max('degree'))['last'] or 0) + 1
 
 
 def data(p, c, detail=False):
@@ -442,8 +448,9 @@ def create(p, payload, request_id, target):
     s.check_fields(payload, CONTRACT_FIELDS, ['code', 'name', 'starts_on', 'ends_on'])
     c = SlaContract(organization=p.organization, number=numbers.new(p.organization, 'SLA', 8), created_by=p)
     _contract_fields(c, payload, True)
-    if SlaContract.objects.filter(organization=p.organization, code=c.code).exists():
+    if SlaContract.objects.filter(organization=p.organization, code=c.code).exclude(status='CANCELLED').exists():
         s.fail('DUPLICATE_CODE', '같은 계약 코드가 있습니다. 기존 계약의 [차수 갱신]으로 다음 차수를 만드십시오.', 409)
+    c.degree = next_degree(p.organization, c.code)
     c.save()
     _history(p, c)
     s.record(p, c, 'SLA_CONTRACT_CREATED', request_id, after={'number': c.number, 'code': c.code, 'degree': c.degree})
@@ -481,7 +488,7 @@ def action(p, payload, request_id, target):
     act = payload['action']
     if act not in actions(p, c): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작입니다.', 409)
     old, closed = c.status, []
-    reason = s.text(payload, 'reason', 2000, act == 'REJECT')
+    reason = s.text(payload, 'reason', 2000, act in ('REJECT', 'CANCEL'))
     if act in ('APPLY', 'ACTIVATE'):
         lines = list(c.kpis.all())
         if not lines: s.fail('INVALID_STATE', 'KPI를 1개 이상 등록해야 적용할 수 있습니다.', 409)
@@ -495,7 +502,7 @@ def action(p, payload, request_id, target):
             s.record(p, prev, 'SLA_CONTRACT_CLOSE', request_id, before={'status': 'ACTIVE'}, after={'status': 'CLOSED', 'superseded_by': c.number})
         c.activated_at = timezone.now()
     if act == 'CLOSE': c.closed_at = timezone.now()
-    move(p, 'SLA_CONTRACT', c, {'APPLY': 'APPLYING', 'ACTIVATE': 'ACTIVE', 'REJECT': 'DRAFT', 'CLOSE': 'CLOSED'}[act], request_id, reason, f'SLA_CONTRACT_{act}',
+    move(p, 'SLA_CONTRACT', c, {'APPLY': 'APPLYING', 'ACTIVATE': 'ACTIVE', 'REJECT': 'DRAFT', 'CLOSE': 'CLOSED', 'CANCEL': 'CANCELLED'}[act], request_id, reason, f'SLA_CONTRACT_{act}',
          {'closed_previous': closed})
     from .process_marks import record_return, tell
     if act == 'APPLY':
@@ -630,7 +637,7 @@ def renew(p, payload, request_id, target):
     s.check_fields(payload, ['starts_on', 'ends_on', 'name', 'expected_version'], ['starts_on', 'ends_on', 'expected_version'])
     c = get(p, target, True); s.version(c, payload)
     if not can_renew(c): s.fail('INVALID_STATE', '적용 중이거나 종료된 마지막 차수만 갱신할 수 있습니다.', 409)
-    n = SlaContract(organization=p.organization, number=numbers.new(p.organization, 'SLA', 8), code=c.code, degree=c.degree + 1, name=c.name,
+    n = SlaContract(organization=p.organization, number=numbers.new(p.organization, 'SLA', 8), code=c.code, degree=next_degree(p.organization, c.code), name=c.name,
                     customer=c.customer, provider=c.provider, description=c.description, previous=c, created_by=p)
     _contract_fields(n, {k: v for k, v in payload.items() if k in ('starts_on', 'ends_on', 'name')}, False)
     if n.starts_on <= c.starts_on: s.fail('INVALID_PERIOD', '다음 차수의 시작일은 이전 차수 시작일 이후여야 합니다.')
