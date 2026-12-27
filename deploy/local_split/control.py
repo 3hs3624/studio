@@ -13,6 +13,11 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
+ENVIRONMENTS = ('development', 'staging', 'production')
+# Names an administrator may add to .env.ap; ap.compose.yaml hands them to the application.
+OPTIONAL_SETTINGS = {'STUDIO_ENVIRONMENT', 'AUTH_MODE', 'SSO_BREAK_GLASS_USERS', 'EMAIL_HOST', 'EMAIL_PORT',
+                     'EMAIL_HOST_USER', 'EMAIL_HOST_PASSWORD', 'EMAIL_USE_TLS', 'EMAIL_USE_SSL',
+                     'DEFAULT_FROM_EMAIL', 'METRICS_TOKEN', 'STUDIO_PLATFORM_OPERATORS'}
 LOOPBACK = ('localhost', '127.0.0.1')
 HOSTNAME = re.compile(r'(?=.{1,253}$)[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*')
 # Windows opens descriptors in text mode, which would change line ends and damage backups.
@@ -116,6 +121,7 @@ def application_values(args, address):
         os.chown(access, uid, gid)
     (ROOT / 'Caddyfile').chmod(0o644)  # no secrets; read by a non-root container
     return {'STACK_NAME': args.name, 'SECRET_KEY': secrets.token_urlsafe(64), **address,
+            'STUDIO_ENVIRONMENT': args.environment,
             'APP_UID': uid, 'APP_GID': gid, 'APP_IMAGE': args.name + '-app:dev', 'BUILD_CA_FILE': ca.as_posix()}
 
 
@@ -207,7 +213,7 @@ def compose(which, *arguments):
 def docker_env():
     # Compose normally gives the caller environment precedence over --env-file.
     # Prevent unrelated host/provider variables from overriding this local stack.
-    blocked = {'DB_HOST', 'DB_PORT', 'DB_SSLMODE', 'DB_SSLROOTCERT', 'DB_CA_FILE', 'BACKEND_EXTERNAL'}
+    blocked = {'DB_HOST', 'DB_PORT', 'DB_SSLMODE', 'DB_SSLROOTCERT', 'DB_CA_FILE', 'BACKEND_EXTERNAL'} | OPTIONAL_SETTINGS
     for which in installed():
         blocked |= set(read_values(which))
     return {key: value for key, value in os.environ.items() if key not in blocked}
@@ -239,6 +245,11 @@ def start_ap(build=True):
     if build:
         # Build once: initialize and web share one image.
         run(compose('ap', 'build', 'web'))
+    else:
+        image = read_values('ap')['APP_IMAGE']
+        if subprocess.run(['docker', 'image', 'inspect', image], stdout=subprocess.DEVNULL,  # nosec B603 B607
+                          stderr=subprocess.DEVNULL).returncode:
+            raise SystemExit(f'Image {image} is not on this server. Load it with docker load, or run ap-up without --no-build.')
     # the first start creates every table before the web server opens; a slow machine needs more than three minutes
     run(compose('ap', 'up', '-d', '--no-build', '--wait', '--wait-timeout', '600'))
 
@@ -249,8 +260,11 @@ def export_certificate():
     print('URL: ' + url + '/login/')
     if settings.get('TLS_ARGS', 'internal') != 'internal':
         return
-    run(compose('ap', 'cp', 'proxy:/data/caddy/pki/authorities/local/root.crt',
-                str(ROOT / 'local-root.crt')))
+    source = '/data/caddy/pki/authorities/local/root.crt'
+    # On the first start the proxy is running a moment before it has created its CA.
+    run(compose('ap', 'exec', '-T', 'proxy', 'sh', '-c',
+                f'for i in $(seq 30); do [ -s {source} ] && exit 0; sleep 1; done; exit 1'))
+    run(compose('ap', 'cp', 'proxy:' + source, str(ROOT / 'local-root.crt')))
     print('CA exported: local-root.crt. Register it as a trusted root on every PC that opens this address.')
 
 
@@ -341,6 +355,7 @@ def main():
     conf_db.add_argument('--bind', help='IPv4 address of this server to listen on; default: --db-host')
     for sub in (conf, conf_ap):
         sub.add_argument('--build-ca')
+        sub.add_argument('--environment', choices=ENVIRONMENTS, default='development', help='label shown in the console')
     for sub in (conf, conf_ap, access):
         sub.add_argument('--hostname', default='localhost', help='name or IPv4 address users type in the browser')
         sub.add_argument('--bind', help='address of this server to listen on; default: all for a server name, 127.0.0.1 for localhost')
@@ -349,7 +364,10 @@ def main():
         sub.add_argument('--tls-cert', help='company certificate with its chain (PEM); default: own CA')
         sub.add_argument('--tls-key', help='private key of --tls-cert (PEM, not encrypted)')
         sub.add_argument('--tls-ca', help='company root certificate (PEM), used by verify only')
-    for action in ('up', 'db-up', 'ap-up', 'status', 'stop', 'restart',
+    for action in ('up', 'ap-up'):
+        commands.add_parser(action).add_argument(
+            '--no-build', action='store_true', help='use the application image already on this server (no internet)')
+    for action in ('db-up', 'status', 'stop', 'restart',
                    'certificate', 'check-config', 'verify', 'backup', 'upgrade', 'connection'):
         commands.add_parser(action)
     commands.add_parser('restore', help='replace the database with a backup').add_argument('file')
@@ -372,7 +390,7 @@ def main():
         if 'db' in parts and args.action != 'ap-up':
             start_db()
         if 'ap' in parts and args.action != 'db-up':
-            start_ap()
+            start_ap(build=not args.no_build)
             export_certificate()
     elif args.action == 'status':
         for which in parts:
