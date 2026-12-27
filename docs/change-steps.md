@@ -90,3 +90,7 @@
 `CAB_REASON_REQUIRED`, `CAB_TOO_SMALL`, `INVALID_APPROVERS`, `EMERGENCY_CRITERIA`, `EMERGENCY_EVIDENCE`, `DECIDE_BY_REQUIRED`, `BACKOUT_DECISION_REQUIRED`, `CONTINUE_NOT_CONFIRMED`, `OUTCOME_REQUIRED`, `WORK_FAILED`, `CI_CHOICE_REQUIRED`, `RELEASE_NOT_DEPLOYED`, `DEPLOY_FAILED`, `CHANGE_RESULTS_REQUIRED`, `CHANGES_NOT_READY`, `SELF_APPROVAL`
 
 검증은 `desk/test_change_steps.py`, `desk/test_next_gaps_1.py`입니다.
+
+## 결재선
+
+승인 단계에 여러 단계의 결재선을 연결할 수 있습니다. 맞는 결재선이 있으면 이 문서의 승인자 대신 결재선의 사람이 결정합니다. [업무별 결재선](approval-lines.md)을 봅니다.

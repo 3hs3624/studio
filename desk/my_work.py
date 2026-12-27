@@ -116,20 +116,20 @@ def todo(p, scope=''):
 
 
 def approvals(p):
-    from django.db.models import F
     from . import change_control as cc
-    from .catalog import request_query
+    from .approval_lines import mine
+    from .catalog import request_query, to_decide
     from .dashboard_tasks import in_workflow, workflow_tasks
     from .models import ChangeApproval
     flows = in_workflow(p)
     parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task(p))]
     if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
-        rows = request_query(p).filter(process_run__isnull=True, status='PENDING_APPROVAL', request_approval__status='PENDING',
-                                       request_approval__approver=p).exclude(requested_by_id=F('request_approval__approver_id')).exclude(pk__in=flows)
+        rows = request_query(p).filter(to_decide(p), process_run__isnull=True).exclude(requested_by=p).exclude(pk__in=flows)
         parts.append((rows, _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
     if path_allowed(p, '/work/changes'):
         pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
-        parts.append((cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL']).filter(Exists(pending)).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+        rows = cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL'])
+        parts.append((mine(p, 'CHANGE', rows, rows.filter(Exists(pending))).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
     if path_allowed(p, '/work/releases'):
         from .release_rules import waiting
         parts.append((waiting(p), _record(p, 'RELEASE', '/work/releases', '승인 대기')))

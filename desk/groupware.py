@@ -106,7 +106,9 @@ def _discover(org):
     from .catalog import without_own_flow
     from .change_control import current_round
     # Workflow-managed requests are approved in the workflow inbox, not through req_decision: not mirrored.
-    pending = RequestApproval.objects.filter(organization=org, status='PENDING', ticket__status='PENDING_APPROVAL').filter(without_own_flow('ticket__service_request__catalog_version__'))
+    from .approval_lines import running
+    # A request on an approval line has several approvers in turn: it is decided in studio.
+    pending = RequestApproval.objects.filter(organization=org, status='PENDING', ticket__status='PENDING_APPROVAL').exclude(ticket_id__in=running('SERVICE_REQUEST')).filter(without_own_flow('ticket__service_request__catalog_version__'))
     from django.db.models import Count, Exists, OuterRef, Subquery
     from django.db.models.functions import Coalesce
     from .models import ApprovalDecision

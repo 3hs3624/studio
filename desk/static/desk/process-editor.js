@@ -9,6 +9,7 @@ const TYPES={START:'시작',TASK:'업무 태스크',APPROVAL:'독립 결재',CON
 const STAGED=['TASK','APPROVAL','WAIT','SUBPROCESS','API','END'],KEEP=['timeout_minutes','timeout_action','timeout_template','timeout_selector','timeout'];
 const stageName=id=>[...(flow?.stages||[]),...(flow?.endings||[])].find(s=>s.id===id)?.name||'';
 const stageOptions=type=>type==='END'?flow.endings:flow.stages.filter(s=>!s.final);
+const lineUses=document.getElementById('process-line-uses')?read('process-line-uses'):null; // approval stages a line can be connected to (ADR-084)
 const positions={...(draft.positions||{})};let sequence=0,screenLayout=draft.layout||null;
 const el=(tag,text)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;return item;};
 const input=(value='',type='text')=>{const item=el('input');item.type=type;item.value=value??'';if(type==='text')item.maxLength=2000;return item;};
@@ -26,7 +27,7 @@ function addField(field={key:'field_'+(++sequence),label:'새 항목',type:'text
 }
 function selectorControls(parent,spec={kind:'USER',ids:[]}){
  spec=spec&&typeof spec==='object'?spec:{kind:'USER',ids:[]};
- const type=select([...(targets.RECORD?.length?[{id:'RECORD',name:'업무 건의 담당 역할'}]:[]),...['USER','ROLE','GROUP','DEPARTMENT','STARTER','FIELD_USER'].map((id,index)=>({id,name:['사용자','역할','그룹','부서','신청자 자동','선택 담당자 필드'][index]}))],spec.kind),items=select(spec.kind==='FIELD_USER'?fields().filter(f=>f.type==='person').map(f=>({id:f.key,name:f.label})):targets[spec.kind]||[],spec.ids,true),sub=checkbox(spec.include_children);
+ const type=select([...(lineUses?[{id:'HEAD',name:'요청자의 부서장'},{id:'CAB',name:'CAB 위원(대상 서비스별)'}]:[]),...(targets.RECORD?.length?[{id:'RECORD',name:'업무 건의 담당 역할'}]:[]),...['USER','ROLE','GROUP','DEPARTMENT','STARTER','FIELD_USER'].map((id,index)=>({id,name:['사용자','역할','그룹','부서','신청자 자동','선택 담당자 필드'][index]}))],spec.kind),items=select(spec.kind==='FIELD_USER'?fields().filter(f=>f.type==='person').map(f=>({id:f.key,name:f.label})):targets[spec.kind]||[],spec.ids,true),sub=checkbox(spec.include_children);
  type.dataset.p='selectorKind';items.dataset.p='selectorIds';sub.dataset.p='selectorChildren';type.addEventListener('change',()=>{const replacement=select(type.value==='FIELD_USER'?fields().filter(f=>f.type==='person').map(f=>({id:f.key,name:f.label})):targets[type.value]||[],[],true);replacement.dataset.p='selectorIds';items.replaceChildren(...replacement.children);});
  parent.append(label('할당 유형',type),label('할당 대상 · 복수 선택',items),label('하위 부서 포함',sub));
 }
@@ -116,12 +117,38 @@ function showNodeOptions(row){
  const stage=row.querySelector('[data-stage-actions]');if(stage)stage.hidden=!['START','STAGE'].includes(type);
  const rules=row.querySelector('[data-field-rules]');if(rules){rules.parentElement.hidden=!['TASK','APPROVAL','WAIT','SUBPROCESS','TRANSFER'].includes(type);}
 }
+// What only a line connected to an approval stage has: 결재·합의·참조, 부서장, CAB, and the conditions under which it applies.
+const useBox=document.getElementById('approval-line-use');
+function lineUse(){
+ const chosen=useBox?.querySelector('[data-line=point]').value;if(!chosen)return null;
+ const when={};for(const item of useBox.querySelectorAll('[data-line-when]')){const values=[...item.selectedOptions].map(o=>o.value);if(values.length)when[item.dataset.lineWhen]=values;}
+ const [object,status]=chosen.split(':');return {object,status,order:Number(useBox.querySelector('[data-line=order]').value),when};
+}
+function lineOptions(row){
+ if(!lineUses)return;
+ const point=lineUses.find(u=>u.id===useBox.querySelector('[data-line=point]').value),part=key=>row.querySelector('[data-p='+key+']'),type=part('selectorKind'),items=part('selectorIds');
+ for(const option of type.options)option.hidden=option.disabled=point?['STARTER','FIELD_USER'].includes(option.value)||(option.value==='CAB'&&!point.cab):['HEAD','CAB'].includes(option.value);
+ const wanted=point?point.roles:targets.RECORD||[];if(type.value==='RECORD'&&[...items.options].map(o=>o.value).join()!==wanted.map(o=>o.id).join()){const kept=[...items.selectedOptions].map(o=>o.value);items.replaceChildren(...select(wanted,kept,true).children);}
+ items.parentElement.hidden=['HEAD','CAB'].includes(type.value);part('selectorChildren').parentElement.hidden=type.value!=='DEPARTMENT';
+ part('lineKind').parentElement.hidden=!point;part('lineRefuse').parentElement.hidden=!point||part('lineKind').value!=='AGREE';part('mode').parentElement.hidden=!!point&&part('lineKind').value==='REFER';
+}
+function linePoint(when={}){
+ const point=lineUses.find(u=>u.id===useBox.querySelector('[data-line=point]').value),box=useBox.querySelector('[data-line-conditions]');box.replaceChildren();
+ for(const item of point?.when||[]){const choice=select(item.options,when[item.key]||[],true);choice.dataset.lineWhen=item.key;box.append(label(item.name+' · 고르지 않으면 전체',choice));}
+ useBox.querySelector('[data-line=order]').parentElement.hidden=!point;for(const row of nodeBody.children)lineOptions(row);
+}
+if(lineUses){
+ const first=select([{id:'',name:'연결 안 함 · 워크플로우 노드에서 사용'},...lineUses],draft.use?draft.use.object+':'+draft.use.status:''),order=input(draft.use?.order??100,'number');first.dataset.line='point';order.dataset.line='order';order.min=1;order.max=999;
+ const box=el('div');box.className='user-create-grid';box.dataset.lineConditions='';const top=el('div');top.className='user-create-grid';top.append(label('적용할 업무의 승인 단계',first),label('적용 순서 · 작은 번호부터 확인',order));useBox.append(top,box);
+ first.addEventListener('change',()=>linePoint());
+}
 function addNode(node){
  node=node||{key:(kind==='APPROVAL'?'stage_':'node_')+(++sequence),label:kind==='APPROVAL'?'새 결재 단계':stageDesigner?'새 단계':'새 업무',type:stageDesigner?'STAGE':'TASK',selector:{kind:'USER',ids:[]},mode:'ALL',next:'end'};
  if(!node.key||[...nodeBody.children].some(r=>r.querySelector('[data-p=key]').value===node.key)){do{node.key='node_'+(++sequence);}while([...nodeBody.children].some(r=>r.querySelector('[data-p=key]').value===node.key));}
  const row=el('section');row.className='process-node';row.dataset.processNode='';row.dataset.nodeKey=node.key;const heading=el('div');heading.className='user-create-grid';control(heading,'key','식별자',input(node.key));control(heading,'label','이름',input(node.label));
  if(kind==='WORKFLOW')control(heading,'type','노드 유형',stageDesigner?select([{id:'START',name:'시작'},{id:'STAGE',name:'업무 단계'},{id:'END',name:'종료'}],node.type):select(Object.entries(TYPES).filter(([id])=>id!=='STAGE'&&!(flow&&id==='TRANSFER')).map(([id,name])=>({id,name})),node.type));
  row.append(heading);const details=el('details');details.open=true;details.append(el('summary',kind==='APPROVAL'?'결재 대상 설정':'이 단계 설정'));const grid=el('div');grid.className='user-create-grid';selectorControls(grid,node.selector);control(grid,'mode','복수 담당자 처리',select([{id:'ALL',name:'전원 처리'},{id:'ANY',name:'한 명 처리'},{id:'MAJORITY',name:'과반 승인(결재 전용)'}],node.mode||'ALL'));
+ if(lineUses){control(grid,'lineKind','구분',select([{id:'APPROVE',name:'결재'},{id:'AGREE',name:'합의'},{id:'REFER',name:'참조(알림만)'}],node.kind||'APPROVE'));control(grid,'lineRefuse','합의하지 않으면',select([{id:'RETURN',name:'반려로 처리'},{id:'CONTINUE',name:'의견만 남기고 계속'}],node.refuse||'RETURN'));grid.addEventListener('change',()=>lineOptions(row));}
  if(stageDesigner)control(grid,'status','업무 상태',select(stageDesigner.statuses,node.status||stageDesigner.statuses[0].id));
  if(flow){control(grid,'stage','업무 단계',select(stageOptions(node.type),node.stage||stageOptions(node.type)[0]?.id));control(grid,'complete_label','완료 버튼 이름 · 비우면 기본',input(node.complete_label||'')).maxLength=30;}
  if(kind==='WORKFLOW'){
@@ -156,7 +183,7 @@ function addNode(node){
  }
 
 }
-function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']')?.value||'',multi=key=>Array.from(row.querySelector('[data-p='+key+']')?.selectedOptions||[]).map(o=>o.value);const node={key:value('key'),label:value('label')};node.selector={kind:value('selectorKind'),ids:multi('selectorIds'),include_children:row.querySelector('[data-p=selectorChildren]').checked};node.mode=value('mode');if(kind==='APPROVAL')return node;
+function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']')?.value||'',multi=key=>Array.from(row.querySelector('[data-p='+key+']')?.selectedOptions||[]).map(o=>o.value);const node={key:value('key'),label:value('label')};node.selector={kind:value('selectorKind'),ids:multi('selectorIds'),include_children:row.querySelector('[data-p=selectorChildren]').checked};node.mode=value('mode');if(kind==='APPROVAL'){if(lineUse()){node.kind=value('lineKind');node.refuse=node.kind==='AGREE'?value('lineRefuse'):'RETURN';}return node;}
  node.type=value('type');const type=node.type;if(!['TASK','APPROVAL'].includes(type)){delete node.selector;delete node.mode;}
  if(!['END','TRANSFER','PARALLEL','CONDITION'].includes(type))node.next=value('next');
  if(['TASK','APPROVAL'].includes(type)&&value('reject'))node.reject=value('reject');
@@ -181,7 +208,7 @@ function serializeNode(row){const value=key=>row.querySelector('[data-p='+key+']
 }
 window.buildProcessGraph=()=>{
  if(kind==='SCREEN'){const screen={fields:fields(),read_only:Array.from(fieldBody.children).filter(row=>row.querySelector('[data-p=readonly]').checked).map(row=>row.querySelector('[data-p=key]').value),columns:Number(form.elements.screen_columns.value)};if(screenLayout)screen.layout=window.reconcileScreenLayout?window.reconcileScreenLayout(screenLayout,screen.fields,screen.columns):screenLayout;return screen;}
- const nodes=Array.from(nodeBody.children).map(serializeNode);if(kind==='APPROVAL')return {stages:nodes};
+ const nodes=Array.from(nodeBody.children).map(serializeNode);if(kind==='APPROVAL'){const use=lineUse();return {stages:nodes,...(use?{use}:{})};}
  const graph={catalog_only:form.elements.catalog_only.checked,close_on_complete:form.elements.close_on_complete.checked,ticket_assignee_field:form.elements.ticket_assignee_field.value,start:form.elements.start_node.value,fields:fields(),nodes,positions:Object.fromEntries(Object.entries(positions).filter(([key])=>nodes.some(n=>n.key===key)))};if(draft.object_key)graph.object_key=draft.object_key;if(draft.stage_only)graph.stage_only=true;if(draft.staged)graph.staged=true;if(form.elements.common_screen.value)graph.screen_version_id=form.elements.common_screen.value;return graph;
 };
 if(kind==='SCREEN')window.screenEditorBridge={read:()=>window.buildProcessGraph(),apply:screen=>{fieldBody.replaceChildren();for(const f of screen.fields)addField(f);form.elements.screen_columns.value=String(screen.columns);screenLayout=screen.layout;for(const row of fieldBody.children)row.querySelector('[data-p=readonly]').checked=screen.read_only.includes(row.querySelector('[data-p=key]').value);form.dispatchEvent(new Event('input',{bubbles:true}));}};
@@ -208,7 +235,7 @@ function draw(){try{
  }
  }catch(reason){const box=form.querySelector('.form-error');box.textContent=reason.message;box.hidden=false;}}
 if(fieldBody){for(const field of Array.isArray(draft.fields)?draft.fields:[])addField(field);form.querySelector('[data-process-add-field]').addEventListener('click',()=>{addField();const details=fieldBody.closest('details');if(details)details.open=true;fieldBody.lastElementChild.querySelector('input').focus();form.dispatchEvent(new Event('input',{bubbles:true}));});}
-if(nodeBody){for(const node of (kind==='APPROVAL'?(Array.isArray(draft.stages)?draft.stages:[]):(Array.isArray(draft.nodes)?draft.nodes:[])))addNode(node);form.querySelector('[data-process-add-node]').addEventListener('click',()=>{if(flow)insertAfter([{label:'새 업무',type:'TASK',mode:'ANY',selector:defaultPeople()}]);else addNode();if(kind==='WORKFLOW'){chooseNode(nodeBody.lastElementChild,true);draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});}
+if(nodeBody){for(const node of (kind==='APPROVAL'?(Array.isArray(draft.stages)?draft.stages:[]):(Array.isArray(draft.nodes)?draft.nodes:[])))addNode(node);if(lineUses)linePoint(draft.use?.when);form.querySelector('[data-process-add-node]').addEventListener('click',()=>{if(flow)insertAfter([{label:'새 업무',type:'TASK',mode:'ANY',selector:defaultPeople()}]);else addNode();if(lineUses)lineOptions(nodeBody.lastElementChild);if(kind==='WORKFLOW'){chooseNode(nodeBody.lastElementChild,true);draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});}
 // New steps go right after the selected one, in its stage, so the flow stays connected.
 function defaultPeople(){const role=(targets.RECORD||[]).find(r=>r.id==='assignee')||targets.RECORD?.[0];return role?{kind:'RECORD',ids:[role.id]}:{kind:'STARTER',ids:[]};}
 function insertAfter(nodes){

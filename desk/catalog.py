@@ -195,13 +195,14 @@ def request_query(p,scope='visible'):
     qs=restrict(p,'requests',qs,'requested_by','assignee_id')
     if scope=='mine':
         return qs.filter(requested_by=p)
+    from .approval_lines import involved
     from .itsm_flow import delegators
     delegated=Q(assignee_id__in=delegators(p),status__in=WORK_STATES)
     if scope=='queue':
         return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|involved(p,'SERVICE_REQUEST')|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))).distinct()
 
 def registered_for_others(p):
     """Requests this person registered on behalf of somebody else (proxy registration, ADR-070)."""
@@ -282,6 +283,9 @@ def request_data(p,t,detail=True):
         can_comment_internal=request_staff(p,t),can_decide=bool(approval and approval.approver_id==p.id and approval.status=='PENDING' and t.status=='PENDING_APPROVAL' and not t.requested_by_id==p.id),
         approval={'approver':s.person_data(approval.approver),'status':approval.status,
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
+    from .approval_lines import may_vote,open_round
+    line=open_round('SERVICE_REQUEST',t)
+    if line:result['can_decide']=may_vote(p,'SERVICE_REQUEST',t,line)
     result['survey']=survey_data(t)
     if t.status=='FULFILLED' or can_rate(p,t):
         from .policies import values as policy_values
@@ -334,7 +338,9 @@ def authorize(p,op,target):
         s.fail('FORBIDDEN','요청 처리 권한이 없습니다.',403)
     if op=='req_decision':
         approval=approval_for(t)
-        if not approval or approval.approver_id!=p.id or t.requested_by_id==p.id:
+        from .approval_lines import may_vote,open_round
+        line=open_round('SERVICE_REQUEST',t)
+        if t.requested_by_id==p.id or not (may_vote(p,'SERVICE_REQUEST',t,line) if line else approval and approval.approver_id==p.id):
             s.fail('FORBIDDEN','지정 승인자만 결정할 수 있습니다.',403)
 
 def replay(p,op,data,result,target):
@@ -428,6 +434,10 @@ def mutate(p,op,data,request_id,target):
         from .stages import decide
         if decide(p,'SERVICE_REQUEST',t,decision,reason,request_id):
             t.refresh_from_db();return request_data(p,t),200
+        from .approval_lines import decide as vote
+        decision=vote(p,'SERVICE_REQUEST',t,decision,reason,request_id)
+        if not decision:
+            s.bump(t);return request_data(p,t),200
         approval.status='APPROVED' if decision=='APPROVE' else 'REJECTED'
         t.status='APPROVED' if decision=='APPROVE' else marks.RETURNED  # 승인 반려: back to the requester, the record stays open
         approval.closed_at=timezone.now()
@@ -474,6 +484,8 @@ def mutate(p,op,data,request_id,target):
         t.status=ask_again(t) if action=='RESUBMIT' else {'START':'IN_PROGRESS','FULFILL':'FULFILLED','CLOSE':'CLOSED','EXPIRE':'CLOSED','REOPEN':'IN_PROGRESS','CANCEL':'CANCELLED',
                                                          'WAIT':'PENDING','RESUME':'IN_PROGRESS','RETURN':marks.RETURNED}[action]
         if action=='CANCEL':
+            from .approval_lines import withdraw
+            withdraw('SERVICE_REQUEST',t)
             approval=approval_for(t)
             if approval and approval.status=='PENDING':
                 approval.status='CANCELLED';approval.closed_at=timezone.now();approval.save()
@@ -504,8 +516,17 @@ def mutate(p,op,data,request_id,target):
         notify(p,t,event,'REQUEST_CANCELLED',[approval.approver_id] if approval else ready_recipients(t))
     elif action=='REQUEST_RESUBMIT':
         run=marks.restart_flow(p,'SERVICE_REQUEST',t);t.refresh_from_db()
-        if not run and t.status=='PENDING_APPROVAL':notify(p,t,event,'APPROVAL_REQUESTED',[approval_for(t).approver_id])
+        if not run and t.status=='PENDING_APPROVAL' and not start_line(p,t):notify(p,t,event,'APPROVAL_REQUESTED',[approval_for(t).approver_id])
     return request_data(p,t),200
+
+def start_line(p,t):
+    """The approval line of this request, when one is published for it (ADR-084). The request keeps its first approver."""
+    from .approval_lines import entered,waiting_seats
+    line=entered(p,'SERVICE_REQUEST',t)
+    if not line:return None
+    first=waiting_seats(line)[0].person
+    RequestApproval.objects.update_or_create(ticket=t,defaults=dict(organization=t.organization,approver=first,status='PENDING',closed_at=None))
+    return line
 
 def decide_in_flow(p,t,data,request_id):
     """[승인]·[반려] on the request decides the approval step of the workflow that runs it."""
@@ -533,7 +554,8 @@ def ask_again(t):
     """[다시 등록]: the approval starts over under the same number; without one the request goes to the group again."""
     approval=approval_for(t)
     if not approval:return 'APPROVED'
-    approval.approver=approver_of(t.service_request.catalog_version,t.requested_by)
+    from .approval_lines import find
+    if not find('SERVICE_REQUEST','PENDING_APPROVAL',t):approval.approver=approver_of(t.service_request.catalog_version,t.requested_by)
     approval.status='PENDING';approval.closed_at=None;approval.save()
     return 'PENDING_APPROVAL'
 
@@ -648,7 +670,6 @@ def submit(p,data,request_id,requester=None):
     from .stage_actions import approval_needed
     own=own_flow(v)
     needs_approval=not own and approval_needed(p.organization,'SERVICE_REQUEST',v.approval_required)
-    approver=approver_of(v,p) if needs_approval else None
     previous=None
     if data.get('resubmission_of') is not None:
         previous=Ticket.objects.filter(id=s.identifier(data['resubmission_of']),organization=p.organization,
@@ -670,7 +691,10 @@ def submit(p,data,request_id,requester=None):
         start_run(p,workflow,t.title,{key:val for key,val in values.items() if key in keys},ticket=t);t.refresh_from_db()
     from .catalog_rules import follow as follow_catalog
     follow_catalog(t,v,actor)
-    if needs_approval:
+    from .approval_lines import find
+    connected=needs_approval and find('SERVICE_REQUEST','PENDING_APPROVAL',t)
+    approver=approver_of(v,p) if needs_approval and not connected else None
+    if approver:
         RequestApproval.objects.create(organization=p.organization,ticket=t,approver=approver)
     if actor.id!=p.id and not requester:
         from .models import ProxyRegistration
@@ -690,6 +714,8 @@ def submit(p,data,request_id,requester=None):
         run=created(p,'SERVICE_REQUEST',t,values);t.refresh_from_db()
     if own or run:
         pass  # the steps of the workflow notify their people
+    elif connected:
+        start_line(actor,t);t.refresh_from_db()
     elif needs_approval:
         notify(actor,t,event,'APPROVAL_REQUESTED',[approver.id])
     else:
@@ -697,6 +723,12 @@ def submit(p,data,request_id,requester=None):
     return request_data(actor,t),201
 
 
+def to_decide(actor):
+    """The requests whose approval waits for this person: as the approver of the request, or by the turn of its approval line."""
+    from .approval_lines import asked,running
+    return Q(status='PENDING_APPROVAL')&(Q(request_approval__approver=actor,request_approval__status='PENDING')&~Q(id__in=running('SERVICE_REQUEST'))|Q(id__in=asked(actor,'SERVICE_REQUEST')))
+
+
 def pending_approval_requests(actor):
     from django.db.models import Q
-    return request_query(actor).filter(Q(request_approval__approver=actor,request_approval__status='PENDING',status='PENDING_APPROVAL')|Q(process_run__tasks__kind='APPROVAL',process_run__tasks__status='OPEN',process_run__tasks__assignments__person=actor,process_run__status__in=['ACTIVE','BLOCKED'])|Q(id__in=flow_requests(actor,task__kind='APPROVAL',task__status='OPEN'))).distinct()
+    return request_query(actor).filter(to_decide(actor)|Q(process_run__tasks__kind='APPROVAL',process_run__tasks__status='OPEN',process_run__tasks__assignments__person=actor,process_run__status__in=['ACTIVE','BLOCKED'])|Q(id__in=flow_requests(actor,task__kind='APPROVAL',task__status='OPEN'))).distinct()

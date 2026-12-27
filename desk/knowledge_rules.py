@@ -45,9 +45,10 @@ def reviews(p, a):
 
 def waiting(p):
     """Articles this person may review now."""
+    from .approval_lines import mine
     from .knowledge import publisher, query
     rows = query(p).filter(status='REVIEW')
-    return rows.exclude(created_by=p).exclude(edited_by=p) if publisher(p) else rows.none()
+    return mine(p, 'KNOWLEDGE', rows, rows.exclude(created_by=p).exclude(edited_by=p) if publisher(p) else rows.none())
 
 
 def readable(p, qs, writer, publisher):

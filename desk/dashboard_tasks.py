@@ -62,7 +62,9 @@ def dashboard(actor,request):
         # Workflow-backed requests are represented by their human task, once.
         legacy=request_query(actor).filter(process_run__isnull=True).exclude(id__in=flows)
         approvals=legacy.filter(status='PENDING_APPROVAL',request_approval__status='PENDING',request_approval__approver__active=True,request_approval__approver__user__is_active=True).exclude(requested_by_id=F('request_approval__approver_id'))
-        approvals=scoped_people(approvals,actor,scope,'request_approval__approver')
+        from .approval_lines import running,waiting_in
+        approvals=scoped_people(approvals,actor,scope,'request_approval__approver').exclude(id__in=running('SERVICE_REQUEST'))
+        approvals=approvals|legacy.filter(status='PENDING_APPROVAL',id__in=scoped_people(waiting_in(actor.organization,'SERVICE_REQUEST'),actor,scope,'person').values('round__object_id'))
         assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
         requests=(approvals|assigned).distinct();counts['requests']=requests.count()
         for ticket in requests.order_by('-created_at','-id')[:10]:

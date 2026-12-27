@@ -65,8 +65,10 @@ def begun(r):
 
 def waiting(p):
     """Releases whose deployment this person may approve now."""
+    from .approval_lines import mine
     from .change_control import change_manager, release_query
-    return release_query(p).filter(status='DEPLOY_APPROVAL').exclude(owner=p) if change_manager(p) else release_query(p).none()
+    rows = release_query(p).filter(status='DEPLOY_APPROVAL')
+    return mine(p, 'RELEASE', rows, rows.exclude(owner=p) if change_manager(p) else rows.none())
 
 
 # ---------------------------------------------------------------- conditions
@@ -155,8 +157,12 @@ def _tested(p, r, data):
     buildable(r)
 
 
+def deployable(r):
+    ready(r); not_frozen(r)
+
+
 def _approved(p, r, data):
-    ready(r); not_frozen(r)  # a change or a freeze may have moved while the approval waited
+    deployable(r)  # a change or a freeze may have moved while the approval waited
     r.approved_by, r.approved_at = p, timezone.now()
 
 
@@ -218,7 +224,9 @@ def after(p, r, action, old, reason, request_id):
     """Records and notices that follow the move."""
     from .process_marks import record_return, tell
     from .permissions import people_with
-    if r.status == 'DEPLOY_APPROVAL':
+    from .approval_lines import open_round
+    if r.status == 'DEPLOY_APPROVAL' and open_round('RELEASE', r): pass  # the line asks its people itself
+    elif r.status == 'DEPLOY_APPROVAL':
         tell('RELEASE', r, list(people_with(r.organization, 'change.manage').exclude(id=r.owner_id)), '배포 승인 요청', f'{r.name}의 배포를 승인하십시오.\n시험 결과: {RESULTS.get(r.test_result, "—")}', skip=p.id)
     elif action == 'REJECT':
         record_return(p, 'RELEASE', r, 'APPROVAL', old, reason)

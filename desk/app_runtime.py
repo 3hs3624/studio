@@ -547,8 +547,9 @@ def _service_request():
                                     link=dict(url=f"/assets/{e['asset_id']}", label='자산 보기 →') if e['can_view'] else None) for e in d['asset_events']])
 
         def approval(p, obj, params):
+            from .approval_lines import rounds
             a = obj._screen_data.get('approval')
-            if not a: return None
+            if not a or rounds('SERVICE_REQUEST', obj).exists(): return None  # 결재 진행 shows the steps
             pairs = [('지정 승인자', display(a['approver'])), ('승인 상태', {'PENDING': '승인 대기', 'APPROVED': '승인'}[a['status']] if a['status'] in ('PENDING', 'APPROVED') else state_label(a['status']))]
             if a.get('reason'): pairs.append(('결정 사유', a['reason']))
             return dict(kind='pairs', pairs=pairs)
@@ -1017,6 +1018,7 @@ def _change():
     cab = dict(key='cab_review', label='CAB 심의 여부', type='radio', options=[dict(value='Y', label='예'), dict(value='N', label='아니오')], required=True, when='ask_cab', default='cab_answer')
 
     def approval_note(d):
+        if d.get('line_name'): return f"결재선 '{d['line_name']}'에 따라 승인을 요청합니다. CAB 심의를 묻는 경우에는 답에 따라 결재선이 달라질 수 있습니다."
         named, every = d['name_approvers'], '1등급은 전원, 2·3등급은 과반'
         if d['ask_cab']:
             suggested = f" 변경 등급은 {d['grade']}등급이고 CAB 심의의 기본값은 '{'예' if d['grade'] < 3 else '아니오'}'이며 바꿀 수 있습니다."
@@ -2443,6 +2445,22 @@ def _feedback():
     )
 
 
+def _with_line(key, build):
+    """The steps of the approval line a record is on (ADR-084)."""
+    def wrapped():
+        sc = build()
+        tabs, sections = sc['tabs'], list(sc['sections'])
+
+        def related(p, obj, params):
+            from .approval_lines import panel
+            return panel(key, obj)
+        sc['tabs'] = lambda: {**tabs(), 'approval_line': ('결재 진행', related)}
+        at = 1 if sections and sections[0].get('related') == 'progress' else 0
+        sc['sections'] = sections[:at] + [dict(title='결재 진행', related='approval_line')] + sections[at:]
+        return sc
+    return wrapped
+
+
 def _with_documents(key, build):
     """Related documents of the web document box (ADR-029) on incident, request, problem, change and CI screens."""
     def wrapped():
@@ -2465,12 +2483,12 @@ def _with_documents(key, build):
 
 
 SCREENS = {'ASSET': _with_desk('ASSET', _asset), 'CI': _with_documents('CI', _with_desk('CI', _ci)), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
-           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_work('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request))))))),
+           'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_line('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_work('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request)))))))),
            'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_standard('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident))))))),
-           'CHANGE': _with_documents('CHANGE', _with_desk('CHANGE', _with_work('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change))))),
+           'CHANGE': _with_documents('CHANGE', _with_line('CHANGE', _with_desk('CHANGE', _with_work('CHANGE', _with_itsm('CHANGE', _with_marks('CHANGE', _change)))))),
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_standard('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem)))))),
-           'RELEASE': _with_documents('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release)))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _with_desk('KNOWLEDGE', _knowledge), 'SLA_CONTRACT': _with_desk('SLA_CONTRACT', _sla_contract),
-           'SLA_EVALUATION': _with_documents('SLA_EVALUATION', _with_desk('SLA_EVALUATION', _sla_evaluation)), 'FEEDBACK': _feedback}
+           'RELEASE': _with_documents('RELEASE', _with_line('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release))))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _with_line('KNOWLEDGE', _with_desk('KNOWLEDGE', _knowledge)), 'SLA_CONTRACT': _with_line('SLA_CONTRACT', _with_desk('SLA_CONTRACT', _sla_contract)),
+           'SLA_EVALUATION': _with_documents('SLA_EVALUATION', _with_line('SLA_EVALUATION', _with_desk('SLA_EVALUATION', _sla_evaluation))), 'FEEDBACK': _feedback}
 
 
 def screen(key):

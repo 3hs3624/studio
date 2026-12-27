@@ -54,7 +54,8 @@ def get(p, ident, lock=False):
 def actions(p, a):
     from .statemachine import disabled
     off = disabled(p.organization, 'KNOWLEDGE')
-    return [x for x in rules.actions(p, a, writer(p), publisher(p)) if x not in off]
+    from .approval_lines import adjust
+    return [x for x in adjust(p, 'KNOWLEDGE', a, rules.actions(p, a, writer(p), publisher(p))) if x not in off]
 
 
 def _source_url(p, a):
@@ -138,6 +139,11 @@ def action(p, data, request_id, target):
     reason = s.text(data, 'reason', 2000, act in ('RETIRE', 'REJECT'))
     if act in ('SUBMIT', 'PUBLISH') and rules.setting(a.organization, 'kb_symptom') == 'REQUIRED' and not a.symptom:
         s.fail('REQUIRED_FIELD', '증상을 입력하십시오.')
+    from .approval_lines import decide
+    act = decide(p, 'KNOWLEDGE', a, act, reason, request_id)
+    if not act:
+        s.bump(a)
+        return data_(p, a), 200
     if act == 'CONFIRM':
         a.confirmed_at, a.expiry_notified_at = timezone.now(), None
         s.bump(a)
@@ -176,7 +182,9 @@ def _replace(p, copy, act, reason, request_id):
 def _tell(p, a, act, old, reason):
     from .duties import people
     from .process_marks import record_return, tell
-    if act == 'SUBMIT':
+    from .approval_lines import open_round
+    if act == 'SUBMIT' and open_round('KNOWLEDGE', a): pass  # the line asks its people itself
+    elif act == 'SUBMIT':
         tell('KNOWLEDGE', a, [x for x in people(a.organization, 'KNOWLEDGE') if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
     elif act == 'REJECT':
         record_return(p, 'KNOWLEDGE', a, 'APPROVAL', old, reason)

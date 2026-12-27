@@ -10,7 +10,7 @@ from .access_graph import departments_tree
 from .models import IntegrationVersion
 
 
-def versions(actor,kind):return ProcessVersion.objects.filter(organization=actor.organization,definition__kind=kind,definition__active=True,processretirement__isnull=True).filter(graph__stage_only__isnull=True).select_related('definition').order_by('definition__name','-version')
+def versions(actor,kind):return ProcessVersion.objects.filter(organization=actor.organization,definition__kind=kind,definition__active=True,processretirement__isnull=True).filter(graph__stage_only__isnull=True,graph__use__isnull=True).select_related('definition').order_by('definition__name','-version')
 
 def record_targets(actor,value,kind):
     """People a step can take from the business record: by the object of the workflow, or all roles for an approval line."""
@@ -48,6 +48,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
                 definition.draft_status='검증 오류' if definition.validation_errors else '미게시 초안' if not definition.published else '게시본과 동일' if engine.digest(definition.draft)==definition.published.digest else '변경된 초안'
             c.update(definition_page=page,search=search,state=state,list_query=request.GET.copy())
             c['list_query'].pop('page',None);c['list_query']=c['list_query'].urlencode()
+            if kind=='APPROVAL':
+                from .approval_lines import describe
+                for definition in page.object_list:definition.applies_to=describe(definition.published.graph if definition.published else definition.draft)
             if kind=='WORKFLOW':
                 from .stage_actions import overview
                 c['stage_workflows']=overview(actor.organization)
@@ -77,6 +80,9 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
         if value and value.draft.get('staged') and value.draft.get('object_key'):
             from .stages import designer as flow_designer
             c['stage_flow']=flow_designer(actor.organization,value.draft['object_key'])
+        if kind=='APPROVAL':
+            from .approval_lines import designer as line_designer
+            c['line_uses']=line_designer(actor.organization)
         c['process_field_types']=[item for item in catalogue() if item['key'] in SCREEN_TYPES]
         return render(request,'desk/process-manage.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)

@@ -41,7 +41,7 @@ AREAS = [
      'ObjectProcessBinding=객체 워크플로우 연결;ObjectList=목록 구성;ObjectImport=객체 데이터 가져오기;EntityDefinition=엔티티 정의;EntitySchemaVersion=엔티티 스키마 버전;EntityRecord=엔티티 데이터;'
      'EntityRecordLink=엔티티 데이터 연결;CommonCodeGroup=공통코드 그룹;CommonCodeItem=공통코드 값;MenuLayout=메뉴 배치;StartCenter=시작 센터;InstalledPackage=설치된 표준 패키지;'
      'PackageReview=구성 패키지 검토;PackageRelease=구성 이관 요청;NumberSequence=업무번호 순번;NumberIssue=업무번호 발급 이력'),
-    ('워크플로우·자동화', 'ProcessDefinition=화면·워크플로우·결재선 정의;ProcessVersion=화면·워크플로우·결재선 게시 버전;ProcessReview=게시 검토;ProcessRetirement=버전 사용 중지;ProcessBinding=업무 워크플로우 연결;'
+    ('워크플로우·자동화', 'ProcessDefinition=화면·워크플로우·결재선 정의;ProcessVersion=화면·워크플로우·결재선 게시 버전;ProcessReview=게시 검토;ProcessRetirement=버전 사용 중지;ApprovalRound=업무 결재 회차;ApprovalSeat=업무 결재자;ProcessBinding=업무 워크플로우 연결;'
      'ProcessRun=워크플로우 실행;ProcessTask=워크플로우 업무;ProcessAssignment=워크플로우 업무 담당자;ProcessArrival=워크플로우 합류 도착;ProcessVote=워크플로우 처리·결재 기록;ProcessEvent=워크플로우 이력;'
      'ConditionDefinition=조건식;DecisionTable=결정 테이블;ActionDefinition=액션;CommTemplate=커뮤니케이션 템플릿;Escalation=에스컬레이션;EscalationLog=에스컬레이션 실행 이력;'
      'ScheduledJob=예약 작업;ScheduledJobRun=예약 작업 실행 이력;WorkerHeartbeat=워커 생존 신호'),
@@ -58,6 +58,7 @@ AREAS = [
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
+ApprovalRound.version=결재선 버전;asked_by=상신자;closed_at=끝난 일시;ApprovalSeat.round=결재 회차;ApprovalSeat.step=단계 순서;ApprovalSeat.kind=결재 구분;ApprovalSeat.mode=완료 조건;refuse=반려 처리 방식;ApprovalSeat.source=결재자 지정 방식;asked_at=결재 요청 일시;decided_by=결정한 사람;
 Release.tester=시험 담당;tenant=고객사;Tenant.is_default=기본 고객사 여부;Tenant.calendar=업무 달력;CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
 grace_days=유예 기간(일);first_by=첫 확인자;first_at=첫 확인 일시;second_by=두 번째 확인자;second_at=두 번째 확인 일시;run_after=파기 예정 일시;cancel_reason=취소 사유;DestructionItem.batch=파기 목록;DestructionItem.files=지운 첨부 수;Group.security=보안 사고 담당;
 NumberCounter.prefix=번호 약자;NumberCounter.year=연도;NumberCounter.last=마지막 번호;Organization.common=공통 정책 값을 주는 조직;reverts_to=되돌린 버전;RecordCorrection.after=교정 값;RecordDuplicate.original=원래 건;told_at=결과 안내 일시;released_at=해제 일시;released_by=해제한 사람;release_reason=해제 사유;
@@ -175,6 +176,7 @@ IntakeChannel.min_severity:WARNING=경고;KnowledgeArticle.status:RETIRED=사용
 RoleDataPolicy.write_scope:NONE=허용 안 함;RoleDataPolicy.read_scope:ASSIGNED=본인·할당 건;RoleDataPolicy.write_scope:ASSIGNED=본인·할당 건;ProcessRun.status:ACTIVE=진행 중;IntegrationCredential.auth_type:NONE=인증 없음;
 PurchaseRequisition.status:PENDING=승인 대기;RequestApproval.status:PENDING=승인 대기;ChangeApproval.decision:PENDING=승인 대기;Feedback.status:ACCEPTED=접수;StockCount.status:OPEN=실사 중;AssetHistory.kind:RETURN=반납;
 StockMovement.kind:RETURN=반납 입고;StockMovement.kind:ISSUE=출고;WorkAssignment.kind:GROUP=그룹 배정;WorkAssignment.kind:PERSON=담당자 지정;ActionDefinition.kind:GROUP=액션 묶음;DiscoverySource.kind:SOURCE=출처;
+ApprovalSeat.state:WAITING=차례 전;ApprovalSeat.state:ASKED=대기;ApprovalSeat.state:TOLD=참조;ApprovalSeat.state:DROPPED=결정 불필요;
 TimelinessPolicy.basis:RECEIPT=접수 시각;RoleGrant.role:INTAKE=접수 담당;BOTH=그룹과 담당자
 '''
 

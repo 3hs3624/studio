@@ -179,6 +179,8 @@ def move(p, key, obj, status, request_id, reason='', event=None, after=None):
         from .change_work import status_changed as change_settled
         change_settled(p, obj, request_id)
     if key in ('CHANGE', 'PROBLEM'): status_changed(p, key, obj)
+    from .approval_lines import entered
+    entered(p, key, obj, old)  # a published approval line names who decides from here on (ADR-084)
 
 
 # ---------------------------------------------------------------- risk, window, conflicts
@@ -359,8 +361,11 @@ def can_edit(p, c):
 
 def _may_decide(p, c, rows):
     """An open vote of this person that still counts."""
+    from .approval_lines import may_vote, open_round
     from .change_rules import refused_as_self
     from .stages import may_decide
+    line = open_round('CHANGE', c)
+    if line: return may_vote(p, 'CHANGE', c, line)
     mine = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
     return bool(mine and not refused_as_self(p, c) and may_decide(p, 'CHANGE', c))
 
@@ -423,7 +428,8 @@ def _not_started(obj):
 
 
 def release_actions(p, r):
-    return _enabled(p, 'RELEASE', release_rules.actions(p, r))
+    from .approval_lines import adjust
+    return _enabled(p, 'RELEASE', adjust(p, 'RELEASE', r, release_rules.actions(p, r)))
 
 
 def _returned(r):
@@ -455,10 +461,11 @@ def freeze_data(f):
 # ---------------------------------------------------------------- command plumbing
 
 def authorize(p, op, target):
+    from .approval_lines import votes_on
     require_staff(p)
     if op in ('chg_freeze', 'chg_allowed', 'chg_cab'): require_manager(p)
-    # change managers approve the deployment, the named tester records the test
-    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action') and not (release_manager(p) or op == 'rel_action' and (change_manager(p) or release_query(p).filter(id=target, tester=p).exists())):
+    # change managers and the people of an approval line approve the deployment, the named tester records the test
+    if op in ('rel_create', 'rel_update', 'rel_change', 'rel_action') and not (release_manager(p) or op == 'rel_action' and (change_manager(p) or release_query(p).filter(id=target, tester=p).exists() or votes_on(p, 'RELEASE', target))):
         s.fail('FORBIDDEN', '릴리스 관리자 권한이 필요합니다.', 403)
     if op in ('prb_assign', 'prb_link', 'prb_action'): get_problem(p, target, lock=True)
     if op in ('chg_update', 'chg_ci', 'chg_assign', 'chg_action', 'chg_decide'): get_change(p, target, lock=True)
@@ -784,9 +791,12 @@ def change_action(p, data, request_id, target):
         from .change_rules import by_risk, line, settle_cab, with_cab
         reason = f'{settle_cab(c, data)} {reason}'.strip()
         named = engine_moves('CHANGE', c.id) and not data.get('approver_ids')  # the steps of the workflow name them
-        risk_line = by_risk(c) and not engine_moves('CHANGE', c.id)
+        from .approval_lines import find
+        connected = not engine_moves('CHANGE', c.id) and find('CHANGE', 'APPROVAL', c)
+        if connected and data.get('approver_ids'): s.fail('INVALID_APPROVERS', '승인자는 결재선에 따라 자동으로 정해집니다(결재선 관리).')
+        risk_line = not connected and by_risk(c) and not engine_moves('CHANGE', c.id)
         if risk_line and data.get('approver_ids'): s.fail('INVALID_APPROVERS', '승인자는 위험도에 따라 자동으로 정해집니다(워크플로우 설정).')
-        people = line(c) if risk_line else [] if named else with_cab(c, _approvers(p, c, data.get('approver_ids')))
+        people = line(c) if risk_line else [] if named or connected else with_cab(c, _approvers(p, c, data.get('approver_ids')))
         check_window(p, c, data)
         steps.settle_time(c, data)
         rnd = current_round(c) + 1
@@ -807,8 +817,12 @@ def change_action(p, data, request_id, target):
         previous = current_round(c)
         from .change_rules import by_risk, line
         from .stages import active
-        people = ([(x.id, part) for x, part in line(c)] if by_risk(c) and not active(c.organization, 'CHANGE', c.id)
+        from .approval_lines import entered, find
+        connected = not active(c.organization, 'CHANGE', c.id) and find('CHANGE', 'APPROVAL', c)
+        people = ([] if connected else [(x.id, part) for x, part in line(c)] if by_risk(c) and not active(c.organization, 'CHANGE', c.id)
                   else list(ChangeApproval.objects.filter(change=c, round=previous).values_list('approver_id', 'part')))
+        if not people and not connected and not active(c.organization, 'CHANGE', c.id):
+            s.fail('NO_APPROVER', '이 변경에 맞는 결재선이 없습니다. [계획 변경]으로 계획을 다시 완료하면 승인자를 정할 수 있습니다.', 409)
         if c.status == 'APPROVAL':
             ChangeApproval.objects.filter(change=c, round=previous, decision='PENDING').update(decision='REJECTED', reason='일정 변경으로 새 승인 차수 시작', decided_at=timezone.now())
         for person_id, part in people:
@@ -818,6 +832,7 @@ def change_action(p, data, request_id, target):
             s.record(p, c, 'CHANGE_RESCHEDULED', request_id, after={'round': previous + 1, 'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end)})
             from .stages import restart
             restart(p, 'CHANGE', c)
+            entered(p, 'CHANGE', c, 'APPROVAL')
             return change_data(p, c, True), 200
         return _change_move(p, c, 'APPROVAL', request_id, reason, {'round': previous + 1, 'rescheduled': True})
     if action == 'COMPLETE':
@@ -901,6 +916,8 @@ def decide_change(p, data, request_id, target):
     if data['decision'] in ('APPROVE', 'REJECT') and decide(p, 'CHANGE', c, data['decision'], s.text(data, 'reason', 10000, data['decision'] == 'REJECT'), request_id):
         c.refresh_from_db()
         return change_data(p, c, True), 200
+    from .approval_lines import open_round
+    if open_round('CHANGE', c): return _line_decision(p, c, data, request_id)
     from .change_rules import next_post, refused_as_self, result
     rows = list(ChangeApproval.objects.select_for_update().filter(change=c, round=current_round(c)).order_by('created_at', 'id'))
     row = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
@@ -932,6 +949,21 @@ def decide_change(p, data, request_id, target):
         if not next_post(c, rows): return _change_move(p, c, 'REVIEW', request_id, '사후 결재 승인')
     s.bump(c)
     return change_data(p, c, True), 200
+
+
+def _line_decision(p, c, data, request_id):
+    """A vote in the approval line of the change (ADR-084)."""
+    from .approval_lines import decide as vote
+    post, decision = c.status == 'POST_APPROVAL', _choice(data, 'decision', ['APPROVE', 'REJECT'])
+    reason = s.text(data, 'reason', 10000, decision == 'REJECT')
+    action = vote(p, 'CHANGE', c, decision, reason, request_id, data.get('cab_ids'))
+    if not action:
+        s.bump(c)
+        return change_data(p, c, True), 200
+    if action == 'REJECT': return (_reject_post if post else _reject)(p, c, request_id, reason)
+    if post: return _change_move(p, c, 'REVIEW', request_id, '사후 결재 승인')
+    _check_freeze(p, c)
+    return _change_move(p, c, 'SCHEDULED', request_id, '결재선 승인')
 
 
 def _check_freeze(p, c):
@@ -1047,6 +1079,12 @@ def release_action(p, data, request_id, target):
     action = data['action']
     if action not in release_actions(p, r): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작입니다.', 409)
     reason, old = s.text(data, 'reason', 10000, action in ('CANCEL', 'REJECT')), r.status
+    from .approval_lines import decide
+    if r.status == 'DEPLOY_APPROVAL' and action == 'APPROVE': release_rules.deployable(r)  # nobody approves what cannot be deployed
+    action = decide(p, 'RELEASE', r, action, reason, request_id)
+    if not action:
+        s.bump(r)
+        return release_data(p, r, True), 200
     status = release_rules.act(p, r, action, data)
     if action == 'CANCEL':  # the links go, the history keeps what the release held
         held = ', '.join(r.changes.order_by('number').values_list('number', flat=True))

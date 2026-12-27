@@ -10,7 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import services as s, tenancy
-from .models import ChangeApproval, ChangeRequest, Notification, Organization, RecordHold, RecordReturn, RequestApproval, ScheduledJob, StatusHistory, ChangeHistory, Ticket
+from .models import ApprovalRound, ChangeApproval, ChangeRequest, Notification, Organization, RecordHold, RecordReturn, RequestApproval, ScheduledJob, StatusHistory, ChangeHistory, Ticket
 
 LATE_FACTOR, LATE_FLOOR = 2, timedelta(minutes=5)
 
@@ -109,7 +109,7 @@ def _remind(key, obj, asked, waiting, days, every, now, what):
         if step: sent += _once(key, obj, waiting, '결재 다시 알림', f'{what}을(를) 기다리고 있습니다.' + (f' 결재 기한: {_day(due)}' if due else ''), 'ask', asked.isoformat(), step)
     if due and now >= due:
         above = {x.id: x for person in waiting for x in heads(person, person.id)}
-        above.update({x.id: x for x in people_with(org, 'change.manage' if key == 'CHANGE' else 'service.manage')})
+        above.update({x.id: x for x in people_with(org, 'change.manage' if key in ('CHANGE', 'RELEASE') else 'service.manage')})
         names = ', '.join(x.display_name for x in waiting)
         sent += _once(key, obj, list(above.values()), '결재 기한 초과', f'결재 기한 {_day(due)}이(가) 지났습니다. 승인자: {names}\n자동으로 승인되지 않습니다. 승인자에게 확인하십시오.', 'late', asked.isoformat())
     return sent
@@ -117,7 +117,15 @@ def _remind(key, obj, asked, waiting, days, every, now, what):
 
 def approvals(now=None):
     now = now or timezone.now()
+    from .approval_lines import POINTS, running, waiting_seats
     from .policies import values
+
+    def line(row):
+        obj, seats = _record_of(row), waiting_seats(row)
+        if obj.status != row.status or not seats: return 0
+        asked, name = seats[0].asked_at, POINTS[row.object_key, row.status][0]
+        given = values(_Asked(obj, asked), 'approval.deadline')
+        return _remind(row.object_key, obj, asked, [x.person for x in seats], given['cab_days'] if seats[0].source == 'CAB' else given['days'], given['remind_days'], now, f'{name}({seats[0].label})')
 
     def request(a):
         t = a.ticket
@@ -135,7 +143,8 @@ def approvals(now=None):
         rows = list(ChangeApproval.objects.filter(change=c, round=current_round(c), decision='PENDING').select_related('approver__user'))
         cab = any(r.part in ('CAB', 'BOTH') for r in rows)
         return _remind('CHANGE', c, asked, [r.approver for r in rows], given['cab_days'] if cab else given['days'], given['remind_days'], now, '변경 승인') if rows else 0
-    return (_each(RequestApproval.objects.filter(status='PENDING', ticket__status='PENDING_APPROVAL').select_related('ticket__organization', 'ticket__requested_by', 'approver__user'), request)
+    return (_each(ApprovalRound.objects.filter(state='OPEN').select_related('version__definition'), line)
+            + _each(RequestApproval.objects.filter(status='PENDING', ticket__status='PENDING_APPROVAL').exclude(ticket_id__in=running('SERVICE_REQUEST')).select_related('ticket__organization', 'ticket__requested_by', 'approver__user'), request)
             + _each(ChangeRequest.objects.filter(status='APPROVAL').select_related('organization', 'requested_by', 'assignee'), change))
 
 

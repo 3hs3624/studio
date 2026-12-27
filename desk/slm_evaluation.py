@@ -162,13 +162,15 @@ def actions(p, e):
     off = disabled(e.organization, KEY)
     acts = {'COLLECT': ['SUBMIT'] if manages else [], 'RESULT_APPROVAL': ['APPROVE', 'REJECT'] if e.status == 'RESULT_APPROVAL' and approves(p, e) else [], 'EVALUATE': ['REQUEST'] if manages else [],
             'FINALIZE': ['FINALIZE', 'SEND_BACK'] if finalizes(p, e) else [], 'REPORT': ['COMPLETE'] if manages else [], 'CLOSED': []}[e.status]
-    return [a for a in acts if a not in off]
+    from .approval_lines import adjust
+    return [a for a in adjust(p, KEY, e, acts) if a not in off]
 
 
 def waiting(p):
     """Evaluations this person may approve or confirm now."""
+    from .approval_lines import mine
     rows = query(p).filter(status__in=['RESULT_APPROVAL', 'FINALIZE'])
-    return rows.filter(id__in=[e.id for e in rows if (approves if e.status == 'RESULT_APPROVAL' else finalizes)(p, e)])
+    return mine(p, KEY, rows, rows.filter(id__in=[e.id for e in rows if (approves if e.status == 'RESULT_APPROVAL' else finalizes)(p, e)]))
 
 
 def data(p, e, detail=False):
@@ -300,6 +302,12 @@ def action(p, payload, request_id, target):
     act, old = payload['action'], e.status
     if act not in actions(p, e): s.fail('INVALID_TRANSITION', '현재 단계에서 할 수 없는 동작이거나 권한이 없습니다. 입력하거나 요청한 사람은 승인할 수 없습니다.', 409)
     reason = s.text(payload, 'reason', 2000, act in ('REJECT', 'SEND_BACK'))
+    from .approval_lines import decide
+    if act == 'FINALIZE': _request_check(e)  # nobody confirms what cannot be confirmed
+    act = decide(p, KEY, e, act, reason, request_id)
+    if not act:
+        s.bump(e)
+        return data(p, e, True), 200
     if act == 'SUBMIT': _submit(p, e)
     elif act == 'APPROVE': e.approved_by, e.lines = p, measured(e); e.score = total(e.lines)
     elif act == 'REQUEST':
@@ -325,6 +333,8 @@ def _tell(p, e, act, old, reason):
     from .process_marks import record_return, tell
     people, why = slm.managers(e.organization), f'\n사유: {reason}' if reason else ''
     if act in ('REJECT', 'SEND_BACK'): record_return(p, KEY, e, 'APPROVAL', old, reason)
+    from .approval_lines import open_round
+    if act in ('SUBMIT', 'REQUEST') and open_round(KEY, e): return  # the line asks its people itself
     if act == 'SUBMIT': tell(KEY, e, [x for x in people if approves(x, e)], '실적 승인 요청', f'{p.display_name}님이 {e.month:%Y-%m} 실적의 승인을 요청했습니다.{why}')
     elif act == 'REQUEST': tell(KEY, e, [x for x in slm.owners(e.organization) if finalizes(x, e)], '평가 확정 요청', f'{p.display_name}님이 평가 확정을 요청했습니다. 점수 {slm._dec(e.score) or "없음"}{why}')
     elif act in ('APPROVE', 'REJECT'): tell(KEY, e, [e.submitted_by], '실적 승인' if act == 'APPROVE' else '실적 승인 반려', f'{p.display_name}님이 처리했습니다.{why}', skip=p.id)

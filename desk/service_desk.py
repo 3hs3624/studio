@@ -179,6 +179,9 @@ def _asset_people(p, asset):
 
 def _handler(key, obj):
     """Who the current stage waits for."""
+    from .approval_lines import names
+    asked = names(key, obj)
+    if asked: return f'{asked} (승인자)'
     if key == 'ASSET':
         holder = obj.custodian or obj.department
         return getattr(holder, 'display_name', None) or getattr(holder, 'name', None) or obj.location

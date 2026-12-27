@@ -3860,3 +3860,45 @@ class NumberCounter(Base):
     last = models.PositiveIntegerField(default=0)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['prefix', 'year'], name='number_counter_once')]
+
+
+APPROVAL_ROUND_STATES = ('OPEN', 'APPROVED', 'REJECTED', 'CANCELLED')
+APPROVAL_SEAT_STATES = ('WAITING', 'ASKED', 'APPROVED', 'REJECTED', 'TOLD', 'DROPPED')
+
+
+class ApprovalRound(Base):
+    """One run of a record through an approval line (ADR-084): the published version and the people are fixed when it starts."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=20)
+    object_id = models.UUIDField()
+    status = models.CharField(max_length=20)  # the approval stage it belongs to
+    version = models.ForeignKey(ProcessVersion, on_delete=models.PROTECT, related_name='+')
+    asked_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    state = models.CharField(max_length=10, default='OPEN')
+    closed_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['object_key', 'object_id'], condition=Q(state='OPEN'), name='approval_round_open_once'),
+                       models.CheckConstraint(condition=Q(state__in=APPROVAL_ROUND_STATES), name='approval_round_state')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id'], name='approval_round_object')]
+
+
+class ApprovalSeat(Base):
+    """One person of one step of a round. WAITING: the turn has not come; DROPPED: the step ended without this vote."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    round = models.ForeignKey(ApprovalRound, on_delete=models.PROTECT, related_name='seats')
+    step = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=150)
+    kind = models.CharField(max_length=10)
+    mode = models.CharField(max_length=10)
+    refuse = models.CharField(max_length=10)
+    source = models.CharField(max_length=12)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    state = models.CharField(max_length=10, default='WAITING')
+    reason = models.TextField(blank=True)
+    asked_at = models.DateTimeField(null=True)
+    decided_at = models.DateTimeField(null=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['round', 'step', 'person'], name='approval_seat_once'),
+                       models.CheckConstraint(condition=Q(state__in=APPROVAL_SEAT_STATES), name='approval_seat_state')]
+        indexes = [models.Index(fields=['person'], condition=Q(state='ASKED'), name='approval_seat_asked')]

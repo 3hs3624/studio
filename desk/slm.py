@@ -372,7 +372,8 @@ def actions(p, c):
             'ACTIVE': ['CLOSE'] if manages else [], 'CLOSED': [], 'CANCELLED': []}[c.status]
     from .statemachine import disabled
     off = disabled(p.organization, 'SLA_CONTRACT')
-    return [a for a in acts if a not in off]
+    from .approval_lines import adjust
+    return [a for a in adjust(p, 'SLA_CONTRACT', c, acts) if a not in off]
 
 
 def approval_used(c):
@@ -387,7 +388,9 @@ def applies(p, c):
 
 def waiting(p):
     """Contracts this person may apply now."""
-    return query(p).filter(status='APPLYING' if confirms(p) else '').exclude(created_by=p).exclude(requested_by=p)
+    from .approval_lines import mine
+    rows = query(p).filter(status='APPLYING')
+    return mine(p, 'SLA_CONTRACT', rows, rows.exclude(created_by=p).exclude(requested_by=p) if confirms(p) else rows.none())
 
 
 def can_renew(c):
@@ -494,6 +497,11 @@ def action(p, payload, request_id, target):
         if not lines: s.fail('INVALID_STATE', 'KPI를 1개 이상 등록해야 적용할 수 있습니다.', 409)
         if sum((l.weight for l in lines), Decimal(0)) != HUNDRED: s.fail('INVALID_WEIGHT', 'KPI 가중치 합계가 100이어야 적용할 수 있습니다.', 409)
         if act == 'APPLY' and not c.customer.strip(): s.fail('REQUIRED_FIELD', '고객(수요 기관)을 입력하십시오.')
+    from .approval_lines import decide, open_round
+    act = decide(p, 'SLA_CONTRACT', c, act, reason, request_id)
+    if not act:
+        s.bump(c)
+        return data(p, c, True), 200
     if act == 'APPLY': c.requested_by = p
     if act == 'ACTIVATE':
         for prev in SlaContract.objects.select_for_update().filter(organization=c.organization, code=c.code, status='ACTIVE').exclude(id=c.id):
@@ -505,7 +513,7 @@ def action(p, payload, request_id, target):
     move(p, 'SLA_CONTRACT', c, {'APPLY': 'APPLYING', 'ACTIVATE': 'ACTIVE', 'REJECT': 'DRAFT', 'CLOSE': 'CLOSED', 'CANCEL': 'CANCELLED'}[act], request_id, reason, f'SLA_CONTRACT_{act}',
          {'closed_previous': closed})
     from .process_marks import record_return, tell
-    if act == 'APPLY':
+    if act == 'APPLY' and not open_round('SLA_CONTRACT', c):
         tell('SLA_CONTRACT', c, [x for x in owners(c.organization) if applies(x, c)], '계약 적용 요청', f'{p.display_name}님이 {c.degree}차 계약의 적용을 요청했습니다.')
     if act == 'REJECT': record_return(p, 'SLA_CONTRACT', c, 'APPROVAL', old, reason)
     if old == 'APPLYING': tell('SLA_CONTRACT', c, [c.requested_by], '계약 적용' if act == 'ACTIVATE' else '계약 적용 반려', f'{p.display_name}님이 처리했습니다.' + (f'\n사유: {reason}' if reason else ''), skip=p.id)
