@@ -2,6 +2,7 @@
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django.shortcuts import render
 
@@ -85,6 +86,29 @@ def policy(request, key):
         found = policy.detail(p, key)
         c.update(policy=dict(found, history=[_dated(r) for r in found['history']], waiting=_dated(found['waiting']) if found['waiting'] else None))
     return _policy_page(request, 'policy.html', build, f'policy-{key}', key)
+
+
+# ---- Settings changes that wait for an approval (ADR-085) ----
+
+@login_required
+def setting_changes(request):
+    from . import setting_changes as changes
+    def build(c, p):
+        status, family = request.GET.get('status', 'open'), request.GET.get('family', '')
+        rows = changes.visible(p)
+        if status == 'open': rows = rows.filter(status__in=changes.OPEN)
+        elif status in changes.LABELS: rows = rows.filter(status=status)
+        if family: rows = rows.filter(operation__in=[op for op, (name, _, _) in changes.OPS.items() if name == family])
+        page = Paginator(rows, 25).get_page(request.GET.get('page'))
+        c.update(rows=[_dated(changes.data(row)) for row in page], page=page, status=status, family=family, statuses=changes.LABELS, families=list(dict.fromkeys(name for name, _, _ in changes.OPS.values())))
+    return _render(request, 'setting-changes.html', build, access=changes.require_reader)
+
+
+@login_required
+def setting_change(request, id):
+    from . import setting_changes as changes
+    def build(c, p): c.update(change=_dated(changes.detail(p, str(id))))
+    return _render(request, 'setting-change.html', build, access=changes.require_reader)
 
 
 # ---- Application Designer (console) and application runtime (engine P3, ADR-013) ----

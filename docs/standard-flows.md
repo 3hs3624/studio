@@ -13,7 +13,7 @@
 DEBUG=1 python manage.py test desk.test_standard_flows --verbosity 2
 ```
 
-## 결과 (2026-12-25, 묶음 1.13.0)
+## 결과 (2026-12-27, 묶음 1.15.0)
 
 | 번호 | 흐름 | 결과 | 확인한 내용 |
 | --- | --- | --- | --- |

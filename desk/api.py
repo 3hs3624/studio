@@ -745,6 +745,22 @@ def policy(request,key):
 def policy_action(request,id,action):
     return command(request,'pol_'+action,str(id))
 
+@endpoint(['GET'])
+def setting_changes(request):
+    from . import setting_changes as changes
+    changes.require_reader(request.actor);query(request,[])
+    return {'changes':[changes.data(row) for row in changes.visible(request.actor)[:200]]}
+
+@endpoint(['GET'])
+def setting_change(request,id):
+    from . import setting_changes as changes
+    changes.require_reader(request.actor);query(request,[])
+    return changes.detail(request.actor,str(id))
+
+@endpoint(['POST'])
+def setting_change_action(request,id,action):
+    return command(request,'stc_'+action,str(id))
+
 @endpoint(['GET','POST'])
 def metadata_apply(request):
     """Apply Configuration Changes: GET lists pending DDL work, POST applies it."""

@@ -34,7 +34,7 @@ AREAS = [
      'SoftwareProduct=소프트웨어 제품;SoftwareRule=소프트웨어 이름 정규화 규칙;SoftwareInstall=설치 소프트웨어;Entitlement=소프트웨어 사용권;LicenseAssignment=라이선스 할당'),
     ('구매·재고·계약', 'Supplier=공급업체;Contract=계약;ContractRenewal=계약 갱신;PurchaseRequisition=구매 요청;PurchaseDecision=구매 승인 기록;PurchaseOrder=발주;GoodsReceipt=입고;'
      'Stockroom=창고;StockItem=재고 품목;StockBalance=재고 잔량;StockMovement=재고 이동 원장;StockAsset=재고 장비;StockCount=재고 실사;StockCountLine=재고 실사 품목;SupplierReturn=공급업체 반품'),
-    ('구성 플랫폼', 'PolicyValue=정책 값;NumberCounter=건 번호 순번;'
+    ('구성 플랫폼', 'PolicyValue=정책 값;SettingChange=설정 변경 승인;NumberCounter=건 번호 순번;'
      'MetaObject=객체 카탈로그;MetaAttribute=객체 속성 카탈로그;MetaDomain=도메인;MetaDomainValue=도메인 값;MetaRelationship=객체 관계 카탈로그;MetaStage=업무 단계;'
      'MetaStageAction=단계별 액션;MetaStatusTransition=상태 전이;MetaApp=애플리케이션 정의;MetaCatalogState=카탈로그 동기화 상태;ConfigApplyRun=구성 적용 실행;SystemProperty=시스템 속성;'
      'RecordStatusDetail=세부 상태;ObjectAttribute=확장 속성 정의;ObjectAttributeIndex=확장 속성 검색 색인;ObjectExtension=확장 속성 값;ObjectRelationship=객체 관계 정의;ObjectScreen=객체 화면 연결;'
@@ -58,6 +58,7 @@ AREAS = [
 
 # 'field=Korean label'; 'Model.field=label' wins over the plain name.
 FIELDS = '''
+SettingChange.operation=설정 명령;SettingChange.target=대상;subtarget=세부 대상;SettingChange.payload=입력 값;SettingChange.title=변경 제목;SettingChange.rows=바뀐 행의 이전·이후 값;SettingChange.lines=화면에 보이는 비교;SettingChange.impact=영향 건수;SettingChange.starts_at=적용 시작 일시;SettingChange.reverts_to=되돌리는 변경;SettingChange.error=적용 오류;
 ApprovalRound.version=결재선 버전;asked_by=상신자;closed_at=끝난 일시;ApprovalSeat.round=결재 회차;ApprovalSeat.step=단계 순서;ApprovalSeat.kind=결재 구분;ApprovalSeat.mode=완료 조건;refuse=반려 처리 방식;ApprovalSeat.source=결재자 지정 방식;asked_at=결재 요청 일시;decided_by=결정한 사람;
 Release.tester=시험 담당;tenant=고객사;Tenant.is_default=기본 고객사 여부;Tenant.calendar=업무 달력;CabMember.deputy=대리자;pending=승인을 기다리는 값;proposed_by=요청한 사람;CICheck.review=확인 회차;closed_by=마감한 사람;DestructionBatch.month=대상 월;logs_before=기록 파기 기준 일시;logs_listed=파기할 기록 수;logs_done=파기한 기록 수;logs_running=기록 파기 중;
 grace_days=유예 기간(일);first_by=첫 확인자;first_at=첫 확인 일시;second_by=두 번째 확인자;second_at=두 번째 확인 일시;run_after=파기 예정 일시;cancel_reason=취소 사유;DestructionItem.batch=파기 목록;DestructionItem.files=지운 첨부 수;Group.security=보안 사고 담당;
@@ -148,7 +149,7 @@ SecurityPolicy.configuration=정책 값
 CODES = '''
 PHONE=전화;MAIL=메일;POLICY=정책;ChangeRequest.emergency_kind:=정하지 않음;ChangeRequest.emergency_kind:SECURITY=보안 취약점;LEGAL=법규 기한;ChangeRequest.backout_choice:=결정 전;CONTINUE=계속 진행;BACKOUT=되돌리기;SAME=일치;DIFFERENT=차이 있음;MISSING=실물 없음;
 ChangeCIUpdate.status:FAILED=반영 실패;SlaContract.status:CANCELLED=작성 취소;ChangeWorkOrder.outcome:=결과 없음;ChangeWorkOrder.follow_up:=결정 전;REWORK=재작업;ChangeWorkOrder.follow_up:BACKOUT=복구;ChangeWorkOrder.follow_up:CONTINUE=계속;OUTAGE=서비스 중단;MAINTENANCE=점검;ServiceNotice.kind:INFO=안내;RecommendationFeedback.kind:CATEGORY=분류;PolicyValue.status:DRAFT=초안;PolicyValue.status:REVIEW=승인 대기;
-PolicyValue.status:APPROVED=적용 예약;PAST=지난 값;PolicyValue.status:FAILED=적용 실패;CLOSE_KIND=종료 구분;RecordCorrection.status:REVIEW=승인 대기;CatalogProposal.status:REVIEW=승인 대기;LISTED=확인 대기;CONFIRMED=유예 중;KEPT=보존;
+SettingChange.status:APPROVED=적용 예약;SettingChange.status:DRAFT=확인 전;SettingChange.status:REVIEW=승인 대기;SettingChange.status:APPLIED=적용;SettingChange.status:PAST=되돌림;SettingChange.status:FAILED=적용 실패;PolicyValue.status:APPROVED=적용 예약;PAST=지난 값;PolicyValue.status:FAILED=적용 실패;CLOSE_KIND=종료 구분;RecordCorrection.status:REVIEW=승인 대기;CatalogProposal.status:REVIEW=승인 대기;LISTED=확인 대기;CONFIRMED=유예 중;KEPT=보존;
 ESCALATE=초과 뒤 추가 알림;RECORD_NOTICE=업무 진행 알림;SLA_CONTRACT=SLA 계약;SLA_EVALUATION=SLA 월 평가;ASSET=자산;MAJORITY=과반;Problem.resolution_kind:=정하지 않음;PERMANENT=영구 해결;RISK_ACCEPTED=위험 수용;Problem.resolution_kind:UNKNOWN=원인 미확인;
 REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=해결 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;
 APPLYING=적용 대기;COLLECT=실적 수집;RESULT_APPROVAL=실적 승인;EVALUATE=평가 작성;FINALIZE=평가 확정;REPORT=보고·개선;KnowledgeArticle.status:REVIEW=검토;

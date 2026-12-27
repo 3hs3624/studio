@@ -364,6 +364,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('notice_'):
         from .notices import authorize
         authorize(p,operation,target);return
+    if operation.startswith('stc_'):
+        from .setting_changes import authorize
+        authorize(p,operation,target);return
     if operation.startswith('pol_'):
         from .policies import authorize
         authorize(p,operation,target);return
@@ -490,6 +493,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN','RESUBMIT','CANCEL') else (staff(p,current) and (acts_for(p,current.assignee_id) or manager(p)))
                 if not permitted:
                     fail('FORBIDDEN','현재 상태 변경 권한이 없습니다.',403)
+            if 'setting_change' in previous.response_body:
+                return dict(previous.response_body),previous.response_code
             from .privacy import restore_value
             result = restore_value(dict(previous.response_body),p)
             if operation.startswith('cmdb_'):
@@ -586,7 +591,10 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                     fail('FORBIDDEN','현재 댓글 접근 권한이 없습니다.',403)
             return result, previous.response_code
         from .stage_fields import CREATES, created as stage_created, save as save_fields
+        from .setting_changes import held, request as ask_approval
         def run():
+            if held(p,operation):  # a settings change that another person approves first (ADR-085)
+                return ask_approval(p,operation,data,request_id,target,subtarget)
             if stage_fields is not None and target:
                 save_fields(p,operation,data,target,stage_fields,request_id)
             return mutate(p,operation,data,request_id,target,subtarget)
@@ -715,6 +723,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('notice_'):
         from .notices import mutate as notice_mutate
         return notice_mutate(p,op,data,request_id,target)
+    if op.startswith('stc_'):
+        from .setting_changes import mutate as setting_mutate
+        return setting_mutate(p,op,data,request_id,target)
     if op.startswith('pol_'):
         from .policies import mutate as policy_mutate
         return policy_mutate(p,op,data,request_id,target)

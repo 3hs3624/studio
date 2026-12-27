@@ -1628,7 +1628,7 @@ def _with_knowledge(key, build):
             d = serialize(o, p)
             if key == 'INCIDENT': d['can_broadcast'] = kb.can_broadcast(p, o)
             d['kb_can_search'] = kb.can_search(p, key, o)
-            d['kb_can_register'] = kb.can_register(p, key, o) and not kb.registered(key, o)
+            d['kb_can_register'] = kb.can_register(p, key, o) and kb.may_register(key, o)
             if d['kb_can_register']:
                 from .objects import hidden_keys
                 hidden = hidden_keys(p, key, o)  # values this reader may not see are not copied into the draft
