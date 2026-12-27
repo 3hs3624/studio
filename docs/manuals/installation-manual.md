@@ -571,6 +571,7 @@ python3 deploy/local_split/control.py ap-up
 | `--tls-cert 파일 --tls-key 파일` | 회사 인증서를 쓸 때 |
 | `--tls-ca 회사루트.crt` | `verify`가 회사 인증서를 신뢰하지 못할 때 |
 | `--name 이름` | 한 서버에 여러 벌을 설치할 때(`configure`에만) |
+| `--environment production` | 운영 서버일 때. 검증 서버는 `staging`, 기본값은 `development`(`configure`에만) |
 | `--build-ca 파일` | 회사 보안 장비가 HTTPS를 검사할 때(`configure`에만, 전체 경로) |
 
 ### 6.3 인증서
@@ -584,13 +585,13 @@ python3 deploy/local_split/control.py ap-up
 
 ### 6.4 최초 계정
 
-계정과 비밀번호는 `deploy/local_split/access/accounts.json`에 있습니다. 이 구성은 표준 대시보드를 자동으로 설치하지 않으므로 한 번 실행합니다.
+계정과 비밀번호는 `deploy/local_split/access/accounts.json`에 있습니다. 표준 대시보드는 처음 켤 때 자동으로 설치됩니다.
+
+다른 관리 명령은 아래처럼 실행합니다. `python manage.py` 뒤만 바꿉니다. 예시는 설치 점검입니다.
 
 ```bash
-docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml exec web python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin
+docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml exec web python manage.py check_install
 ```
-
-다른 관리 명령도 `python manage.py` 뒤만 바꿔 같은 모양으로 실행합니다.
 
 ### 6.5 AP서버와 DB서버 두 대에 설치
 
@@ -613,7 +614,7 @@ scp deploy/local_split/db-connection.json 계정@10.0.0.11:studio/
 **2단계. AP서버**
 
 ```bash
-python3 deploy/local_split/control.py configure-ap --connection db-connection.json --hostname studio.example.com
+python3 deploy/local_split/control.py configure-ap --connection db-connection.json --hostname studio.example.com --environment production
 python3 deploy/local_split/control.py ap-up
 python3 deploy/local_split/control.py verify
 ```
@@ -627,9 +628,26 @@ python3 deploy/local_split/control.py verify
 - Docker가 연 포트는 `ufw` 규칙을 거치지 않습니다. 네트워크 방화벽이나 `DOCKER-USER` 규칙으로 5432를 AP서버에만 허용하십시오.
 - 켤 때는 DB서버를 먼저, 끌 때는 AP서버를 먼저 합니다.
 
-### 6.6 운영으로 쓰기 전에 확인할 점
+### 6.6 운영 설정
 
-2026-12-28 현재 이 구성은 화면의 환경 표시가 "개발 환경"으로 고정되어 있고, 메일, 지표 수집, SSO, 플랫폼 운영자 설정을 `.env.ap`에서 받지 않습니다. 필요하면 `deploy/local_split/ap.compose.yaml`의 `environment` 목록에서 `STUDIO_ENVIRONMENT`를 `production`으로 바꾸고 `EMAIL_HOST` 같은 값을 추가한 뒤 `ap-up`을 실행합니다. 고친 파일은 업데이트할 때 충돌할 수 있으니 바꾼 줄을 적어 두십시오. 설정 파일에서 받도록 바꾸는 개선이 예정되어 있습니다.
+운영 서버는 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙입니다. 이미 설치했다면 `deploy/local_split/.env.ap`의 `STUDIO_ENVIRONMENT` 값을 `production`으로 고칩니다. 그 줄이 없으면 추가합니다.
+
+메일, 로그인 방식, 지표 수집도 같은 `.env.ap`에 필요한 것만 한 줄씩 적습니다.
+
+| 이름 | 용도 |
+|---|---|
+| `EMAIL_HOST` 등 메일 값 | 알림 메일 발송(9.4절) |
+| `AUTH_MODE`, `SSO_BREAK_GLASS_USERS` | 로그인 방식(11.1절) |
+| `METRICS_TOKEN` | 지표(`/metrics`) 수집용 토큰. 없으면 수집이 꺼짐 |
+| `STUDIO_PLATFORM_OPERATORS` | 예약 작업 주기를 바꿀 수 있는 계정. 쉼표로 여러 개 |
+
+고친 뒤 반영합니다.
+
+```bash
+python3 deploy/local_split/control.py ap-up
+```
+
+`$`나 `#`이 들어간 값은 작은따옴표로 감쌉니다. 이 파일에 적은 값만 쓰며, 서버에 따로 지정한 환경변수는 읽지 않습니다.
 
 ### 6.7 관리
 
@@ -638,6 +656,7 @@ python3 deploy/local_split/control.py verify
 | 상태 | `status` |
 | 끄기(자료 유지) | `stop` |
 | 켜기 | `up`(한 대), `db-up` 또는 `ap-up`(두 대) |
+| 이미지를 다시 만들지 않고 켜기 | `up --no-build`, `ap-up --no-build` |
 | 다시 시작 | `restart` |
 | 동작 확인 | `verify` |
 | 백업 | `backup` |
@@ -783,7 +802,7 @@ B~F는 아래 계정 5개를 만듭니다. 계정마다 비밀번호가 다르�
 | `STUDIO_ENVIRONMENT` | 운영이면 `production`으로 지정 |
 | 메일 발송 | 9.4절 |
 | `METRICS_TOKEN` | Prometheus로 지표를 모을 때만 긴 무작위 값을 지정 |
-| 표준 대시보드 | `install_standard_package --code DASHBOARD_STD --actor temp-admin` |
+| 표준 대시보드 | D는 `ap-up`을 다시 실행. 다른 방법은 `install_standard_package --code DASHBOARD_STD --actor temp-admin` |
 | 예약 작업 워커 | 작업자가 떠 있는지 확인 |
 | 백업 도구 | C와 D의 웹 이미지에는 백업 도구가 없음. 10장의 방법으로 백업하면 되므로 그대로 둠 |
 
@@ -800,7 +819,7 @@ A는 개발 모드이므로 `DEBUG`, `SECRET_KEY`, 데이터베이스 종류가 
 | `EMAIL_USE_TLS` | `1`(587 포트). 465 포트면 `0`으로 하고 `EMAIL_USE_SSL=1` |
 | `DEFAULT_FROM_EMAIL` | `studio@example.com` |
 
-넣는 곳은 B `/etc/studio/studio.env`, C `docker-compose.override.yml`(5.3절), D `ap.compose.yaml`(6.6절), E `deploy/.env`입니다. 넣은 뒤 B는 `sudo systemctl restart studio-web studio-worker`, C와 E는 `up -d --wait`, D는 `ap-up`을 실행합니다.
+넣는 곳은 B `/etc/studio/studio.env`, C `docker-compose.override.yml`(5.3절), D `deploy/local_split/.env.ap`(6.6절), E `deploy/.env`입니다. 넣은 뒤 B는 `sudo systemctl restart studio-web studio-worker`, C와 E는 `up -d --wait`, D는 `ap-up`을 실행합니다.
 
 ### 9.5 장애 SLA 알림 등록
 
@@ -977,7 +996,7 @@ sudo systemctl restart studio-web studio-worker
 - **DB와 웹 포트(5432, 8000)를 사용자망에 열지 않습니다.** 사용자는 443만 씁니다.
 - **비밀값을 저장소, 메신저, 화면 캡처에 남기지 않습니다.** `docker compose config`의 출력에도 비밀번호가 나옵니다.
 - D는 사내망 접속용으로 확인했습니다. 인터넷에 공개하려면 웹 방화벽, 접속 기록, 취약점 점검을 회사 기준에 맞춰 추가하십시오.
-- SSO를 쓰려면 `AUTH_MODE=hybrid`로 시작해 확인한 뒤 `sso`로 바꿉니다. `sso`에는 비상용 계정(`SSO_BREAK_GLASS_USERS`)이 반드시 필요합니다. E는 `deploy/compose.yaml`에, D는 `ap.compose.yaml`에 `AUTH_MODE`가 고정되어 있어 파일을 고쳐야 합니다.
+- SSO를 쓰려면 `AUTH_MODE=hybrid`로 시작해 확인한 뒤 `sso`로 바꿉니다. `sso`에는 비상용 계정(`SSO_BREAK_GLASS_USERS`)이 반드시 필요합니다. D는 `.env.ap`에 적습니다(6.6절). E는 `deploy/compose.yaml`에 `AUTH_MODE`가 고정되어 있어 파일을 고쳐야 합니다.
 
 ### 11.2 용량과 이중화
 
@@ -1005,14 +1024,27 @@ docker load -i studio-images.tar
 docker compose up -d --wait
 ```
 
-**D(AP·DB 분리).** 옮길 이미지는 `itsm-local-app:dev`, `postgres:19-bookworm`, `caddy:2-alpine`입니다. 준비하는 컴퓨터에서 6.1절까지 설치하면 이미지가 만들어집니다. 옮길 때는 그 컴퓨터의 `.env.ap`, `.env.db`, `access` 폴더를 빼고, 대상 서버에서 `configure`를 새로 실행합니다. 현재 `up`과 `ap-up`은 항상 이미지를 다시 만들기 때문에 인터넷이 없으면 실패합니다. 대상 서버에서는 아래 순서로 켭니다.
+**D(AP·DB 분리).** 두 컴퓨터의 소스 버전과 CPU 종류가 같아야 합니다. 인터넷이 되는 컴퓨터에서 이미지를 만들어 저장합니다. 회사 보안 장비가 HTTPS를 검사하면 `src=` 뒤에 회사 루트 인증서 파일을 적습니다.
 
 ```bash
-python3 deploy/local_split/control.py db-up
-docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml up -d --no-build --wait --wait-timeout 600
-python3 deploy/local_split/control.py certificate
+docker build --secret id=proxy_ca,src=deploy/local_split/build-ca.pem -f deploy/local_split/Dockerfile -t itsm-local-app:dev .
+docker pull postgres:19-bookworm
+docker pull caddy:2-alpine
+docker save -o studio-images.tar itsm-local-app:dev postgres:19-bookworm caddy:2-alpine
+```
+
+`studio-images.tar`와 소스 폴더를 옮긴 뒤 대상 서버에서 실행합니다. 준비하는 컴퓨터에 Studio를 설치해 쓰고 있었다면 `.env.ap`, `.env.db`, `access` 폴더는 옮기지 않습니다.
+
+```bash
+docker load -i studio-images.tar
+python3 deploy/local_split/control.py configure --hostname studio.example.com --environment production
+python3 deploy/local_split/control.py up --no-build
 python3 deploy/local_split/control.py verify
 ```
+
+- `configure`에 `--name`을 주면 이미지 이름도 `이름-app:dev`로 바뀝니다. 이미지를 만들 때 같은 이름을 씁니다.
+- 서버가 두 대면 두 서버에서 모두 `docker load`를 실행하고, 6.5절의 순서에서 `ap-up`만 `ap-up --no-build`로 바꿉니다.
+- 새 버전으로 업데이트할 때도 이미지를 다시 만들어 옮긴 뒤 `up --no-build`를 실행합니다. PostgreSQL 16 자료를 옮기는 `upgrade` 명령은 인터넷이 있어야 합니다.
 
 **B(직접 설치).** 라이브러리를 파일로 받아 옮깁니다. PostgreSQL, Nginx, Python 패키지는 사내 저장소나 설치 매체로 준비합니다.
 
@@ -1122,8 +1154,8 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | A | Linux에서 설치, 계정 생성, 화면, 예시 자료, 작업자 | Windows와 macOS에서의 실행 |
 | B | PostgreSQL 16에서 설치, HTTPS 로그인, 화면 파일, 콘솔, 설치 점검 실패 0건, 백업과 복원. 서비스 파일은 문법 검사와 같은 명령의 직접 실행 | 부팅 때 자동 시작, PostgreSQL 19 패키지 설치, 방화벽 명령, RHEL 계열, DB를 다른 서버에 두는 구성 |
 | C | 설치, 다섯 계정 로그인, 백업과 복원, 이미지를 파일로 옮겨 다시 켜기 | 실제 Windows PC의 Docker Desktop |
-| D | 한 대 설치, IP로 주소 변경, 백업과 복원, 표준 대시보드 설치. 두 대 구성은 자동 시험에서 확인 | 실제 서버 두 대, 인터넷이 없는 서버 |
+| D | 한 대 설치, IP로 주소 변경, 백업과 복원, 표준 대시보드 자동 설치, 환경 표시 변경, 시험용 메일 서버로 발송, 지표 토큰, 이미지를 파일로 옮겨 `--no-build`로 설치. 두 대 구성은 자동 시험에서 확인 | 실제 서버 두 대, 인터넷을 실제로 끊은 서버 |
 | E | 자동 시험에서 localhost 설치, 로그인, 백업 복원 연습. 이중화는 설정 문법만 | 실제 도메인의 공인 인증서 발급 |
 | F | 구성 파일 대조. 현재 미리보기 서버가 이 구성으로 동작 | 새 계정에서 처음부터 만들기 |
 
-메일 발송, SSO, 회사 인증서와 보안 장비는 고객 환경에서 확인해야 합니다. 확인하지 못한 항목을 실제로 해 보면 결과를 이 표에 반영합니다.
+회사 메일 서버, SSO, 회사 인증서와 보안 장비는 고객 환경에서 확인해야 합니다. 확인하지 못한 항목을 실제로 해 보면 결과를 이 표에 반영합니다.
