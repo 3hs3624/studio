@@ -10,7 +10,7 @@
 - 표준 목록에 맞는 번호가 없는 문서는 내용이 가장 가까운 번호에 `-A`를 붙이고 비고에 "가까운 번호"라고 적는다.
 - 승인자는 비워 둔다.
 
-## 번호 목록 (파일 28개)
+## 번호 목록 (파일 29개)
 
 | 문서번호 | 문서 | 표준 산출물 | 비고 |
 |---|---|---|---|
@@ -41,4 +41,5 @@
 | 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1ylsqxkiWAnpbQAHX7UgS_5OUmEKXcBA1/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1vADBWHKL7kUL5NdFOERuS52HkrWc1IlN/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/156fzjhtbO4NlJQHMC_eWNSJhxcIi_KXf/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1Ioxu2HA5lFdwC-OaoLhqdtv1CmQGhUl0/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1PsPskhEpPuJcu95BL9nOiydP4pCGgOmp/view) | 프로세스 매뉴얼 |  |
