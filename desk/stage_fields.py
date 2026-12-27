@@ -79,11 +79,12 @@ def locked(key, obj): return {k for k, v in of(key, obj).items() if v in ('READ'
 
 def inputs(person, key, stage, obj=None):
     """Dialog fields of the attributes a stage asks for."""
+    from .contacts import shown
     from .objects import attribute_field, attributes, domain_options, extension
     asked = rules(obj or person.organization, key).get(stage, {})
     if not asked: return []
     row = extension(person.organization, key, obj.id) if obj else None
-    values, out = (row.values if row else {}), []
+    values, out = (shown(person, obj, row.values) if row else {}), []
     for a in attributes(person.organization, key):
         rule = asked.get(a.key)
         if rule not in ('REQUIRED', 'INPUT'): continue
@@ -140,18 +141,24 @@ def save(p, operation, data, ident, given, request_id):
     if given: store(p, key, obj, given, source='STAGE', request_id=request_id)
 
 
+def missing(key, obj, stage, given=None):
+    """Names the required attributes of a stage without a value, or ''; `given` are answers that are not stored yet."""
+    asked = [k for k, v in rules(obj, key).get(stage, {}).items() if v == 'REQUIRED']
+    if not asked: return ''
+    from .objects import attributes, extension
+    row = extension(obj.organization, key, obj.id)
+    values = {**(row.values if row else {}), **(given or {})}
+    names = [a.label for a in attributes(obj.organization, key) if a.key in asked and values.get(a.key) in (None, '')]
+    return ', '.join(names) + ' 항목을 입력하십시오.' if names else ''
+
+
 def check(key, obj, stage):
     """The required attributes of a stage have a value."""
     if stage == 'CONFIRM':  # closed without an answer: there is nobody to ask
         from .catalog import survey_data
         if (survey_data(obj) or {}).get('rating') is None: return
-    asked = [k for k, v in rules(obj, key).get(stage, {}).items() if v == 'REQUIRED']
-    if not asked: return
-    from .objects import attributes, extension
-    row = extension(obj.organization, key, obj.id)
-    values = row.values if row else {}
-    missing = [a.label for a in attributes(obj.organization, key) if a.key in asked and values.get(a.key) in (None, '')]
-    if missing: s.fail('REQUIRED_FIELD', ', '.join(missing) + ' 항목을 입력하십시오.')
+    message = missing(key, obj, stage)
+    if message: s.fail('REQUIRED_FIELD', message)
 
 
 def created(p, operation, ident, given, request_id):

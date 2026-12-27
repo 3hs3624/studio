@@ -53,8 +53,9 @@ def dashboard(actor,request):
     counts={key:0 for key in ('workflow','requests','incidents')};rows=[]
     tasks=workflow_tasks(actor,scope)
     counts['workflow']=tasks.count()
+    from .contacts import in_run
     for task in tasks.select_related('run__version__definition').order_by('-created_at','-id')[:10]:
-        rows.append(dict(title=task.run.title,step=task.label,type='결재' if task.kind=='APPROVAL' else '워크플로우',created_at=task.created_at,url='/processes/'+str(task.run_id)))
+        rows.append(dict(title=in_run(actor,task.run,task.run.title),step=task.label,type='결재' if task.kind=='APPROVAL' else '워크플로우',created_at=task.created_at,url='/processes/'+str(task.run_id)))
     flows=in_workflow(actor)
     from .catalog import request_query
     if path_allowed(actor,'/portal/requests'):

@@ -44,7 +44,7 @@ def data(a,p=None):
             lost_at=a.lost_at.isoformat() if a.lost_at and a.status=='IN_USE' else None,lost_note=a.lost_note)
         custody=steps.custody_of(a) if a.custodian_id or a.department_id else None
         if custody: result.update(return_due=custody.return_due.isoformat() if custody.return_due else None,waits_accept=custody.accept_asked and not custody.accepted_at)
-        if not manager(p) and steps.holds(p,a): result['allowed_actions']=[x for x in actions(a) if x in steps.HOLDER_ACTIONS]
+        if not manager(p) and steps.holds(p,a): result['allowed_actions']=[x for x in actions(a) if x in steps.holder_actions(a)]
     if p and manager(p):
         from .statemachine import disabled
         off=disabled(a.organization,'ASSET')
@@ -57,6 +57,10 @@ def data(a,p=None):
             result['warehouse_managed']=True
             if 'STOCK_MANAGER' not in s.roles(p):
                 result['allowed_actions']=[x for x in result['allowed_actions'] if x not in ['ISSUE','RETURN','RETIRE'] or x=='RETIRE' and a.lost_at]
+            if a.status=='RETURNED' and not row.stockroom_id:  # given back by its user: the check puts it on stock
+                result['needs_room']=True
+                if 'STOCK_MANAGER' in s.roles(p): result['allowed_actions'].append('RETIRE') if 'RETIRE' not in result['allowed_actions'] else None
+                else: result['allowed_actions']=[x for x in result['allowed_actions'] if x!='CHECK']
             if row.stockroom_id:
                 result['allowed_actions']=[x for x in result['allowed_actions'] if x!='MOVE']
     return result
@@ -95,6 +99,7 @@ def authorize(p,op,target):
         if not can_write(p,'assets',obj,'custodian'):s.fail('FORBIDDEN','이 자산의 변경 범위를 벗어났습니다.',403)
 
 def replay(p,op,payload,result):
+    if payload.get('action')=='RETURN' and not manager(p) and not query(p).filter(id=s.identifier(result['id'])).exists(): return dict(result,allowed_actions=[],can_update=False)
     a=get_asset(p,s.identifier(result['id']))
     current=data(a,p)
     result.update(allowed_actions=current.get('allowed_actions',[]),can_update=manager(p) and a.status not in ('RETIRED','CANCELLED'))
@@ -177,13 +182,14 @@ def mutate(p,op,payload,request_id,target):
         s.fail('INVALID_ACTION','지원하지 않는 자산 동작입니다.')
     if action not in actions(a):
         s.fail('INVALID_STATE','현재 자산 상태에서 실행할 수 없습니다.',409)
-    if not manager(p) and action not in steps.HOLDER_ACTIONS: require_manager(p)
+    if not manager(p) and action not in steps.holder_actions(a): require_manager(p)
+    by_holder=action=='RETURN' and not manager(p)
     extra={'ISSUE':['person_id','department_id','location','service_request_id','expected_request_version','return_due'],
            'RETURN':['location','service_request_id','expected_request_version','stockroom_id'],
            'MOVE':['location'],'VERIFY':['location'],'RETIRE':[],
-           'REPAIR':['vendor'],'REPAIRED':['vendor','cost'],'CHECK':['location','condition'],'CANCEL':[],
+           'REPAIR':['vendor'],'REPAIRED':['vendor','cost'],'CHECK':['location','condition','stockroom_id'],'CANCEL':[],
            'REASSIGN':['person_id','department_id','location','return_due'],'ACCEPT':[],'LOSE':['lost_at'],'FOUND':[]}[action]
-    s.check_fields(payload,['action','reason','expected_version']+extra)
+    s.check_fields(payload,['action','reason','expected_version']+([] if by_holder else extra))
     if payload.get('service_request_id') is not None:
         s.identifier(payload['service_request_id'])
     if 'expected_request_version' in payload and not payload.get('service_request_id'):
@@ -209,7 +215,7 @@ def mutate(p,op,payload,request_id,target):
     elif action=='RETURN':
         custody=active_custody
         ticket=related_request(p,payload.get('service_request_id'),(custody.person,custody.department),payload.get('expected_request_version')) if payload.get('service_request_id') else custody.issue_request
-        a.location=s.text(payload,'location',200)
+        if not by_holder: a.location=s.text(payload,'location',200)
         moment=timezone.now()
         if moment<custody.created_at:
             s.fail('INVALID_CUSTODY_TIME','반납 시각은 지급 시각보다 이전일 수 없습니다.',409)
@@ -252,7 +258,7 @@ def mutate(p,op,payload,request_id,target):
     from .stage_actions import leaving
     leaving('ASSET',a,old)
     from .procurement import synchronize_asset
-    synchronize_asset(p,a,action,payload,ticket)
+    synchronize_asset(p,a,action,payload,ticket,old,by_holder)
     if action=='RETURN':
         custody.return_location=a.location
         custody.save()

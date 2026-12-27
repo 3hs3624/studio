@@ -35,7 +35,7 @@ class StageActionTests(CatalogFixtures, TestCase):
 
     def test_default_stages(self):
         c = {k: sa.configured(self.org, k) for k in sa.SPEC}
-        self.assertEqual(c['INCIDENT']['ASSIGN'], ['IN_PROGRESS', 'PENDING'])  # 처리; the receiving stage has [접수]
+        self.assertEqual(c['INCIDENT']['ASSIGN'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'])
         self.assertEqual(c['INCIDENT']['CHANGE'], ['IN_PROGRESS', 'PENDING'])
         self.assertEqual(c['INCIDENT']['PROBLEM'], ['IN_PROGRESS', 'PENDING'])
         self.assertEqual(c['SERVICE_REQUEST']['INCIDENT'], ['APPROVED', 'IN_PROGRESS', 'PENDING'])

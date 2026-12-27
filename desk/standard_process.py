@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.13.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.14.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -112,6 +112,8 @@ SECURITY = dict(name='보안 그룹', description='보안 사고로 분류한 �
 CAB = dict(name='변경자문위원회(CAB)', description='위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록', active=True)
 # process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
 OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED'], 'SERVICE_REQUEST': ['NEW', 'ASSIGNED']}, 'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
+# who moves a record to another group or person, before and after it is received
+MOVERS = ['ASSIGNEE', 'GROUP_MANAGER', 'RECEIVER']
 # work orders: needed before a normal or emergency change is completed and before a deployment is, free elsewhere
 WORK = {('CHANGE', st): dict(types={'NORMAL': mode, 'EMERGENCY': mode, 'STANDARD': 'OPTIONAL'}) for st, mode in
         (('ASSESSMENT', 'OPTIONAL'), ('APPROVAL', 'OPTIONAL'), ('SCHEDULED', 'REQUIRED'), ('IMPLEMENTING', 'REQUIRED'))} | {('RELEASE', 'DEPLOYMENT'): dict(required=True)}
@@ -145,7 +147,7 @@ def workflow(key):
     for i, status in enumerate(path):
         base = _node_defaults(key, status)
         node = dict(key=status.lower(), label=base['label'], type='STAGE', next=path[i + 1].lower() if i + 1 < len(path) else 'end', status=status,
-                    stage_actions={a: {**standard(a), **(WORK.get((key, status), {}) if a == 'WORK_ORDER' else {})} for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
+                    stage_actions={a: {**standard(a), **(WORK.get((key, status), {}) if a == 'WORK_ORDER' else {}), **(dict(roles=MOVERS) if a == 'ASSIGN' else {})} for a, (_, used) in SPEC[key].items() if status in OFFERED.get(key, {}).get(a, used)},
                     settings={**base['settings'], **SETTINGS.get(key, {}).get(status, {})})
         if status in code_of: node.update(fields(code_of[status]))
         nodes.append(node)
@@ -192,6 +194,7 @@ POLICY_VALUES = {
     'ci.collect': dict(apply='LIST'),
     'asset.return_notice': dict(days=1),
     'asset.reassign': dict(use='ON'),
+    'asset.holder_return': dict(use='ON'),
     'asset.lost': dict(use='ON', days=30),
 }
 

@@ -92,13 +92,16 @@ def inbox(request,id=None):
         c['available_processes']=[d for d in ProcessDefinition.objects.filter(organization=actor.organization,kind='WORKFLOW',active=True,published__isnull=False,published__processretirement__isnull=True).select_related('published') if not d.published.graph.get('catalog_only') and not d.published.graph.get('stage_only')]
         if id:
             run=engine.run_for(actor,id)
+            from .contacts import in_run
+            held=in_run(actor,run,run.data);run.title=in_run(actor,run,run.title)
             tasks=list(run.tasks.order_by('created_at','id'))
             for task in tasks:
                 task.can_act=task.status=='OPEN' and task.kind in ('TASK','APPROVAL') and str(actor.id) in task.person_ids and actor.id in engine.recipients(actor,task.selector,run) and not (task.kind=='APPROVAL' and actor.id in engine.barred(run)) and not ProcessVote.objects.filter(task=task,actor=actor).exists()
                 task.participants=Person.objects.filter(organization=actor.organization,id__in=task.person_ids).select_related('profile')
-                task.children=ProcessRun.objects.filter(organization=actor.organization,id__in=task.child_ids).select_related('version__definition')
+                task.children=list(ProcessRun.objects.filter(organization=actor.organization,id__in=task.child_ids).select_related('version__definition'))
+                for child in task.children:child.title=in_run(actor,child,child.title)
                 node=next(n for n in run.graph['nodes'] if n['key']==task.node_key)
-                task.output_fields=[{**field,'value':run.data.get(field['key'],''),'display_json':__import__('json').dumps(run.data[field['key']],ensure_ascii=False) if field['type'] in ('json','entityset') and field['key'] in run.data else '', 'required':True,'read_only':False} for field in run.graph.get('fields',[]) if field['key'] in node.get('output_mapping',{})]
+                task.output_fields=[{**field,'value':held.get(field['key'],''),'display_json':__import__('json').dumps(held[field['key']],ensure_ascii=False) if field['type'] in ('json','entityset') and field['key'] in held else '', 'required':True,'read_only':False} for field in run.graph.get('fields',[]) if field['key'] in node.get('output_mapping',{})]
                 screen=node.get('screen') or run.graph.get('screen') or {}
                 task.screen_columns=screen.get('columns',2)
                 task.screen_layout_mode=screen.get('layout',{}).get('mode','sections')
@@ -109,7 +112,9 @@ def inbox(request,id=None):
                     task.stage_inputs=task_inputs(run,node,actor=actor)
                 from .screen_layout import visible_groups
                 task.screen_groups=visible_groups(screen,task.fields)
-            c.update(process_run=run,run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=run.parent_task.run if run.parent_task_id else None)
+            parent=run.parent_task.run if run.parent_task_id else None
+            if parent:parent.title=in_run(actor,parent,parent.title)
+            c.update(process_run=run,run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=parent)
         else:
             query=ProcessRun.objects.filter(organization=actor.organization).select_related('version__definition','started_by')
             if not allowed(actor,'workflow.manage'):query=query.filter(Q(started_by=actor)|Q(tasks__assignments__person=actor)).distinct()
@@ -120,6 +125,8 @@ def inbox(request,id=None):
             elif scope=='mine':query=query.filter(started_by=actor)
             from django.core.paginator import Paginator
             c['run_page']=Paginator(query.order_by('-created_at','-id'),25).get_page(request.GET.get('page',1));c['run_scope']=scope
+            from .contacts import in_run
+            for run in c['run_page']:run.title=in_run(actor,run,run.title)
             start=request.GET.get('start')
             if start:
                 value=engine.version(actor,start,'WORKFLOW',True)

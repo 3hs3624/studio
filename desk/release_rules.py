@@ -98,10 +98,14 @@ def not_frozen(r):
     if blocked: s.fail('CHANGE_FREEZE', '변경 동결 기간과 겹칩니다: ' + ', '.join(f.name for f in blocked) + '. 배포 일정을 옮기' + ('십시오.' if strict(r) else '거나 긴급 릴리스로 진행하십시오.'), 409)
 
 
-def settled(r):
-    """Nothing of the release is still open."""
+def changes_ended(r):
     open_ = r.changes.exclude(status__in=['CLOSED', 'CANCELLED', 'REJECTED'])
     if open_.exists(): s.fail('CHANGES_OPEN', '종료되지 않은 변경이 있습니다: ' + ', '.join(open_.values_list('number', flat=True)[:5]), 409)
+
+
+def settled(r):
+    """Nothing of the release is still open."""
+    changes_ended(r)
     from .change_work import no_open_work
     no_open_work(r)
 
@@ -121,15 +125,26 @@ def edit(r, data):
 
 # ---------------------------------------------------------------- completing a stage
 
-def _plan(p, r, data):
+def has_changes(r):
     if not r.changes.exists(): s.fail('RELEASE_EMPTY', '변경을 1건 이상 포함해야 합니다.', 409)
+
+
+def has_window(r):
     if setting(r, 'release_window') == 'REQUIRED' and not (r.planned_start and r.planned_end):
         s.fail('WINDOW_REQUIRED', '배포 시작·종료 예정 일시를 입력하십시오.')
 
 
-def _built(p, r, data):
+def _plan(p, r, data): has_changes(r); has_window(r)
+
+
+def buildable(r):
+    """The changes may go to the stage that follows the build or the test."""
     if following(r) in ('DEPLOYMENT', 'DEPLOY_APPROVAL'): ready(r)
     if following(r) == 'DEPLOY_APPROVAL': not_frozen(r)
+
+
+def _built(p, r, data):
+    buildable(r)
     r.test_result = r.test_notes = ''
 
 
@@ -137,8 +152,7 @@ def _tested(p, r, data):
     if data.get('test_result') not in RESULTS: s.fail('INVALID_FIELD', '시험 결과를 합격과 불합격 중에서 고르십시오.')
     r.test_result, r.test_notes = data['test_result'], s.text(data, 'test_notes', 10000)
     if r.test_result == 'FAIL': return 'BUILD'
-    ready(r)
-    if following(r) == 'DEPLOY_APPROVAL': not_frozen(r)
+    buildable(r)
 
 
 def _approved(p, r, data):
@@ -149,9 +163,13 @@ def _approved(p, r, data):
 def _rejected(p, r, data): return 'TESTING' if uses(r, 'TESTING') else 'BUILD'
 
 
+def in_window(r):
+    if not started(r): s.fail('WINDOW_NOT_OPEN', '배포 시작 예정 시각 전에는 배포를 완료할 수 없습니다.', 409)
+
+
 def _deployed(p, r, data):
     from .change_control import moment
-    if not started(r): s.fail('WINDOW_NOT_OPEN', '배포 시작 예정 시각 전에는 배포를 완료할 수 없습니다.', 409)
+    in_window(r)
     if data.get('outcome') not in OUTCOMES: s.fail('INVALID_FIELD', '배포 결과를 고르십시오.')
     backout, now = data.get('backout_performed', False), timezone.now()
     if type(backout) is not bool: s.fail('INVALID_FIELD', 'backout_performed는 참/거짓입니다.')

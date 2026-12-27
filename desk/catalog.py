@@ -10,7 +10,7 @@ from .models import (CatalogItem, CatalogVersion, CatalogAudience, ServiceReques
     ApprovalDecision, Ticket, Person, Group, Membership, RoleGrant, Notification, Comment)
 
 WORK_STATES = ['APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','TRANSFERRED']
-REQUEST_ACTIONS = ('START','RETURN','RESUBMIT','FULFILL','WAIT','RESUME','CLOSE','EXPIRE','REOPEN','CANCEL')
+REQUEST_ACTIONS = ('START','RETURN','RESUBMIT','FULFILL','WAIT','RESUME','CLOSE','EXPIRE','REOPEN','CANCEL','RATE')
 FIELD_TYPES = ['text','textarea','integer','choice','date','boolean']
 
 def require_manager(p):
@@ -236,7 +236,7 @@ def allowed_actions(p,t):
     from .stages import blocked,engine_moves
     if engine_moves('SERVICE_REQUEST',t.id):  # the transition fixes the source; only the requester rates the service
         return ['START','FULFILL','WAIT','RESUME','RETURN','RESUBMIT','EXPIRE','REOPEN','CANCEL']+(['CLOSE'] if t.requested_by_id==p.id else [])
-    if own_flow(t.service_request.catalog_version):return []
+    if own_flow(t.service_request.catalog_version):return ['RATE'] if can_rate(p,t) else []
     actions=[]
     owner=t.requested_by_id==p.id
     from . import process_marks as marks
@@ -283,7 +283,7 @@ def request_data(p,t,detail=True):
         approval={'approver':s.person_data(approval.approver),'status':approval.status,
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
     result['survey']=survey_data(t)
-    if t.status=='FULFILLED':
+    if t.status=='FULFILLED' or can_rate(p,t):
         from .policies import values as policy_values
         asked=policy_values(t,'request.survey')
         if asked['use']=='ON':result['ask_score_'+asked['scale']]=True
@@ -295,7 +295,8 @@ def request_data(p,t,detail=True):
     if own_flow(sr.catalog_version):
         from .models import ProcessRun
         run=ProcessRun.objects.filter(ticket=t).first()
-        result.update(can_assign=False,can_decide=False,allowed_actions=[],process_run_id=str(run.id) if run else None,process_status=run.status if run else None)
+        from .stages import ballot
+        result.update(can_assign=False,can_decide=bool(run and run.status in ('ACTIVE','BLOCKED') and ballot(p,run)),process_run_id=str(run.id) if run else None,process_status=run.status if run else None)
         if run and (run.graph.get('screen') or any(node.get('screen') for node in run.graph['nodes'])):
             from .process_engine import task_fields
             tasks=list(run.tasks.filter(status='OPEN')) or list(run.tasks.order_by('-created_at')[:1]);visible=set()
@@ -326,7 +327,9 @@ def authorize(p,op,target):
     t=get_request(p,target,True)
     from .data_access import can_write
     if not can_write(p,'requests',t,'requested_by','assignee_id'):s.fail('FORBIDDEN','이 요청의 변경 범위를 벗어났습니다.',403)
-    if op in ('req_assign','req_decision','req_action') and own_flow(t.service_request.catalog_version):s.fail('WORKFLOW_MANAGED','연결된 워크플로우 업무·결재 화면에서 처리하십시오.',409)
+    if op in ('req_assign','req_decision','req_action') and own_flow(t.service_request.catalog_version):
+        if op=='req_action' and can_rate(p,t) or op=='req_decision' and request_data(p,t)['can_decide']:return
+        s.fail('WORKFLOW_MANAGED','연결된 워크플로우 업무·결재 화면에서 처리하십시오.',409)
     if op=='req_assign' and not request_staff(p,t):
         s.fail('FORBIDDEN','요청 처리 권한이 없습니다.',403)
     if op=='req_decision':
@@ -402,6 +405,16 @@ def mutate(p,op,data,request_id,target):
     s.check_fields(data,['decision','reason','expected_version'] if op=='req_decision' else ['action','reason','group_id','assignee_id','satisfaction','comment','hold_reason','resume_on','values','expected_version'],
                    ['decision','expected_version'] if op=='req_decision' else ['action','expected_version'])
     s.version(t,data)
+    if op=='req_decision' and own_flow(t.service_request.catalog_version):
+        decide_in_flow(p,t,data,request_id)
+        return request_data(p,t),200
+    if op=='req_action' and data['action']=='RATE':
+        if not can_rate(p,t):s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
+        score=score_of(t,data.get('satisfaction'))
+        survey(t,score,s.text(data,'comment',2000,False))
+        s.bump(t)
+        s.record(p,t,'REQUEST_RATED',request_id,after={'rating':score})
+        return request_data(p,t),200
     old=t.status
     from . import process_marks as marks
     if op=='req_decision':
@@ -429,13 +442,11 @@ def mutate(p,op,data,request_id,target):
         if action not in allowed_actions(p,t):
             s.fail('ACTION_NOT_ALLOWED','현재 상태 또는 권한으로 처리할 수 없습니다.',409)
         reason=s.text(data,'reason',required=action in ('FULFILL','EXPIRE','REOPEN','CANCEL','RETURN'))
-        from .itsm_flow import open_transfers, note, receive
+        from .itsm_flow import no_open_transfers, note, receive
         from . import catalog_rules
         if action in ('START','FULFILL'):catalog_rules.check_handler(t,p)
-        if action=='FULFILL' and open_transfers('SERVICE_REQUEST',t).exists():
-            numbers=', '.join(open_transfers('SERVICE_REQUEST',t).values_list('target_number',flat=True))
-            s.fail('TRANSFER_OPEN',f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.',409)
         if action=='FULFILL':
+            no_open_transfers(t)
             from .change_work import no_open_work
             no_open_work(t)
             from .resource_rules import need_asset
@@ -495,6 +506,28 @@ def mutate(p,op,data,request_id,target):
         run=marks.restart_flow(p,'SERVICE_REQUEST',t);t.refresh_from_db()
         if not run and t.status=='PENDING_APPROVAL':notify(p,t,event,'APPROVAL_REQUESTED',[approval_for(t).approver_id])
     return request_data(p,t),200
+
+def decide_in_flow(p,t,data,request_id):
+    """[승인]·[반려] on the request decides the approval step of the workflow that runs it."""
+    from .models import ProcessRun
+    from .process_engine import mutate as act
+    from .stages import ballot
+    if data['decision'] not in ('APPROVE','REJECT'):s.fail('INVALID_DECISION','승인 또는 반려를 선택하십시오.')
+    run=ProcessRun.objects.get(ticket=t)
+    act(p,'flow_act',dict(expected_version=run.row_version,task_id=str(ballot(p,run).id),decision=data['decision'],reason=s.text(data,'reason',required=data['decision']=='REJECT')),request_id,str(run.id))
+    t.refresh_from_db()
+
+def can_rate(p,t):
+    """The requester rates a request that its own workflow closed without asking for the satisfaction."""
+    from .models import RequestSurvey
+    from .policies import on
+    return t.status=='CLOSED' and t.requested_by_id==p.id and own_flow(t.service_request.catalog_version) and on(t,'request.survey') and not RequestSurvey.objects.filter(ticket=t).exists()
+
+def survey_from(t,values):
+    """A workflow that asked for `satisfaction` itself: its answer is the survey of the request."""
+    from .models import RequestSurvey
+    score=values.get('satisfaction')
+    if type(score) is int and 1<=score<=5 and not RequestSurvey.objects.filter(ticket=t).exists():survey(t,score,str(values.get('survey_comment') or '')[:2000])
 
 def ask_again(t):
     """[다시 등록]: the approval starts over under the same number; without one the request goes to the group again."""

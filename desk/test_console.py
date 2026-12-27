@@ -103,12 +103,29 @@ class ConsoleTests(Fixtures, TestCase):
         self.assertContains(self.client.get('/console'),'환경 미지정')
 
 
-    def test_service_manager_without_console_role_has_no_entry_or_direct_access(self):
-        self.client.force_login(self.manager.user)
+    def test_a_role_without_console_access_has_no_entry_or_direct_access(self):
+        RoleGrant.objects.filter(person=self.peer).delete()
+        RoleGrant.objects.create(organization=self.org,person=self.peer,role='CHANGE_MANAGER')
+        self.client.force_login(self.peer.user)
         response=self.client.get('/')
         self.assertNotContains(response, 'class="mode-switch"')
         for path in ['/console','/console/entities','/console/plugins','/console/catalog','/console/sla','/work/catalog','/work/sla']:
             self.assertEqual(self.client.get(path).status_code,403,path)
+
+    def test_service_manager_opens_the_service_settings_and_nothing_else(self):
+        """ADR-083 decision 7: the menu shows what the role may open, and every entry opens."""
+        self.client.force_login(self.manager.user)
+        self.assertContains(self.client.get('/'), 'class="mode-switch"')
+        home=self.client.get('/console')
+        self.assertEqual(home.status_code,200)
+        import re
+        shown=set(re.findall(r'href="(/console/[^"#]*)"',home.content.decode()))
+        self.assertIn('/console/catalog',shown);self.assertIn('/console/sla',shown)
+        for path in shown:
+            self.assertEqual(self.client.get(path,follow=True).status_code,200,path)
+        for path in ['/console/entities','/console/plugins','/console/users','/console/access','/console/security','/console/policies','/console/workflows','/console/packages','/console/codes','/console/scheduler','/console/hr','/console/retention','/console/integrations','/console/objects','/console/menus']:
+            self.assertNotIn(path,shown)
+            self.assertEqual(self.client.get(path,follow=True).status_code,403,path)
 
     def test_console_roles_open_in_new_tab_without_sidebar_shortcuts(self):
         for role in ['DEVELOPER','SOLUTION_OPERATOR']:

@@ -456,12 +456,13 @@ def window_open(c, now=None):
 
 
 def complete_blocked(c):
-    """Why [처리완료] of a change cannot be used now, or None."""
-    count = open_work(c).count()
-    if count: return f'완료되지 않은 작업지시가 {count}건 있습니다.'
-    if failures(c).exists(): return '실패한 작업지시의 처리를 결정하지 않았습니다.'
-    if not window_open(c): return f'작업 시작 예정 시각({timezone.localtime(c.planned_start):%m.%d %H:%M}) 전입니다.'
-    return None
+    """Everything that keeps [처리완료] of a change from being used now, or None."""
+    from .stage_conditions import blocked
+    count, out = open_work(c).count(), []
+    if count: out.append(f'완료되지 않은 작업지시가 {count}건 있습니다.')
+    if failures(c).exists(): out.append('실패한 작업지시의 처리를 결정하지 않았습니다.')
+    if not window_open(c): out.append(f'작업 시작 예정 시각({timezone.localtime(c.planned_start):%m.%d %H:%M}) 전입니다.')
+    return blocked('CHANGE', c, out)
 
 
 def open_work(obj):
@@ -472,18 +473,34 @@ def failures(obj): return obj.work_orders.filter(status='DONE', outcome='FAILED'
 
 
 def no_open_work(obj):
+    no_failed_work(obj)
+    no_unfinished_work(obj)
+
+
+def no_failed_work(obj):
     undecided = list(failures(obj).values_list('number', flat=True)[:5])
     if undecided: s.fail('WORK_FAILED', '실패한 작업지시의 처리를 먼저 결정하십시오: ' + ', '.join(undecided), 409)
+
+
+def no_unfinished_work(obj):
     pending = list(open_work(obj).values_list('number', flat=True)[:5])
     if pending: s.fail('WORK_ORDERS_OPEN', '완료되지 않은 작업지시가 있습니다: ' + ', '.join(pending), 409)
+
+
+def work_answered(c):
+    from .stage_actions import decisions, done as ordered, rule
+    if decisions('CHANGE', c).get('WORK_ORDER') and rule('CHANGE', c, 'WORK_ORDER') and not ordered('CHANGE', c, 'WORK_ORDER'):
+        s.fail('WORK_ORDER_MISSING', '작업 지시 여부가 Y인데 작업지시가 없습니다. 작업지시를 추가하거나 N으로 바꾸십시오.', 409)
+
+
+def in_window(c, now=None):
+    if not window_open(c, now): s.fail('WINDOW_NOT_OPEN', '승인된 작업 시작 시각 전에는 처리를 완료할 수 없습니다.', 409)
 
 
 def before_complete(c):
     """Gate and actual times for COMPLETE: every work order is done or cancelled; times come from the work orders."""
     no_open_work(c)
-    from .stage_actions import decisions, done as ordered, rule
-    if decisions('CHANGE', c).get('WORK_ORDER') and rule('CHANGE', c, 'WORK_ORDER') and not ordered('CHANGE', c, 'WORK_ORDER'):
-        s.fail('WORK_ORDER_MISSING', '작업 지시 여부가 Y인데 작업지시가 없습니다. 작업지시를 추가하거나 N으로 바꾸십시오.', 409)
+    work_answered(c)
     done = ChangeWorkOrder.objects.filter(change=c, status='DONE')
     starts = [x for x in done.values_list('actual_start', flat=True) if x]
     ends = [x for x in done.values_list('actual_end', flat=True) if x]

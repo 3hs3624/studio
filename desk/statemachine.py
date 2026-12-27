@@ -147,7 +147,8 @@ def disabled(organization, key):
     return set(MetaStatusTransition.objects.filter(organization=organization, object__key=key, active=False, system=True).values_list('action', flat=True))
 
 
-def _action(operation, data):
+def command_of(operation, data):
+    """(object key, action) of a business command."""
     key, field, fixed = COMMANDS[operation]
     if fixed: return key, fixed
     action = data.get(field) if isinstance(data, dict) else None
@@ -157,7 +158,7 @@ def _action(operation, data):
 def guard(person, operation, data, target):
     """Apply the configured state machine to a business command before it runs."""
     if operation not in COMMANDS or not target: return
-    key, action = _action(operation, data)
+    key, action = command_of(operation, data)
     if not action: return
     row = transition(person.organization, key, action)
     if not row: return

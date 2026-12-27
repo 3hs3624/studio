@@ -77,6 +77,20 @@ def shown(person, obj, data):
     return data if mask == 'NONE' else _walk(data, lambda value: text(value, mask))
 
 
+def in_run(person, run, data):
+    """What a workflow run shows of itself (title, values of its screens): it hides what its record hides (ADR-083)."""
+    obj = record_of(run)
+    return shown(person, obj, data) if obj else data
+
+
+def record_of(run):
+    """The record a run works on; a subprocess works on the record of the run that started it. None: a run of its own."""
+    if run.root_run_id: run = run.root_run
+    if run.ticket_id: return run.ticket
+    model = {'INCIDENT': 'TICKET', 'SERVICE_REQUEST': 'TICKET'}.get(run.object_key, run.object_key)
+    return _models()[model].objects.filter(organization_id=run.organization_id, id=run.object_id).first() if run.object_id and model in _models() else None
+
+
 def hides_contacts(serializer):
     """For a serializer (person, record, detail) of a record."""
     @wraps(serializer)
@@ -102,7 +116,8 @@ def _record(person, target):
     for model in _models().values():
         found = model.objects.filter(organization=person.organization, id=ident).first()
         if found: return found
-    return None
+    from .models import ProcessRun
+    return ProcessRun.objects.filter(organization=person.organization, id=ident).first()
 
 
 def _texts(obj):
@@ -120,9 +135,13 @@ def restore(person, target, data):
     _walk(data, lambda value: found.append(value) or value)
     if not any(HIDDEN.search(value) for value in found): return data
     obj = _record(person, target)
+    written = []  # what a workflow run holds beside its record
+    if obj is not None and key_of(obj) is None:
+        _walk(obj.data, lambda value: written.append(value) or value)
+        obj = record_of(obj)
     mask = mask_for(person, obj) if obj else 'NONE'
     if mask == 'NONE': return data
-    originals = {text(value, mask): value for value in _texts(obj) if text(value, mask) != value}
+    originals = {text(value, mask): value for value in (*_texts(obj), *written) if text(value, mask) != value}
     pieces = {text(m.group(0), mask): m.group(0) for value in originals.values() for rule in (PHONE, MAIL) for m in rule.finditer(value)}
 
     def back(value):

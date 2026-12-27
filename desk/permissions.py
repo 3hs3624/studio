@@ -23,7 +23,7 @@ BUILTIN = {
  'EVERYONE':{'workflow.use'},
  'ORG_ADMIN': CORE | {'users.manage','iam.manage','security.manage','report.manage','retention.manage'},
  'DEVELOPER': CORE, 'SOLUTION_OPERATOR': CORE,
- 'SERVICE_MANAGER': {'service.manage','change.manage'}, 'AGENT': {'service.work'}, 'INTAKE': {'service.work','service.receive'},
+ 'SERVICE_MANAGER': {'service.manage','change.manage','console.access'}, 'AGENT': {'service.work'}, 'INTAKE': {'service.work','service.receive'},
  'CHANGE_MANAGER': {'change.manage'}, 'POLICY_APPROVER': {'policy.approve','console.access'},
  'CONFIGURATION_MANAGER': {'resource.read','cmdb.manage'},
  'LICENSE_MANAGER': {'license.manage'},
