@@ -51,6 +51,8 @@ jobs:
           python deploy/local_split/control.py restart
           python deploy/local_split/control.py verify
           python deploy/local_split/control.py backup
+          python deploy/local_split/control.py restore deploy/local_split/backups/*.dump
+          python deploy/local_split/control.py verify
       - name: Show isolated service status
         if: always()
         run: python deploy/local_split/control.py status
@@ -115,3 +117,19 @@ jobs:
       - name: Show service errors
         if: failure()
         run: docker compose logs --no-color --tail 80
+  two-servers:  # AP and DB on separate Docker hosts, ADR-087
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      WORK: /home/runner/work/two-servers
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the DB server, then the AP server
+        run: bash deploy/local_split/tests/two_servers.sh start
+      - name: Verify login, encryption, refused clients, backup, restore and restart
+        run: bash deploy/local_split/tests/two_servers.sh check
+      - name: Show service errors
+        if: failure()
+        run: |
+          docker -H tcp://10.77.0.12:2375 logs --tail 40 two-db-database-1 || true
+          for name in initialize web proxy; do docker -H tcp://10.77.0.11:2375 logs --tail 40 "two-ap-$name-1" || true; done

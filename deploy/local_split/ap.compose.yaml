@@ -17,16 +17,21 @@ x-app: &app
     DB_NAME: itsm_local
     DB_USER: itsm_runtime
     DB_PASSWORD: ${DB_PASSWORD:?Run configure first}
-    DB_HOST: local-db
-    DB_PORT: '5432'
+    DB_HOST: ${DB_HOST:-local-db}
+    DB_PORT: ${DB_PORT:-5432}
+    DB_SSLMODE: ${DB_SSLMODE:-}
+    DB_SSLROOTCERT: ${DB_SSLROOTCERT:-}
     SECRET_KEY: ${SECRET_KEY:?Run configure first}
     APP_HOST: ${APP_HOST:-localhost}
     ALLOWED_HOSTS: ${APP_HOST:-localhost}
-    CSRF_TRUSTED_ORIGINS: https://${APP_HOST:-localhost}:${HTTPS_PORT:-18443}
+    CSRF_TRUSTED_ORIGINS: ${PUBLIC_ORIGIN:-https://${APP_HOST:-localhost}:${HTTPS_PORT:-18443}}
+    STUDIO_BASE_URL: ${PUBLIC_ORIGIN:-https://${APP_HOST:-localhost}:${HTTPS_PORT:-18443}}
     SERVE_STATIC: '1'
     TRUST_PROXY_HEADERS: '1'
     STUDIO_ENVIRONMENT: development
   networks: [backend]
+  volumes:
+    - ${DB_CA_FILE:-./build-ca.pem}:/run/db-ca.pem:ro  # used only with DB_SSLMODE (DB on another server)
 services:
   initialize:
     <<: *app
@@ -36,7 +41,9 @@ services:
       DB_USER: itsm_migrator
       DB_PASSWORD: ${MIGRATION_PASSWORD:?Run configure first}
     command: [python, deploy/local_split/start.py, initialize]
-    volumes: ['./access:/run/local-access']
+    volumes:
+      - ${DB_CA_FILE:-./build-ca.pem}:/run/db-ca.pem:ro
+      - ./access:/run/local-access
   web:
     <<: *app
     restart: unless-stopped
@@ -64,13 +71,16 @@ services:
     environment:
       APP_HOST: ${APP_HOST:-localhost}
       EXTERNAL_HTTPS_PORT: ${HTTPS_PORT:-18443}
+      TLS_ARGS: ${TLS_ARGS:-internal}
+      TLS_VERSION: ${TLS_VERSION:-}
       NO_PROXY: web,localhost,127.0.0.1
       no_proxy: web,localhost,127.0.0.1
     ports:
-      - '127.0.0.1:${HTTP_PORT:-18080}:80'
-      - '127.0.0.1:${HTTPS_PORT:-18443}:443'
+      - '${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-18080}:80'
+      - '${BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-18443}:443'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls:/tls:ro
       - tls_data:/data
       - tls_config:/config
     depends_on:
@@ -82,7 +92,7 @@ volumes:
   tls_config:
 networks:
   backend:
-    external: true
+    external: ${BACKEND_EXTERNAL:-true}  # false when the DB is on another server
     name: ${STACK_NAME:-itsm-local}-backend
 secrets:
   proxy_ca:

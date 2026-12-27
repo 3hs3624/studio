@@ -1,0 +1,34 @@
+# Added to db.compose.yaml on a DB server whose AP server is another machine (configure-db, ADR-087).
+services:
+  certificate:
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/certificate.sh]
+    tmpfs: [/var/lib/postgresql]  # instead of the unused anonymous volume of the image
+    environment:
+      POSTGRES_DB: itsm_local
+      DB_SERVER: ${DB_SERVER:?Run configure-db first}
+      AP_ADDRESSES: ${AP_ADDRESSES:?Run configure-db first}
+    volumes:
+      - tls:/tls
+      - ../postgres:/studio:ro
+  database:
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        bash /studio/upgrade.sh check && exec docker-entrypoint.sh postgres
+        -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key
+        -c ssl_min_protocol_version=TLSv1.2 -c hba_file=/tls/pg_hba.conf
+    environment:
+      ACCESS: ${DB_SERVER} ${AP_ADDRESSES}  # a change recreates the container, which reads the new rules
+    ports:
+      - '${DB_BIND:?Run configure-db first}:${DB_PORT:-5432}:5432'
+    volumes:
+      - tls:/tls:ro
+    depends_on:
+      certificate: {condition: service_completed_successfully}
+volumes:
+  tls:
+    name: ${STACK_NAME:-itsm-local}-db-tls
