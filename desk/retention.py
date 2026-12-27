@@ -49,7 +49,7 @@ KEEP = {'ServiceRequest': {'snapshot'}, 'SLAInstance': {'snapshot'}, 'Timeliness
         'ChangeCIUpdate': {'attribute', 'baseline', 'proposed'}, 'PublishMessage': {'action', 'object_key'}, 'SlaImprovement': {'plan', 'result'}, 'AssetCustody': {'issue_location', 'issue_reason', 'return_location', 'return_reason'},
         'AssetHistory': {'reason', 'before_data', 'after_data'}, 'PurchaseRequisition': {'reason'}, 'StockMovement': {'asset_ids', 'destination', 'reason'}, 'ProcessEvent': {'node_key'},
         'ProcessTask': {'child_ids', 'label', 'node_key', 'person_ids', 'represents', 'required_ids', 'selector'}, 'IntegrationJob': {'error_code', 'external_key'}, 'PipelineRun': {'external_url', 'last_error'}, 'SLAClockEvent': {'detail'},
-        'RetentionHold': {'reason', 'release_reason'}, 'DestructionItem': {'note'}}
+        'ApprovalSeat': {'label'}, 'RetentionHold': {'reason', 'release_reason'}, 'DestructionItem': {'note'}}
 FACTS = {'number', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'time', 'choice', 'code', 'month', 'year'}  # extension values of these types are statistics, not text
 
 
@@ -240,6 +240,8 @@ def erase(key, obj):
     for name, (path, names) in ANY.items():
         model = _model(name)
         ids += _blank(model.objects.filter(**{path: obj.id}), model, names)
+    seats = _model('ApprovalSeat')
+    ids += _blank(seats.objects.filter(round__object_key=key, round__object_id=obj.id), seats, ['reason'])
     ids += _runs(key, obj)
     _values(key, obj)
     files = _files(key, obj)

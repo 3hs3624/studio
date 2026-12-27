@@ -382,8 +382,7 @@ def request_comments(request,id):
 def approvals(request):
     from . import catalog
     params=query(request,['limit','cursor'])
-    qs=catalog.request_query(request.actor).filter(request_approval__approver=request.actor,
-                      request_approval__status='PENDING',status='PENDING_APPROVAL')
+    qs=catalog.request_query(request.actor).filter(catalog.to_decide(request.actor))
     return s.page(request.actor,qs,params,lambda t:catalog.request_data(request.actor,t,False),'approvals')
 
 

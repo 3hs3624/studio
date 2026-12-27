@@ -66,7 +66,8 @@ def open_records(person):
 
 def open_approvals(person):
     org = person.organization_id
-    return dict(requests=RequestApproval.objects.filter(organization_id=org, approver=person, status='PENDING').select_related('ticket__requested_by'),
+    from .approval_lines import held_by, running
+    return dict(lines=held_by(person), requests=RequestApproval.objects.filter(organization_id=org, approver=person, status='PENDING').exclude(ticket_id__in=running('SERVICE_REQUEST')).select_related('ticket__requested_by'),
                 changes=ChangeApproval.objects.filter(organization_id=org, approver=person, decision='PENDING', change__status__in=('APPROVAL', 'POST_APPROVAL')).select_related('change'),
                 purchases=PurchaseRequisition.objects.filter(organization_id=org, approver=person, status='PENDING').select_related('requester', 'item'),
                 steps=ProcessAssignment.objects.filter(organization_id=org, person=person, task__status='OPEN', task__run__status__in=('ACTIVE', 'BLOCKED')).select_related('task__run'))
@@ -80,6 +81,7 @@ def holds(person):
     waiting = open_approvals(person)
     votes = [dict(kind='서비스 요청 승인', number=a.ticket.number, title=a.ticket.title, url=url('SERVICE_REQUEST', a.ticket_id)) for a in waiting['requests'][:100]]
     votes += [dict(kind='변경 승인', number=a.change.number, title=a.change.title, url=url('CHANGE', a.change_id)) for a in waiting['changes'][:100]]
+    votes += [dict(kind='결재선', number='', title=f'{RECORDS.get(a.round.object_key, a.label)} · {a.label}', url=url(a.round.object_key, a.round.object_id)) for a in waiting['lines'][:100]]
     votes += [dict(kind='구매 승인', number='', title=a.item.name, url='/procurement') for a in waiting['purchases'][:100]]
     votes += [dict(kind='워크플로우', number='', title=f'{a.task.run.title} · {a.task.label}', url=f'/processes/{a.task.run_id}') for a in waiting['steps'][:100]]
     seen = _count(person)
@@ -192,6 +194,13 @@ def _approvals(actor, person, to, why, request_id, left):
         s.record(actor, c, 'CHANGE_APPROVER_CHANGED', request_id, {'approver': str(person.id)}, {'approver': str(new.id), 'reason': why})
         _tell('CHANGE', c, new, person, why, actor)
         _steps_follow(actor, 'CHANGE', c)
+        moved += 1
+    from .approval_lines import hand_over
+    for a in list(waiting['lines']):
+        obj, new = hand_over(a, line + service + _managers(person.organization, person.id))
+        if not new: left.append(getattr(obj, 'number', a.label)); continue
+        s.record(actor, obj, 'APPROVAL_LINE_PERSON_CHANGED', request_id, {'approver': str(person.id)}, {'approver': str(new.id), 'reason': why})
+        if a.state == 'ASKED': _tell(a.round.object_key, obj, new, person, why, actor)
         moved += 1
     buyers = list(people_with(person.organization, 'procurement.manage').exclude(id=person.id).order_by('created_at', 'id'))
     for a in list(waiting['purchases']):

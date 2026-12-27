@@ -430,11 +430,17 @@ def screen_data(p, c, d):
              decide_by=c.decide_by.isoformat() if c.decide_by else None, backout_choice=c.backout_choice, backout_choice_label=CHOICES.get(c.backout_choice, ''), backout_reason=c.backout_reason,
              backout_confirmed_by=c.backout_confirmed_by.display_name if c.backout_confirmed_by_id else '', ask_items=c.status in ('SCHEDULED', 'IMPLEMENTING') and asks_items(c),
              deploy_outcome=c.deploy_outcome, confirms_cab=confirms_cab(p, c))
+    from .approval_lines import find
+    line = find('CHANGE', 'APPROVAL', c, ('cab',)) if c.status == 'ASSESSMENT' else None
+    d['line_name'] = line.definition.name if line else ''
+    if line: d['name_approvers'] = False  # the line names them
     return d
 
 
 def confirms_cab(p, c):
     """This approval opens the review of the CAB, so its members are confirmed here."""
+    from .approval_lines import confirms_cab as line_confirms, open_round
+    if c.status == 'APPROVAL' and open_round('CHANGE', c): return bool(line_confirms(p, 'CHANGE', c))
     if c.status != 'APPROVAL' or not in_turn(c): return False
     rows = list(ChangeApproval.objects.filter(change=c, round=_cc().current_round(c)))
     mine = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)

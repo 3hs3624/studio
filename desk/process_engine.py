@@ -217,17 +217,20 @@ def validate(actor,kind,raw):
         from .screen_layout import validate_layout
         return dict(fields=fields,read_only=read_only,columns=raw['columns'],**({'layout':validate_layout(raw['layout'],fields,raw['columns'])} if 'layout' in raw else {}))
     if kind=='APPROVAL':
-        s.check_fields(raw,['stages'],['stages'])
+        from . import approval_lines as lines
+        s.check_fields(raw,['stages','use'],['stages'])
+        use=lines.validate_use(actor,raw['use']) if raw.get('use') else None  # connected to an approval stage of a process (ADR-084)
         stages=raw['stages']
         if not isinstance(stages,list) or not 1<=len(stages)<=20:s.fail('INVALID_GRAPH','결재 단계는 1~20개입니다.')
         result=[]
         for stage in stages:
             if not isinstance(stage,dict):s.fail('INVALID_GRAPH','결재 단계를 확인하십시오.')
-            s.check_fields(stage,['key','label','selector','mode'],['key','label','selector','mode'])
+            s.check_fields(stage,['key','label','selector','mode',*(['kind','refuse'] if use else [])],['key','label','selector','mode'])
             key=s.text(stage,'key',40)
             if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,39}',key) or key in {x['key'] for x in result} or stage['mode'] not in MODES:s.fail('INVALID_GRAPH','결재 단계 식별자와 합의 방식을 확인하십시오.')
-            result.append(dict(key=key,label=s.text(stage,'label',150),selector=selector(actor,stage['selector']),mode=stage['mode']))
-        return {'stages':result}
+            result.append(dict(key=key,label=s.text(stage,'label',150),mode=stage['mode'],**(lines.validate_step(actor,stage,use) if use else dict(selector=selector(actor,stage['selector'])))))
+        if use:lines.check_steps(result)
+        return {'stages':result,**({'use':use} if use else {})}
     s.check_fields(raw,['nodes','start','fields','positions','screen_version_id','screen','close_on_complete','ticket_assignee_field','catalog_only','object_key','stage_only','staged'],['nodes','start'])
     object_key=raw.get('object_key','')
     if object_key:
@@ -492,6 +495,7 @@ def validate(actor,kind,raw):
 
 def check_line(actor,line,object_key):
     """An approval line that names people of the record needs a workflow whose object has them."""
+    if line.graph.get('use'):s.fail('INVALID_APPROVAL','업무의 승인 단계에 연결한 결재선은 워크플로우 노드에서 쓸 수 없습니다. 워크플로우용 결재선을 따로 만드십시오.')
     for stage in line.graph['stages']:
         if stage['selector']['kind']=='RECORD':selector(actor,stage['selector'],object_key)
 

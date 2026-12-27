@@ -343,6 +343,8 @@ def start_post(p, c):
     now = timezone.now()
     days = setting(c, 'post_days', 0)
     c.post_due_at = business_day_end(c, now, days) if days else None
+    from .approval_lines import find
+    if find('CHANGE', 'POST_APPROVAL', c): return current_round(c)  # the line names the people when the change gets there (ADR-084)
     rnd = current_round(c) + 1
     _add(c, rnd, _members([c.group_id], c) or _managers(c), 'OPERATION', _post_text(c))
     return rnd
