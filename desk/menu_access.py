@@ -9,6 +9,7 @@ MENUS={
  'objects':('콘솔 · 데이터베이스 구성',('/console/objects','/console/domains','/console/apps','/console/packages'),('/api/v1/object-config','/api/v1/metadata'),'config.manage'),
  'properties':('콘솔 · 시스템 속성',('/console/properties',),('/api/v1/system-properties',),'config.manage'),
  'retention':('콘솔 · 데이터 보관·파기',('/console/retention',),('/api/v1/retention',),'retention.manage'),
+ 'setting-changes':('콘솔 · 설정 변경',('/console/setting-changes',),('/api/v1/setting-changes',),'console.access'),
  'policies':('콘솔 · 정책 설정',('/console/policies',),('/api/v1/policies',),'config.manage'),
  'start-centers':('콘솔 · 시작 센터',('/console/start-centers',),('/api/v1/start-centers',),'config.manage'),
  'menus':('콘솔 · 메뉴 구성',('/console/menus',),('/api/v1/menu-layouts',),'config.manage'),

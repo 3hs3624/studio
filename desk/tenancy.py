@@ -34,7 +34,7 @@ OWN = {
     'PurchaseRequisition': ['source_request', 'requester'], 'EntityRecord': ['junction_left', 'created_by'], 'ProcessRun': ['ticket', 'object', 'root_run', 'started_by'], 'RecordCorrection': ['object'],
     'RetentionHold': ['object'], 'DestructionBatch': [], 'CIBaseline': [], 'Entitlement': ['contract'], 'ReportRun': ['actor'],
 }
-SETTING = ['PolicyValue', 'PriorityRule', 'SLAPolicy', 'TimelinessPolicy', 'CabMember', 'ChangeFreeze', 'CatalogItem', 'ServiceNotice', 'IntakeChannel', 'DiscoverySource']
+SETTING = ['PolicyValue', 'PriorityRule', 'SLAPolicy', 'TimelinessPolicy', 'CabMember', 'ChangeFreeze', 'CatalogItem', 'ServiceNotice', 'IntakeChannel', 'DiscoverySource', 'SettingChange']
 THROUGH = {
     **dict.fromkeys(['Incident', 'TicketResource', 'Comment', 'StatusHistory', 'SLAInstance', 'ServiceRequest', 'RequestApproval', 'TimelinessTarget', 'IncidentBroadcast', 'SecurityIncident', 'MajorIncident', 'RequestPriority',
                      'RequestSurvey', 'ProxyRegistration', 'RecommendationFeedback', 'RecordDuplicate', 'ReworkCause', 'IntakeMessage'], 'ticket'),

@@ -206,6 +206,16 @@ def registered(key, obj):
     return KnowledgeArticle.objects.filter(organization_id=obj.organization_id, source_key=key, source_id=obj.id).exclude(status='RETIRED').first()
 
 
+def allowance(obj):
+    """How many articles one record may lead to (INC-14)."""
+    from .policies import value
+    return value(obj, 'knowledge.register', 'times')
+
+
+def may_register(key, obj):
+    return KnowledgeArticle.objects.filter(organization_id=obj.organization_id, source_key=key, source_id=obj.id).exclude(status='RETIRED').count() < allowance(obj)
+
+
 def can_search(p, key, obj):
     """지식 검색 · 이 건에 연결: stage and roles of the workflow (by default the assignee or the group manager)."""
     from .stage_actions import permitted
@@ -235,7 +245,7 @@ def register(p, data, request_id, target):
     require(p, key, obj, 'KB_REGISTER')
     secret_incidents.stay(key, obj)
     if not writer(p): s.fail('FORBIDDEN', '지식을 작성할 권한이 없습니다.', 403)
-    if registered(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록한 지식이 이미 있습니다.', 409)
+    if not may_register(key, obj): s.fail('ALREADY_REGISTERED', '이 건에서 등록할 수 있는 횟수를 이미 채웠습니다.' if allowance(obj) > 1 else '이 건에서 등록한 지식이 이미 있습니다.', 409)
     confirm(p, key, obj, 'KB_REGISTER', request_id)
     a = KnowledgeArticle(organization=p.organization, number=numbers.new(p.organization, 'KB'), created_by=p, edited_by=p,
                          source_key=key, source_id=obj.id, source_number=obj.number, tenant_id=tenancy.of(obj))

@@ -1,4 +1,14 @@
 'use strict';
+// A settings change that needs an approval answers 202 and has written nothing yet (ADR-085): every form that saves a
+// setting goes on to the page where the change is checked and sent to the approvers.
+{const plain=window.fetch;window.fetch=async(...args)=>{
+  const response=await plain(...args);
+  if(response.status!==202)return response;
+  const held=await response.clone().json().catch(()=>({}));
+  if(!held.setting_change)return response;
+  location.assign(held.url);
+  return new Promise(()=>{});
+};}
 // select[data-filter-by=name]: offers only the options whose [data-groups] contain the value chosen in the select `name`
 // of the same form (people of the chosen group); a choice that no longer fits is cleared.
 document.querySelectorAll('select[data-filter-by]').forEach(select=>{

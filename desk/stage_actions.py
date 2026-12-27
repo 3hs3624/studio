@@ -235,7 +235,19 @@ def untouched(version):
 
 def rules(source, key):
     """status -> action -> rule of one process, for a new record (organization) or for this record."""
-    return _rules(_organization(source), key, workflow(source, key)) if key in SPEC else {}
+    return _direct(_organization(source), key, _rules(_organization(source), key, workflow(source, key))) if key in SPEC else {}
+
+
+def _direct(organization, key, found):
+    """The two buttons whose stages an operator sets without publishing the workflow again (INC-14, CHG-21, ADR-085)."""
+    from .policies import value
+    for action, wanted in ((('KB_REGISTER', value(organization, 'knowledge.register', 'stage')),) if 'KB_REGISTER' in SPEC[key] else (('INCIDENT', value(organization, 'change.failure', 'incident')),) if key == 'CHANGE' else ()):
+        if wanted == 'FLOW': continue
+        ends = ('FULFILLED', 'CLOSED')
+        stages = [st for st in SPEC[key][action][0] if wanted in ('ON', 'WORK') or wanted == 'CLOSED' and st in ends]
+        rule = next((rules_[action] for rules_ in found.values() if action in rules_), None) or standard(action)
+        found = {st: {**{a: r for a, r in rules_.items() if a != action}, **({action: rule} if st in stages else {})} for st, rules_ in found.items()}
+    return found
 
 
 @read_cached('stage_actions')

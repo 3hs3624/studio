@@ -1185,3 +1185,42 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         from .metadata import prop
         self.assertEqual(prop(operator.organization, 'report.max_rows'), 2000)  # left out
         self.assert_clean()
+
+    def test_24_a_setting_waits_for_the_approval_of_another_person(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from . import setting_changes
+        from .models import Person, RoleGrant, SLAPolicy
+        from .test_policies import in_force
+        manager, approver = (Person.objects.get(user__username=name) for name in ('manager', 'agent'))
+        RoleGrant.objects.create(organization=manager.organization, person=approver, role='POLICY_APPROVER')
+        in_force(manager.organization, approver, 'settings.approval', use='ON')
+        before = SLAPolicy.objects.count()
+        self.login('manager')  # opens the console with the built-in role
+        self.page.goto(self.url('/console/sla'))
+        form = 'form[data-kind=sla-policy]'
+        self.page.fill(f'{form} [name=name]', 'E2E 목표')
+        self.page.select_option(f'{form} [name=priority]', '2')
+        self.page.select_option(f'{form} [name=calendar_id]', index=1)
+        self.page.fill(f'{form} [name=response_minutes]', '45')
+        with self.page.expect_navigation(url='**/console/setting-changes/*'):
+            self.page.click(f'{form} button')
+        address = self.page.url
+        self.assertEqual(SLAPolicy.objects.count(), before)
+        expect(self.page.locator('#setting-lines')).to_contain_text('45')
+        self.page.check('#setting-submit [data-field=confirmed]')
+        self.page.fill('#setting-submit [data-field=starts_at]', (timezone.localtime() + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'))
+        self.submit('#setting-submit')
+        expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'REVIEW')
+        expect(self.page.locator('#setting-decide')).to_have_count(0)
+        self.login('agent')
+        self.page.goto(self.url('/console/setting-changes'))
+        self.page.goto(address)
+        self.submit('#setting-decide')
+        expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPROVED')
+        self.assertEqual((setting_changes.apply_due(), SLAPolicy.objects.count()), (0, before))
+        self.assertEqual((setting_changes.apply_due(timezone.now() + timedelta(days=1, minutes=1)), SLAPolicy.objects.count()), (1, before + 1))
+        self.login('manager')
+        self.page.goto(address)
+        expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPLIED')
+        self.assert_clean()

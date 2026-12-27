@@ -28,6 +28,11 @@ def _switch(label='사용 여부'): return dict(label=label, options=SWITCH, def
 def _number(label, low, high, default, unit): return dict(label=label, min=low, max=high, default=default, unit=unit)
 
 
+def _second_approver(organization):
+    from .permissions import people_with
+    return None if len(people_with(organization, 'policy.approve')) else '설정 변경을 승인할 사람이 없습니다. 역할 "정책 승인자"를 먼저 지정하십시오.'
+
+
 def replay_retention(organization, given, since):
     from .retention import expired_count
     if given['use'] != 'ON': return '파기하지 않습니다.'
@@ -328,6 +333,13 @@ POLICIES = {
                            fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
     'asset.holder_return': dict(no='AST-T09', area='자산', label='사용자 반납', control='REVIEW', effect='즉시', note='자산을 쓰는 사람이 [반납]을 눌러 사유와 함께 돌려줍니다. 자산 관리자에게 알리고, 관리자가 상태를 확인해야 재고로 돌아갑니다. 자산 흐름의 반납 확인 단계를 사용할 때만 적용됩니다.', owner='asset.manage',
                                 fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
+    'settings.approval': dict(no='P-04', area='공통', label='설정 변경의 승인', control='REVIEW', effect='즉시', note='화면·양식, 코드·분류, SLA, KPI, 권한의 설정을 바꾸면 바로 적용하지 않고 다른 사람(정책 승인자)이 승인한 뒤 적용합니다. 바뀌는 내용과 영향 건수를 먼저 보여 주고, 적용 시각을 정하거나 되돌릴 수 있습니다. 워크플로우와 결재선은 검토를 마친 초안을 게시할 때 같은 화면에서 확인합니다.', owner='config.manage',
+                               fields={'use': dict(_switch(), default='OFF')}, count=lambda o: 0,
+                               ready=lambda o, v: _second_approver(o) if v.get('use') == 'ON' else None),
+    'knowledge.register': dict(no='INC-14', area='장애', label='지식 등록', control='NOW', effect='즉시', note='장애, 서비스 요청, 문제에서 [지식 등록]을 보이는 단계와 한 건에서 등록할 수 있는 횟수입니다. 워크플로우를 다시 게시하지 않고 바꿉니다.',
+                               fields={'stage': dict(label='보이는 단계', options={'FLOW': '워크플로우 설정을 따름', 'CLOSED': '종료 단계', 'WORK': '처리와 종료 단계', 'OFF': '사용 안 함'}, default='FLOW'), 'times': _number('한 건에서 등록하는 횟수', 1, 10, 1, '회')}, count=lambda o: Ticket.objects.filter(organization=o, status__in=LIVE).count()),
+    'change.failure': dict(no='CHG-21', area='변경', label='실패 뒤 처리', control='NOW', effect='즉시', note='처리 결과가 실패인 변경에서 [장애 만들기]를 보일지 정합니다. 재작업은 새 변경으로 등록합니다. 워크플로우를 다시 게시하지 않고 바꿉니다.', owner='change.manage',
+                           fields={'incident': dict(label='장애 만들기', options={'FLOW': '워크플로우 설정을 따름', 'ON': '보임', 'OFF': '보이지 않음'}, default='FLOW')}, count=lambda o: ChangeRequest.objects.filter(organization=o, status__in=['POST_APPROVAL', 'REVIEW'], outcome='FAILED').count()),
     'asset.lost': dict(no='AST-10', area='자산', label='분실 신고', control='NOW', effect='즉시', note='사용자나 자산 관리자가 분실을 신고합니다. 기한이 지나도 찾지 못하면 자산 관리자가 폐기 여부를 정하며 자동으로 폐기하지 않습니다.', owner='asset.manage',
                        fields={'use': dict(_switch(), default='OFF'), 'days': _number('폐기 여부를 정할 기한', 1, 90, 30, '일')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE', lost_at__isnull=False).count()),
 }

@@ -3902,3 +3902,35 @@ class ApprovalSeat(Base):
         constraints = [models.UniqueConstraint(fields=['round', 'step', 'person'], name='approval_seat_once'),
                        models.CheckConstraint(condition=Q(state__in=APPROVAL_SEAT_STATES), name='approval_seat_state')]
         indexes = [models.Index(fields=['person'], condition=Q(state='ASKED'), name='approval_seat_asked')]
+
+
+class SettingChange(Base):
+    """A settings command that waits for the approval of another person or for its start time (ADR-085). `rows` are the
+    settings rows it changes, before and after; a change that was applied is never edited, only undone by another one."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the common setting
+    operation = models.CharField(max_length=40)
+    target = models.CharField(max_length=200, blank=True, default='')
+    subtarget = models.CharField(max_length=200, blank=True, default='')
+    payload = models.JSONField(default=dict)
+    title = models.CharField(max_length=200)
+    rows = models.JSONField(default=list)
+    lines = models.JSONField(default=list)
+    impact = models.JSONField(default=dict)
+    status = models.CharField(max_length=10, default='DRAFT')
+    reason = models.CharField(max_length=500)
+    starts_at = models.DateTimeField(null=True)
+    reverts_to = models.ForeignKey('self', null=True, on_delete=models.PROTECT, related_name='+')
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True)
+    decision_reason = models.CharField(max_length=500, blank=True, default='')
+    applied_at = models.DateTimeField(null=True)
+    ended_at = models.DateTimeField(null=True)
+    error = models.CharField(max_length=300, blank=True, default='')
+    row_version = models.PositiveIntegerField(default=1)
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=POLICY_STATUSES), name='setting_change_status'),
+                       models.CheckConstraint(condition=~Q(status__in=['REVIEW', 'APPLIED']) | Q(decided_by__isnull=True) | ~Q(decided_by=F('created_by')), name='setting_change_other_person')]
+        indexes = [models.Index(fields=['organization', 'status', '-created_at'], name='setting_change_list'),
+                   models.Index(fields=['starts_at'], condition=Q(status='APPROVED'), name='setting_change_due')]
