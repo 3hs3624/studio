@@ -57,7 +57,7 @@ class LocalConfigurationTests(unittest.TestCase):
     def test_invalid_values_do_not_write_partial_configuration(self):
         for values in ({'http_port': 18443}, {'https_port': 80}, {'name': '../other'},
                        {'hostname': 'https://studio.example'}, {'hostname': 'a b'}, {'hostname': 'x\nDEBUG=1'},
-                       {'bind': '0.0.0.0'}, {'hostname': 'studio.example', 'bind': 'everywhere'},
+                       {'bind': '0.0.0.0'}, {'hostname': 'studio.example', 'bind': 'everywhere'},  # nosec B104 - must be refused
                        {'tls_cert': 'only.crt'}, {'tls_cert': 'missing.crt', 'tls_key': 'missing.key'}):
             with self.assertRaises(SystemExit):
                 self.configure(**values)

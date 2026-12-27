@@ -55,7 +55,8 @@ check() {
     expect '^True verify-full$' 'the application talks to the DB server over verified TLS' docker -H "tcp://$AP:2375" exec two-ap-web-1 \
         python manage.py shell -v 0 -c "from django.db import connection as c; q = c.cursor(); q.execute('SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()'); print(q.fetchone()[0], c.settings_dict['OPTIONS']['sslmode'])"
     # The AP address is in use by the AP host, so the allowed client runs inside it.
-    docker save "$PG" | docker -H "tcp://$AP:2375" load -q
+    docker pull -q "$PG"
+    docker -H "tcp://$AP:2375" pull -q "$PG"
     inside() { docker -H "tcp://$AP:2375" run --rm -e PGPASSWORD="$PASSWORD" "$PG" psql -AtX "host=$DB dbname=itsm_local user=$1 connect_timeout=5 $2" -c 'SELECT 1' 2>&1; }
     expect '^1$' 'the AP server may connect with TLS' inside itsm_runtime sslmode=require
     expect 'no pg_hba.conf entry.*no encryption' 'the AP server is refused without TLS' inside itsm_runtime sslmode=disable
