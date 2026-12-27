@@ -51,7 +51,7 @@ verify는 이 CA를 명시적으로 신뢰하므로 OS 인증서 등록 전에�
 최초 관리자 계정은 **temp-admin**입니다.
 자동 생성된 비밀번호는 **deploy/local_split/access/accounts.json**에서 확인하십시오.
 나머지 temp-manager, temp-employee, temp-assets, temp-buyer도 이 파일에 각각 다른 비밀번호로 기록됩니다.
-운영 콘솔은 시스템 관리자·개발자·운영자 역할만 접근할 수 있으며, 최초 계정 중에는 temp-admin만 해당합니다.
+운영 콘솔은 시스템 관리자·개발자·운영자·서비스 관리자 역할만 접근할 수 있으며, 최초 계정 중에는 temp-admin과 temp-manager가 해당합니다. temp-manager에게는 서비스 설정 메뉴만 보입니다.
 새 로컬 설치이므로 Render 로그인 비밀번호와 같지 않습니다.
 
 .env.ap, .env.db, access/accounts.json, backups는 비공개 파일입니다.

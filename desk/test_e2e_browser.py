@@ -186,7 +186,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.page.click('.sidebar nav a:has-text("장애 현황")')
         with self.page.expect_navigation(url='**/work/incidents/open?status=NEW'):
             self.page.click('.status-board a[href="?status=NEW"]')
-        expect(self.page.locator('tbody')).to_contain_text('현황 E2E 장애')
+        expect(self.page.locator('table.list-cards tbody')).to_contain_text('현황 E2E 장애')
         self.login('orgadmin')
         self.page.goto(self.url('/console/menus'))
         self.page.click('button[aria-label="장애 관리 그룹 위로"]')
