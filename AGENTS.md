@@ -18,7 +18,7 @@
 ## 1. 기술 기준
 
 - Django 5.2 LTS, 서버 렌더링 UI, Python 3.12 (`docs/adr/001-application-stack.md`).
-- 로컬 개발 DB는 SQLite, 운영·동시성 검증은 PostgreSQL 16.
+- 로컬 개발 DB는 SQLite, 운영·동시성 검증은 PostgreSQL 19(관리형 DB용으로 16도 CI에서 검증, ADR-086).
 - 의존성: `requirements.txt`. 배포: `Dockerfile`, `render.yaml`, `deploy/`.
 
 ## 2. 실행 (로컬 개발)

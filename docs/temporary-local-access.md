@@ -4,7 +4,7 @@
 
 ## 함께 기동되는 구성
 
-Caddy HTTPS → 비공개 Gunicorn/Django → PostgreSQL 16. DB·웹 포트를 직접 외부 게시하지 않고 proxy만 게시합니다. DB 초기화 소유자와 애플리케이션 역할을 분리하며, 앱 역할에는 superuser/createdb/createrole 권한을 주지 않습니다. 웹 컨테이너 시작 단계에서 migrate·정적파일 수집·최초 임시계정 발급을 완료한 뒤 Gunicorn을 기동합니다. PostgreSQL/정적파일/Caddy 인증서 볼륨을 유지하고 재기동 시 기존 계정·비밀번호를 변경하지 않습니다.
+Caddy HTTPS → 비공개 Gunicorn/Django → PostgreSQL 19. DB·웹 포트를 직접 외부 게시하지 않고 proxy만 게시합니다. DB 초기화 소유자와 애플리케이션 역할을 분리하며, 앱 역할에는 superuser/createdb/createrole 권한을 주지 않습니다. 웹 컨테이너 시작 단계에서 migrate·정적파일 수집·최초 임시계정 발급을 완료한 뒤 Gunicorn을 기동합니다. PostgreSQL/정적파일/Caddy 인증서 볼륨을 유지하고 재기동 시 기존 계정·비밀번호를 변경하지 않습니다.
 
 ```
 python deploy/configure.py

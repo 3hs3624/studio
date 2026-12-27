@@ -20,5 +20,8 @@ deploy/*
 !deploy/local_pc/start.py
 deploy/local_split/.env.*
 deploy/local_split/access/
+deploy/local_split/tls/
+deploy/local_split/db-ca.pem
+deploy/local_split/db-connection.json
 deploy/local_split/backups/
 deploy/local_split/local-root.crt

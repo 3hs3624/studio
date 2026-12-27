@@ -10,7 +10,7 @@
 - 표준 목록에 맞는 번호가 없는 문서는 내용이 가장 가까운 번호에 `-A`를 붙이고 비고에 "가까운 번호"라고 적는다.
 - 승인자는 비워 둔다.
 
-## 번호 목록 (파일 27개)
+## 번호 목록 (파일 28개)
 
 | 문서번호 | 문서 | 표준 산출물 | 비고 |
 |---|---|---|---|
@@ -25,6 +25,7 @@
 | 3HS-STU_ED501-A1 | [Studio ADR 모음 (ADR-001~005).docx](https://drive.google.com/file/d/1UqxLJGIW0MxWy7I8izNzRGHPUraJHFnD/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.10.docx](https://drive.google.com/file/d/1lVaGtktGn_dJyzcXYFXWERqElHTfO6Y1/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.20.docx](https://drive.google.com/file/d/1u8LkkTuFQuLOPcnUzEC_Lfvo5FgllMUC/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
+| 3HS-STU_ED501-A3 | [Studio Docker AP·DB 서버 구성 계획 v1.0.docx](https://drive.google.com/file/d/1ZBW0Ilp56jDdU2_2EOPWCwCuQ6w_gxKW/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED502 | [통합 ITSM 화면설계서.pptx](https://drive.google.com/file/d/1Lzgo02C2AUciuJA9PmmSrM47r2iMnGIz/view) | 화면설계서 |  |
 | 3HS-STU_ED503 | [PLT-02 명세.docx](https://drive.google.com/file/d/1x46ATIJCYqoN2rReQVd-YKGAh54JxUr1/view) | 권한정의서 |  |
 | 3HS-STU_ED504 | [통합 ITSM 테이블정의서.xlsx](https://drive.google.com/file/d/1JERpMRJ0uaOXNlbMEM6Xw-CMsCI4WTbB/view) | 테이블 정의서 |  |

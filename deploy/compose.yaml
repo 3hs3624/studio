@@ -1,26 +1,53 @@
 name: studio-access
 services:
-  database:
+  upgrade-check:  # refuses to start next to data of an older PostgreSQL that was not moved yet (docs/postgresql-upgrade.md)
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, check]
+    volumes: &upgrade-volumes
+      - database:/previous
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
+      - ./postgres:/studio:ro
+  upgrade:  # docker compose run --rm upgrade
     image: postgres:16-bookworm
+    profiles: [upgrade]
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, dump]
+    environment: {POSTGRES_USER: studio_owner, POSTGRES_DB: studio}
+    volumes: *upgrade-volumes
+  database:
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: studio
       POSTGRES_USER: studio_owner
       POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?Run configure.py first}
       APP_DB_PASSWORD: ${DB_PASSWORD:?Run configure.py first}
+    entrypoint: [sh, -c, 'bash /studio/upgrade.sh check && exec docker-entrypoint.sh postgres']  # also when started without Compose
     volumes:
-      - database:/var/lib/postgresql/data
+      - database:/previous:ro
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
       - ./init-database.sql:/docker-entrypoint-initdb.d/10-application-role.sql:ro
+      - ./postgres/restore.sh:/docker-entrypoint-initdb.d/20-restore.sh:ro
+      - ./postgres:/studio:ro
+    depends_on:
+      upgrade-check: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U studio_owner -d studio"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U studio_owner -d studio"]  # TCP: not while the init scripts run
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 600s
   web:
     image: studio-local-access:latest
     build:
       context: ..
       args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION:-19}
         APP_UID: ${APP_UID:-1000}
         APP_GID: ${APP_GID:-1000}
     restart: unless-stopped
@@ -69,8 +96,10 @@ services:
       timeout: 3s
       retries: 15
 volumes:
-  database:
+  database:  # PostgreSQL 16 data of older installations; kept as the way back
     name: studio-access_database_secure
+  postgres:
+  upgrade:
   static:
   caddy_data:
   caddy_config:

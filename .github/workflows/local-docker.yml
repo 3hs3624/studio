@@ -5,6 +5,7 @@ on:
     paths:
       - 'deploy/local_split/**'
       - 'deploy/local_pc/**'
+      - 'deploy/postgres/**'
       - 'deploy/run_services.py'
       - 'docker-compose.yml'
       - '.dockerignore'
@@ -50,6 +51,8 @@ jobs:
           python deploy/local_split/control.py restart
           python deploy/local_split/control.py verify
           python deploy/local_split/control.py backup
+          python deploy/local_split/control.py restore deploy/local_split/backups/*.dump
+          python deploy/local_split/control.py verify
       - name: Show isolated service status
         if: always()
         run: python deploy/local_split/control.py status
@@ -79,3 +82,54 @@ jobs:
       - name: Show service errors
         if: failure()
         run: docker compose logs --no-color --tail 80
+  upgrade-from-16:  # an installation made before ADR-086 keeps its accounts and data
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BEFORE: 2073c0a  # last main with PostgreSQL 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install the version before the change
+        run: |
+          git worktree add /tmp/before "$BEFORE"
+          cd /tmp/before
+          docker compose up -d --build --wait
+          docker compose exec -T web python deploy/local_pc/start.py accounts | sha256sum > /tmp/accounts
+          docker compose stop web
+          docker compose exec -T database psql -U studio_owner -d studio -AtX < "$GITHUB_WORKSPACE/deploy/postgres/row-counts.sql" > /tmp/before-counts
+          test "$(wc -l < /tmp/before-counts)" -gt 200
+      - name: Starting without the upgrade is refused
+        run: |
+          if docker compose up -d --build --wait; then echo 'Started next to old data'; exit 1; fi
+          docker compose logs upgrade-check | grep 'Run the upgrade first'
+      - name: Upgrade
+        run: |
+          docker compose down
+          docker compose run --rm upgrade
+          docker compose up -d --wait database
+          docker compose exec -T database psql -U studio_owner -d studio -AtX < deploy/postgres/row-counts.sql | diff /tmp/before-counts -
+          docker compose exec -T database psql -U studio_owner -d studio -AtXc 'SHOW server_version_num' | grep '^19'
+          docker compose up -d --wait
+          docker compose exec -T web python deploy/local_pc/start.py accounts | sha256sum --check --status /tmp/accounts
+          python3 deploy/local_pc/verify.py
+      - name: Show service errors
+        if: failure()
+        run: docker compose logs --no-color --tail 80
+  two-servers:  # AP and DB on separate Docker hosts, ADR-087
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      WORK: /home/runner/work/two-servers
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the DB server, then the AP server
+        run: bash deploy/local_split/tests/two_servers.sh start
+      - name: Verify login, encryption, refused clients, backup, restore and restart
+        run: bash deploy/local_split/tests/two_servers.sh check
+      - name: Show service errors
+        if: failure()
+        run: |
+          docker -H tcp://10.77.0.12:2375 logs --tail 40 two-db-database-1 || true
+          for name in initialize web proxy; do docker -H tcp://10.77.0.11:2375 logs --tail 40 "two-ap-$name-1" || true; done

@@ -104,9 +104,12 @@ def migrate(source_dsn, target_dsn):
             return
         if tables(target) or target.execute("SELECT count(*) FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND nspname NOT LIKE 'pg_%'").fetchone()[0]:
             raise MigrationError('Destination must be empty; no existing data was changed.')
-        for conn in (source, target):
-            if int(conn.execute('SHOW server_version_num').fetchone()[0]) // 10000 != 16:
-                raise MigrationError('Both databases must run PostgreSQL 16.')
+        majors = {int(conn.execute('SHOW server_version_num').fetchone()[0]) // 10000 for conn in (source, target)}
+        if len(majors) != 1:
+            raise MigrationError('Both databases must run the same PostgreSQL major version.')
+        tools = f'/usr/lib/postgresql/{majors.pop()}/bin/'
+        if not all(os.access(tools + tool, os.X_OK) for tool in ('pg_dump', 'pg_restore')):
+            raise MigrationError('The image has no client tools for this PostgreSQL version.')
         if source.execute("SELECT count(*) FROM pg_extension WHERE extname <> 'plpgsql'").fetchone()[0]:
             raise MigrationError('Source extensions require a separate compatibility review.')
         source_tables = tables(source)
@@ -132,14 +135,14 @@ def migrate(source_dsn, target_dsn):
                 source_catalog = catalog(source)
                 with tempfile.TemporaryDirectory(prefix='studio-pg-') as directory:
                     dump = str(Path(directory) / 'backup.dump')
-                    pg_run('pg_dump', ['--format=custom','--no-owner','--no-acl','--file',dump], source_dsn, stdout=subprocess.DEVNULL)
+                    pg_run(tools + 'pg_dump', ['--format=custom','--no-owner','--no-acl','--file',dump], source_dsn, stdout=subprocess.DEVNULL)
                     os.chmod(dump, 0o600)
-                    toc = pg_run('pg_restore', ['--list',dump], target_dsn, stdout=subprocess.PIPE).stdout.decode()
+                    toc = pg_run(tools + 'pg_restore', ['--list',dump], target_dsn, stdout=subprocess.PIPE).stdout.decode()
                     # Neon already owns an empty public schema. Preserve that ownership.
                     toc = '\n'.join(line for line in toc.splitlines() if ' SCHEMA - public ' not in line)
                     toc_path = Path(directory) / 'restore.list'
                     toc_path.write_text(toc + '\n')
-                    pg_run('pg_restore', ['--no-owner','--no-acl','--no-comments','--exit-on-error','--single-transaction','--use-list',str(toc_path),'--dbname',conninfo_to_dict(target_dsn)['dbname'],dump], target_dsn, stdout=subprocess.DEVNULL)
+                    pg_run(tools + 'pg_restore', ['--no-owner','--no-acl','--no-comments','--exit-on-error','--single-transaction','--use-list',str(toc_path),'--dbname',conninfo_to_dict(target_dsn)['dbname'],dump], target_dsn, stdout=subprocess.DEVNULL)
                 if tables(target) != source_tables or {t: table_hash(target,t) for t in source_tables} != manifest:
                     raise MigrationError('Table contents differ; cutover stopped.')
                 if catalog(target) != source_catalog:

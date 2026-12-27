@@ -28,6 +28,10 @@ elif os.environ.get('DB_ENGINE') == 'postgresql':
     DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': os.environ['DB_NAME'],
                   'USER': os.environ['DB_USER'], 'PASSWORD': os.environ.get('DB_PASSWORD', ''),
                   'HOST': os.environ.get('DB_HOST', 'localhost'), 'PORT': os.environ.get('DB_PORT', '5432')}}
+    if os.environ.get('DB_SSLMODE'):  # DB on another server: verify-full checks its certificate and name (ADR-087)
+        DATABASES['default']['OPTIONS'] = {'sslmode': os.environ['DB_SSLMODE']}
+        if os.environ.get('DB_SSLROOTCERT'):
+            DATABASES['default']['OPTIONS']['sslrootcert'] = os.environ['DB_SSLROOTCERT']
 else:
     if not DEBUG:
         raise ImproperlyConfigured('Production requires DB_ENGINE=postgresql.')

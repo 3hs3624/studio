@@ -18,8 +18,26 @@ services:
     restart: 'no'
     command: [python, deploy/local_pc/start.py, setup]
     volumes: ['private:/run/studio']
-  database:
+  upgrade-check:  # refuses to start next to data of an older PostgreSQL that was not moved yet (docs/postgresql-upgrade.md)
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, check]
+    volumes: &upgrade-volumes
+      - database:/previous
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
+      - ./deploy/postgres:/studio:ro
+  upgrade:  # docker compose run --rm upgrade
     image: postgres:16-bookworm
+    profiles: [upgrade]
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, dump]
+    environment: {POSTGRES_USER: studio_owner, POSTGRES_DB: studio}
+    volumes: *upgrade-volumes
+  database:
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: studio
@@ -27,19 +45,25 @@ services:
       POSTGRES_PASSWORD_FILE: /run/studio/db_owner_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     # The init script reads the application role's password from the environment.
-    entrypoint: [sh, -c, 'APP_DB_PASSWORD="$$(cat /run/studio/db_password)" exec docker-entrypoint.sh postgres']
+    entrypoint: [sh, -c, 'bash /studio/upgrade.sh check && APP_DB_PASSWORD="$$(cat /run/studio/db_password)" exec docker-entrypoint.sh postgres']
     volumes:
-      - database:/var/lib/postgresql/data
+      - database:/previous:ro
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
       - private:/run/studio:ro
       - ./deploy/init-database.sql:/docker-entrypoint-initdb.d/10-application-role.sql:ro
+      - ./deploy/postgres/restore.sh:/docker-entrypoint-initdb.d/20-restore.sh:ro
+      - ./deploy/postgres:/studio:ro
     depends_on:
       setup: {condition: service_completed_successfully}
+      upgrade-check: {condition: service_completed_successfully}
     healthcheck:
       # Over TCP: the temporary server that runs the init scripts listens on the socket only.
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, studio_owner, -d, studio]
       interval: 5s
       timeout: 3s
       retries: 30
+      start_period: 600s  # an upgrade loads the old data first
   web:
     <<: *app
     restart: unless-stopped
@@ -72,7 +96,9 @@ services:
       retries: 12
       start_period: 600s  # the first start migrates and loads sample data
 volumes:
-  database:
+  database:  # PostgreSQL 16 data of older installations; kept as the way back
+  postgres:
+  upgrade:
   private:
 secrets:
   proxy_ca:  # corporate TLS-inspecting proxy: set STUDIO_BUILD_CA to its PEM file

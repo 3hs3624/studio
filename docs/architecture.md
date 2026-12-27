@@ -16,7 +16,7 @@
 | 워커 | `run_platform_worker`가 예약 작업 콘솔에 등록된 작업 19종(연계 큐, 내부 이벤트·발행 채널, 알림 발송, 에스컬레이션, 워크플로 기한·대기, 계약 만료, SLM 월 집계·실시간 경보, 그룹웨어, 파이프라인, 예약 보고서, 수신 기록 정리)을 작업별 주기로 실행하고, 여러 워커가 임대로 나눠 맡음([ADR-037](adr/037-scheduled-job-console.md)). SLA 시계 평가는 `evaluate_sla`를 주기 실행 |
 | 플러그인 | 코드에 내장해 검증된 플러그인만 허용(사용자 코드 실행 없음): 채번, 텍스트 정규화, 접수 어댑터(Alertmanager·Zabbix·메일 원문), 수집 어댑터(Ansible·AWS EC2·Kubernetes) |
 | 외부 진입점 | 메일·이벤트 접수, CI 수집, 그룹웨어 결재 회신, 파이프라인 회신. 전용 토큰 또는 HMAC 서명 검증 |
-| 데이터 | PostgreSQL 16(운영)·SQLite(개발), 마이그레이션 0058까지, 조직 경계 DB 트리거, row_version·멱등키, 문서 파일은 DB에 저장(10MB 제한, [ADR-029](adr/029-web-document-box.md)) |
+| 데이터 | PostgreSQL 19(운영, [ADR-086](adr/086-postgresql-19-and-major-upgrade.md))·SQLite(개발), 마이그레이션 0058까지, 조직 경계 DB 트리거, row_version·멱등키, 문서 파일은 DB에 저장(10MB 제한, [ADR-029](adr/029-web-document-box.md)) |
 
 위 표의 "객체 저장소"는 아직 별도 구성 요소로 두지 않았습니다.
 

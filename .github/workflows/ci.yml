@@ -26,10 +26,14 @@ jobs:
       - run: python manage.py migrate
       - run: python manage.py collectstatic --noinput
   postgresql:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [19, 16]  # the bundled version and managed databases still on 16 (ADR-086)
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.version }}
         env:
           POSTGRES_DB: studio_test
           POSTGRES_USER: studio_test
@@ -52,15 +56,15 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r requirements.txt
-      - name: PostgreSQL 16 client tools for the backup rehearsal test (runner default may be newer)
+      - name: PostgreSQL client tools for the backup rehearsal test (the runner may carry another version)
         run: |
-          if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
-            # The runner's Ubuntu release may not carry 16; use the official PGDG repository.
+          if [ ! -x /usr/lib/postgresql/${{ matrix.version }}/bin/pg_dump ]; then
+            # Not every version is in the runner's Ubuntu release; use the official PGDG repository.
             sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common
             sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-            sudo apt-get install -y -qq postgresql-client-16
+            sudo apt-get install -y -qq postgresql-client-${{ matrix.version }}
           fi
-          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          echo /usr/lib/postgresql/${{ matrix.version }}/bin >> "$GITHUB_PATH"
       - run: pg_dump --version
       - run: python manage.py test --verbosity 2
       - run: python manage.py migrate

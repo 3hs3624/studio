@@ -48,6 +48,12 @@ def pg_counts(cursor):
     return out
 
 
+def client_tool(tool, major):
+    """Path of a PostgreSQL client tool for one server version; the image carries more than one (ADR-086)."""
+    path = f'/usr/lib/postgresql/{major}/bin/{tool}'
+    return path if os.access(path, os.X_OK) else shutil.which(tool)
+
+
 def client_major(tool):
     """Major version of a PostgreSQL client tool, from e.g. 'pg_dump (PostgreSQL) 16.4'."""
     out = subprocess.run([tool, '--version'], capture_output=True, text=True).stdout
@@ -149,13 +155,14 @@ class Command(BaseCommand):
                             {'integrity': integrity, 'kept': kept})
 
     def postgresql(self, conn, work, o):
-        for tool in ('pg_dump', 'pg_restore'):
-            if not shutil.which(tool):
-                raise CommandError(f'{tool} not found; install the PostgreSQL 16 client tools (the Docker image includes them).')
         conn.ensure_connection()
         server_major = conn.pg_version // 10000
+        tools = {}
         for tool in ('pg_dump', 'pg_restore'):
-            major = client_major(tool)
+            tools[tool] = client_tool(tool, server_major)
+            if not tools[tool]:
+                raise CommandError(f'{tool} not found; install the PostgreSQL {server_major} client tools (the Docker image includes them).')
+            major = client_major(tools[tool])
             if major != server_major:
                 # A newer pg_dump writes settings an older server rejects on restore (e.g. 17's transaction_timeout on 16).
                 raise CommandError(f'{tool} major version {major} differs from the server ({server_major}); '
@@ -174,7 +181,7 @@ class Command(BaseCommand):
         with conn.cursor() as cursor:
             before = pg_counts(cursor)
         target = o['output'] or os.path.join(work, 'backup.dump')
-        self._run(['pg_dump', *common, '--format=custom', '--no-owner', '--no-acl', '--file', target, name], env)
+        self._run([tools['pg_dump'], *common, '--format=custom', '--no-owner', '--no-acl', '--file', target, name], env)
         with conn.cursor() as cursor:
             after = pg_counts(cursor)
         backed = time.monotonic()
@@ -191,7 +198,7 @@ class Command(BaseCommand):
                                            'or pass --existing to restore into it.')
                     admin.execute(f'CREATE DATABASE {_quote(scratch)}')
                 created = True
-            restore = ['pg_restore', *common, '--no-owner', '--no-acl', '--exit-on-error', '--dbname', scratch]
+            restore = [tools['pg_restore'], *common, '--no-owner', '--no-acl', '--exit-on-error', '--dbname', scratch]
             if o['existing']:
                 restore[1:1] = ['--clean', '--if-exists']
             self._run(restore + [target], env)

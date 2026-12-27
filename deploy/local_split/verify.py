@@ -1,8 +1,10 @@
 """Verify local TLS, CSRF login, integrated pages, role gate and static assets."""
 import http.cookiejar
 import json
+import os
 from pathlib import Path
 import re
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -14,8 +16,18 @@ ROOT = Path(__file__).resolve().parent
 def verify():
     settings = dict(line.split('=', 1) for line in (ROOT / '.env.ap').read_text(encoding='utf-8').splitlines()
                     if '=' in line)
-    base = f"https://{settings['APP_HOST']}:{settings['HTTPS_PORT']}"
-    context = ssl.create_default_context(cafile=str(ROOT / 'local-root.crt'))
+    host = settings['APP_HOST']
+    base = f"https://{host}:{settings['HTTPS_PORT']}"
+    internal = settings.get('TLS_ARGS', 'internal') == 'internal'
+    company_ca = ROOT / 'tls/ca.crt'
+    context = ssl.create_default_context()
+    if internal or company_ca.exists():
+        context = ssl.create_default_context(cafile=str(ROOT / 'local-root.crt' if internal else company_ca))
+    # The server may not resolve its own public name; the certificate is still checked against that name.
+    bind = settings.get('BIND_ADDRESS', '127.0.0.1')
+    address = os.environ.get('VERIFY_ADDRESS') or ('127.0.0.1' if bind == '0.0.0.0' else bind)  # nosec B104
+    resolve = socket.getaddrinfo
+    socket.getaddrinfo = lambda name, *rest, **options: resolve(address if name == host else name, *rest, **options)
     accounts = json.loads((ROOT / 'access/accounts.json').read_text(encoding='utf-8'))['accounts']
     if len(accounts) != 5:
         raise RuntimeError('Expected five provisioned local accounts.')
