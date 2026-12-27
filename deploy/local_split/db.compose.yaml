@@ -1,7 +1,25 @@
 name: ${STACK_NAME:-itsm-local}-db
 services:
-  database:
+  upgrade-check:  # refuses to start next to data of an older PostgreSQL that was not moved yet (docs/postgresql-upgrade.md)
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, check]
+    volumes: &upgrade-volumes
+      - data:/previous
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
+      - ../postgres:/studio:ro
+  upgrade:  # docker compose run --rm upgrade
     image: postgres:16-bookworm
+    profiles: [upgrade]
+    network_mode: none
+    restart: 'no'
+    entrypoint: [bash, /studio/upgrade.sh, dump]
+    environment: {POSTGRES_USER: itsm_owner, POSTGRES_DB: itsm_local}
+    volumes: *upgrade-volumes
+  database:
+    image: postgres:${POSTGRES_VERSION:-19}-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: itsm_local
@@ -10,20 +28,32 @@ services:
       APP_PASSWORD: ${DB_PASSWORD:?Run configure first}
       MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?Run configure first}
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    entrypoint: [sh, -c, 'bash /studio/upgrade.sh check && exec docker-entrypoint.sh postgres']  # also when started without Compose
     volumes:
-      - data:/var/lib/postgresql/data
+      - data:/previous:ro
+      - postgres:/var/lib/postgresql
+      - upgrade:/upgrade
       - ./init-db.sql:/docker-entrypoint-initdb.d/10-app.sql:ro
+      - ../postgres/restore.sh:/docker-entrypoint-initdb.d/20-restore.sh:ro
+      - ../postgres:/studio:ro
+    depends_on:
+      upgrade-check: {condition: service_completed_successfully}
     networks:
       backend:
         aliases: [local-db]
     healthcheck:
-      test: [CMD, pg_isready, -U, itsm_owner, -d, itsm_local]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, itsm_owner, -d, itsm_local]
       interval: 5s
       timeout: 3s
       retries: 30
+      start_period: 600s
 volumes:
   data:
-    name: ${STACK_NAME:-itsm-local}-db-data
+    name: ${STACK_NAME:-itsm-local}-db-data  # PostgreSQL 16 data of older installations; kept as the way back
+  postgres:
+    name: ${STACK_NAME:-itsm-local}-db-postgres
+  upgrade:
+    name: ${STACK_NAME:-itsm-local}-db-upgrade
 networks:
   backend:
     name: ${STACK_NAME:-itsm-local}-backend

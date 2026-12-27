@@ -125,6 +125,17 @@ def backup():
     print('Database backup saved: ' + str(target))
 
 
+def upgrade():
+    """Move PostgreSQL 16 data to the current version; the old volume is kept."""
+    run(compose('ap', 'down'))
+    run(compose('db', 'down'))
+    run(compose('db', 'run', '--rm', 'upgrade'))
+    run(compose('db', 'up', '-d', '--wait', '--wait-timeout', '900'))
+    start_ap()
+    export_certificate()
+    print('Upgrade finished. The old data volume is retained.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
@@ -135,7 +146,7 @@ def main():
     conf.add_argument('--https-port', type=int, default=18443)
     conf.add_argument('--build-ca')
     for action in ('up', 'db-up', 'ap-up', 'status', 'stop', 'restart',
-                   'certificate', 'check-config', 'verify', 'backup'):
+                   'certificate', 'check-config', 'verify', 'backup', 'upgrade'):
         commands.add_parser(action)
     args = parser.parse_args()
     if args.action == 'configure':
@@ -169,6 +180,8 @@ def main():
         verify()
     elif args.action == 'backup':
         backup()
+    elif args.action == 'upgrade':
+        upgrade()
 
 
 if __name__ == '__main__':

@@ -45,7 +45,7 @@ args = parser.parse_args()
 if not re.fullmatch(r'[0-9a-f]{40}', args.commit): parser.error('--commit must be a full commit SHA')
 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', args.as_of): parser.error('--as-of must be YYYY-MM-DD')
 
-# PostgreSQL type names without a connection: production runs on PostgreSQL 16.
+# PostgreSQL type names without a connection: production runs on PostgreSQL 19.
 postgres = DatabaseWrapper(dict(ENGINE='django.db.backends.postgresql', NAME='', USER='', PASSWORD='', HOST='', PORT='', OPTIONS={},
                                 TIME_ZONE=None, CONN_MAX_AGE=0, CONN_HEALTH_CHECKS=False, AUTOCOMMIT=True, ATOMIC_REQUESTS=False), 'export')
 NODES = dict(START='시작', TASK='업무 태스크', APPROVAL='결재', CONDITION='조건', PARALLEL='병렬 분기', JOIN='합류', WAIT='시간 대기', SUBPROCESS='하위 프로세스',

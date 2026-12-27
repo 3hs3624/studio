@@ -38,7 +38,7 @@ docker compose exec web python deploy/local_pc/start.py accounts
 |---|---|
 | 멈추기(데이터 유지) | `docker compose down` |
 | 다시 켜기 | `docker compose up -d --wait` |
-| 새 버전으로 올리기 | `git pull` 후 `docker compose up -d --build --wait` |
+| 새 버전으로 올리기 | `git pull` 후 `docker compose up -d --build --wait`. 2026-12-28 이전 설치본은 [PostgreSQL 올리기](postgresql-upgrade.md)를 먼저 한 번 실행 |
 | 상태·로그 | `docker compose ps`, `docker compose logs web --tail 80` |
 | DB 백업 | `docker compose exec database pg_dump -U studio_owner -d studio -Fc -f /tmp/studio.dump` 후 `docker compose cp database:/tmp/studio.dump .` |
 
@@ -55,6 +55,7 @@ docker compose exec web python deploy/local_pc/start.py accounts
 
 문제 해결:
 
+- `service "upgrade-check" didn't complete`: 이전 버전 데이터가 있습니다. [PostgreSQL 올리기](postgresql-upgrade.md)를 실행합니다.
 - `port is already allocated`: `STUDIO_PORT`를 바꿉니다.
 - 빌드 중 `CERTIFICATE_VERIFY_FAILED`: `STUDIO_BUILD_CA`를 지정합니다.
 - `Cannot connect to the Docker daemon`: Docker Desktop을 먼저 실행합니다.

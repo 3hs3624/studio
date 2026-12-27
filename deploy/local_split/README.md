@@ -7,7 +7,7 @@ Render/Neon의 운영 데이터나 계정을 자동 복제하지 않으며, 기�
 
 | 프로젝트 | 컨테이너 | 역할 |
 |---|---|---|
-| itsm-local-db | database | PostgreSQL 16, 영속 데이터 볼륨 |
+| itsm-local-db | database | PostgreSQL 19, 영속 데이터 볼륨 |
 | itsm-local-ap | initialize | 스키마 마이그레이션 및 최초 계정 생성 후 종료 |
 | itsm-local-ap | web | 사용자 포털·운영 콘솔·API, Gunicorn |
 | itsm-local-ap | proxy | HTTPS 종료, 웹 요청 전달, 로컬 CA |
@@ -72,7 +72,7 @@ python3 deploy/local_split/control.py stop
 - up은 DB 상태 확인 후 AP 초기화를 실행합니다. 기존 계정과 비밀번호는 유지합니다.
 - AP/DB를 따로 시작하려면 db-up 후 ap-up을 사용합니다.
 - backup은 로컬 DB의 PostgreSQL custom-format 덤프를 backups에 0600으로 저장하고 아카이브 목록을 검사합니다. 실제 복원 검증은 별도 빈 DB에서 수행해야 합니다.
-- DB 볼륨 이름은 기본 itsm-local-db-data입니다. 데이터가 필요하면 docker compose down -v 또는 docker volume rm으로 삭제하지 마십시오.
+- DB 볼륨 이름은 기본 itsm-local-db-postgres입니다(PostgreSQL 16을 쓰던 이전 설치는 itsm-local-db-data). 데이터가 필요하면 docker compose down -v 또는 docker volume rm으로 삭제하지 마십시오.
 - DB 소유자, 마이그레이션 사용자, 웹 실행 사용자 계정을 분리합니다. web 컨테이너에 소유자·마이그레이션 비밀번호를 전달하지 않습니다.
 - 소스는 비관리자 UID로 실행하며, 호스트 파일 권한이 0600이어도 이미지 안에서는 애플리케이션 코드를 읽을 수 있도록 빌드합니다.
 
@@ -103,6 +103,8 @@ docker compose config 전체 출력은 비밀값을 포함할 수 있으므로 �
 새 설치, HTTPS/CSRF 로그인, 3개 업무 영역, API·정적 파일, 운영콘솔 권한, 런타임 DB 권한, 컨테이너 재생성 후 계정 보존, 재시작 및 백업 아카이브를 확인합니다.
 
 ## 기존 설치 업데이트
+
+2026-12-28 이전 설치본은 PostgreSQL 16을 씁니다. 소스를 업데이트한 뒤 `python3 deploy/local_split/control.py upgrade`를 한 번 실행하십시오. 계정과 데이터를 19로 옮기며 이전 볼륨은 지우지 않습니다. 자세한 내용은 [PostgreSQL 올리기](../../docs/postgresql-upgrade.md)에 있습니다.
 
 엔티티 기본 필드·관계 기능 및 기존 데이터 보존 업데이트 절차는 [엔티티 관리 안내](../../docs/entity-relationships.md#로컬-docker-업데이트)를 참고하십시오. 기존 설정·계정 파일과 Docker 볼륨을 유지하며 소스만 업데이트합니다.
 

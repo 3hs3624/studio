@@ -10,7 +10,7 @@
 | 웹(gunicorn) | 2 이상 | 상태 없음. 세션은 DB에 있으므로 어느 인스턴스로 가도 같다 |
 | 작업자(`run_platform_worker`) | 1 이상 | 예약 작업. 작업마다 임대(lease)로 잡으므로 여러 대가 함께 돌아도 중복 실행하지 않는다(ADR-037) |
 | 마이그레이션 작업 | 릴리스마다 1회 | `migrate`, 정적 파일, 초기 계정 |
-| PostgreSQL 16 | 1(+복제본) | DB 이중화는 관리형 DB나 운영 표준(스트리밍 복제)을 따른다. 이 저장소 범위 밖 |
+| PostgreSQL 19 | 1(+복제본) | DB 이중화는 관리형 DB나 운영 표준(스트리밍 복제)을 따른다. 이 저장소 범위 밖 |
 
 Docker Compose 참조 구성: `deploy/compose.yaml` 위에 `deploy/compose.ha.yaml`을 겹쳐 씁니다.
 

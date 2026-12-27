@@ -6,7 +6,6 @@ an operations item is open (no worker heartbeat, mail not configured, backup too
 they never change data or settings and never print secret values.
 """
 import os
-import shutil
 from datetime import timedelta
 
 from django.conf import settings
@@ -41,6 +40,9 @@ def _settings():
     return out
 
 
+SUPPORTED_POSTGRESQL = (19, 16)  # tested in CI: the bundled version and managed databases still on 16 (ADR-086)
+
+
 def _database():
     out = []
     connection = connections[DEFAULT_DB_ALIAS]
@@ -50,11 +52,12 @@ def _database():
     except Exception as exc:  # any driver error
         return [(FAIL, '데이터베이스 연결', type(exc).__name__)], None
     if connection.vendor != 'postgresql':
-        out.append((FAIL, '데이터베이스 종류', f'{connection.vendor}: 운영은 PostgreSQL 16입니다.'))
+        out.append((FAIL, '데이터베이스 종류', f'{connection.vendor}: 운영은 PostgreSQL {SUPPORTED_POSTGRESQL[0]}입니다.'))
         major = None
     else:
         major = connection.pg_version // 10000
-        out.append((OK if major == 16 else WARN, '데이터베이스 종류', f'PostgreSQL {major}' + ('' if major == 16 else ' (검증 기준 16)')))
+        out.append((OK if major in SUPPORTED_POSTGRESQL else WARN, '데이터베이스 종류',
+                    f'PostgreSQL {major}' + ('' if major in SUPPORTED_POSTGRESQL else f' (검증 기준 {", ".join(map(str, SUPPORTED_POSTGRESQL))})')))
     from django.db.migrations.executor import MigrationExecutor
     executor = MigrationExecutor(connection)
     pending = executor.migration_plan(executor.loader.graph.leaf_nodes())
@@ -114,12 +117,13 @@ def _worker(now):
 
 def _backup_tools(major):
     if major is None: return []
+    from .management.commands.backup_rehearsal import client_major, client_tool
     out = []
     for tool in ('pg_dump', 'pg_restore'):
-        if not shutil.which(tool):
+        path = client_tool(tool, major)
+        if not path:
             out.append((WARN, f'백업 도구 {tool}', '없음: backup_rehearsal을 실행할 수 없습니다.')); continue
-        from .management.commands.backup_rehearsal import client_major
-        client = client_major(tool)
+        client = client_major(path)
         out.append((OK if client == major else WARN, f'백업 도구 {tool}', f'{client}' + ('' if client == major else f' (서버 {major}와 다름)')))
     return out
 

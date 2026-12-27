@@ -32,7 +32,7 @@ Studio는 IT 서비스, 자산, 구성, 변경, 구매, 계약 업무를 하나�
 | 항목 | 내용 |
 |---|---|
 | 언어·프레임워크 | Python 3.12, Django 5.2 LTS, 서버 렌더링 화면 |
-| 데이터베이스 | 운영은 PostgreSQL 16, 로컬 개발은 SQLite |
+| 데이터베이스 | 운영은 PostgreSQL 19(관리형 DB는 16도 지원), 로컬 개발은 SQLite |
 | 비동기 처리 | DB 대기열과 플랫폼 워커(`run_platform_worker`). Redis나 Celery는 쓰지 않는다 |
 | 앱 구조 | 단일 Django 앱 `desk` |
 | 외부 라이브러리 | `requirements.txt`에 버전 고정. Excel 입출력, 부하 시험은 자체 구현 |
