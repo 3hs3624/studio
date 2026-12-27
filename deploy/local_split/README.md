@@ -122,6 +122,38 @@ python3 deploy/local_split/control.py verify
 - AP서버 주소가 바뀌면 DB서버의 `.env.db`에서 `AP_ADDRESSES`를 고치고(여러 개는 쉼표) `db-up`을 실행합니다.
 - DB 인증서는 10년짜리 자체 인증서입니다. DB서버 이름을 바꾸면 `.env.db`의 `DB_SERVER`와 `DB_BIND`를 고치고 `db-up`을 실행한 뒤, AP서버 `.env.ap`의 `DB_HOST`를 고치고 `ap-up`을 실행합니다.
 
+## 운영 설정
+
+새로 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙이면 운영 콘솔에 "운영 환경"으로 표시됩니다. 검증 서버는 `staging`, 기본값은 `development`입니다. 이미 설치했다면 `.env.ap`에 `STUDIO_ENVIRONMENT=production`을 적고 `ap-up`을 실행합니다.
+
+아래 이름은 `deploy/local_split/.env.ap`에 한 줄씩 적고 `ap-up`을 실행하면 반영됩니다. `$`나 `#`이 들어간 값은 작은따옴표로 감쌉니다. 서버의 다른 환경변수는 읽지 않습니다.
+
+| 이름 | 용도 |
+|---|---|
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `EMAIL_USE_SSL`, `DEFAULT_FROM_EMAIL` | 알림 메일 발송. `EMAIL_HOST`가 없으면 보내지 않음 |
+| `AUTH_MODE`, `SSO_BREAK_GLASS_USERS` | 로그인 방식([SSO 안내](../../docs/sso.md)) |
+| `METRICS_TOKEN` | `/metrics` 수집용 토큰. 없으면 수집이 꺼짐 |
+| `STUDIO_PLATFORM_OPERATORS` | 백그라운드 작업 주기를 바꿀 수 있는 계정 |
+
+표준 대시보드(`DASHBOARD_STD`)는 `up`이나 `ap-up` 때 한 번 설치합니다. 이미 설치돼 있으면 바꾸지 않습니다.
+
+## 인터넷이 없는 서버
+
+인터넷이 되는 컴퓨터에서 이미지를 만들어 옮깁니다. 두 컴퓨터의 소스 버전과 CPU 종류(예: 둘 다 x86-64)가 같아야 하고, `configure`의 `--name`도 같아야 합니다(기본값 `itsm-local`).
+
+```bash
+# 인터넷이 되는 컴퓨터
+docker build --secret id=proxy_ca,src=deploy/local_split/build-ca.pem -f deploy/local_split/Dockerfile -t itsm-local-app:dev .
+docker pull postgres:19-bookworm
+docker pull caddy:2-alpine
+docker save -o studio-images.tar itsm-local-app:dev postgres:19-bookworm caddy:2-alpine
+# 인터넷이 없는 서버(설정은 위와 같이 configure로 먼저 만듦)
+docker load -i studio-images.tar
+python3 deploy/local_split/control.py up --no-build
+```
+
+서버가 두 대면 두 서버에서 모두 `docker load`를 실행하고, AP서버에서는 `ap-up --no-build`를 씁니다. 소스를 새 버전으로 바꾸면 이미지도 다시 만들어 옮깁니다. PostgreSQL 16에서 올리는 `upgrade`는 이미지를 새로 만들므로 이 절차로는 실행할 수 없습니다.
+
 ## 관리
 
 ```bash

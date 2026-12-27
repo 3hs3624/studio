@@ -8,9 +8,21 @@ x-app: &app
       APP_UID: ${APP_UID:-1000}
       APP_GID: ${APP_GID:-1000}
     secrets: [proxy_ca]
+  user: '${APP_UID:-1000}:${APP_GID:-1000}'  # also for an image built on another computer
   environment: &app-environment
     DEBUG: '0'
-    AUTH_MODE: local
+    # Optional: add these names to .env.ap, then run ap-up. Meaning: .env.example
+    AUTH_MODE: ${AUTH_MODE:-local}
+    SSO_BREAK_GLASS_USERS: ${SSO_BREAK_GLASS_USERS:-}
+    EMAIL_HOST: ${EMAIL_HOST:-}
+    EMAIL_PORT: ${EMAIL_PORT:-587}
+    EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+    EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+    EMAIL_USE_TLS: ${EMAIL_USE_TLS:-1}
+    EMAIL_USE_SSL: ${EMAIL_USE_SSL:-0}
+    DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-no-reply@localhost}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    STUDIO_PLATFORM_OPERATORS: ${STUDIO_PLATFORM_OPERATORS:-}
     DATABASE_URL: ''
     NEON_MIGRATION_TARGET_URL: ''
     DB_ENGINE: postgresql
@@ -28,7 +40,7 @@ x-app: &app
     STUDIO_BASE_URL: ${PUBLIC_ORIGIN:-https://${APP_HOST:-localhost}:${HTTPS_PORT:-18443}}
     SERVE_STATIC: '1'
     TRUST_PROXY_HEADERS: '1'
-    STUDIO_ENVIRONMENT: development
+    STUDIO_ENVIRONMENT: ${STUDIO_ENVIRONMENT:-development}
   networks: [backend]
   volumes:
     - ${DB_CA_FILE:-./build-ca.pem}:/run/db-ca.pem:ro  # used only with DB_SSLMODE (DB on another server)

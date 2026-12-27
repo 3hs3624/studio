@@ -23,6 +23,10 @@ def initialize():
             time.sleep(1)
     call_command('migrate', interactive=False)
     call_command('bootstrap_local_access', credential_file='/run/local-access/accounts.json')
+    try:
+        call_command('install_standard_package', code='DASHBOARD_STD', actor='temp-admin', if_present=True)
+    except Exception as error:  # the service works without them, with the fixed status pages
+        print(f'Standard dashboards were not installed: {error}', file=sys.stderr)
 
 
 def health():

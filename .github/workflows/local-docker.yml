@@ -31,7 +31,8 @@ jobs:
         run: python -m unittest discover -s deploy/local_split/tests -v
       - name: Configure isolated local installation
         run: |
-          python deploy/local_split/control.py configure --name itsm-docker-ci
+          python deploy/local_split/control.py configure --name itsm-docker-ci --environment production
+          printf 'EMAIL_HOST=mail.example\nSTUDIO_PLATFORM_OPERATORS=temp-admin\n' >> deploy/local_split/.env.ap
           python deploy/local_split/control.py check-config
       - name: Build and start independent AP and DB projects
         run: |
@@ -39,11 +40,18 @@ jobs:
           python deploy/local_split/control.py up
       - name: Verify HTTPS login, permissions, DB role separation and static assets
         run: python deploy/local_split/control.py verify
+      - name: Verify environment label, optional settings and standard dashboards
+        run: |
+          docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml exec -T web python manage.py shell -c "
+          from django.conf import settings as s
+          from desk.models import InstalledPackage
+          assert (s.STUDIO_ENVIRONMENT, s.EMAIL_HOST, s.STUDIO_PLATFORM_OPERATORS) == ('production', 'mail.example', ['temp-admin'])
+          assert InstalledPackage.objects.filter(code='DASHBOARD_STD').exists()"
       - name: Verify credentials and database persistence across full recreation
         run: |
           sha256sum deploy/local_split/access/accounts.json deploy/local_split/.env.ap deploy/local_split/.env.db > /tmp/local-credential-digests
           python deploy/local_split/control.py stop
-          python deploy/local_split/control.py up
+          python deploy/local_split/control.py up --no-build
           sha256sum --check --status /tmp/local-credential-digests
           python deploy/local_split/control.py verify
       - name: Verify DB and AP restart and backup archive

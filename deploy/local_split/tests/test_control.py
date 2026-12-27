@@ -32,7 +32,7 @@ class LocalConfigurationTests(unittest.TestCase):
     @staticmethod
     def arguments(**overrides):
         args = dict(name='isolated-test', hostname='localhost', bind=None, http_port=None, https_port=None,
-                    build_ca=None, tls_cert=None, tls_key=None, tls_ca=None)
+                    build_ca=None, tls_cert=None, tls_key=None, tls_ca=None, environment='development')
         args.update(overrides)
         return argparse.Namespace(**args)
 
@@ -108,6 +108,27 @@ class LocalConfigurationTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 control.configure_db(argparse.Namespace(**{**valid, **values}))
             self.assertEqual(control.installed(), [])
+
+    def test_environment_is_kept_and_optional_settings_come_only_from_the_file(self):
+        self.configure(environment='production')
+        with patch('builtins.print'):
+            control.change_access(self.arguments(hostname='studio.example'))
+        self.assertEqual(control.read_values('ap')['STUDIO_ENVIRONMENT'], 'production')
+        with patch.dict(os.environ, {'EMAIL_HOST': 'other.example', 'STUDIO_ENVIRONMENT': 'staging'}):
+            environment = control.docker_env()
+        self.assertNotIn('EMAIL_HOST', environment)
+        self.assertNotIn('STUDIO_ENVIRONMENT', environment)
+        compose = (SOURCE.parent / 'ap.compose.yaml').read_text(encoding='utf-8')
+        for name in control.OPTIONAL_SETTINGS:
+            self.assertIn('${' + name + ':-', compose)
+
+    def test_missing_image_is_reported_instead_of_built(self):
+        self.configure()
+        with patch.object(control, 'run') as run, patch.object(control.subprocess, 'run') as inspect:
+            inspect.return_value.returncode = 1
+            with self.assertRaises(SystemExit):
+                control.start_ap(build=False)
+        run.assert_not_called()
 
     def test_unrelated_host_settings_cannot_override_local_secrets(self):
         self.configure()
