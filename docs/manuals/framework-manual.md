@@ -4956,7 +4956,7 @@ IT자산 영역의 구매 요청 · 승인, 발주 · 입고, 공급업체 · �
 
 | 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
 |---|---|---|
-| 다른 PC에서 접속할 때 | 이 구성은 그 PC에서만 열리기 때문 | 서버용 HTTPS 구성인 `deploy/compose.yaml`을 쓴다 |
+| 다른 PC에서 접속할 때 | 이 구성은 그 PC에서만 열리기 때문 | 사내 서버 설치(19.8)를 쓴다 |
 | 포트 8000을 다른 프로그램이 쓸 때 | 같은 포트를 둘이 쓸 수 없기 때문 | `STUDIO_PORT`를 다른 값으로 정한다 |
 
 **5. 설정 옵션**
@@ -4994,7 +4994,7 @@ $env:STUDIO_PORT='8100'; $env:STUDIO_ENVIRONMENT='production'; $env:STUDIO_SAMPL
 docker compose -p studio-prod up -d --build --wait
 ```
 
-이 구성은 그 PC에서만 접속된다. 다른 PC에서 접속하는 서버에는 HTTPS 구성인 `deploy/compose.yaml`을 쓴다. `docker compose down -v`는 DB까지 지운다. 실제 Windows Docker Desktop에서의 실행은 아직 시험하지 않았다. 자세한 절차는 `docs/windows-docker.md`에 있다.
+이 구성은 그 PC에서만 접속된다. 다른 PC에서 접속하는 서버는 19.8절의 방법으로 설치한다. `docker compose down -v`는 DB까지 지운다. 실제 Windows Docker Desktop에서의 실행은 아직 시험하지 않았다. 자세한 절차는 `docs/windows-docker.md`에 있다.
 
 ### 19.2 개발 환경
 
@@ -5218,6 +5218,80 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 
 두 값은 개발 환경의 2026-12-20 기록이다. 그 뒤 추가된 단계 연결 워크플로우의 동시 사용자 부하는 측정하지 않았다. 운영 장비에서 다시 측정해야 한다.
 
+### 19.8 사내 서버에 설치(AP·DB 분리)
+
+**1. 한 줄 설명**
+
+플랫폼 운영자가 Docker로 AP서버(화면과 업무 처리)와 DB서버(PostgreSQL 19)를 나누어 띄우고, 사내의 다른 PC에서 HTTPS로 접속하게 하는 방법이다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| AP | 접속을 받는 proxy, 화면을 처리하는 web, 예약 작업을 돌리는 worker | `https://studio.회사도메인/` |
+| DB | PostgreSQL 19 | 5432 포트, AP서버만 접속 |
+| 연결 파일 | DB서버의 주소, 앱 계정 비밀번호, 인증서를 AP서버에 넘기는 파일 | `db-connection.json` |
+| 설정 파일 | 서버마다 만드는 비공개 파일 | `.env.ap`, `.env.db` |
+
+**3. 화면과 동작**
+
+화면은 없다. 서버에서 `python3 deploy/local_split/control.py` 뒤에 명령을 붙여 실행한다.
+
+- `configure`, `up`: 한 서버에 AP와 DB를 함께 설치하고 켠다.
+- `configure-db`, `db-up`, `connection`: DB서버를 설치하고 연결 파일을 만든다.
+- `configure-ap`, `ap-up`: AP서버를 설치하고 켠다.
+- `access`: 접속 주소, 포트, 인증서를 바꾼다. 데이터와 비밀번호는 그대로다.
+- `verify`: 로그인, 화면, 권한이 정상인지 확인한다.
+- `backup`, `restore`: 백업하고 복원한다. 복원하면 이전 DB도 남는다.
+- `upgrade`: PostgreSQL 16으로 설치한 이전 데이터를 19로 옮긴다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 이전 설치본을 새 소스로 바로 켤 때 | PostgreSQL 16의 데이터를 19가 읽을 수 없기 때문 | `upgrade`를 한 번 실행한다 |
+| 앱이 접속해 있는 동안 복원할 때 | 저장 중인 데이터가 섞일 수 있기 때문 | AP서버에서 `stop`을 먼저 실행한다 |
+| 지정하지 않은 서버에서 DB에 접속할 때 | AP서버의 주소만 허용하기 때문 | `.env.db`의 `AP_ADDRESSES`에 주소를 추가하고 `db-up`을 실행한다 |
+
+**5. 설정 옵션**
+
+| 설정 | 선택할 수 있는 방식 | 차이 |
+|---|---|---|
+| 접속 주소(`--hostname`) | localhost(기본값) | 그 서버에서만 접속한다 |
+| 접속 주소(`--hostname`) | 서버 이름이나 IP | 다른 PC에서도 접속한다 |
+| 인증서 | 자체 인증서(기본값) | 접속하는 PC마다 `local-root.crt`를 등록한다 |
+| 인증서 | 회사 인증서(`--tls-cert`, `--tls-key`) | 회사 루트 인증서가 배포돼 있으면 PC에서 할 일이 없다 |
+| 환경 표시(`--environment`) | development(기본값), staging, production | 운영 콘솔에 보이는 환경 이름이 다르다 |
+| 이미지(`--no-build`) | 서버에서 만듦(기본값) | 인터넷이 필요하다 |
+| 이미지(`--no-build`) | 옮겨 온 이미지 사용 | 인터넷이 없는 서버에서 쓴다 |
+
+메일, 로그인 방식, 지표 토큰, 플랫폼 운영자는 `.env.ap`에 19.3절의 변수 이름으로 적고 `ap-up`을 실행하면 반영된다.
+
+**6. 적용 범위**
+
+사내망의 서버 한 대 또는 두 대에 적용한다. 표준 대시보드(`DASHBOARD_STD`)는 처음 켤 때 함께 설치한다.
+
+**7. 제외 범위**
+
+DB 이중화와 인터넷 공개는 다루지 않는다. 분리된 Docker 호스트 두 개로 자동 시험했으며, 실제 물리 서버 두 대와 Windows Docker Desktop에서의 실행은 **미검증**이다.
+
+**상세 내용**
+
+DB서버가 10.0.0.12, AP서버가 10.0.0.11일 때의 순서다.
+
+```bash
+# DB서버
+python3 deploy/local_split/control.py configure-db --db-host 10.0.0.12 --ap-address 10.0.0.11
+python3 deploy/local_split/control.py db-up
+python3 deploy/local_split/control.py connection
+# AP서버: db-connection.json을 안전한 방법으로 옮긴 뒤
+python3 deploy/local_split/control.py configure-ap --connection db-connection.json --hostname studio.회사도메인 --environment production
+python3 deploy/local_split/control.py ap-up
+python3 deploy/local_split/control.py verify
+```
+
+두 서버 사이의 연결은 암호화하고 DB서버의 인증서를 확인한다. 확인이 끝나면 두 서버에서 `db-connection.json`을 지운다. 자세한 절차는 `deploy/local_split/README.md`에, PostgreSQL 16에서 올리는 절차는 `docs/postgresql-upgrade.md`에 있다.
+
 ## 20. 확장 방법
 
 ### 20.1 새 업무 앱 만들기(노코드)
@@ -5293,7 +5367,7 @@ PostgreSQL을 쓰는 운영 서버에 적용한다.
 
 - 장애 SLA 임박·초과 알림: 서버 스케줄러에 `evaluate_sla` 등록(10.1)
 - 실제 고객 시스템: IdP, 문자·카카오워크, 그룹웨어, Slack·Teams, CTI, Jenkins·GitHub Actions, 인사 시스템, 모니터링·수집 도구, 취약점 스캐너
-- 실제 Windows Docker Desktop 실행
+- 실제 Windows Docker Desktop 실행, 물리 서버 두 대에 AP와 DB를 나눈 설치
 - 이중화 구성(`deploy/compose.ha.yaml`)의 실제 기동
 - 운영 장비 성능, 단계 연결 워크플로우의 동시 사용자 부하
 - 외부 기관의 보안 진단

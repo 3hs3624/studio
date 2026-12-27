@@ -188,7 +188,7 @@
 
 **메뉴 구성.** 콘솔 > 업무 구성 > 메뉴 구성(`/console/menus`)에서 왼쪽 메뉴의 그룹·순서·이름·표시 여부를 영역별로 바꾸고, 업무 앱·목록 링크를 추가합니다. 여기서는 배치만 정합니다. 누가 볼 수 있는지는 역할별 메뉴 권한으로 정하며, 권한이 없는 메뉴는 배치해도 나오지 않습니다. "기본 구성으로 되돌리기"로 제품 기본 메뉴로 돌아갑니다([ADR-062](../adr/062-process-menu-and-layout.md)).
 
-**표준 대시보드.** 통합 홈과 IT서비스·IT자산·IT자원 현황은 표준 패키지 `DASHBOARD_STD`의 시작 센터(`STD_HOME`·`STD_SERVICE`·`STD_ASSET`·`STD_RESOURCE`)로 제공됩니다. 데모 구성(`setup_demo`)과 Render 미리보기는 자동으로 설치하며, 다른 조직은 콘솔 > 표준 패키지에서 설치하거나 서버에서 `python manage.py install_standard_package --code DASHBOARD_STD --actor <관리자 계정>`을 실행합니다(이미 설치돼 있으면 아무것도 바꾸지 않음). 설치 점검(`check_install`)은 미설치 조직을 "주의"로 표시합니다. 표준 정의를 고치려면 시작 센터 편집기에서 수정하거나, 우선순위가 900보다 낮은 자체 시작 센터를 만들어 첫 탭으로 둡니다. 시스템 지표 `OPEN_INCIDENTS`·`OPEN_REQUESTS`는 처리 담당자에게는 작업 대기열, 요청자에게는 본인 건을 셉니다. 포틀릿의 `lacks`(권한 코드)는 그 권한이 없는 사람에게만 보입니다(예: 소스·배포 권한 요청 안내). 기존 고정 화면은 한 릴리스 동안 `?classic=1`로 열 수 있습니다.
+**표준 대시보드.** 통합 홈과 IT서비스·IT자산·IT자원 현황은 표준 패키지 `DASHBOARD_STD`의 시작 센터(`STD_HOME`·`STD_SERVICE`·`STD_ASSET`·`STD_RESOURCE`)로 제공됩니다. 데모 구성(`setup_demo`), Render 미리보기, Docker 설치(`docker-compose.yml`, `deploy/local_split`)는 자동으로 설치하며, 다른 조직은 콘솔 > 표준 패키지에서 설치하거나 서버에서 `python manage.py install_standard_package --code DASHBOARD_STD --actor <관리자 계정>`을 실행합니다(이미 설치돼 있으면 아무것도 바꾸지 않음). 설치 점검(`check_install`)은 미설치 조직을 "주의"로 표시합니다. 표준 정의를 고치려면 시작 센터 편집기에서 수정하거나, 우선순위가 900보다 낮은 자체 시작 센터를 만들어 첫 탭으로 둡니다. 시스템 지표 `OPEN_INCIDENTS`·`OPEN_REQUESTS`는 처리 담당자에게는 작업 대기열, 요청자에게는 본인 건을 셉니다. 포틀릿의 `lacks`(권한 코드)는 그 권한이 없는 사람에게만 보입니다(예: 소스·배포 권한 요청 안내). 기존 고정 화면은 한 릴리스 동안 `?classic=1`로 열 수 있습니다.
 
 ## 8. 엔티티 관리
 
@@ -312,7 +312,7 @@ SLA 메뉴에서 시간대·근무 요일·시작/종료·휴일 달력을 저�
 
 ## 15-4. 운영 점검(상태 점검·지표·백업 리허설)
 
-로드밸런서·컨테이너 헬스체크는 `/readyz`(DB 연결과 미적용 마이그레이션 확인, 실패 시 503)를, 프로세스 생존 확인은 `/healthz`를 씁니다. 모니터링은 `METRICS_TOKEN`을 설정한 뒤 `/metrics`에서 대기 건수·24시간 실패·준비 상태를 읽습니다(설정하지 않으면 꺼져 있음). 분기마다, 그리고 업그레이드 전에 `python manage.py backup_rehearsal`로 백업을 임시 DB에 복원해 표별 행 수를 비교하고 결과(JSON)를 보관합니다. 절차와 예시는 [운영 준비 절차](../operations-readiness.md), 결정은 [ADR-035](../adr/035-operations-readiness.md).
+로드밸런서·컨테이너 헬스체크는 `/readyz`(DB 연결과 미적용 마이그레이션 확인, 실패 시 503)를, 프로세스 생존 확인은 `/healthz`를 씁니다. 모니터링은 `METRICS_TOKEN`을 설정한 뒤 `/metrics`에서 대기 건수·24시간 실패·준비 상태를 읽습니다(설정하지 않으면 꺼져 있음). 분기마다, 그리고 업그레이드 전에 `python manage.py backup_rehearsal`로 백업을 임시 DB에 복원해 표별 행 수를 비교하고 결과(JSON)를 보관합니다. `deploy/local_split`으로 설치한 서버는 DB서버에서 `control.py backup`과 `control.py restore 파일`로 백업하고 복원합니다. 절차와 예시는 [운영 준비 절차](../operations-readiness.md), 결정은 [ADR-035](../adr/035-operations-readiness.md).
 
 웹을 2대 이상 두면 서비스를 멈추지 않고 한 대씩 업그레이드할 수 있습니다. 마이그레이션 작업을 먼저 한 번 실행하고, 웹 인스턴스를 한 대씩 바꾼 뒤 작업자를 바꿉니다. 웹 컨테이너는 정지 신호를 받으면 5초 동안 `/readyz`를 503으로 돌려 로드밸런서에서 빠진 다음 처리 중인 요청을 끝내고 멈춥니다. 필드 제거·이름 변경처럼 옛 버전을 깨뜨리는 변경은 두 릴리스로 나눠 들어오며, 릴리스 노트의 "무중단 불가" 항목이 있으면 점검 창을 잡습니다. 절차는 [무중단 업그레이드 절차](../zero-downtime-upgrade.md), 결정은 [ADR-048](../adr/048-rolling-upgrade-and-ha.md).
 

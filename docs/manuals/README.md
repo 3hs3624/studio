@@ -5,14 +5,14 @@
 - [사용자 매뉴얼](user-manual.md): 등록부터 확인까지, 요청자·처리 담당자·관리자의 업무별 화면과 활용 예.
 - [운영자 매뉴얼](operator-manual.md): 접속, 운영 시작 순서와 기준정보 예시값, 권한, 워크플로우, 정책 설정, 연계, 보관과 파기, 정기 점검.
 - [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.8판).
-- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.8판).
+- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.9판).
 
 표준 프로세스를 설치하지 않은 조직은 제품 기본값으로 동작합니다. 두 경우가 다르면 매뉴얼에 함께 적었습니다.
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/11nLtFz2QDSLikIfF4VTAqcc15LvpBxdT/view) (`framework-manual.md`에서 변환, 2.8판 2026-12-28)
-- [운영자 매뉴얼](https://drive.google.com/file/d/1y_E1aDQiZyjrV6ooGfhs7I3cFuI7prZx/view) (2.4판 2026-12-28)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/156fzjhtbO4NlJQHMC_eWNSJhxcIi_KXf/view) (`framework-manual.md`에서 변환, 2.9판 2026-12-28)
+- [운영자 매뉴얼](https://drive.google.com/file/d/1vADBWHKL7kUL5NdFOERuS52HkrWc1IlN/view) (2.5판 2026-12-28)
 - [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1PsPskhEpPuJcu95BL9nOiydP4pCGgOmp/view) (2.8판 2026-12-28)
 - [사용자 매뉴얼](https://drive.google.com/file/d/1ylsqxkiWAnpbQAHX7UgS_5OUmEKXcBA1/view) (2.3판 2026-12-28)
 
