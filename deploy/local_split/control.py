@@ -90,7 +90,8 @@ def start_ap(build=True):
     if build:
         # Build once: initialize and web share one image.
         run(compose('ap', 'build', 'web'))
-    run(compose('ap', 'up', '-d', '--no-build', '--wait', '--wait-timeout', '180'))
+    # the first start creates every table before the web server opens; a slow machine needs more than three minutes
+    run(compose('ap', 'up', '-d', '--no-build', '--wait', '--wait-timeout', '600'))
 
 
 def export_certificate():

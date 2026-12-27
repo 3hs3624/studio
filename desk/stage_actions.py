@@ -7,7 +7,7 @@ stage and is edited in the workflow designer:
 - in which stages the action is offered (the button is shown only there and the commands refuse it elsewhere),
 - `ask`: an "... 여부(Y/N)" radio comes first; `default`: the preselected answer; N refuses the action,
 - `required`: the action has to be done before the record moves on from the stage,
-- `roles`: who may run it (assignee, group manager, group member),
+- `roles`: who may run it (assignee, group manager, 접수 담당, group member),
 - `types` (work orders): not used / optional / required per change type.
 
 The stage itself is configured on the same node (ADR-064): its name, the label of the button that completes it, and
@@ -48,14 +48,14 @@ LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM', 'SERVICE_REQUEST')
 CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
 RECORDS = {'KNOWLEDGE': '지식', 'ASSET': '자산', 'CI': '구성항목', 'SLA_CONTRACT': 'SLA 계약', 'SLA_EVALUATION': 'SLA 월 평가'}  # processes without tickets
-ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'GROUP_MEMBER': '그룹 구성원'}
+ROLES = {'ASSIGNEE': '담당자', 'GROUP_MANAGER': '그룹 매니저', 'RECEIVER': '접수 담당', 'GROUP_MEMBER': '그룹 구성원'}
 MODES = {'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '필수'}
 ANSWERS = ('', 'Y', 'N')
 
 # process -> action -> (stages the code supports, stages of the built-in standard); PENDING is a pause of the processing stage
 SPEC = {
     'INCIDENT': {
-        'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'ASSIGN': (['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']),
         'CHANGE': (['ASSIGNED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'PROBLEM': (['ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED'], ['IN_PROGRESS', 'PENDING']),
         'SERVICE_REQUEST': (['NEW', 'ASSIGNED'], []),  # off until the workflow turns it on (ADR-073)
@@ -64,7 +64,7 @@ SPEC = {
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'CLOSED'], ['CLOSED']),
     },
     'SERVICE_REQUEST': {
-        'ASSIGN': (['IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
+        'ASSIGN': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
         'INCIDENT': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['APPROVED', 'IN_PROGRESS', 'PENDING']),
         'CHANGE': (['APPROVED', 'IN_PROGRESS', 'PENDING'], ['IN_PROGRESS', 'PENDING']),
         'WORK_ORDER': (['IN_PROGRESS'], []),  # 하위 작업: off until the workflow turns it on (ADR-070)
@@ -72,13 +72,13 @@ SPEC = {
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['FULFILLED', 'CLOSED']),
     },
     'PROBLEM': {
-        'ASSIGN': (['ANALYSIS', 'KNOWN_ERROR'], ['ANALYSIS', 'KNOWN_ERROR']),
+        'ASSIGN': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
         'CHANGE': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], ['ANALYSIS', 'KNOWN_ERROR']),
         'KB_SEARCH': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
         'KB_REGISTER': (['KNOWN_ERROR', 'CLOSED'], ['CLOSED']),
     },
     'CHANGE': {
-        'ASSIGN': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'], ['ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']),
+        'ASSIGN': (['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'], ['DRAFT', 'ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']),
         'WORK_ORDER': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING'], ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
         'INCIDENT': (['POST_APPROVAL', 'REVIEW', 'CLOSED'], ['POST_APPROVAL', 'REVIEW']),  # offered when the change failed
     },
@@ -177,6 +177,13 @@ def standard(action):
     return dict(ask=action not in ('ASSIGN', 'SERVICE_REQUEST') and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
 
 
+def at_receipt(key, status, found):
+    """The rules of a stage; sending a record to the right group before [접수] is always possible (ADR-083), so a workflow
+    decides who may do it and not whether."""
+    from .itsm_flow import RECEIVING
+    return found if status not in RECEIVING.get(key, ()) or 'ASSIGN' in found else {'ASSIGN': standard('ASSIGN'), **found}
+
+
 def statuses(key):
     """Statuses of a process in stage order; a pause (PENDING) follows the status it interrupts."""
     from .service_desk import status_order
@@ -217,7 +224,7 @@ def _built_in(organization, key):
         row = rows.get(action)
         for st in ((row.from_statuses if row.active else []) if row else default):
             if st in possible: out[st][action] = standard(action)
-    return out
+    return {st: at_receipt(key, st, found) for st, found in out.items()}
 
 
 def untouched(version):
@@ -234,7 +241,7 @@ def rules(source, key):
 @read_cached('stage_actions')
 def _rules(organization, key, version):
     if version and not untouched(version): 
-        saved = {n['status']: n['stage_actions'] for n in version.graph['nodes'] if n['type'] == 'STAGE'}
+        saved = {n['status']: at_receipt(key, n['status'], n['stage_actions']) for n in version.graph['nodes'] if n['type'] == 'STAGE'}
         # a status the product gained after that version was published keeps the built-in rules
         return {**{st: found for st, found in _built_in(organization, key).items() if st not in saved and st in ADDED}, **saved}
     return _built_in(organization, key)
@@ -311,6 +318,7 @@ def permitted(p, key, obj, action):
     from .itsm_flow import _can_work, acts_for, group_manager
     roles = found['roles']
     if 'ASSIGNEE' in roles and acts_for(p, obj.assignee_id): return True
+    if 'RECEIVER' in roles and s.has_permission(p, 'service.receive') and s.in_group(p, obj) and _can_work(p, key, obj): return True
     if 'GROUP_MANAGER' in roles and group_manager(p, key, obj) and (_can_work(p, key, obj) or s.manager(p)): return True
     return 'GROUP_MEMBER' in roles and _can_work(p, key, obj)
 
@@ -414,6 +422,17 @@ def without_requirements():
 def requirements_off(): return _free.get()
 
 
+def requirements(key, obj, old):
+    """Names the required actions of the stage of status `old` that are not done, or ''."""
+    from .service_desk import STAGES, stage_index
+    here = stage_index(key, old)
+    if here is None: return ''
+    # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
+    left = STAGES[key][here][2] if key == 'CHANGE' else [old]
+    missing = [LABELS[a] for a in SPEC[key] if any((rule(key, obj, a, st) or {}).get('required') for st in left) and not done(key, obj, a)]
+    return '다음 단계로 가기 전에 필요한 업무가 있습니다: ' + ', '.join(missing) if missing else ''
+
+
 def leaving(key, obj, old):
     """Every status change: moving forward from a stage needs its required actions. Going back, pausing, cancelling
     and rejecting do not; service requests run by an executable workflow follow that workflow."""
@@ -429,11 +448,8 @@ def leaving(key, obj, old):
     if key == 'PROBLEM' and old == 'RESOLVED' or _free.get(): return
     if here is None or there is None or there <= here and not observing or workflow_managed(key, obj): return
     stage_fields.check(key, obj, stage_fields.stage_code(key, old))
-    # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
-    from .service_desk import STAGES
-    left = STAGES[key][here][2] if key == 'CHANGE' else [old]
-    missing = [LABELS[a] for a in SPEC[key] if any((rule(key, obj, a, st) or {}).get('required') for st in left) and not done(key, obj, a)]
-    if missing: s.fail('ACTION_REQUIRED', '다음 단계로 가기 전에 필요한 업무가 있습니다: ' + ', '.join(missing), 409)
+    message = requirements(key, obj, old)
+    if message: s.fail('ACTION_REQUIRED', message, 409)
 
 
 # ---- workflow designer ----
@@ -441,6 +457,7 @@ def leaving(key, obj, old):
 def designer(key, organization=None):
     """What the workflow designer offers for the START and STAGE nodes of this process."""
     from .change_work import DEFAULTS
+    from .itsm_flow import RECEIVING
     from .service_desk import STAGES, _label
     main = {statuses[0] for _, _, statuses in STAGES[key] if statuses}
     from .objects import attributes
@@ -449,7 +466,7 @@ def designer(key, organization=None):
     fields = [dict(key=a.key, label=a.label, calculated='formula' in a.options) for a in attributes(organization, key)] if organization else []
     return dict(settings=settings, fields=fields, field_rules=[dict(id=k, name=v) for k, v in RULES.items()], unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
-                actions=[dict(key=a, label=LABELS[a], possible=possible, requirable=a != 'ASSIGN', standard=standard(a),
+                actions=[dict(key=a, label=LABELS[a], possible=possible, requirable=a != 'ASSIGN', always=RECEIVING.get(key, []) if a == 'ASSIGN' else [], standard=standard(a),
                               types=[dict(id=t['value'], name=t['name']) for t in DEFAULTS['CHANGE']] if a == 'WORK_ORDER' and key == 'CHANGE' else [])
                          for a, (possible, _) in SPEC[key].items()])
 
@@ -458,6 +475,7 @@ def validate_node(key, status, raw):
     """Properties of a STAGE node, normalized."""
     if status not in statuses(key): s.fail('INVALID_STAGE', '단계의 업무 상태를 선택하십시오.')
     if not isinstance(raw, dict): s.fail('INVALID_STAGE_ACTION', '단계별 액션 설정을 확인하십시오.')
+    from .itsm_flow import RECEIVING
     out = {}
     for action, value in raw.items():
         if action not in SPEC[key] or status not in SPEC[key][action][0]:
@@ -474,8 +492,9 @@ def validate_node(key, status, raw):
         if value['required'] and action == 'ASSIGN': s.fail('INVALID_STAGE_ACTION', '담당자 이관은 필수로 지정할 수 없습니다.')
         if value['required'] and value['default'] == 'N': s.fail('INVALID_STAGE_ACTION', f'{name}: 필수인 액션의 기본값은 N일 수 없습니다.')
         if value['default'] and not value['ask']: s.fail('INVALID_STAGE_ACTION', f'{name}: 기본값은 여부(Y/N)를 물을 때만 지정합니다.')
+        if action == 'ASSIGN' and value['ask'] and status in RECEIVING.get(key, ()): s.fail('INVALID_STAGE_ACTION', '접수 전의 담당자 이관은 여부(Y/N)를 묻지 않습니다.')
         out[action] = dict(ask=value['ask'], default=value['default'], required=value['required'], roles=[r for r in ROLES if r in roles], types=dict(types))
-    return out
+    return at_receipt(key, status, out)
 
 
 def validate_settings(key, status, raw):
@@ -551,7 +570,7 @@ def current_draft(definition):
         if plain and n['type'] == 'STAGE': n.update(_node_defaults(key, n['status']))  # its old names were never used
         elif plain and n['type'] == 'START': n['label'] = '등록'
         if n.get('next'): n['next'] = follow(n['next'])
-        if n['type'] == 'STAGE': n['stage_actions'] = {a: r for a, r in n['stage_actions'].items() if a in SPEC[key] and n['status'] in SPEC[key][a][0]}
+        if n['type'] == 'STAGE': n['stage_actions'] = at_receipt(key, n['status'], {a: r for a, r in n['stage_actions'].items() if a in SPEC[key] and n['status'] in SPEC[key][a][0]})
         nodes.append(n)
     present = {n.get('status') for n in nodes}
     for at, st in enumerate(known):  # statuses the process gained since: after the one they belong to

@@ -326,6 +326,8 @@ POLICIES = {
                          fields={'use': _switch('엑셀 일괄 등록')}, count=lambda o: 0),
     'asset.reassign': dict(no='AST-09', area='자산', label='사용자 변경', control='REVIEW', effect='즉시', note='반납하지 않고 다른 사용자나 부서로 넘깁니다. 새 사용자가 인수를 확인합니다.', owner='asset.manage',
                            fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
+    'asset.holder_return': dict(no='AST-T09', area='자산', label='사용자 반납', control='REVIEW', effect='즉시', note='자산을 쓰는 사람이 [반납]을 눌러 사유와 함께 돌려줍니다. 자산 관리자에게 알리고, 관리자가 상태를 확인해야 재고로 돌아갑니다. 자산 흐름의 반납 확인 단계를 사용할 때만 적용됩니다.', owner='asset.manage',
+                                fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
     'asset.lost': dict(no='AST-10', area='자산', label='분실 신고', control='NOW', effect='즉시', note='사용자나 자산 관리자가 분실을 신고합니다. 기한이 지나도 찾지 못하면 자산 관리자가 폐기 여부를 정하며 자동으로 폐기하지 않습니다.', owner='asset.manage',
                        fields={'use': dict(_switch(), default='OFF'), 'days': _number('폐기 여부를 정할 기한', 1, 90, 30, '일')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE', lost_at__isnull=False).count()),
 }

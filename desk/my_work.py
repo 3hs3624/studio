@@ -81,9 +81,13 @@ def _by_due(qs):
     return qs.annotate(due_value=F(path) if path else Value(None, output_field=DateTimeField())).order_by(F('due_value').asc(nulls_last=True), '-created_at', '-id')
 
 
-def _task(task):
-    return dict(type=LABELS['WORKFLOW'], number='', title=task.run.title, url=f'/processes/{task.run_id}', status='IN_PROGRESS',
-                status_label=task.label, owner='—', created_at=task.created_at, due=task.due_at)
+def _task(p):
+    from .contacts import in_run
+
+    def row(task):
+        return dict(type=LABELS['WORKFLOW'], number='', title=in_run(p, task.run, task.run.title), url=f'/processes/{task.run_id}', status='IN_PROGRESS',
+                    status_label=task.label, owner='—', created_at=task.created_at, due=task.due_at)
+    return row
 
 
 # ---- what each page contains: [(query, row builder)] -------------------------------------------------------
@@ -93,7 +97,7 @@ def todo(p, scope=''):
     from .itsm_flow import acting_ids
     groups = s.group_ids(p)
     parts = []
-    if scope != 'GROUP': parts.append((workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run'), _task))
+    if scope != 'GROUP': parts.append((workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run'), _task(p)))
     for key, qs, base, owner in _sources(p):
         qs = in_progress(key, qs).exclude(pk__in=in_workflow(p))
         if key == 'SERVICE_REQUEST':  # approval waits are in the approval box; workflow-backed requests are their workflow task
@@ -118,7 +122,7 @@ def approvals(p):
     from .dashboard_tasks import in_workflow, workflow_tasks
     from .models import ChangeApproval
     flows = in_workflow(p)
-    parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task)]
+    parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task(p))]
     if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
         rows = request_query(p).filter(process_run__isnull=True, status='PENDING_APPROVAL', request_approval__status='PENDING',
                                        request_approval__approver=p).exclude(requested_by_id=F('request_approval__approver_id')).exclude(pk__in=flows)

@@ -588,9 +588,7 @@ def problem_action(p, data, request_id, target):
     if action == 'RESOLVE':
         pr.resolution = s.text(data, 'resolution')
         if 'root_cause' in data: pr.root_cause = s.text(data, 'root_cause', 10000, False) or pr.root_cause
-        linked = pr.changes.exclude(status__in=['CANCELLED', 'REJECTED'])
-        if linked.exists() and not linked.filter(status='CLOSED', outcome='SUCCESSFUL').exists():
-            s.fail('CHANGE_NOT_COMPLETED', '연결된 변경 중 성공적으로 종료된 건이 있어야 해결할 수 있습니다.', 409)
+        rules.changes_done(pr)
         pr.resolution_kind = rules.resolution_kind(data)
         if pr.resolution_kind == 'RISK_ACCEPTED' and rules.can_accept_risk(pr): s.fail('USE_RISK_BUTTON', '위험을 받아들이려면 [위험 수용]을 누르십시오.')
         return _problem_move(p, pr, rules.after_resolution(pr), request_id, reason)
@@ -828,13 +826,13 @@ def change_action(p, data, request_id, target):
         backout = data.get('backout_performed', False)
         if type(backout) is not bool: s.fail('INVALID_FIELD', 'backout_performed는 참/거짓입니다.')
         if outcome == 'SUCCESSFUL' and backout: s.fail('INVALID_OUTCOME', '복구를 수행했으면 결과는 부분 성공이나 실패입니다.')
-        from .change_work import before_complete, window_open
+        from .change_work import before_complete, in_window
         now = timezone.now()
         if data.get('actual_start'):
             c.actual_start = moment(data['actual_start'], 'actual_start')
             if c.actual_start > now: s.fail('INVALID_WINDOW', '실제 작업 시작은 현재 시각 이후일 수 없습니다.')
         last = before_complete(c)  # every work order done or cancelled; actual times from the work orders
-        if not window_open(c, now): s.fail('WINDOW_NOT_OPEN', '승인된 작업 시작 시각 전에는 처리를 완료할 수 없습니다.', 409)
+        in_window(c, now)
         steps.check_decided(c, last)
         steps.check_deployed(c, outcome)
         steps.choose_items(c, outcome, data)

@@ -58,7 +58,8 @@ function stageRules(row,actions={},settings=null,fields={}){
   const required=control(line,'stageRequired','다음 단계 전 필수',checkbox(rule.required));
   const roles=el('div');roles.className='stage-action-roles';roles.append(el('span','실행 역할'));for(const role of stageDesigner.roles){const box=checkbox(rule.roles.includes(role.id));box.dataset.stageRole=role.id;roles.append(label(role.name,box));}line.append(roles);
   for(const type of action.types){const mode=select([{id:'',name:'변경 유형 설정 따름'},...stageDesigner.modes],rule.types?.[type.id]||'');mode.dataset.stageType=type.id;line.append(label(type.name+' 변경',mode));}
-  const sync=()=>{for(const item of line.querySelectorAll('input,select'))if(item!==on)item.disabled=!on.checked;if(on.checked){preset.disabled=!ask.checked;required.disabled=!action.requirable;}};
+  const always=action.always.includes(status);if(always){on.checked=true;on.disabled=true;ask.checked=false;line.append(el('span','접수 전에 다른 그룹이나 담당자에게 보내는 일은 항상 쓸 수 있습니다. 할 수 있는 역할만 정합니다.'));}
+  const sync=()=>{for(const item of line.querySelectorAll('input,select'))if(item!==on)item.disabled=!on.checked;if(on.checked){ask.disabled=always;preset.disabled=!ask.checked;required.disabled=!action.requirable;}};
   line.addEventListener('change',()=>{if(!ask.checked)preset.value='';sync();});sync();output.append(line);
  }
 }

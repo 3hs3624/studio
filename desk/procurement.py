@@ -358,14 +358,19 @@ def stock_action(p,op,data,request_id):
     s.record(p,record,'STOCK_MOVED',request_id,after={'kind':record.kind,'quantity':qty})
     return movement_data(record),201
 
-def synchronize_asset(p,a,action,payload,ticket):
+def synchronize_asset(p,a,action,payload,ticket,old='',by_holder=False):
     row=StockAsset.objects.filter(asset=a,organization=p.organization).select_related('item','stockroom').first()
     if not row:
         if payload.get('stockroom_id'): s.fail('INVALID_STOCKROOM','창고 관리 자산에만 반납 창고를 지정할 수 있습니다.')
         return
     if action=='MOVE' and row.stockroom_id:
         s.fail('WAREHOUSE_TRANSFER_REQUIRED','창고 보관 자산은 재고 이동 화면에서 이동하십시오.',409)
-    if action not in ['ISSUE','RETURN','RETIRE']: return
+    if by_holder: return  # it is on stock again once the asset manager has checked it
+    unplaced=old=='RETURNED' and not row.stockroom_id
+    if action not in ['ISSUE','RETURN','RETIRE'] and not (action=='CHECK' and unplaced):
+        if action=='CHECK' and payload.get('stockroom_id'): s.fail('INVALID_STOCKROOM','이미 창고에 보관된 자산입니다.')
+        return
+    if action=='RETIRE' and unplaced: return
     if action=='RETIRE' and a.lost_at: return  # it left the warehouse when it was issued
     require(p,'STOCK_MANAGER')
     if action in ['ISSUE','RETIRE']:

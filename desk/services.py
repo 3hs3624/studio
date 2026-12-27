@@ -60,6 +60,10 @@ def group_ids(p):
     return inherited_groups(p)
 
 
+def in_group(p, obj):
+    return Membership.objects.filter(organization_id=p.organization_id,group_id=obj.group_id,person=p).exists()
+
+
 def receives_new(p):
     """접수 담당 (ADR-069): sees and receives the new incidents of their own groups; other members see them once dispatched."""
     return has_permission(p,'service.receive')
@@ -582,9 +586,17 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                     fail('FORBIDDEN','현재 댓글 접근 권한이 없습니다.',403)
             return result, previous.response_code
         from .stage_fields import CREATES, created as stage_created, save as save_fields
-        if stage_fields is not None and target:
-            save_fields(p,operation,data,target,stage_fields,request_id)
-        result, status = mutate(p,operation,data,request_id,target,subtarget)
+        def run():
+            if stage_fields is not None and target:
+                save_fields(p,operation,data,target,stage_fields,request_id)
+            return mutate(p,operation,data,request_id,target,subtarget)
+        if operation in STATUS_COMMANDS and target:
+            try:
+                with transaction.atomic():result,status=run()
+            except BusinessError as refused:
+                from .stage_conditions import explain
+                raise explain(p,operation,data,target,stage_fields,refused) from None
+        else:result,status=run()
         if operation in CREATES:
             stage_created(p,operation,result['id'],stage_fields,request_id)
         if status_detail is not None:

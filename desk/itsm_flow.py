@@ -148,10 +148,10 @@ def is_take(p, obj, group, person):
 def check_reassign(p, key, obj, group, person):
     """Stage, role and Y/N rules of a reassignment; every assign command calls it inside its transaction."""
     if is_take(p, obj, group, person): return
-    if receiving(key, obj):
-        if not can_dispatch(p, key, obj): s.fail('FORBIDDEN', '접수 전 작업그룹·담당자 변경은 담당자·그룹 매니저만 할 수 있습니다.', 403)
-        return
     from . import stage_actions as sa
+    if receiving(key, obj):
+        if not can_dispatch(p, key, obj): s.fail('FORBIDDEN', '접수 전 작업그룹·담당자 변경은 ' + '·'.join(sa.ROLES[r] for r in sa.rule(key, obj, 'ASSIGN')['roles']) + '만 할 수 있습니다.', 403)
+        return
     sa.require(p, key, obj, 'ASSIGN')
     sa.require_not_no(key, obj, 'ASSIGN')
     sa.clear(key, obj, 'ASSIGN')
@@ -162,8 +162,10 @@ def receiving(key, obj):
 
 
 def can_dispatch(p, key, obj):
-    """Before the record is received its group manager (or the person it was assigned to) can send it elsewhere."""
-    return receiving(key, obj) and (acts_for(p, obj.assignee_id) or group_manager(p, key, obj) and _can_work(p, key, obj))
+    """Before the record is received the people the workflow names (standard: its group manager and the person it was
+    assigned to) can send it elsewhere."""
+    from .stage_actions import permitted
+    return receiving(key, obj) and permitted(p, key, obj, 'ASSIGN')
 
 
 def _eligible(p, key, obj):
@@ -446,6 +448,11 @@ def open_transfers(key, obj):
     return ProcessLink.objects.filter(organization_id=obj.organization_id, source_key=key, source_id=obj.id, finished_at__isnull=True)
 
 
+def no_open_transfers(t):
+    numbers = ', '.join(open_transfers('SERVICE_REQUEST', t).values_list('target_number', flat=True))
+    if numbers: s.fail('TRANSFER_OPEN', f'이관된 건({numbers})이 끝난 뒤 처리 완료할 수 있습니다.', 409)
+
+
 def status_changed(p, key, obj):
     """Called after a status change of a record that may be a transfer target: finishes or reopens its links."""
     links = ProcessLink.objects.filter(organization_id=obj.organization_id, target_key=key, target_id=obj.id)
@@ -653,10 +660,13 @@ def screen_data(p, key, obj, d):
     if key == 'SERVICE_REQUEST':
         from .change_work import open_work
         from .resource_rules import ASSET_ACTIONS, asset_done
+        from .stage_conditions import blocked
         left = open_work(obj).count()
-        if d['itsm_open_transfers']: d['fulfill_blocked'] = f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다."
-        elif left: d['fulfill_blocked'] = f'완료되지 않은 작업지시가 {left}건 있습니다.'
-        elif not asset_done(obj): d['fulfill_blocked'] = f'이 서비스는 {ASSET_ACTIONS[obj.service_request.catalog_version.asset_action]} 처리가 끝나야 완료할 수 있습니다.'
+        out = []
+        if d['itsm_open_transfers']: out.append(f"이관된 {d['itsm_open_transfers']}건이 끝나야 합니다.")
+        if left: out.append(f'완료되지 않은 작업지시가 {left}건 있습니다.')
+        if not asset_done(obj): out.append(f'이 서비스는 {ASSET_ACTIONS[obj.service_request.catalog_version.asset_action]} 처리가 끝나야 완료할 수 있습니다.')
+        if out: d['fulfill_blocked'] = blocked(key, obj, out)
     return d
 
 

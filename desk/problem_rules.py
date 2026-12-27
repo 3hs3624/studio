@@ -241,6 +241,13 @@ def can_finish(p, pr):
     return pr.status in ('KNOWN_ERROR', 'RESOLVED', 'CLOSING', 'CLOSED') and on(pr, 'problem.finish') and can_work(p, pr) and open_incidents(p, pr).exists()
 
 
+def changes_done(pr):
+    """A problem with changes is solved once one of them ended successfully."""
+    linked = pr.changes.exclude(status__in=['CANCELLED', 'REJECTED'])
+    if linked.exists() and not linked.filter(status='CLOSED', outcome='SUCCESSFUL').exists():
+        s.fail('CHANGE_NOT_COMPLETED', '연결된 변경 중 성공적으로 종료된 건이 있어야 해결할 수 있습니다.', 409)
+
+
 def finish_incidents(p, pr, data, request_id):
     s.check_fields(data, ['incident_ids', 'resolution', 'expected_version'], ['incident_ids', 'expected_version'])
     s.version(pr, data)

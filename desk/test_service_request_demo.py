@@ -17,7 +17,7 @@ class ServiceRequestDemoTests(Fixtures,TestCase):
         self.assertEqual(len(self.result['tickets']),5)
         self.assertEqual(Ticket.objects.filter(organization=self.org,title__startswith='[실습]').count(),5)
         self.assertEqual([t['stage'] for t in self.result['tickets']],['department_approve','receive','development','confirm','COMPLETED'])
-        self.assertEqual([t['status'] for t in self.result['tickets']],['PENDING_APPROVAL','IN_PROGRESS','IN_PROGRESS','IN_PROGRESS','CLOSED'])
+        self.assertEqual([t['status'] for t in self.result['tickets']],['PENDING_APPROVAL','APPROVED','IN_PROGRESS','FULFILLED','CLOSED'])
         before={n:p.user.password for n,p in self.people.items()};versions=ProcessVersion.objects.count()
         self.assertTrue(configure(self.org.id,{})['retained'])
         self.assertEqual(versions,ProcessVersion.objects.count())

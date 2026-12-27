@@ -123,7 +123,7 @@ def _asset():
         d = assets.data(o, p)
         if d.get('waits_accept'): d['accept_line'] = '새 사용자의 확인을 기다림'
         if d.get('lost_at'): d['lost_line'] = f"{timezone.localtime(o.lost_at):%Y-%m-%d %H:%M} · {o.lost_note}"
-        return dict(d, to_department=rules.setting(p.organization, 'ASSET', 'issue_to') == 'DEPARTMENT', to_person=rules.setting(p.organization, 'ASSET', 'issue_to') == 'PERSON')
+        return dict(d, by_manager=assets.manager(p), to_department=rules.setting(p.organization, 'ASSET', 'issue_to') == 'DEPARTMENT', to_person=rules.setting(p.organization, 'ASSET', 'issue_to') == 'PERSON')
     reason = dict(key='reason', label='처리 사유', type='textarea', required=True)
     due = dict(key='return_due', label='반납 예정일', type='date')
     location = dict(key='location', label='처리 후 위치', type='text', default='location', required=True)
@@ -143,6 +143,8 @@ def _asset():
         notices={'UNVERIFIED': ('보유 상태 확인이 필요합니다.', '기존 조회 자료에서 가져온 자산입니다. 자산 관리자가 실제 보관 상태를 확인한 뒤 입고 확인을 진행하십시오.')},
         tabs=_asset_tabs, choices=_asset_choices, links=_asset_links, detail_labels={'return_due': '반납 예정일', 'accept_line': '인수 확인', 'lost_line': '분실'},
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
+                     leave=lambda d, action: '/my-assets' if action == 'RETURN' and not d['by_manager'] else None,
+                     notes={'RETURN': lambda d: None if d['by_manager'] else '자산 관리자에게 알림이 갑니다. 관리자가 자산을 받아 상태를 확인하면 반납이 끝납니다.'},
                      note='사용 중인 자산은 분실 신고 뒤에만 폐기할 수 있습니다. 운영 단계인 구성항목이 연결된 자산은 구성항목을 먼저 폐기합니다.',
                      inputs={'VERIFY': [location, reason],
                              'ISSUE': [dict(key='person_id', label='수령자', type='select', choices='people', required=True, when='to_person'),
@@ -153,10 +155,10 @@ def _asset():
                                           dict(key='department_id', label='새 부서 · 사람에게 넘기면 비움', type='select', choices='departments', when='to_department', null_empty=True), location, due, reason],
                              'ACCEPT': [dict(reason, label='확인한 내용', required=False)], 'LOSE': [dict(key='lost_at', label='분실 일시', type='datetime', required=True), dict(reason, label='경위')],
                              'FOUND': [dict(reason, label='찾은 경위')], 'CANCEL': [dict(reason, label='취소 사유')],
-                             'RETURN': [location, request, dict(key='stockroom_id', label='반납 창고', type='select', choices='stockrooms', required=True, when='warehouse_managed'), reason],
+                             'RETURN': [dict(location, when='by_manager'), dict(request, when='by_manager'), dict(key='stockroom_id', label='반납 창고', type='select', choices='stockrooms', required=True, when='warehouse_managed'), reason],
                              'MOVE': [location, reason], 'RETIRE': [reason], 'REPAIR': [dict(reason, label='증상'), dict(key='vendor', label='수리 업체', type='text')],
                              'REPAIRED': [dict(reason, label='수리 결과'), dict(key='vendor', label='수리 업체', type='text'), dict(key='cost', label='비용', type='number')],
-                             'CHECK': [dict(key='condition', label='확인한 상태', type='select', required=True, options=[dict(value=k, label=v) for k, v in rules.CONDITIONS.items()]), location, dict(reason, label='확인 내용')]}),
+                             'CHECK': [dict(key='condition', label='확인한 상태', type='select', required=True, options=[dict(value=k, label=v) for k, v in rules.CONDITIONS.items()]), dict(key='stockroom_id', label='보관 창고', type='select', choices='stockrooms', required=True, when='needs_room'), location, dict(reason, label='확인 내용')]}),
         edit=dict(when='can_update', method='PUT', url='/api/v1/assets/{id}', title='기본 정보 수정', button='정보 수정',
                   fields=[dict(key='name', label='자산 이름', type='text', required=True), dict(key='model', label='모델', type='text'),
                           dict(key='manufacturer', label='제조사', type='text', readonly_when=('status', 'IN_USE')),
@@ -591,6 +593,8 @@ def _service_request():
             out.append((f"/catalog/items/{d['catalog_item_id']}?resubmission_of={d['id']}", '다시 신청하기 →'))
         return out
     reason = dict(key='reason', label='사유', type='textarea')
+    rate = [dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION, when='ask_score_5'),
+            dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION_3, when='ask_score_3'), dict(key='comment', label='의견', type='textarea')]
     return dict(
         object='SERVICE_REQUEST', base='/portal/requests', eyebrow='SERVICE REQUESTS', title='서비스 요청', description=portal_desc,
         links=[('/catalog', '+ 서비스 신청')], modes=modes,
@@ -608,13 +612,12 @@ def _service_request():
         actions=dict(url='/api/v1/requests/{id}/actions', field='action', allowed='allowed_actions', label='요청 처리',
                      decision=dict(url='/api/v1/requests/{id}/decision', allowed='can_decide'), blocked={'FULFILL': 'fulfill_blocked'},
                      labels={'APPROVE': '승인', 'REJECT': '반려', 'START': '접수', 'FULFILL': '처리완료', 'CLOSE': '만족도조사완료', 'EXPIRE': '응답 없이 종료',
-                             'REOPEN': '재처리 요청', 'CANCEL': '신청 취소'},
+                             'REOPEN': '재처리 요청', 'CANCEL': '신청 취소', 'RATE': '만족도 평가'},
                      notes={'CLOSE': lambda d: '처리 결과를 확인하고 만족도를 남기면 요청이 종료됩니다. 해결되지 않았다면 [재처리 요청]을 사용하십시오.',
                             'EXPIRE': lambda d: '요청자의 응답을 받지 않고 종료합니다. 만족도는 미응답으로 남습니다.'},
-                     inputs={'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
+                     inputs={'RATE': rate, 'APPROVE': [dict(reason, label='의견')], 'REJECT': [dict(reason, label='반려 사유', required=True)],
                              'START': [], 'FULFILL': [dict(reason, label='처리 내용', required=True)],
-                             'CLOSE': [dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION, when='ask_score_5'),
-                                       dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION_3, when='ask_score_3'), dict(key='comment', label='의견', type='textarea')],
+                             'CLOSE': rate,
                              'EXPIRE': [dict(reason, required=True)], 'REOPEN': [dict(reason, label='해결되지 않은 내용', required=True)], 'CANCEL': [dict(reason, label='취소 사유', required=True)]}),
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/requests/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
@@ -2609,12 +2612,13 @@ def list_page(person, key, params, mode=None, open_only=False):
         computed['tenant'] = (names['tenant'], lambda data, obj: customers.get(tenancy.of(obj)), 'tenant')
     cols = [k for k in columns_of(app, sc) if (k in meta or k in computed) and k not in _withheld(person, key)]
     if 'tenant' in meta and 'tenant' not in cols and len(customers) > 1 and not tenancy.picked(): cols.insert(1, 'tenant')  # the rows are of several customers
+    latest = [k for k in ('number', 'title', 'stage' if 'stage' in computed else 'status', 'assignee', 'created_at') if (k in meta or k in computed) and k not in _withheld(person, key)]
     kinds = {k: meta[k]['type'] for k in meta}
     badge = sc['heading'].get('badge')
-    headers = {k: computed[k][0] if k in computed else names.get(k, k) for k in cols}
+    headers = {k: computed[k][0] if k in computed else names.get(k, k) for k in (*cols, *latest)}
     from .objects import hidden_keys as object_hidden
 
-    def row(obj):
+    def row(obj, cols=cols):
         data, ext = values(person, key, obj, sc, listing=True)
         hidden = object_hidden(person, key, obj) if any(len(computed[k]) > 2 for k in cols if k in computed) else set()
 
@@ -2623,6 +2627,9 @@ def list_page(person, key, params, mode=None, open_only=False):
             return None if computed[k][2] in hidden else computed[k][1](data, obj)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') and sc['link_sub'] not in cols else None,
                     status=data.get(badge), cells=[dict(key=k, label=headers[k], badge=k == badge or k == 'stage', value=calculated(k) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
+    if open_only:  # U-03: the five newest records, finished ones too
+        newest = [row(obj, latest) for obj in readable.order_by('-created_at', '-id')[:5]]
+        if newest: board.append(dict(type='RESULT_SET', title='최근 등록 5건', width='FULL', columns=[dict(label=headers[k]) for k in latest], rows=[dict(url=r['url'], values=[c['value'] for c in r['cells']]) for r in newest]))
     # defaults are part of the cursor's scope, so the next-page link (which spells them out) matches this page
     result = s.page(person, qs, {**params, **{c['param']: c['selected'] for c in controls if c['default']}}, row, sc['page_scope'])
     for c in controls:
@@ -2835,7 +2842,7 @@ def detail_page(person, key, ident, params, mode=None):
             note = (spec.get('notes') or {}).get(action)
             label = over.get('label') or stage_buttons.get(action) or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             route = decision if action in decisions else spec
-            actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec.get('leave'),
+            actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec['leave'](data, action) if callable(spec.get('leave')) else spec.get('leave'),
                                 blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
                                 note=over['note'] if 'note' in over else note and note(data)))
     commands = []

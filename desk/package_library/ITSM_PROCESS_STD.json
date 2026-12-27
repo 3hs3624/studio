@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.13.0",
+ "package_version": "1.14.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.",
  "components": [
@@ -1394,6 +1394,17 @@
        "next": "assigned",
        "status": "NEW",
        "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        },
         "SERVICE_REQUEST": {
          "ask": false,
          "default": "",
@@ -1401,6 +1412,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1412,6 +1424,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1451,6 +1464,17 @@
        "next": "in_progress",
        "status": "ASSIGNED",
        "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        },
         "SERVICE_REQUEST": {
          "ask": false,
          "default": "",
@@ -1458,6 +1482,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1469,6 +1494,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1499,7 +1525,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -1530,6 +1557,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1575,7 +1603,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -1723,6 +1752,17 @@
        "next": "in_progress",
        "status": "APPROVED",
        "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        },
         "INCIDENT": {
          "ask": true,
          "default": "",
@@ -1766,7 +1806,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -1797,6 +1838,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -1835,7 +1877,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -1978,6 +2021,17 @@
        "next": "analysis",
        "status": "NEW",
        "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        },
         "KB_SEARCH": {
          "ask": false,
          "default": "",
@@ -2014,7 +2068,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2063,7 +2118,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2187,7 +2243,19 @@
        "type": "STAGE",
        "next": "assessment",
        "status": "DRAFT",
-       "stage_actions": {},
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        }
+       },
        "settings": {
         "button": "접수",
         "assign": "STRICT",
@@ -2215,7 +2283,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2226,6 +2295,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {
@@ -2262,6 +2332,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {
@@ -2301,7 +2372,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2312,6 +2384,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {
@@ -2348,7 +2421,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2359,6 +2433,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {
@@ -2413,7 +2488,8 @@
          "required": false,
          "roles": [
           "ASSIGNEE",
-          "GROUP_MANAGER"
+          "GROUP_MANAGER",
+          "RECEIVER"
          ],
          "types": {}
         },
@@ -2532,6 +2608,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -2564,6 +2641,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -2615,6 +2693,7 @@
          "roles": [
           "ASSIGNEE",
           "GROUP_MANAGER",
+          "RECEIVER",
           "GROUP_MEMBER"
          ],
          "types": {}
@@ -3667,6 +3746,16 @@
   {
    "kind": "policy",
    "key": "asset.reassign",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "ON"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "asset.holder_return",
    "object_key": "",
    "data": {
     "values": {

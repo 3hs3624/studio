@@ -5,6 +5,8 @@ Assets
   opens the next; the new holder confirms it.
 - 분실 (`asset.lost`): the holder or an asset manager reports it. The asset stays in use, marked, until it is found or
   retired. After the period the asset managers are asked to decide; nothing is retired by itself.
+- 사용자 반납 (`asset.holder_return`): the holder gives the asset back with a reason. It waits in the stage 반납 until an asset
+  manager has checked it; an asset of a warehouse is put on stock by that check.
 - 반납 예정일 (`asset.return_notice`): the holder hears of it some days before.
 - A retired CI leaves its asset to the asset managers, who find it in 내 할 일 until they do something with it.
 
@@ -21,7 +23,6 @@ from django.utils import timezone
 from . import services as s
 from .models import Asset, AssetCustody, AssetHistory, CICheck, CIReview, ConfigurationItem, Department, Organization, Person, ReconciliationConflict
 
-HOLDER_ACTIONS = ('ACCEPT', 'LOSE')  # what the holder may do without being an asset manager
 LIVE = ('ACTIVE', 'INACTIVE')
 RESULTS = {'SAME': '일치', 'DIFFERENT': '차이 있음', 'MISSING': '확인 안 됨', 'FAILED': '수집 실패'}
 
@@ -34,6 +35,15 @@ def managers(organization, permission='asset.manage'):
 # ---------------------------------------------------------------- assets in use
 
 def holds(p, a): return a.custodian_id == p.id or bool(a.department_id and a.department_id == p.department_id)
+
+
+def holder_actions(a):
+    """What the holder may do without being an asset manager."""
+    from . import policies
+    from .resource_rules import returned_status
+    from .statemachine import disabled
+    back = policies.on(a, 'asset.holder_return') and a.status == 'IN_USE' and returned_status(a) == 'RETURNED' and 'RETURN' not in disabled(a.organization, 'ASSET')
+    return ('RETURN', 'ACCEPT', 'LOSE') if back else ('ACCEPT', 'LOSE')
 
 
 def custody_of(a): return AssetCustody.objects.filter(asset=a, returned_at__isnull=True).first()
@@ -116,11 +126,13 @@ def holders(a):
 
 
 def announce(p, a, action, custody, reason):
+    from .assets import manager
     from .process_marks import tell
     cis = list(ConfigurationItem.objects.filter(asset=a, status__in=LIVE).select_related('owner_group'))
     if action == 'REASSIGN': tell('ASSET', a, holders(a), '자산 인수 확인', f'사용자가 바뀌었습니다. 자산을 받았으면 [인수 확인]을 누르십시오.\n사유: {reason}', skip=p.id)
     if action == 'LOSE':
         tell('ASSET', a, managers(a.organization), '자산 분실', f'분실 일시 {timezone.localtime(a.lost_at):%Y-%m-%d %H:%M}\n경위: {reason}\n저장 장치가 있는 자산이면 보안 사고 장애로도 등록하십시오.', skip=p.id)
+    if action == 'RETURN' and not manager(p): tell('ASSET', a, managers(a.organization), '자산 반납', f'{p.display_name}님이 자산을 반납했습니다. 받은 자산의 상태를 보고 [반납 확인]을 누르십시오.\n사유: {reason}', skip=p.id)
     if action == 'FOUND': tell('ASSET', a, holders(a), '분실 자산을 찾음', reason, skip=p.id)
     if action == 'REPAIR' and cis: tell('ASSET', a, _keepers(cis), '구성항목의 자산 수리', f"수리를 시작했습니다: {', '.join(c.ci_no for c in cis)}\n증상: {reason}", skip=p.id)
     if action == 'RETIRE':
@@ -144,13 +156,14 @@ def retired(p, ci, note=''):
 
 
 def tasks(p):
-    """Assets that wait for a decision of the asset managers, for 내 할 일: lost ones, and those left by a retired CI."""
+    """Assets that wait for the asset managers, for 내 할 일: lost ones, returned ones to check and those left by a retired CI."""
     from . import policies
     from .assets import manager, query
     from .resource_rules import setting
     if not manager(p): return Asset.objects.none()
     days = setting(p.organization, 'CI', 'asset_days')
     waiting = Q(status='IN_USE', lost_at__isnull=False) if policies.on(p.organization, 'asset.lost') else Q(pk__in=[])
+    if policies.on(p.organization, 'asset.holder_return'): waiting |= Q(status='RETURNED')
     if days:
         touched = AssetHistory.objects.filter(asset=OuterRef('asset'), created_at__gt=OuterRef('retired_at'))
         left = ConfigurationItem.objects.filter(organization=p.organization, status='RETIRED', retired_at__isnull=False, asset__isnull=False).filter(~Exists(touched))
@@ -162,6 +175,7 @@ def task_row(a):
     from . import policies
     from .resource_rules import setting
     if a.lost_at: label, due = '분실 확인', a.lost_at + timedelta(days=policies.value(a, 'asset.lost', 'days'))
+    elif a.status == 'RETURNED' and policies.on(a, 'asset.holder_return'): label, due = '반납 확인', None
     else:
         gone = a.cis.filter(status='RETIRED', retired_at__isnull=False).order_by('-retired_at').first()
         label, due = '구성항목 폐기 뒤 처리', gone.retired_at + timedelta(days=setting(a.organization, 'CI', 'asset_days')) if gone else None

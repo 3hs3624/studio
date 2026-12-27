@@ -763,17 +763,31 @@ def _mutate(actor,operation,data,request_id,target):
     return {'id':str(run.id),'version':run.row_version},200
 
 
+def _request_stage(run,field):
+    """The stage of the request that a running workflow of its own is in. The handler item says whether it was received; a
+    step of the requester after somebody else's work is the confirmation."""
+    tasks=list(run.tasks.filter(status='OPEN'))
+    if any(task.kind=='APPROVAL' for task in tasks):return 'PENDING_APPROVAL'
+    if field and not run.data.get(field):return 'APPROVED'
+    asked=[task for task in tasks if task.kind=='TASK']
+    if asked and all(task.selector.get('kind')=='STARTER' for task in asked) and any(task.selector.get('kind')!='STARTER' for task in run.tasks.filter(status='COMPLETED',kind='TASK')):return 'FULFILLED'
+    return 'IN_PROGRESS'
+
+
 def sync_ticket(actor,run):
     if not run.ticket_id:return
     ticket=run.ticket;old=ticket.status;old_assignee=ticket.assignee_id
     mapping={'COMPLETED':'CLOSED' if run.graph.get('close_on_complete') else 'FULFILLED','REJECTED':'REJECTED','CANCELLED':'CANCELLED','TRANSFERRED':'TRANSFERRED'}
-    ticket.status=mapping.get(run.status,'PENDING_APPROVAL' if run.tasks.filter(status='OPEN',kind='APPROVAL').exists() else 'IN_PROGRESS')
     field=run.graph.get('ticket_assignee_field')
+    ticket.status=mapping.get(run.status) or _request_stage(run,field)
     if field and run.data.get(field):ticket.assignee_id=uuid.UUID(run.data[field])
     if ticket.status!=old or ticket.assignee_id!=old_assignee:
         ticket.row_version+=1;ticket.save(update_fields=['status','assignee','row_version'])
         if ticket.status!=old:s.history(actor,ticket,old,'워크플로우 상태 반영')
         s.record(actor,ticket,'WORKFLOW_STATE_CHANGED',uuid.uuid4(),before={'status':old,'assignee_id':str(old_assignee) if old_assignee else None},after={'status':ticket.status,'assignee_id':str(ticket.assignee_id) if ticket.assignee_id else None,'run_id':str(run.id)})
+    if run.status=='COMPLETED':
+        from .catalog import survey_from
+        survey_from(ticket,run.data)
 
 
 def spawn_children(actor,run,task,node,count=None):
@@ -867,6 +881,8 @@ def task_fields(actor,run,node,task,editing=False):
     screen=node.get('screen') or run.graph.get('screen')
     fields=screen['fields'] if screen else [f for f in run.graph.get('fields',[]) if f['key'] in node.get('field_keys',[])]
     roles={r['key'] for r in role_rows(actor)};result=[]
+    from .contacts import in_run
+    given=in_run(actor,run,run.data)
     field_groups={item['key']:g['key'] for g in (screen or {}).get('layout',{}).get('groups',[]) for item in g['fields']}
     for field in fields:
         key=field['key'];mode=node.get('field_modes',{}).get(key,'READ' if task.kind=='APPROVAL' else 'EDIT')
@@ -878,7 +894,7 @@ def task_fields(actor,run,node,task,editing=False):
         from .conditions import visible_flags
         shown,conditional_read_only,conditional_required=visible_flags(field,run.data,fields)
         if not shown:continue
-        item={**field,'read_only':readonly or conditional_read_only,'required':key in node.get('required_fields',[]) or conditional_required,'value':run.data.get(key,'')}
+        item={**field,'read_only':readonly or conditional_read_only,'required':key in node.get('required_fields',[]) or conditional_required,'value':given.get(key,'')}
         if field['type']=='person':
             people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile')
             item['options']=[dict(id=str(p.id),name=p.display_name+' · '+p.user.username) for p in people if not field.get('group_id') or field['group_id'] in effective_groups(p)]
