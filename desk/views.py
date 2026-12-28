@@ -106,7 +106,7 @@ def home(request):
     from .notices import current,data
     if s.has_permission(c['actor'],'config.manage'):
         from .launch_checks import waiting
-        c['launch_waiting']=len(waiting(c['org']))
+        rows=waiting(c['org']);c['launch_waiting'],c['launch_locks']=len(rows),any(row['locks'] for row in rows)
     c['service_notices']=[dict(data(x),starts=x.starts_at,ends=x.ends_at) for x in current(c['org']).select_related('created_by')[:5]]
     page=start_center_page(request,c,'HOME')
     if page:return page
@@ -434,6 +434,9 @@ def console_home(request):
         from . import launch_checks
         if s.has_permission(c['actor'], 'config.manage'):
             c['launch_rows'] = [row for row in launch_checks.for_page(c) if row['state'] == 'OPEN']
+            # the list opens by itself once in a login, and on the way back from a setting
+            c['launch_now'] = bool(c['launch_rows']) and (request.GET.get('launch') == 'open' or not request.session.get('launch_shown'))
+            if c['launch_now']: request.session['launch_shown'] = True
         return render(request, 'desk/console-home.html', c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)

@@ -25,7 +25,8 @@ class LaunchCheckTests(Base):
         self.assertEqual(self.confirm('number', person=self.agent).status_code, 403)
         self.assertEqual(self.confirm('none', value='x').status_code, 404)
         self.assertEqual(self.confirm('number', value='순번 4자리').json()['error']['code'], 'SETTING_CHANGED')
-        self.ok(self.confirm('number'))
+        told = self.ok(self.confirm('number'))
+        self.assertEqual((told['state_label'], told['confirmed_what'], told['confirmed_by']), ('확정', '확정', self.admin.display_name))
         row = self.rows()['number']
         self.assertEqual((row['state'], row['confirmed_by']), ('CONFIRMED', self.admin.display_name))
         self.assertTrue(AuditEvent.objects.filter(action='LAUNCH_SETTING_CONFIRMED', actor=self.admin).exists())
@@ -39,7 +40,12 @@ class LaunchCheckTests(Base):
 
     def test_the_console_lists_open_items_until_all_are_confirmed(self):
         self.client.force_login(self.admin.user)
-        self.assertContains(self.client.get('/console'), 'data-launch="number"')
+        first = self.client.get('/console')
+        self.assertContains(first, 'data-launch="number"')
+        self.assertTrue(first.context['launch_now'])  # opens by itself once in a login
+        self.assertFalse(self.client.get('/console').context['launch_now'])
+        self.client.logout(); self.client.force_login(self.admin.user)
+        self.assertTrue(self.client.get('/console').context['launch_now'])
         self.assertContains(self.client.get('/?classic=1'), 'data-launch-waiting')
         for key in launch.ITEMS: self.ok(self.confirm(key))
         self.assertNotContains(self.client.get('/console'), 'id="launch-checks"')
@@ -90,6 +96,33 @@ class LaunchCheckTests(Base):
         self.assertTrue(all(rows[key]['locked'] for key in numbers.PROPERTIES))
         self.assertFalse(rows['report.max_rows']['locked'])
         self.assertEqual(self.confirm('number').json()['error']['code'], 'ALREADY_STARTED')
+
+    def test_what_can_be_changed_later_is_kept_apart_from_what_locks(self):
+        self.client.force_login(self.admin.user)
+        body = self.client.get('/console').content.decode()
+        self.assertLess(body.index('data-launch-group="locks"'), body.index('data-launch="number"'))
+        self.assertLess(body.index('data-launch="number"'), body.index('data-launch-group="free"'))
+        self.assertEqual(body.count('data-launch-group='), 2)
+        def check(number, other):
+            for key, row in self.rows().items():
+                self.assertEqual(row['state_label'], number if row['locks'] else other, key)
+                self.assertEqual('언제든' in row['why'], not row['locks'], key)
+        check('확정 필요', '확인 필요')
+        asked = self.register(self.admin, 'ask').json()['error']['message'].split('\n')
+        self.assertEqual([('바꿀 수 없습니다' in line, '언제든 바꿀 수 있습니다' in line) for line in asked if 'SLA' in line or '건 번호' in line], [(True, False), (False, True)])
+        self.ok(self.register(self.employee), 201)
+        check('잠김', '변경 가능')
+        self.assertEqual(launch.badge(self.org, 'sla')['text'], '변경 가능')
+
+    def test_every_setting_page_shows_the_way_back_to_the_list(self):
+        from .models import RoleGrant
+        RoleGrant.objects.get_or_create(organization=self.org, person=self.admin, role='SERVICE_MANAGER')
+        self.client.force_login(self.admin.user)
+        for item in launch.ITEMS.values():
+            for where, back in (('list', '/console?launch=open'), ('page', launch.URL)):
+                page = self.client.get(f"{item['url']}?launch={where}")
+                self.assertContains(page, 'data-launch-return'); self.assertContains(page, f'href="{back}"')
+            self.assertNotContains(self.client.get(item['url']), 'data-launch-return')
 
     def test_random_numbers_are_never_decided_by_a_record(self):
         SystemProperty.objects.create(organization=self.org, key='number.sequential', value='false', updated_by=self.admin)
