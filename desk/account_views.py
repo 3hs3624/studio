@@ -96,10 +96,12 @@ def account_security(request):
                     if action=='password':
                         value=request.POST.get('new_password','')
                         if value!=request.POST.get('confirm_password',''):raise ValidationError('새 비밀번호가 일치하지 않습니다.')
+                        due=password_due(person)
                         change_password(person,value)
                         update_session_auth_hash(request,person.user)
                         refresh(request,person);notice='비밀번호를 변경하고 다른 세션을 회수했습니다.'
                         evidence('PASSWORD_CHANGED',person,request)
+                        if due:return redirect('/')  # the change was asked for on the way in: go on to the home
                     elif action=='reauth':
                         confirmed(request,person);notice='본인 확인을 마쳤습니다.';evidence('REAUTHENTICATED',person,request,detail=identity_check.WAYS['PASSWORD'])
                     elif action=='mfa_enroll':
