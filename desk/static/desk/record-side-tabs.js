@@ -1,9 +1,9 @@
 'use strict';
 // Record side panel: stages, comments, history and workflow as vertical tabs on its left edge. Folding the panel widens the
 // record body (the grid drops the side column); the state is kept per browser.
-(()=>{
+desk.ready(root=>{
  const KEY='studio.recordSideTabs.collapsed',TAB='studio.recordSideTabs.tab';
- for(const panel of document.querySelectorAll('[data-side-tabs]')){
+ for(const panel of desk.all(root,'[data-side-tabs]')){
   if(panel.dataset.bound)continue;panel.dataset.bound='1';
   const tabs=[...panel.querySelectorAll('[role=tab]')],toggle=panel.querySelector('[data-side-toggle]'),grid=panel.closest('[data-detail-grid]');
   const setCollapsed=(collapsed,remember=true)=>{
@@ -35,4 +35,4 @@
   // after a comment is posted the page reloads: reopen the tab the user was working in (this browser tab only)
   const previous=tabs.find(t=>t.id===last);if(previous&&stored!=='1')activate(previous,false,false);
  }
-})();
+});

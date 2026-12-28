@@ -18,7 +18,9 @@ def _year(request):
 def _page(request, build):
     def fill(c, p):
         slm.require_read(p)
-        c.update(build(p))
+        from .app_runtime import placed
+        built = build(p)
+        c.update(built, **placed(built.get('extra_sections', []), built.get('extra_commands', [])))
     return _render(request, 'slm-page.html', fill)
 
 
@@ -30,8 +32,8 @@ def scores(request):
         year, rows, missed = _year(request), [], []
         for c in slm.query(p).filter(status='ACTIVE').order_by('code'):
             months, total = slm.month_scores(c, year)
-            rows.append([dict(text=f'{c.name} ({c.degree}차)', url=f'/slm/contracts/{c.id}'), c.customer or '—', *[slm._dec(months[m]['score']) if m in months else '—' for m in range(1, 13)],
-                         f'{slm._dec(total)} · {slm.grade(total)}' if total is not None else '—'])
+            rows.append([dict(text=f'{c.name} ({c.degree}차)', url=f'/slm/contracts/{c.id}'), c.customer or '-', *[slm._dec(months[m]['score']) if m in months else '-' for m in range(1, 13)],
+                         f'{slm._dec(total)} · {slm.grade(total)}' if total is not None else '-'])
             last = ev.query(p).filter(contract=c, month__year=year).exclude(status__in=['COLLECT', 'RESULT_APPROVAL']).order_by('-month', '-revision').first()
             for line in ev.missed(last.lines) if last else []:
                 missed.append([dict(text=f'{c.name} · {last.month:%Y-%m}', url=f'/slm/evaluations/{last.id}'), line['service'], line['kpi'], f"{line['value']} {line['unit']}", f"{line['target']} {line['unit']}", slm.LEVEL_LABELS[line['level']]])
@@ -46,7 +48,7 @@ def services(request):
     """The services that the contracts name, with the number of their indicators."""
     def build(p):
         nodes = SlaServiceNode.objects.filter(contract__in=slm.query(p).exclude(status='CLOSED'), level='SERVICE').select_related('contract', 'parent').order_by('contract__code', 'contract__degree', 'order')
-        rows = [[dict(text=f'{n.contract.name} ({n.contract.degree}차)', url=f'/slm/contracts/{n.contract_id}'), slm.STATUS_LABELS[n.contract.status], n.parent.name if n.parent_id else '—', n.name, n.description or '—', n.kpis.count()] for n in nodes]
+        rows = [[dict(text=f'{n.contract.name} ({n.contract.degree}차)', url=f'/slm/contracts/{n.contract_id}'), slm.STATUS_LABELS[n.contract.status], n.parent.name if n.parent_id else '-', n.name, n.description or '-', n.kpis.count()] for n in nodes]
         return dict(title='서비스 목록', note='계약에 넣은 서비스입니다. 서비스는 작성 중인 계약의 화면에서 더하고, 적용한 계약은 다음 차수에서 바꿉니다.', extra_commands=[],
                     extra_sections=[dict(title='계약의 서비스', related=dict(kind='table', columns=['계약', '상태', '서비스그룹', '서비스', '설명', 'KPI'], rows=rows, empty='등록한 서비스가 없습니다.'))])
     return _page(request, build)
@@ -58,8 +60,8 @@ def kpis(request):
     def build(p):
         slm.ensure(p.organization)
         pool = list(SlaKpiDefinition.objects.filter(organization=p.organization).order_by('code'))
-        section = dict(title='KPI Pool', related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
-                       rows=[[k.code, k.name, slm.MEASURE_LABELS[k.measure], slm.PERIOD_LABELS[k.period], k.unit, slm.DIRECTION_LABELS[k.direction], k.formula or '—', '사용' if k.active else '중지'] for k in pool]))
+        section = dict(title='KPI Pool', add=['kpidef'], edit=[[f'kpidef_{k.code.lower()}'] for k in pool], related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
+                       rows=[[k.code, k.name, slm.MEASURE_LABELS[k.measure], slm.PERIOD_LABELS[k.period], k.unit, slm.DIRECTION_LABELS[k.direction], k.formula or '-', '사용' if k.active else '중지'] for k in pool]))
         return dict(title='KPI Pool', note='계약의 KPI는 이 목록에서 고릅니다. 자동 집계 지표는 기록에서 매월 계산하고, 수기 지표는 월 평가에서 실적과 증빙을 입력합니다. 자동 집계의 계산식은 바꿀 수 없습니다.',
                     extra_sections=[section], extra_commands=_forms(pool) if slm.can_manage(p) else [])
     return _page(request, build)

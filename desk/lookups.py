@@ -117,7 +117,7 @@ def person_field(actor, value, **limits):
     """What a field of the type "person" needs: its options and the name to show."""
     try: chosen = Person.objects.filter(organization=actor.organization, id=value).select_related('user', 'profile').first() if value else None
     except (ValidationError, ValueError): chosen = None
-    return dict(options=options(actor, 'person', [chosen], **limits), display_value=chosen.display_name if chosen else '—')
+    return dict(options=options(actor, 'person', [chosen], **limits), display_value=chosen.display_name if chosen else '-')
 
 
 def find(actor, params):

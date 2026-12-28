@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import customers, launch_checks, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
+from desk import customers, launch_checks, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, search_views, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -152,6 +152,7 @@ urlpatterns = [
     path('api/v1/organization-access/copy',organization_views.copy_preview),
     path('api/v1/lookups',api.lookup),
     path('api/v1/organization-access/people',api.role_people),
+    path('api/v1/organization-access/role-give',api.role_give_preview),
     path('api/v1/organization-access/role-copy',api.role_copy_preview),
     path('api/v1/organization-access/role-bulk',api.role_bulk_preview),
     path('resources/changes',delivery_views.listing,{'kind':'SOURCE'}),
@@ -223,6 +224,7 @@ urlpatterns = [
     path('work/changes',metadata_views.system_list,{'key':'CHANGE'}),path('work/changes/new',metadata_views.system_new,{'key':'CHANGE'}),path('work/changes/<uuid:id>',metadata_views.system_record,{'key':'CHANGE'}),
     path('work/change-tasks',metadata_views.system_list,{'key':'WORK_ORDER'}),path('work/change-tasks/<uuid:id>',metadata_views.system_record,{'key':'WORK_ORDER'}),
     path('work/releases',metadata_views.system_list,{'key':'RELEASE'}),path('work/releases/new',metadata_views.system_new,{'key':'RELEASE'}),path('work/releases/<uuid:id>',metadata_views.system_record,{'key':'RELEASE'}),
+    path('api/v1/itsm/<str:kind>/group',itsm_api.groups),
     path('api/v1/itsm/<str:kind>/<uuid:id>/<str:action>',itsm_api.command),
     path('api/v1/problems',change_api.problems),path('api/v1/problems/<uuid:id>',change_api.problem),
     path('api/v1/problems/<uuid:id>/<str:action>',change_api.problem_command),
@@ -260,7 +262,7 @@ urlpatterns = [
     path('console/itsm-rules',itsm_rules_views.page),path('console/decision-tables',decision_table_views.page),path('console/scheduler',scheduler_views.page),path('console/start-centers',start_center_views.page),path('console/start-centers/<uuid:id>',start_center_views.page),path('api/v1/start-centers',start_center_views.api),path('api/v1/start-centers/<uuid:id>',start_center_views.api),path('console/external-systems',external_system_views.page),path('console/external-systems/<uuid:id>',external_system_views.detail_page),path('api/v1/external-systems',external_system_views.api),path('api/v1/external-systems/<uuid:id>',external_system_views.api),path('api/v1/external-systems/<uuid:id>/endpoints',external_system_views.endpoints),path('api/v1/external-systems/<uuid:id>/endpoints/remove',external_system_views.unbind),path('console/publish-channels',publishing_views.page),path('console/publish-channels/<uuid:id>',publishing_views.channel_page),path('api/v1/object-structures',publishing_views.structures),path('api/v1/object-structures/<uuid:id>',publishing_views.structures),path('api/v1/publish-channels',publishing_views.channels),path('api/v1/publish-channels/<uuid:id>',publishing_views.channels),path('api/v1/publish-channels/<uuid:id>/preview',publishing_views.preview),path('api/v1/scheduled-jobs',scheduler_views.api),path('api/v1/scheduled-jobs/<str:code>',scheduler_views.api),path('api/v1/scheduled-jobs/<str:code>/run',scheduler_views.run),path('console/decision-tables/<uuid:id>',decision_table_views.page),path('api/v1/decision-tables',decision_table_views.api),path('api/v1/decision-tables/import',decision_table_views.import_api),path('api/v1/decision-tables/<uuid:id>',decision_table_views.api),path('api/v1/decision-tables/<uuid:id>/simulate',decision_table_views.simulate),path('api/v1/itsm-rules',itsm_rules_views.api),path('api/v1/itsm-rules/<str:kind>',itsm_rules_views.api),
     path('documents',document_views.home),path('documents/<uuid:id>',document_views.detail),
     path('api/v1/document-folders',document_api.folders),path('api/v1/document-folders/<uuid:id>',document_api.folders),
-    path('api/v1/documents',document_api.documents),path('api/v1/documents/<uuid:id>',document_api.document),
+    path('api/v1/documents',document_api.documents),path('api/v1/documents/attach',document_api.attach),path('api/v1/documents/<uuid:id>',document_api.document),
     path('api/v1/documents/<uuid:id>/links',document_api.links),path('api/v1/documents/<uuid:id>/versions',document_api.versions),
     path('api/v1/documents/<uuid:id>/versions/<uuid:version_id>/content',document_api.content),
     path('api/v1/intake-channels',intake_api.channels),path('api/v1/intake-channels/<uuid:id>',intake_api.channel),
@@ -296,7 +298,7 @@ urlpatterns = [
     path('api/v1/admin/persons/<uuid:id>/roles',api.grants),
     path('work/sla',views.sla_settings),path('notifications',views.notifications),
     path('api/v1/sla/calendars',api.sla_calendars),path('api/v1/sla/policies',api.sla_policies),
-    path('api/v1/notifications',api.notifications),path('api/v1/notifications/<uuid:id>/read',api.notification_read),
+    path('api/v1/notifications',api.notifications),path('api/v1/notifications/read-all',api.notification_read_all),path('search',search_views.page),path('api/v1/notifications/<uuid:id>/read',api.notification_read),
     path('catalog',views.catalog_listing),path('catalog/items/<uuid:id>',views.catalog_detail),
     path('work/catalog',views.catalog_manage),path('portal/requests',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'portal'}),
     path('work/requests',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'work'}),path('approvals',metadata_views.system_list,{'key':'SERVICE_REQUEST','mode':'approvals'}),

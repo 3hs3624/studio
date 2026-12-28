@@ -85,7 +85,7 @@ class StageRecordTests(Base):
         page = self.client.get(f'/work/incidents/{t.id}')
         self.assertContains(page, '단순 오류'); self.assertContains(page, '해결 코드')
         listing = self.client.get('/work/incidents')
-        self.assertContains(listing, '<th>대상 서비스</th>'); self.assertContains(listing, '<th>남은 시간</th>')
+        self.assertContains(listing, '대상 서비스</th>'); self.assertContains(listing, '남은 시간</a></th>')
 
     def test_a_new_version_applies_to_new_records_only(self):
         self.install()

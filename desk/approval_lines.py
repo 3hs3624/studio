@@ -385,7 +385,7 @@ def panel(key, obj):
     for x in round_.seats.select_related('person', 'decided_by').order_by('step', 'created_at', 'id'):
         who = x.person.display_name + (f' (대리 {x.decided_by.display_name})' if x.decided_by_id and x.decided_by_id != x.person_id else '')
         state = {'REJECTED': '부동의'}.get(x.state, STATES[x.state]) if x.kind == 'AGREE' and x.state == 'REJECTED' else '동의' if x.kind == 'AGREE' and x.state == 'APPROVED' else STATES[x.state]
-        rows.append([str(x.step + 1), x.label, KINDS[x.kind] + ('' if x.kind == 'REFER' else f' · {MODES[x.mode]}'), who, state, timezone.localtime(x.decided_at).strftime('%Y-%m-%d %H:%M') if x.decided_at else '—', x.reason or '—'])
+        rows.append([str(x.step + 1), x.label, KINDS[x.kind] + ('' if x.kind == 'REFER' else f' · {MODES[x.mode]}'), who, state, timezone.localtime(x.decided_at).strftime('%Y-%m-%d %H:%M') if x.decided_at else '-', x.reason or '-'])
     state = {'OPEN': '진행 중', 'APPROVED': '승인', 'REJECTED': '반려', 'CANCELLED': '회수'}[round_.state]
     return dict(kind='table', note=f'{POINTS[key, round_.status][0]} · {round_.version.definition.name} v{round_.version.version} · {rounds(key, obj).count()}차 · {state} (전체 {len(steps)}단계)',
                 columns=['순서', '단계', '구분', '이름', '결과', '일시', '의견'], rows=rows, empty='')

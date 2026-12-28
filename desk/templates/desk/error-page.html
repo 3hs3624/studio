@@ -1,0 +1,4 @@
+{% load static %}<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }} · 통합 ITSM</title>
+<link rel="stylesheet" href="{% static 'desk/app.css' %}"><link rel="stylesheet" href="{% static 'desk/carbon-ui.css' %}"></head>
+<body><main class="error-page" id="main"><h1>{{ title }}</h1><p role="alert">{{ message }}</p><p class="muted">문의 번호 {{ number }}</p><p class="error-actions">{% if retry %}<a class="primary" href="{{ path }}">다시 시도</a>{% endif %}<a class="secondary" href="/">통합 홈으로</a></p></main></body></html>

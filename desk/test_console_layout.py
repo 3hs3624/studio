@@ -9,7 +9,7 @@ import re
 from django.test import TestCase, override_settings
 from django.urls import get_resolver
 
-from .models import (ROLES, CommonCodeGroup, DecisionTable, EntityDefinition, ExternalSystem, IntegrationDefinition,
+from .models import (ROLES, CommonCodeGroup, ConditionDefinition, DecisionTable, EntityDefinition, ExternalSystem, IntegrationDefinition,
                      ObjectStructure, PublishChannel, RoleGrant, StartCenter)
 from .tests import Fixtures
 
@@ -44,6 +44,7 @@ class ConsoleLayoutTests(Fixtures, TestCase):
             f'/console/publish-channels/{channel.id}',
             f'/console/integrations/{integration.id}',
             f'/console/entities/{EntityDefinition.objects.create(**common).id}',
+            f"/console/conditions/{ConditionDefinition.objects.create(**common, **by, expression={}).code}",
             f'/console/codes/{CommonCodeGroup.objects.create(**common).id}',
         ]
 

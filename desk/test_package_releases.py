@@ -290,10 +290,10 @@ class ReleaseTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertContains(self.client.get('/console/packages'), '1월 이관')
         page = self.client.get('/console/packages/releases/' + release['id'])
         self.assertContains(page, 'data-ref="priority_matrix:INCIDENT"'); self.assertContains(page, '다시 비교하고 승인 요청')
-        self.assertNotContains(page, 'id="release-decide"')
+        self.assertNotContains(page, 'id="release-decide-dialog"')
         self.act(self.foreign, release, 'submit', excluded=[])
         self.client.force_login(self.reviewer.user)
-        self.assertContains(self.client.get('/console/packages/releases/' + release['id']), 'id="release-decide"')
+        self.assertContains(self.client.get('/console/packages/releases/' + release['id']), 'id="release-decide-dialog"')
         self.client.force_login(self.employee.user)
         self.assertEqual(self.client.get('/console/packages/releases/' + release['id']).status_code, 403)
 

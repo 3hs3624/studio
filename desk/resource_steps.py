@@ -179,7 +179,7 @@ def task_row(a):
     else:
         gone = a.cis.filter(status='RETIRED', retired_at__isnull=False).order_by('-retired_at').first()
         label, due = '구성항목 폐기 뒤 처리', gone.retired_at + timedelta(days=setting(a.organization, 'CI', 'asset_days')) if gone else None
-    owner = a.custodian.display_name if a.custodian_id else a.department.name if a.department_id else '—'
+    owner = a.custodian.display_name if a.custodian_id else a.department.name if a.department_id else '-'
     return dict(type='자산', number=a.asset_no, title=a.name, url=f'/assets/{a.id}', status=a.status, status_label=label, owner=owner, created_at=a.created_at, due=due)
 
 
@@ -247,7 +247,7 @@ def finish(review, by=None):
     s.bump(review); review.save()
     d = review_data(review)
     inform(review, managers(review.organization, 'cmdb.manage'), '구성 정보 확인 종료',
-           f"{review.period} · 일치 {d['results']['SAME']}건, 차이 {d['differences']}건, 정확도 {'—' if d['accuracy'] is None else str(d['accuracy']) + '%'}. 차이마다 처리 결과를 기록하십시오.", '/work/cmdb')
+           f"{review.period} · 일치 {d['results']['SAME']}건, 차이 {d['differences']}건, 정확도 {'-' if d['accuracy'] is None else str(d['accuracy']) + '%'}. 차이마다 처리 결과를 기록하십시오.", '/work/cmdb')
 
 
 def reviews(now=None):

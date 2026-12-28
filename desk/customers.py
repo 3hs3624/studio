@@ -156,9 +156,10 @@ def page(request):
             c.update(customers=[dict(data(t), people=[dict(name=x.display_name, role=role, label=ROLES[role]) for x, role in people(t)], differences=differences(t)) for t in _rows(p.organization)],
                      calendars=list(BusinessCalendar.objects.filter(organization=p.organization).order_by('name')),
                      staff=lookups.options(p, 'person', stopped=True))
-        c['launch_badge'] = badge(p.organization, 'customers')
         from .metadata import prop
         c['divided'], c['may_add'] = len(c['customers']) > 1, prop(p.organization, 'customer.several')
+        c['launch_badge'] = row = badge(p.organization, 'customers')
+        if c['may_add']: c['launch_badge'] = dict(row, tone='FREE', text='고객사 추가는 언제든')  # only the way of dividing is locked, not this page
     return _render(request, 'customers.html', build)
 
 

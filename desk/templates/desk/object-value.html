@@ -1,0 +1,1 @@
+{% if f.type == 'person' %}{{ f.display_value|default:'-' }}{% elif f.type == 'boolean' %}{% if f.value is True %}예{% elif f.value is False %}아니오{% else %}-{% endif %}{% elif f.choices is not None %}{% for c in f.choices %}{% if c.code == f.value %}{{ c.label }}{% endif %}{% endfor %}{% if f.value == '' %}-{% endif %}{% else %}{{ f.value|default:'-' }}{% endif %}

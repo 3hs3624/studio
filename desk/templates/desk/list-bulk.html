@@ -1,0 +1,8 @@
+{% load desk_tags static %}<div class="bulk-bar" data-bulk data-url="{{ bulk.url }}" data-total="{{ pages.total }}" data-most="{{ bulk.most }}" data-mode="{{ bulk.mode }}" data-open="{{ bulk.open|yesno:'1,' }}" data-conditions="{{ filter_query }}" hidden>
+<strong data-bulk-count role="status"></strong>{% if pages.last > 1 %}<button type="button" class="link-button" data-bulk-all>조건에 맞는 전체 {{ pages.total|figure }}건 고르기</button>{% endif %}
+<button type="button" class="secondary" data-bulk-open aria-haspopup="dialog">담당 그룹 변경</button><button type="button" class="link-button" data-bulk-clear>고르기 취소</button></div>
+<dialog class="record-dialog" id="bulk-group" aria-labelledby="bulk-group-title"><h2 class="dialog-title" id="bulk-group-title">담당 그룹 변경</h2><form data-bulk-form>{% csrf_token %}<div class="form-error error" role="alert" tabindex="-1" hidden></div>
+<p data-bulk-target></p><label>담당 그룹<select name="group_id" required><option value="">선택</option>{% for g in bulk.groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+<label>사유<textarea name="reason" maxlength="2000"></textarea></label><p class="muted">받은 그룹의 접수 대기로 가고 지금 담당자는 비워집니다. 이미 담당자가 있는 건은 사유가 있어야 바뀝니다.</p>
+<div class="form-footer dialog-buttons"><button type="button" class="secondary" data-dialog-close>취소</button><button class="primary" type="submit">변경</button></div></form>
+<div data-bulk-result hidden><p role="status" tabindex="-1"></p><ul></ul><div class="dialog-buttons"><button type="button" class="primary" data-dialog-close>닫기</button></div></div></dialog><script src="{% static 'desk/list-bulk.js' %}" defer></script>

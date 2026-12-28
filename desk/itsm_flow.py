@@ -484,7 +484,7 @@ def _write_back(p, link, obj):
     if not source: return
     from .templatetags.desk_tags import change_label, state_label
     if link.target_key == 'CHANGE':
-        local = lambda v: timezone.localtime(v).strftime('%Y-%m-%d %H:%M') if v else '—'
+        local = lambda v: timezone.localtime(v).strftime('%Y-%m-%d %H:%M') if v else '-'
         parts = [f'변경 {obj.number} {change_label(obj.status)}']
         if obj.outcome: parts.append(f'결과 {change_label(obj.outcome)}')
         if obj.actual_start: parts.append(f'작업 {local(obj.actual_start)} ~ {local(obj.actual_end)}')
@@ -500,18 +500,21 @@ def _write_back(p, link, obj):
 # ---------------------------------------------------------------- screens
 
 def transfer_items(p, key, obj):
+    from . import linked
     rows = ProcessLink.objects.filter(organization_id=obj.organization_id).filter(Q(source_key=key, source_id=obj.id) | Q(target_key=key, target_id=obj.id)).order_by('created_at')
     items = []
     for x in rows.select_related('actor', 'on_behalf_of'):
         outgoing = x.source_key == key and x.source_id == obj.id
         other_key, other_id, other_no = (x.target_key, x.target_id, x.target_number) if outgoing else (x.source_key, x.source_id, x.source_number)
+        found = linked.link(p, other_key, other_id)
+        if not found: other_no = f'({linked.HIDDEN})'
         state = (f"종료 · {x.outcome}" if x.finished_at else '진행 중') if outgoing else None
         if outgoing and other_key == 'SERVICE_REQUEST':
             from .templatetags.desk_tags import state_label
             state = state_label(Ticket.objects.filter(id=other_id).values_list('status', flat=True).first())
         title = f"{LABELS.get(other_key, other_key)} {other_no}" + (f"(으)로 이관 · {state}" if outgoing else '에서 이관됨')
         actor = x.actor.display_name + (f' (대결: {x.on_behalf_of.display_name})' if x.on_behalf_of_id else '')
-        items.append(dict(title=title, at=x.created_at.isoformat(), actor=actor, text=x.reason, link=dict(url=url(other_key, other_id), label='이관 건 보기 →')))
+        items.append(dict(title=title, at=x.created_at.isoformat(), actor=actor, text=x.reason, link=found))
     return items
 
 
@@ -519,7 +522,7 @@ def transfers_section(key):
     def provider(p, obj, params):
         items = transfer_items(p, key, obj)
         if not _can_work(p, key, obj):  # the requester sees the transfer, the linked work records stay with the workers
-            for item in items: item.pop('link'); item['actor'] = None
+            for item in items: item.pop('link', None); item['actor'] = None
         return dict(kind='timeline', empty='', items=items) if items else None
     return ('이관 기록', provider)
 
@@ -611,8 +614,8 @@ def screen_commands(key):
         if to == 'SERVICE_REQUEST': continue  # a link to the catalog: the service decides what is asked (_with_itsm)
         fields = [dict(key='title', label='제목 · 비우면 원 건 제목', type='text')]
         if to == 'INCIDENT':
-            fields += [dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
-                       dict(key='urgency', label='긴급도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+            fields += [dict(key='impact', label='영향도', type='select', options=levels, required=True, number=True),
+                       dict(key='urgency', label='긴급도', type='select', options=levels, required=True, number=True),
                        dict(key='group_id', label='처리 작업그룹 · 비우면 접수 그룹', type='select', choices='itsm_groups', null_empty=True)]
         elif to == 'CHANGE':
             fields += [dict(key='change_type', label='변경 유형', type='select', options=change_types, required=True, no_blank=True),

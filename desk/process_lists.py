@@ -7,9 +7,9 @@ data restrictions of the attribute it is read from.
 """
 from django.db.models import Q
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 
 from .models import AuditEvent
+from .people_names import full
 
 KEYS = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER')
 WORK_STAGES = {'OPEN': '배정', 'IN_PROGRESS': '수행', 'DONE': '종료', 'CANCELLED': '종료'}
@@ -44,39 +44,36 @@ def progress(key, obj):
 
 # ---------------------------------------------------------------- times
 
-def _span(seconds):
-    minutes = int(abs(seconds)) // 60
-    days, hours, minutes = minutes // 1440, minutes // 60 % 24, minutes % 60
-    return f'{days}일 {hours}시간' if days else f'{hours}시간 {minutes}분' if hours else f'{minutes}분'
-
-
-def _until(due):
-    left = (due - timezone.now()).total_seconds()
-    return f'{_span(left)} 초과' if left < 0 else _span(left)
-
-
 def remaining(obj):
     """Time to the resolution target of an incident, by its own business calendar."""
     from .sla import summary
     found = summary(obj)
-    if not found: return '—'
+    if not found: return '-'
     goal = found['resolution']
-    if goal['completed_at']: return '—'
-    if goal['paused']: return f"{_span(goal['remaining_seconds'])} (멈춤)"
-    return '초과' if goal['state'] == 'OVERDUE' else _span(goal['remaining_seconds'])
+    if goal['completed_at']: return '-'
+    if goal['paused']: return f"멈춤 · {goal['remaining_text']} 남음"
+    return f"{goal['over_text']} 초과" if goal['state'] == 'OVERDUE' else f"임박 · {goal['remaining_text']} 남음" if goal['state'] == 'AT_RISK' else f"{goal['remaining_text']} 남음"
+
+
+def resolution_due(obj):
+    from .sla import summary
+    from .templatetags.desk_tags import local_time
+    found = summary(obj)
+    return local_time(found['resolution']['due_at']) if found and found['resolution']['due_at'] and not found['resolution']['completed_at'] else '-'
 
 
 def request_due(obj):
     from .models import TimelinessTarget
     from .templatetags.desk_tags import local_time
     row = TimelinessTarget.objects.filter(ticket=obj).first()
-    return local_time(row.due_at) if row and row.due_at else '—'
+    return local_time(row.due_at) if row and row.due_at else '-'
 
 
 # ---------------------------------------------------------------- columns
 
 def registered_at(value):
-    return timezone.localtime(parse_datetime(value) if isinstance(value, str) else value).strftime('%Y-%m-%d %H:%M')
+    from .templatetags.desk_tags import local_time
+    return local_time(value)
 
 
 def registrar(key, obj):
@@ -136,12 +133,12 @@ def facts(person, key, obj, hidden):
     if key in KEYS:
         out.append(('진행', progress(key, obj)))
         owner = getattr(obj, 'owner' if key == 'RELEASE' else 'assignee', None)
-        if not hidden & {'assignee', 'owner', 'group'}: out.append(('담당', owner.display_name if owner else f'{obj.group.name} (미배정)' if getattr(obj, 'group_id', None) else '미배정'))
+        if not hidden & {'assignee', 'owner', 'group'}: out += [*([('담당 그룹', obj.group.name if obj.group_id else '미지정')] if hasattr(obj, 'group_id') else []), ('담당자', full(owner) if owner else '미지정')]
     from .my_work import FINAL
     if key in FINAL and obj.status not in FINAL[key]:
-        if key == 'INCIDENT': out.append(('남은 시간', remaining(obj)))
+        if key == 'INCIDENT': out += [('해결 목표', remaining(obj)), ('기한', resolution_due(obj))]
         if key == 'SERVICE_REQUEST': out.append(('처리 기한', request_due(obj)))
-    return [(k, v) for k, v in out if v not in ('', '—')]
+    return [(k, v) for k, v in out if v not in ('', '-')]
 
 
 def split_panel(key, obj, panel):
@@ -170,7 +167,7 @@ def split_panel(key, obj, panel):
 
 def _shown(field):
     value = field['value']
-    if value in ('', None): return '—'
+    if value in ('', None): return '-'
     if field.get('display_value'): return field['display_value']
     if isinstance(value, bool): return '예' if value else '아니오'
     for c in field.get('choices') or []:

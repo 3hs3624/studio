@@ -150,7 +150,7 @@ def mutate(actor,operation,data,request_id,target):
         value=department(actor,target)
         if Person.objects.filter(department=value).exists() or Department.objects.filter(parent=value).exists() or ScopedRoleGrant.objects.filter(department=value).exists() or GroupDepartment.objects.filter(department=value).exists():s.fail('DEPARTMENT_IN_USE','참조가 있는 부서는 삭제할 수 없습니다.',409)
         s.record(actor,value,'DEPARTMENT_DELETED',request_id,after=after);value.delete()
-    elif action in ('role-members','role-scopes','person-roles','role-copy','role-bulk'):
+    elif action in ('role-members','role-scopes','person-roles','role-copy','role-bulk','role-give'):
         from .role_members import run
         after.update(run(actor,action,data,request_id,target,reason))
     elif action=='role-targets':

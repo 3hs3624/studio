@@ -26,7 +26,7 @@ FOUND = 20
 MAX_ROWS = 1000
 MAX_PICKED = 500
 ROUTES = {'direct': '직접', 'department': '부서', 'group': '그룹'}
-ACTIONS = ('role-members', 'role-scopes', 'person-roles', 'role-copy', 'role-bulk')
+ACTIONS = ('role-members', 'role-scopes', 'person-roles', 'role-copy', 'role-bulk', 'role-give')
 
 
 def people(organization):
@@ -245,6 +245,14 @@ def run(actor, action, data, request_id, target, reason):
     names = role_names(org)
     if action != 'person-roles' and action != 'role-bulk' and target not in names: s.fail('NOT_FOUND', '활성 역할을 찾을 수 없습니다.', 404)
     def picked(name): return {s.identifier(v) for v in ids(data, name)}
+    if action == 'role-give':  # people, groups and departments chosen in one window (G-08): all of it or nothing
+        parts = {'role-members': ['add_ids'], 'role-scopes': ['add_group_ids', 'add_department_ids', 'include_children']}
+        s.check_fields(data, [*base, *parts['role-members'], *parts['role-scopes']], base)
+        asked = {name: {k: data[k] for k in (*base, *given) if k in data} for name, given in parts.items() if any(data.get(k) for k in given if k != 'include_children')}
+        if not asked: s.fail('INVALID_SELECTION', '역할을 받을 사용자, 그룹, 부서를 고르십시오.')
+        after = {}
+        for name, given in asked.items(): after.update(run(actor, name, given, request_id, target, reason))
+        return after
     if action == 'role-members':
         s.check_fields(data, [*base, 'add_ids', 'remove_ids'], base)
         add, remove = picked('add_ids'), picked('remove_ids')
@@ -338,6 +346,25 @@ def copy_preview(actor, source, target, route):
     return dict(add=add, total=len(everyone), names=[f'{p.display_name} ({p.user.username})' for i, p in everyone.items() if i in add], digest=_digest({target: (add, set())}))
 
 
+def give_preview(actor, data):
+    """Who would hold the role through what is chosen, and how many of them do not hold it yet."""
+    from .organization_management import delegation, ids
+    s.require_admin(actor)
+    org, key = actor.organization, data['role']
+    if key not in role_names(org): s.fail('NOT_FOUND', '역할을 찾을 수 없습니다.', 404)
+    delegation(actor, key)
+    picked, groups, departments = ({s.identifier(v) for v in ids(data, name)} for name in ('add_ids', 'add_group_ids', 'add_department_ids'))
+    holders = Holders(org, key)
+    links = {}
+    for link in GroupDepartment.objects.filter(organization=org, group_id__in=groups): links.setdefault(link.group_id, {})[link.department_id] = link.include_children
+    reached = set(holders.reached({i: bool(data.get('include_children')) for i in departments}))
+    for granted in links.values(): reached |= set(holders.reached(granted))
+    everyone = usable(Person.objects.filter(organization=org))
+    chosen = set(everyone.filter(Q(id__in=picked) | Q(department_id__in=reached) | Q(id__in=Membership.objects.filter(organization=org, group_id__in=groups).values('person_id'))).values_list('id', flat=True))
+    held = set(holders.people().filter(id__in=chosen).values_list('id', flat=True))
+    return dict(total=len(chosen), new=len(chosen - held))
+
+
 HEADERS = {'로그인 ID': 'username', '로그인ID': 'username', 'username': 'username', '역할': 'role', 'role': 'role', '구분': 'action', 'action': 'action'}
 WORDS = {'배정': 'ADD', 'add': 'ADD', '회수': 'REMOVE', 'remove': 'REMOVE'}
 
@@ -391,7 +418,7 @@ def bulk_preview(actor, text):
 # ---------------------------------------------------------------- history
 
 LABELS = {'ORGANIZATION_ROLE_MEMBERS': '역할 배정 변경', 'ORGANIZATION_ROLE_SCOPES': '역할의 그룹·부서 변경', 'ORGANIZATION_PERSON_ROLES': '사용자의 보유 역할 변경', 'ORGANIZATION_ROLE_COPY': '역할 복사',
-          'ORGANIZATION_ROLE_BULK': '역할 일괄 배정', 'ORGANIZATION_ROLE_TARGETS': '역할 배정 저장', 'ORGANIZATION_GROUP_TARGETS': '그룹의 부서 저장', 'ORGANIZATION_MENUS': '메뉴·콘솔 권한 저장',
+          'ORGANIZATION_ROLE_BULK': '역할 일괄 배정', 'ORGANIZATION_ROLE_GIVE': '역할 부여', 'ORGANIZATION_ROLE_TARGETS': '역할 배정 저장', 'ORGANIZATION_GROUP_TARGETS': '그룹의 부서 저장', 'ORGANIZATION_MENUS': '메뉴·콘솔 권한 저장',
           'ORGANIZATION_DEPARTMENT': '부서 저장'}
 
 

@@ -114,7 +114,7 @@ class LaunchCheckTests(Base):
         self.assertEqual([('바꿀 수 없습니다' in line, '언제든 바꿀 수 있습니다' in line) for line in asked if '장애 응답' in line or '건 번호' in line], [(True, False), (False, True)])
         self.ok(self.register(self.employee), 201)
         check('잠김', '변경 가능')
-        self.assertEqual(launch.badge(self.org, 'sla')['text'], '언제든 변경')
+        self.assertEqual(launch.badge(self.org, 'sla')['text'], '언제든 변경 (새 건부터)')
 
     def test_every_setting_page_shows_the_way_back_to_the_list(self):
         from .models import RoleGrant

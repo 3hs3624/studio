@@ -78,10 +78,10 @@ def validate_template(actor, data, row):
 
 def _display(organization, field_types, key, value):
     from .models import Person
-    if value is None or value == '': return '—'
+    if value is None or value == '': return '-'
     if field_types.get(key) == 'person':
         person = Person.objects.filter(organization=organization, id=value).first() if re.fullmatch(r'[0-9a-f-]{36}', str(value)) else None
-        return person.display_name if person else '—'
+        return person.display_name if person else '-'
     if isinstance(value, bool): return '예' if value else '아니오'
     return str(value)[:500]
 

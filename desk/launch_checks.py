@@ -185,8 +185,21 @@ def refuse_locked(org, key):
 def badge(org, key):
     """For the page where the setting is changed (G-09)."""
     with tenancy.everything(): row = state(org, key)
-    if not row['locks']: return dict(row, text='언제든 변경', tone='FREE')
+    if not row['locks']: return dict(row, text='언제든 변경 (새 건부터)', tone='FREE')
     return dict(row, text='잠김' if row['state'] == CLOSED else '첫 건 이후 변경 불가')
+
+
+# Settings that can be changed at any time, and from when a change counts (G-09). First matching address. The settings with
+# locks show badge() instead, policies the time of the policy itself.
+EFFECTS = (('/console/sso', '다음 로그인부터'), ('/console/security', '즉시'), ('/console/menus', '즉시'), ('/console/itsm-rules', '다음 등록·처리부터'),
+           ('/console/decision-tables', '다음 등록·처리부터'), ('/console/scheduler', '다음 실행부터'), ('/console/automation', '다음 실행부터'), ('/console/conditions', '다음 판단부터'),
+           ('/console/start-centers', '즉시'), ('/console/domains', '다음 저장부터'), ('/console/codes', '다음 저장부터'), ('/console/catalog', '새 신청부터'), ('/console/access', '즉시'),
+           ('/console/notification-channels', '다음 발송부터'), ('/console/integrations', '다음 호출부터'), ('/console/external-systems', '다음 호출부터'), ('/console/publish-channels', '다음 발행부터'),
+           ('/console/workflows', '게시할 때 적용 대상 선택'), ('/console/approval-lines', '다음 상신부터'), ('/console/screens', '게시부터'))
+
+
+def effect(path):
+    return next((text for start, text in EFFECTS if path == start or path.startswith(start + '/')), '')
 
 
 def policy_rows(org):

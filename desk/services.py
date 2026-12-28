@@ -417,6 +417,7 @@ def authorize_command(p, operation, target):
         from .sla import visible_notifications
         if not visible_notifications(p).filter(id=target).exists():
             fail('NOT_FOUND','알림을 찾을 수 없습니다.',404)
+    elif operation=='notification_read_all':pass  # the reader's own notices
     elif operation.startswith('admin_'):
         from .permissions import require
         require(p, 'users.manage' if operation in ('admin_account','admin_revoke_sessions','admin_handover') else 'iam.manage')
@@ -785,6 +786,13 @@ def mutate(p, op, data, request_id, target, subtarget):
             n.read_at=timezone.now()
             n.save(update_fields=['read_at'])
         return {'id':str(n.id),'read_at':n.read_at.isoformat()},200
+    if op=='notification_read_all':
+        from .sla import visible_notifications
+        from django.utils import timezone
+        check_fields(data,[])
+        waiting=list(visible_notifications(p).filter(read_at__isnull=True).values_list('id',flat=True))
+        from .models import Notification
+        return {'count':Notification.objects.filter(id__in=waiting,read_at__isnull=True).update(read_at=timezone.now())},200
     if op == 'create':
         check_fields(data,['title','description','impact','urgency','resources','channel'],['title','description'])
         from .incident_rules import registered_levels, registered_channel

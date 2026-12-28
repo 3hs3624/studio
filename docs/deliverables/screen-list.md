@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.12)
+# 화면 목록 (화면설계서 2.14)
 
-기준: 표준 프로세스 반영본(마이그레이션 0095), 2026-12-28. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0097), 2026-12-28. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -17,6 +17,11 @@
 | COM-11 | 공통·포털 | 업무 위임(부재·대결 설정) | `/processes#delegation` | 로그인 사용자 | IAM-06 |
 | COM-12 | 공통·포털 | 공지 | `/notices` | 로그인 사용자. 등록은 service.manage | COMMON-08 |
 | COM-13 | 공통·포털 | 코드 작명 안내 | 코드를 직접 입력하는 생성 화면 | 화면마다의 생성 권한 | OPS-02 |
+| COM-14 | 공통·포털 | 등록·수정 모달 | 목록과 상세 화면의 등록·수정 | 화면마다의 등록·수정 권한 | 공통 규칙 |
+| COM-15 | 공통·포털 | 저장 전 확인 창 | 입력한 모달을 닫을 때 | 화면마다의 등록·수정 권한 | 공통 규칙 |
+| COM-16 | 공통·포털 | 통합 검색 | `/search` | 로그인 사용자 | COMMON-09 |
+| COM-17 | 공통·포털 | 로그인 종료 알림 | 로그인이 끝나기 전 | 로그인 사용자 | SEC-01 |
+| COM-18 | 공통·포털 | 열 수 없는 화면 | 없거나 볼 수 없는 주소 | 로그인 사용자 | 공통 규칙 |
 | SVC-01 | IT서비스 관리 | 서비스 카탈로그 | `/catalog` | 로그인 사용자 | ITSM-01 |
 | SVC-02 | IT서비스 관리 | 서비스 신청 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
 | SVC-03 | IT서비스 관리 | 내 서비스 요청 | `/portal/requests` | 로그인 사용자 | ITSM-02 |
@@ -25,6 +30,7 @@
 | SVC-06 | IT서비스 관리 | 장애 등록 | `/portal/incidents/new` | 로그인 사용자 | ITSM-03 |
 | SVC-07 | IT서비스 관리 | 장애 관리 | `/work/incidents` | service.work | ITSM-03 |
 | SVC-07-1 | IT서비스 관리 | 장애 관리(표준 프로세스) | `/work/incidents` | service.work | ITSM-03, OPS-05 |
+| SVC-07-2 | IT서비스 관리 | 담당 그룹 일괄 변경 | `/work/incidents의 담당 그룹 변경` | service.work | ITSM-08 |
 | SVC-08 | IT서비스 관리 | 장애 상세 | `/work/incidents/{id}` | service.work | ITSM-03, SLM-01, COMMON-06 |
 | SVC-08-1 | IT서비스 관리 | 장애 담당자 이관 | `/work/incidents/{id}의 담당자 이관` | 담당자, 그룹 매니저 | ITSM-08 |
 | SVC-08-2 | IT서비스 관리 | 장애 처리완료 | `/work/incidents/{id}의 처리완료` | 담당자 | ITSM-03, ITSM-13 |
@@ -96,13 +102,14 @@
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |
 | CON-05 | 운영 콘솔: 조직·보안 | 조직·권한: 메뉴와 데이터 범위 | `/console/access?tab=menus` | 콘솔 접근, iam.manage | IAM-05 |
 | CON-05-1 | 운영 콘솔: 조직·보안 | 조직·권한: 역할 | `/console/access?tab=roles` | 콘솔 접근, iam.manage | IAM-04 |
+| CON-05-5 | 운영 콘솔: 조직·보안 | 조직·권한: 역할 부여 창 | `/console/access?tab=roles의 역할 부여` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-05-2 | 운영 콘솔: 조직·보안 | 조직·권한: 일괄 배정 | `/console/access?tab=bulk` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-05-3 | 운영 콘솔: 조직·보안 | 사용자 상세: 보유 역할 | `/console/users/{id}?tab=roles` | 콘솔 접근, users.manage. 변경은 iam.manage | IAM-01, IAM-04 |
 | CON-05-4 | 운영 콘솔: 조직·보안 | 민감 작업 재인증 창 | 재인증이 필요한 화면 | 로그인 사용자 | SEC-02 |
 | CON-06 | 운영 콘솔: 조직·보안 | 역할 관리 | `/console/roles` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-07-1 | 운영 콘솔: 조직·보안 | 그룹 상세 | `/console/groups/{id}` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
-| CON-07-2 | 운영 콘솔: 조직·보안 | 그룹 추가 | `/console/groups/new` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07-2 | 운영 콘솔: 조직·보안 | 그룹 등록 | `/console/groups/new` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-07-3 | 운영 콘솔: 조직·보안 | 그룹 삭제 | `/console/groups/{id}의 삭제` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-08 | 운영 콘솔: 조직·보안 | 보안 정책 | `/console/security` | 콘솔 접근, security.manage | SEC-01 |
 | CON-08-1 | 운영 콘솔: 조직·보안 | 보안 정책 상세 | `/console/security/{category}` | 콘솔 접근, security.manage | SEC-01 |

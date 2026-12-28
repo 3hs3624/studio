@@ -83,7 +83,7 @@ def _requests_by_type(p, params):
     merged = Counter()
     names = {}
     for r in rows:
-        code = r['service_request__catalog_version__item__code'] or '—'
+        code = r['service_request__catalog_version__item__code'] or '-'
         names.setdefault(code, r['service_request__catalog_version__name'] or code)
         merged[(code, r['status'])] += r['n']
     return ['요청 유형', '서비스 이름', '상태', '건수'], [[code, names[code], status, n] for (code, status), n in sorted(merged.items())][:MAX_ROWS]

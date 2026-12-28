@@ -5,7 +5,7 @@
 (()=>{'use strict';
 const channel=document.querySelector('select[name="channel"]'),asked=new URLSearchParams(location.search).get('channel');
 if(channel&&asked&&Array.from(channel.options).some(o=>o.value===asked))channel.value=asked;
-document.querySelectorAll('[data-registration-hints]').forEach(box=>{
+desk.ready(root=>desk.all(root,'[data-registration-hints]').forEach(box=>{
   const inputs=Array.from(document.querySelectorAll(box.dataset.watch)),list=box.querySelector('ul');
   let timer,last='';
   const add=(label,url,note)=>{
@@ -28,5 +28,5 @@ document.querySelectorAll('[data-registration-hints]').forEach(box=>{
   };
   inputs.forEach(i=>i.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(look,500);}));
   if(box.dataset.text)look();
-});
+}));
 })();

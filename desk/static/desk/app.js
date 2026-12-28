@@ -37,7 +37,7 @@ const dialog=need=>new Promise(resolve=>{
       done=true;box.close();
     }catch(reason){error.textContent=reason.message;error.hidden=false;submit.disabled=false;form.reset();(form.querySelector('input')||submit).focus();}
   });
-  document.body.append(box);box.showModal();
+  document.body.append(box);desk.show(box);
 });
 const ask=async()=>{try{const response=await plain('/account/reauth',{credentials:'same-origin'});return response.ok?await response.json():null;}catch{return null;}};
 const confirmAgain=()=>asking||=(async()=>{
@@ -72,12 +72,11 @@ window.fetch=async(...given)=>{
   if(response.status!==202)return response;
   const held=await response.clone().json().catch(()=>({}));
   if(!held.setting_change)return response;
-  location.assign(held.url);
-  return new Promise(()=>{});
+  desk.hold(held.url);return response; // desk.done() goes on with the check in a dialog
 };}
 // select[data-filter-by=name]: offers only the options whose [data-groups] contain the value chosen in the select `name`
 // of the same form (people of the chosen group); a choice that no longer fits is cleared.
-document.querySelectorAll('select[data-filter-by]').forEach(select=>{
+desk.ready(root=>desk.all(root,'select[data-filter-by]').forEach(select=>{
   const form=select.form,name=select.dataset.filterBy,source=form.querySelector(`select[name="${name}"],select[data-stage-input="${name}"]`);
   if(!source)return;
   const apply=()=>{
@@ -85,9 +84,9 @@ document.querySelectorAll('select[data-filter-by]').forEach(select=>{
     if(select.selectedOptions[0]?.disabled)select.value='';
   };
   source.addEventListener('change',apply);form.addEventListener('reset',()=>setTimeout(apply));apply();
-});
-document.querySelectorAll('.api-form').forEach(form => {
-  form.addEventListener('submit', async event => {
+}));
+document.addEventListener('submit', async event => {
+    const form=event.target;if(!form.matches('.api-form'))return;
     event.preventDefault();
     const inputs = new FormData(form), kind = form.dataset.kind;
     const payload = {}, number = name => Number(inputs.get(name));
@@ -190,7 +189,8 @@ document.querySelectorAll('.api-form').forEach(form => {
     } else if (kind === 'sla-calendar') {
       Object.assign(payload, {name: inputs.get('name'), timezone: inputs.get('timezone'),
         weekdays:inputs.getAll('weekdays').map(Number), starts_at:inputs.get('starts_at'), ends_at:inputs.get('ends_at'),
-        holidays:inputs.get('holidays').split(/[\n,]+/).map(s=>s.trim()).filter(Boolean)});
+        holidays:[],holiday_names:{}});
+      for(const line of inputs.get('holidays').split(/[\n,]+/).map(s=>s.trim()).filter(Boolean)){const [day,...name]=line.split(/\s+/);payload.holidays.push(day);if(name.length)payload.holiday_names[day]=name.join(' ');}
     } else if (kind === 'sla-policy') {
       Object.assign(payload, {name:inputs.get('name'), calendar_id:inputs.get('calendar_id'), priority:number('priority'),
         response_minutes:number('response_minutes'), resolution_minutes:number('resolution_minutes'),
@@ -253,7 +253,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       form.dataset.key = crypto.randomUUID();
     }
     const button = event.submitter || form.querySelector('button:not([type=button])'), error = form.querySelector('.form-error');
-    button.disabled = true;
+    desk.busy(button);
     error.hidden = true;
     let url = policyPreview?form.dataset.previewUrl:form.dataset.url;
     const method = form.dataset.method || 'POST';
@@ -268,9 +268,9 @@ document.querySelectorAll('.api-form').forEach(form => {
         if (result.error?.code === 'VERSION_CONFLICT') message += ' 입력을 복사해 두신 뒤 페이지를 새로고침하십시오.';
         throw new Error(message);
       }
-      if(!policyPreview)document.dispatchEvent(new CustomEvent('configuration-saved',{detail:form}));
+      const go=url=>desk.go(form,url,button),stay=()=>desk.done(form,{button});
       if(policyPreview){const output=form.querySelector('[data-policy-output]');output.textContent=result.output.text;output.hidden=false;button.disabled=false;return;}
-      if(kind==='user-invite'){const output=form.querySelector('[data-invitation-output]');output.textContent=result.invitation_url;output.hidden=false;button.disabled=false;return;}
+      if(kind==='user-invite'){desk.stale(form);document.dispatchEvent(new CustomEvent('configuration-saved',{detail:form}));const output=form.querySelector('[data-invitation-output]');output.textContent=result.invitation_url;output.hidden=false;button.disabled=false;return;}
       if (kind === 'plugin-preview' || kind === 'plugin-issue') {
         const output = form.querySelector('[data-plugin-output]');
         output.textContent = typeof result.output.text==='string'?result.output.text:JSON.stringify(result.output,null,2);
@@ -278,32 +278,33 @@ document.querySelectorAll('.api-form').forEach(form => {
         output.hidden = false;
         button.disabled = false;
       }
-      else if(kind==='kpi-report')location.assign('/console/slm/reports/'+result.id+'/csv');
-      else if(kind==='kpi-policy')location.reload();
-      else if(kind==='kpi-adjust')location.reload();
-      else if('stay' in form.dataset)location.reload();
-      else if(kind?.startsWith('flow-'))location.assign(kind==='flow-start'||!form.dataset.detailBase?'/processes/'+result.id:form.dataset.detailBase+'/'+result.id+(['flow-save','flow-standard'].includes(kind)?'':'?tab=versions'));
-      else if(kind==='org-department')location.assign('/console/access?tab=departments&selected='+result.id);
-      else if(kind==='org-delete')location.assign('/console/access?tab=departments');
-      else if (kind === 'manage-delete') location.assign(form.dataset.listUrl);
-      else if (kind === 'role-save') location.assign('/console/roles/'+result.id);
-      else if (kind === 'group-save') location.assign('/console/groups/'+result.id);
-      else if (kind === 'user-create') location.assign('/console/users/'+result.id+'?tab=security');
-      else if (kind === 'code-group') location.assign('/console/codes/'+result.id);
-      else if (kind === 'entity-save') location.assign((form.dataset.detailBase || '/console/entities') + '/' + result.id);
-      else if (form.dataset.fromIncident) location.assign('/work/incidents/' + form.dataset.fromIncident);
-      else if (kind === 'request-create') location.assign('/portal/requests/' + result.id);
-      else location.reload();
+      else if(kind==='kpi-report'){stay();location.assign('/console/slm/reports/'+result.id+'/csv');}
+      else if(kind==='kpi-policy')stay();
+      else if(kind==='kpi-adjust')stay();
+      else if('stay' in form.dataset)stay();
+      else if(kind?.startsWith('flow-'))go(kind==='flow-start'||!form.dataset.detailBase?'/processes/'+result.id:form.dataset.detailBase+'/'+result.id+(['flow-save','flow-standard'].includes(kind)?'':'?tab=versions'));
+      else if(kind==='org-department')go('/console/access?tab=departments&selected='+result.id);
+      else if(kind==='org-delete')go('/console/access?tab=departments');
+      else if (kind === 'manage-delete') go(form.dataset.listUrl);
+      else if (kind === 'role-save') go('/console/roles/'+result.id);
+      else if (kind === 'group-save') go('/console/groups/'+result.id);
+      else if (kind === 'user-create') go('/console/users/'+result.id+'?tab=security');
+      else if (kind === 'code-group') go('/console/codes/'+result.id);
+      else if (kind === 'entity-save') go((form.dataset.detailBase || '/console/entities') + '/' + result.id);
+      else if (form.dataset.fromIncident) go('/work/incidents/' + form.dataset.fromIncident);
+      else if (kind === 'request-create') go('/portal/requests/' + result.id);
+      else stay();
     } catch (err) {
       error.textContent = err.message || '연결을 확인하고 다시 시도하십시오.';
       error.hidden = false;
       error.focus();
       button.disabled = false;
     }
-  });
 });
 
-const fieldButton=document.getElementById('add-catalog-field');
+// Parts of a page bind when the page is shown and again when a save replaced them (dialogs.js).
+desk.ready(root=>{
+const fieldButton=desk.all(root,'#add-catalog-field')[0];
 if(fieldButton){
   let fieldCount=0;
   fieldButton.addEventListener('click',()=>{
@@ -323,7 +324,7 @@ if(fieldButton){
   });
 }
 
-document.querySelectorAll('.stock-transfer-form').forEach(form=>{
+desk.all(root,'.stock-transfer-form').forEach(form=>{
   const source=form.querySelector('[name="balance"]'),assets=form.querySelector('[name="asset_ids"]');
   source.addEventListener('change',()=>{
     const option=source.selectedOptions[0],serialized=option.dataset.tracking==='SERIALIZED';
@@ -333,10 +334,10 @@ document.querySelectorAll('.stock-transfer-form').forEach(form=>{
 });
 
 
-const entityFields = document.getElementById('entity-fields');
+const entityFields = desk.all(root,'#entity-fields')[0];
 if (entityFields) {
   let nextField = 0;
-  function addEntityField(field = {}) {
+  const addEntityField = (field = {}) => {
     if(entityFields.children.length >= 30)return;
     const fragment = document.getElementById('entity-field-template').content.cloneNode(true);
     const row = fragment.querySelector('[data-entity-field-row]');
@@ -371,12 +372,13 @@ if (entityFields) {
     }));
     updateType();
     entityFields.appendChild(fragment);
-  }
+  };
   const initial=JSON.parse(document.getElementById('entity-draft-fields').textContent);
   initial.forEach(addEntityField);
 
   document.getElementById('add-entity-field').addEventListener('click',()=>addEntityField());
 }
+});
 
 // Mobile shell navigation is shared by the portal and the operator console.
 const shellMenu = document.querySelector('.shell-menu-toggle');
@@ -425,14 +427,15 @@ const dirtyConfigurationForms=new Set();
 document.addEventListener('input',event=>{const form=event.target.closest('form[data-track-changes]');if(form)dirtyConfigurationForms.add(form);});
 document.addEventListener('change',event=>{const form=event.target.closest('form[data-track-changes]');if(form)dirtyConfigurationForms.add(form);});
 document.addEventListener('configuration-saved',event=>dirtyConfigurationForms.delete(event.detail));
+document.addEventListener('reset',event=>dirtyConfigurationForms.delete(event.target)); // a dialog closed without saving
 window.addEventListener('beforeunload',event=>{if(dirtyConfigurationForms.size){event.preventDefault();event.returnValue='';}});
-document.querySelectorAll('[data-new-plugin-issue]').forEach(button=>button.addEventListener('click',()=>{
+desk.ready(root=>desk.all(root,'[data-new-plugin-issue]').forEach(button=>button.addEventListener('click',()=>{
   const form=button.closest('form');delete form.dataset.key;delete form.dataset.payload;
   form.querySelector('[data-plugin-output]').hidden=true;
   form.querySelector('button[type=submit]').textContent='실제 발급';
-}));
-const addCommonCode=document.getElementById('add-common-code');
-if(addCommonCode)addCommonCode.addEventListener('click',()=>{
+})));
+document.addEventListener('click',event=>{
+  if(event.target.id!=='add-common-code')return;
   const rows=document.getElementById('common-code-items');if(rows.children.length>=100)return;
   const fragment=document.getElementById('common-code-template').content.cloneNode(true);
   rows.appendChild(fragment);dirtyConfigurationForms.add(rows.closest('form'));
@@ -447,20 +450,20 @@ const activationToken=document.getElementById('activation-token');if(activationT
 const profileDialog=document.getElementById('self-profile-dialog');
 document.querySelectorAll('[data-profile-open]').forEach(button=>button.addEventListener('click',async()=>{
   const content=profileDialog.querySelector('[data-profile-content]');content.textContent='불러오는 중…';profileDialog.showModal();
-  try{const response=await fetch('/account/profile',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)throw Error('사용자 정보를 불러오지 못했습니다. 다시 로그인하십시오.');const value=await response.json();content.textContent='';const list=document.createElement('dl');for(const [label,text] of [['이름',value.name],['로그인 ID',value.username],['부서',value.department],['이메일',value.email||'—'],['연락처',value.phone||'—'],['적용 역할',value.roles.map(r=>r.name+' ('+r.paths.join(' / ')+')').join(', ')],['소속 그룹',value.groups.map(g=>g.name+' ('+g.paths.join(' / ')+')').join(', ')||'없음']]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=text;list.append(term,description);}content.append(list);}catch(error){content.textContent=error.message;}
+  try{const response=await fetch('/account/profile',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)throw Error('사용자 정보를 불러오지 못했습니다. 다시 로그인하십시오.');const value=await response.json();content.textContent='';const list=document.createElement('dl');for(const [label,text] of [['이름',value.name],['로그인 ID',value.username],['부서',value.department],['이메일',value.email||'-'],['연락처',value.phone||'-'],['적용 역할',value.roles.map(r=>r.name+' ('+r.paths.join(' / ')+')').join(', ')],['소속 그룹',value.groups.map(g=>g.name+' ('+g.paths.join(' / ')+')').join(', ')||'없음']]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=text;list.append(term,description);}content.append(list);}catch(error){content.textContent=error.message;}
 }));
 profileDialog?.querySelector('[data-profile-close]').addEventListener('click',()=>profileDialog.close());
 profileDialog?.addEventListener('click',event=>{if(event.target===profileDialog){const box=profileDialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)profileDialog.close();}});
-document.querySelectorAll('[data-copy-load]').forEach(button=>button.addEventListener('click',async()=>{
+desk.ready(root=>desk.all(root,'[data-copy-load]').forEach(button=>button.addEventListener('click',async()=>{
  const form=button.closest('form'),kind=button.dataset.copyLoad,id=form.querySelector(kind==='user'?'[data-copy-person]':'[data-copy-department]').value,error=form.querySelector('[data-copy-error]');
  form.querySelector('[name=allocation_token]').value='';for(const selector of ['[data-copy-roles]','[data-copy-groups]'])form.querySelector(selector).textContent='';
  if(!id){error.textContent='복제 원본을 선택하십시오.';return;}
  button.disabled=true;error.textContent='';
  try{const response=await fetch('/api/v1/organization-access/copy?'+new URLSearchParams({kind,id}),{credentials:'same-origin'});const result=await response.json();if(!response.ok)throw Error(result.error?.message||'조회 실패');form.querySelector('[name=allocation_token]').value=result.token;for(const [items,selector,name,key] of [[result.roles,'[data-copy-roles]','copy_roles','key'],[result.groups,'[data-copy-groups]','copy_groups','id']]){const output=form.querySelector(selector);if(!items.length)output.textContent='복제 가능한 항목이 없습니다.';for(const item of items){const label=document.createElement('label'),checkbox=document.createElement('input');label.className='check';checkbox.type='checkbox';checkbox.name=name;checkbox.value=item[key];checkbox.checked=true;label.append(checkbox,document.createTextNode(item.name+' · '+item.paths.join(' / ')));output.append(label);}}}catch(reason){error.textContent=reason.message;}finally{button.disabled=false;}
-}));
+})));
 
 // Clear JSON parse errors when the user corrects the input.
-document.querySelectorAll('[data-entity-value]').forEach(input=>input.addEventListener('input',()=>input.setCustomValidity('')));
+document.addEventListener('input',event=>{if(event.target.matches?.('[data-entity-value]'))event.target.setCustomValidity('');});
 
 // a choice that applies at once (고객사 at the top of the screen)
 document.querySelectorAll('select[data-auto-submit]').forEach(el=>el.addEventListener('change',()=>el.form.submit()));

@@ -88,7 +88,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
     def test_status_list_shows_only_records_in_progress(self):
         for status in ('IN_PROGRESS', 'PENDING', 'CLOSED'): self.incident('장애-' + status, status, assignee=self.agent)
         for status in ('NEW', 'KNOWN_ERROR', 'CLOSED'): self.problem('문제-' + status, status)
-        titles = lambda path: {row['cells'][0]['value'] for row in self.get(self.agent, path).context['items']}
+        titles = lambda path: {next(c['value'] for c in row['cells'] if c['key'] == 'title') for row in self.get(self.agent, path).context['items']}
         self.assertEqual(titles('/work/incidents/open'), {'장애-IN_PROGRESS', '장애-PENDING'})
         self.assertEqual(titles('/work/incidents'), {'장애-IN_PROGRESS', '장애-PENDING', '장애-CLOSED'})
         self.assertEqual(titles('/work/problems/open'), {'문제-NEW', '문제-KNOWN_ERROR'})
@@ -131,7 +131,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         r = self.get(self.agent, '/work/incidents')
         self.assertEqual(r.context['total'], 26)
         self.assertContains(r, '전체 기간 보기')
-        following = self.get(self.agent, f"/work/incidents?{r.context['filter_query']}&cursor={r.context['next_cursor']}")
+        following = self.get(self.agent, f"/work/incidents?{r.context['filter_query']}&page={r.context['pages']['next']}")
         self.assertEqual(len(following.context['items']), 1)
         self.assertEqual(self.get(self.agent, '/work/incidents?period=6M').context['total'], 26)
         self.assertEqual(self.get(self.agent, '/work/incidents?period=ALL').context['total'], 27)

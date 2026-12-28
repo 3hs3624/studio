@@ -21,8 +21,8 @@ MONTHS, MAX_ROWS, HOUR = 6, 200, 3_600_000_000
 KINDS = {'SERVICE_REQUEST': '서비스 요청', 'INCIDENT': '장애', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스'}
 
 
-def _text(at): return timezone.localtime(at).strftime('%Y-%m-%d %H:%M') if at else '—'
-def _day(day): return day.isoformat() if day else '—'
+def _text(at): return timezone.localtime(at).strftime('%Y-%m-%d %H:%M') if at else '-'
+def _day(day): return day.isoformat() if day else '-'
 
 
 def _month(e, back=0):
@@ -64,8 +64,8 @@ def _volume(e):
 
 
 def _levels(e):
-    rows = [[l['service'], l['kpi'], f"{l['target']} {l['unit']}", f"{l['value']} {l['unit']}" if l['value'] is not None else '대상 없음' if l['level'] == 'NODATA' else '—',
-             ev.level_label(l['level']), l['score'] or '—', l['note'] or '—'] for l in (ev._shown(x, ev.scored(e)) for x in ev.lines(e))]
+    rows = [[l['service'], l['kpi'], f"{l['target']} {l['unit']}", f"{l['value']} {l['unit']}" if l['value'] is not None else '대상 없음' if l['level'] == 'NODATA' else '-',
+             ev.level_label(l['level']), l['score'] or '-', l['note'] or '-'] for l in (ev._shown(x, ev.scored(e)) for x in ev.lines(e))]
     return [dict(kind='table', columns=['서비스', '지표', '목표', '실적', '달성 여부', '점수', '비고'], rows=rows), dict(kind='text', text=f"종합점수 {slm._dec(e.score) or '미확정'}" + (f' ({slm.grade(e.score)})' if e.score is not None else ''))]
 
 
@@ -81,7 +81,7 @@ def _late(e, causes):
     for t, due, done in sorted(clocks, key=lambda x: x[1]):
         end = done or asked
         if end <= due: continue
-        rows.append([t.number, t.title, f'{(end - due).total_seconds() / 3600:.1f}시간' + ('' if done else ' (진행 중)'), causes.get(t.number, '—')])
+        rows.append([t.number, t.title, f'{(end - due).total_seconds() / 3600:.1f}시간' + ('' if done else ' (진행 중)'), causes.get(t.number, '-')])
     return [dict(kind='table', columns=['번호', '제목', '넘긴 시간', '이유와 조치'], rows=rows[:MAX_ROWS], empty='목표를 넘긴 건이 없습니다.'), *_cut(rows)]
 
 
@@ -106,7 +106,7 @@ def _majors(e):
         t = m.ticket
         problems = ', '.join(t.problem_links.values_list('problem__number', flat=True))
         clock = SLAInstance.objects.filter(ticket=t).first()
-        out.append([f'{t.number} {t.title}', f"접수 {_text(t.created_at)}\n지정 {_text(m.created_at)}\n복구 {_text(clock.resolved_at if clock else None)}", m.reason, m.review or '검토 보고서 작성 전', problems or '—'])
+        out.append([f'{t.number} {t.title}', f"접수 {_text(t.created_at)}\n지정 {_text(m.created_at)}\n복구 {_text(clock.resolved_at if clock else None)}", m.reason, m.review or '검토 보고서 작성 전', problems or '-'])
     return [dict(kind='table', columns=['장애', '시간 순서', '개요와 영향', '원인과 재발 방지', '문제 번호'], rows=out, empty='주요 장애가 없습니다.')]
 
 
@@ -133,7 +133,7 @@ def _problems(e):
     due = lambda p: dates.get(p.id, {}).get('target_date') or ''
     risks = Problem.objects.filter(organization=e.organization, status='CLOSED', resolution_kind='RISK_ACCEPTED').order_by('review_on')[:MAX_ROWS]
     return [dict(kind='table', caption='진행 중인 문제', columns=['번호', '제목', '단계', '목표일', '목표일 초과'],
-                 rows=[[p.number, p.title, names.get(p.status, p.status), due(p) or '—', '초과' if due(p) and due(p) < today and p.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') else '—'] for p in running], empty='진행 중인 문제가 없습니다.'),
+                 rows=[[p.number, p.title, names.get(p.status, p.status), due(p) or '-', '초과' if due(p) and due(p) < today and p.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR') else '-'] for p in running], empty='진행 중인 문제가 없습니다.'),
             dict(kind='table', caption='위험 수용', columns=['번호', '제목', '재검토일'], rows=[[p.number, p.title, _day(p.review_on)] for p in risks], empty='위험을 수용한 문제가 없습니다.')]
 
 
@@ -212,7 +212,7 @@ def close(p, e):
 
 def blocks(d):
     """The report for the Word file."""
-    out = [('title', d['title']), ('text', f"{d['month']} · {d['customer'] or '—'} · {d['state']} · 기준 {d['as_of']}" + (f" · 정정 {d['revision'] - 1}차" if d['revision'] > 1 else ''))]
+    out = [('title', d['title']), ('text', f"{d['month']} · {d['customer'] or '-'} · {d['state']} · 기준 {d['as_of']}" + (f" · 정정 {d['revision'] - 1}차" if d['revision'] > 1 else ''))]
     for section in d['sections']:
         out.append(('heading', f"{section['no']}. {section['title']}"))
         for b in section['blocks']:

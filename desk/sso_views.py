@@ -42,7 +42,8 @@ def sso_callback(request, slug):
         SecurityEvent.objects.create(organization_id=provider.organization_id if provider else None, person=None, action='SSO_FAILED',
                                      request_id=getattr(request, 'request_id', uuid.uuid4()))
         return redirect('/login/?sso_error=' + exc.code)
-    destination = request.session.pop('sso_next', '/')
+    from .views import resumed
+    destination = resumed(request.session, person.user_id, request.session.pop('sso_next', '/'))
     from .security_policy import state
     if not idp_mfa and state(person).mfa_secret:
         # Existing local second factor still applies when the IdP did not assert MFA.

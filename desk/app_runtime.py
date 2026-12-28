@@ -19,8 +19,9 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, contacts, lookups, services as s, tenancy
+from . import app_dialogs, clock, contacts, list_view, lookups, people_names, record_history, services as s, tenancy
 from .itsm_flow import api_url as itsm_api_url
+from .templatetags.desk_tags import figure, money
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
 PAGE_LIMIT = 25
@@ -91,7 +92,7 @@ def _asset_tabs():
         from .lifecycle import asset_cost
         c = asset_cost(obj)
         if not c: return None
-        return dict(kind='pairs', pairs=[('발주', f"{c['order']} · {c['supplier']}"), ('단가', f"{c['currency']} {c['unit_price']}"), ('입고일', (c['received_at'] or '')[:10])])
+        return dict(kind='pairs', pairs=[('발주', f"{c['order']} · {c['supplier']}"), ('단가', money(c['unit_price'], c['currency'])), ('입고일', (c['received_at'] or '')[:10])])
 
     return {'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': ('자산 이력', history), 'cost': ('취득 원가', cost)}
 
@@ -164,7 +165,7 @@ def _asset():
                           dict(key='serial_number', label='일련번호', type='text', readonly_when=('status', 'IN_USE')),
                           dict(key='reason', label='수정 사유', type='textarea', required=True, value=''),
                           dict(key='portal_visible', label='기본 자산 정보 공개', type='checkbox')]),
-        create=dict(allowed=assets.manager, url='/api/v1/assets', title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
+        create=dict(allowed=assets.manager, url='/api/v1/assets', modal=True, title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
                     description='입고 확인을 사용하면 미확인으로, 사용하지 않으면 보관 중으로 시작하며 등록 이력이 남습니다.',
                     fields=[dict(key='asset_no', label='자산번호', type='text', required=True), dict(key='name', label='자산 이름', type='text', required=True),
                             dict(key='manufacturer', label='제조사', type='text'), dict(key='model', label='모델', type='text'),
@@ -250,9 +251,9 @@ def _ci_attribute_panel(p):
     if not cmdb.manager(p): return dict(sections=[], commands=[])
     ci_attributes.ensure(p.organization)
     rows = list(CiTypeAttribute.objects.filter(organization=p.organization).order_by('ci_type', 'order', 'key'))
-    section = dict(title='CI 기본항목·유형별 속성', related=dict(kind='table', columns=['적용 유형', '키', '이름', '자료형', '필수', '순서', '사용'], empty='정의가 없습니다.',
+    section = dict(title='CI 기본항목·유형별 속성', add=['ci_attr'], edit=[[f'ci_attr_{str(d.id)[:8]}'] for d in rows], related=dict(kind='table', columns=['적용 유형', '키', '이름', '자료형', '필수', '순서', '사용'], empty='정의가 없습니다.',
         note='공통(기본항목)은 모든 CI에, 유형별 속성은 해당 유형 CI에 표시·검증됩니다. 값은 CI 속성으로 저장되어 대사·기준선·변경 예정과 함께 쓰입니다.',
-        rows=[[ci_attributes.data(d)['scope'], d.key, d.label, ci_attributes.TYPES[d.data_type], '예' if d.required else '—', d.order, '사용' if d.active else '중지'] for d in rows]))
+        rows=[[ci_attributes.data(d)['scope'], d.key, d.label, ci_attributes.TYPES[d.data_type], '예' if d.required else '-', d.order, '사용' if d.active else '중지'] for d in rows]))
     types = sorted(set(ConfigurationItem.objects.filter(organization=p.organization).values_list('type', flat=True)) | {d.ci_type for d in rows if d.ci_type})
     kinds = [dict(value=k, label=v) for k, v in ci_attributes.TYPES.items()]
     commands = [dict(key='ci_attr', label='속성 등록', title='CI 속성 정의 등록', url='/api/v1/cmdb/type-attributes', inputs=[
@@ -312,7 +313,7 @@ def _contract():
             if not procurement.buyer(p): return None
             rows = procurement.order_query(p).filter(contract=obj).order_by('-created_at')[:50]
             return dict(kind='table', columns=['발주번호', '상태', '금액'], empty='이 계약으로 낸 발주가 없습니다.',
-                        rows=[[o.number, status_labels(p.organization, 'PURCHASE_ORDER').get(o.status, o.status), f'{o.currency} {o.total}'] for o in rows])
+                        rows=[[o.number, status_labels(p.organization, 'PURCHASE_ORDER').get(o.status, o.status), money(o.total, o.currency)] for o in rows])
 
         def renewals(p, obj, params):
             pairs = []
@@ -337,8 +338,8 @@ def _contract():
         query=readable, serialize=lambda o, p: procurement.master_data(o, p), get=_contract_get,
         search=lambda q: Q(name__icontains=q) | Q(code__icontains=q), search_label='계약 코드 · 이름',
         list_columns=['name', 'supplier', 'starts_on', 'ends_on', 'state', 'amount', 'committed', 'remaining'], link_sub='code',
-        value_labels={'state': lambda v, d: contract_label(v), 'amount': lambda v, d: f"{d.get('currency', '')} {v}".strip(),
-                      'committed': lambda v, d: f"{d.get('currency', '')} {v}".strip(), 'remaining': lambda v, d: f"{d.get('currency', '')} {v}".strip()},
+        value_labels={'state': lambda v, d: contract_label(v), 'amount': lambda v, d: money(v, d.get('currency')),
+                      'committed': lambda v, d: money(v, d.get('currency')), 'remaining': lambda v, d: money(v, d.get('currency'))},
         heading=dict(eyebrow='code', title='name', subtitle='supplier', badge='state'),
         sections=[dict(title='계약 정보', attributes=['code', 'supplier', 'starts_on', 'ends_on', 'state', 'currency', 'amount', 'committed', 'remaining', 'notes']),
                   dict(title='갱신 이력', related='renewals'), dict(title='연결 자산', related='assets'), dict(title='발주', related='orders')],
@@ -352,7 +353,7 @@ def _contract():
                  hidden={'contract_id': '{id}'}, choices=asset_choices,
                  fields=[dict(key='asset_id', label='자산', type='select', choices='assets', required=True), dict(key='reason', label='연결 사유', type='textarea', required=True)]),
         ],
-        create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
+        create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', modal=True, title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
                     link='+ 계약 등록', description='공급업체를 먼저 등록한 뒤 계약을 등록합니다.', choices=suppliers,
                     fields=[dict(key='code', label='계약 코드', type='text', code_target='contract', required=True), dict(key='name', label='계약 이름', type='text', required=True),
                             dict(key='supplier_id', label='계약 공급업체', type='select', choices='suppliers', required=True),
@@ -366,7 +367,7 @@ def _contract():
 
 
 def _people_line(data):
-    return f"{display(data.get('requester')) or '—'} · 승인자 {display(data.get('approver')) or '—'}"
+    return f"{display(data.get('requester')) or '-'} · 승인자 {display(data.get('approver')) or '-'}"
 
 
 def _requisition():
@@ -392,7 +393,7 @@ def _requisition():
     def order_choices(p, obj):
         return {'suppliers': [dict(value=str(v.id), label=v.name) for v in Supplier.objects.filter(organization=p.organization).order_by('name')],
                 'contracts': [dict(value=str(c.id), label=f'{c.code} · {c.name}') for c in Contract.objects.filter(organization=p.organization).order_by('code')]}
-    money = lambda v, d: f"{d.get('currency', '')} {v}".strip()
+    priced = lambda v, d: money(v, d.get('currency'))
     return dict(
         object='PURCHASE_REQUISITION', base='/procurement/requisitions', eyebrow='PURCHASING', title='구매 요청 · 승인',
         description='구매 수량과 예산을 승인받은 뒤 발주로 전환하십시오.', links=[('/procurement/orders', '발주 목록 →')],
@@ -400,7 +401,7 @@ def _requisition():
         query=procurement.request_query, serialize=serialize, get=procurement.get_request,
         search=lambda q: Q(item__name__icontains=q), search_label='품목',
         list_columns=['item', 'quantity', 'max_total', 'approver', 'status'], link_sub='requester',
-        value_labels={'max_unit_price': money, 'max_total': money},
+        value_labels={'max_unit_price': priced, 'max_total': priced},
         heading=dict(eyebrow_text='PURCHASE REQUEST', title='item', subtitle='people_line', badge='status'),
         sections=[dict(title='요청 내용', attributes=['quantity', 'max_unit_price', 'max_total', 'reason'])],
         tabs=lambda: {},
@@ -458,7 +459,7 @@ def _order():
         return {'stockrooms': [dict(value=str(r.id), label=r.name) for r in Stockroom.objects.filter(organization=p.organization).order_by('name')],
                 'returnable': [dict(value=str(r.asset_id), label=f'{r.asset.asset_no} · {r.stockroom.name}')
                                for r in StockAsset.objects.filter(receipt__order=obj, stockroom__isnull=False, asset__status='STOCK').select_related('asset', 'stockroom')]}
-    money = lambda v, d: f"{d.get('currency', '')} {v}".strip()
+    priced = lambda v, d: money(v, d.get('currency'))
     reason = dict(key='reason', label='사유', type='textarea', required=True)
     return dict(
         object='PURCHASE_ORDER', base='/procurement/orders', eyebrow='PURCHASE ORDERS', title='발주 · 입고',
@@ -467,7 +468,7 @@ def _order():
         query=procurement.order_query, serialize=serialize, get=procurement.get_order,
         search=lambda q: Q(number__icontains=q) | Q(supplier__name__icontains=q), search_label='발주번호 · 공급업체',
         list_columns=['item', 'supplier', 'quantity', 'received_quantity', 'status', 'total'], link_sub='number',
-        value_labels={'unit_price': money, 'total': money},
+        value_labels={'unit_price': priced, 'total': priced},
         heading=dict(eyebrow='number', title='item', subtitle='source_line', badge='status'),
         sections=[dict(title='발주 현황', attributes=['quantity', 'received_quantity', 'remaining_quantity', 'unit_price', 'total']),
                   dict(title='반품 이력', related='returns'), dict(title='입고 이력', related='receipts')],
@@ -508,7 +509,7 @@ def _service_request():
 
     def serialize(o, p):
         d = catalog.request_data(p, o)
-        d['requester_line'] = f"{display(d.get('requested_by')) or '—'} · 양식 v{d.get('catalog_version')}"
+        d['requester_line'] = f"{display(d.get('requested_by')) or '-'} · 양식 v{d.get('catalog_version')}"
         o._screen_data = d
         return d
 
@@ -557,18 +558,18 @@ def _service_request():
             rows = Comment.objects.filter(ticket=obj).select_related('author').order_by('created_at')
             if not catalog.request_staff(p, obj): rows = rows.filter(visibility='PUBLIC')
             return dict(kind='timeline', empty='아직 댓글이 없습니다.',
-                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor='내부 댓글' if c.visibility == 'INTERNAL' else None, text=c.body) for c in rows])
+                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor=None, internal=c.visibility == 'INTERNAL', text=c.body) for c in rows])
 
         def history(p, obj, params):
             rows = StatusHistory.objects.filter(ticket=obj).select_related('actor').order_by('created_at')
             return dict(kind='timeline', empty='처리 이력이 없습니다.',
-                        items=[dict(title=state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None, text=h.reason) for h in rows])
+                        items=[dict(title=(f'{state_label(h.from_status)} → ' if h.from_status else '') + state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None, text=h.reason) for h in rows])
         def survey(p, obj, params):
             from . import policies
             found = obj._screen_data.get('survey')
             if not found: return None
-            if found['rating'] is None: return dict(kind='pairs', pairs=[('결과', '미응답 자동 종료' if found['automatic'] else '응답 없이 종료'), ('사유', found['comment'] or '—')])
-            return dict(kind='pairs', pairs=[('만족도', f"{found['rating']}점 / {policies.values(obj, 'request.survey')['scale']}점"), ('의견', found['comment'] or '—')])
+            if found['rating'] is None: return dict(kind='pairs', pairs=[('결과', '미응답 자동 종료' if found['automatic'] else '응답 없이 종료'), ('사유', found['comment'] or '-')])
+            return dict(kind='pairs', pairs=[('만족도', f"{found['rating']}점 / {policies.values(obj, 'request.survey')['scale']}점"), ('의견', found['comment'] or '-')])
         return {'survey': ('만족도 조사', survey), 'workflow': ('적용 워크플로우', workflow), 'answers': ('신청 내용', answers), 'assets': ('자산 지급·반납', assets),
                 'approval': ('승인 정보', approval), 'comments': ('대화', comments), 'history': ('처리 이력', history)}
 
@@ -581,7 +582,7 @@ def _service_request():
         stock = asset_query(p).filter(status='STOCK')
         if 'STOCK_MANAGER' not in s.roles(p): stock = stock.filter(stock_record__isnull=True)
         return {'assignees': [dict(value=str(m.person.id), label=m.person.display_name) for m in members if 'AGENT' in s.roles(m.person)],
-                'visibility': [dict(value='PUBLIC', label='공개 · 요청자에게 표시')] + ([dict(value='INTERNAL', label='내부 · 처리 담당자만 표시')] if catalog.request_staff(p, obj) else []),
+                'visibility': ([dict(value='INTERNAL', label='내부 · 처리 담당자만 표시')] if catalog.request_staff(p, obj) else []) + [dict(value='PUBLIC', label='공개 · 요청자에게 표시')],
                 'held_assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}', extra={'expected_version': a.row_version}) for a in asset_query(p).filter(
                     custodian_id=obj.requested_by_id, status='IN_USE', stock_record__isnull=True)] if _can_issue(p, obj) else [],
                 'stock_assets': [dict(value=str(a.id), label=f'{a.asset_no} · {a.name}', extra={'expected_version': a.row_version}) for a in stock] if _can_issue(p, obj) else []}
@@ -602,7 +603,7 @@ def _service_request():
         query=lambda p: catalog.request_query(p, 'mine'), serialize=serialize, list_serialize=lambda o, p: catalog.request_data(p, o, False),
         get=catalog.get_request, search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
         filter=dict(param='status', label='요청 상태', values=REQUEST_STATUSES, field='status', error='요청 상태를 확인하십시오.'),
-        list_columns=['title', 'status', 'assignee', 'group', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        list_columns=['title', 'status', 'assignee', 'group', 'created_at'], link_sub='number', empty_values={'assignee': '미지정'},
         value_labels={'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
         sections=[dict(title='적용 워크플로우', related='workflow'), dict(title='신청 내용', related='answers'), dict(title='자산 지급·반납', related='assets'),
@@ -642,11 +643,11 @@ def _service_request():
 
 def _incident():
     from .models import Comment, StatusHistory, Group, Membership, Asset, ConfigurationItem
-    from .templatetags.desk_tags import state_label, sla_label
+    from .templatetags.desk_tags import state_label
 
     def serialize(o, p):
         d = s.ticket_data(p, o)
-        d['requester_line'] = f"{display(d.get('requested_by')) or '—'} · {d['created_at'][:10]}"
+        d['requester_line'] = f"{display(d.get('requested_by')) or '-'} · {d['created_at'][:10]}"
         d['staff'] = s.staff(p, o)
         d['transition_actions'] = [a for a in d['allowed_actions'] if a != 'ASSIGN']
         o._screen_data = d
@@ -663,11 +664,8 @@ def _incident():
     }
 
     def sla_due(d):
-        sla = d.get('sla')
-        if not sla: return '미적용'
-        r = sla['resolution']
-        from .templatetags.desk_tags import local_time
-        return f"{sla_label(r['state'])} · {local_time(r['due_at'])}" if r.get('due_at') else sla_label(r['state'])
+        from .sla import goal_text
+        return goal_text(d['sla']['resolution']) if d.get('sla') else '미적용'
 
     def tabs():
         def content(p, obj, params):
@@ -689,13 +687,13 @@ def _incident():
             rows = Comment.objects.filter(ticket=obj).select_related('author').order_by('created_at')
             if not obj._screen_data['staff']: rows = rows.filter(visibility='PUBLIC')
             return dict(kind='timeline', empty='아직 댓글이 없습니다.',
-                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor='내부 댓글' if c.visibility == 'INTERNAL' else None, text=c.body) for c in rows])
+                        items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor=None, internal=c.visibility == 'INTERNAL', text=c.body) for c in rows])
 
         def history(p, obj, params):
             internal = obj._screen_data['staff']
             rows = StatusHistory.objects.filter(ticket=obj).select_related('actor').order_by('created_at')
             return dict(kind='timeline', empty='상태 이력이 없습니다.',
-                        items=[dict(title=state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None,
+                        items=[dict(title=(f'{state_label(h.from_status)} → ' if h.from_status else '') + state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None,
                                     text=h.reason if internal else None) for h in rows])
         return {'content': ('장애 내용', content), 'sla': ('서비스 처리 목표', sla), 'resources': ('관련 자산 · CI', resources),
                 'comments': ('대화와 처리 기록', comments), 'history': ('상태 이력', history)}
@@ -715,7 +713,7 @@ def _incident():
         staff = s.staff(p, obj)
         return {'assignees': assignees, 'resources': resource_options(p) if staff else [],
                 'linked': [dict(value=r['link_id'], label=f"{'자산' if r['resource_type'] == 'ASSET' else 'CI'} · {r['name']}") for r in obj._screen_data['resources']],
-                'visibility': [dict(value='PUBLIC', label='공개 · 요청자에게 표시')] + ([dict(value='INTERNAL', label='내부 · 담당자만 표시')] if staff else [])}
+                'visibility': ([dict(value='INTERNAL', label='내부 · 담당자만 표시')] if staff else []) + [dict(value='PUBLIC', label='공개 · 요청자에게 표시')]}
 
     def create_choices(p):
         return {'resources': [dict(o, extra={'resources': [o['extra']]}) for o in resource_options(p)], 'levels': None}
@@ -733,7 +731,7 @@ def _incident():
         query=lambda p: s.ticket_query(p, False), serialize=serialize, list_serialize=lambda o, p: s.ticket_data(p, o, False), get=s.get_ticket,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
         filter=dict(param='status', label='장애 상태', values=['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'CLOSED', 'TRANSFERRED'], field='status', error='장애 상태를 확인하십시오.'),
-        list_columns=['title', 'status', 'priority', 'assignee', 'group', 'sla_due', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        list_columns=['title', 'status', 'priority', 'assignee', 'group', 'sla_due', 'created_at'], link_sub='number', empty_values={'assignee': '미지정'},
         computed={'sla_due': ('SLA 해결 기한', sla_due)}, value_labels={'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
         sections=[dict(title='장애 내용', related='content'), dict(title='서비스 처리 목표', related='sla'),
@@ -760,8 +758,8 @@ def _incident():
         create=dict(allowed=lambda p: True, hints=True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
                     description='발생한 현상을 알려주시면 담당자가 확인하겠습니다. 우선순위는 영향도와 긴급도를 기준으로 자동 계산됩니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='상세 내용', type='textarea', required=True),
-                            dict(key='impact', label='영향도', type='select', options=impact, required=True, no_blank=True, number=True, asked=levels_here),
-                            dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, no_blank=True, number=True, asked=levels_here),
+                            dict(key='impact', label='영향도', type='select', options=impact, required=True, number=True, asked=levels_here),
+                            dict(key='urgency', label='긴급도', type='select', options=urgency, required=True, number=True, asked=levels_here),
                             dict(key='channel', label='접수 경로', type='select', required=True, no_blank=True, asked=can_answer_phone, options=[dict(value='SCREEN', label='화면'), dict(value='PHONE', label='전화로 받은 건')]),
                             dict(key='resource', label='관련 자산 또는 CI · 선택', type='select', choices='resources', extra_only=True)]),
     )
@@ -775,8 +773,8 @@ def _work_rows(orders):
     from .change_work import FOLLOW_UPS, LABELS, OUTCOMES
     from .templatetags.desk_tags import local_time
     return [[dict(text=f"{w['number']} · {w['title']}", url=f"/work/change-tasks/{w['id']}"), str(w['position']), w['group']['name'],
-             display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']) + (f" · {OUTCOMES[w['outcome']]}" if w['outcome'] else '') + (f"({FOLLOW_UPS[w['follow_up']]})" if w['follow_up'] else ''), local_time(w['planned_start']) or '—',
-             ', '.join(f"{x['number']} ({LABELS[x['status']]})" for x in w['before']) or '—'] for w in orders]
+             display(w['assignee']) if w['assignee'] else '그룹 큐', LABELS.get(w['status'], w['status']) + (f" · {OUTCOMES[w['outcome']]}" if w['outcome'] else '') + (f"({FOLLOW_UPS[w['follow_up']]})" if w['follow_up'] else ''), local_time(w['planned_start']) or '-',
+             ', '.join(f"{x['number']} ({LABELS[x['status']]})" for x in w['before']) or '-'] for w in orders]
 
 
 def _change():
@@ -790,7 +788,7 @@ def _change():
 
     def local(value):
         from django.utils.dateparse import parse_datetime
-        return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%dT%H:%M') if value else ''
+        return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%d %H:%M') if value else ''
 
     def serialize(o, p):
         d = cc.change_data(p, o, True)
@@ -849,8 +847,8 @@ def _change():
 
         def plan(p, obj, params):
             d = obj._screen_data
-            return dict(kind='pairs', pairs=[('변경 내용', d['description']), ('작업 계획', d['implementation_plan'] or '—'),
-                                             ('복구 계획', d['backout_plan'] or '—'), ('시험 계획', d['test_plan'] or '—')])
+            return dict(kind='pairs', pairs=[('변경 내용', d['description']), ('작업 계획', d['implementation_plan'] or '-'),
+                                             ('복구 계획', d['backout_plan'] or '-'), ('시험 계획', d['test_plan'] or '-')])
 
         def approvals(p, obj, params):
             d = obj._screen_data
@@ -868,11 +866,12 @@ def _change():
                                for h in cc.history_rows(p, 'CHANGE', obj)])
 
         def links(p, obj, params):
+            from . import linked
             d = obj._screen_data
             items = []
-            if d.get('problem'): items.append(dict(title=f"원인 문제 {d['problem']['number']}", link=dict(url=f"/work/problems/{d['problem']['id']}", label='문제 보기 →')))
-            if d.get('release'): items.append(dict(title=f"릴리스 {d['release']['number']}", link=dict(url=f"/work/releases/{d['release']['id']}", label='릴리스 보기 →')))
-            for x in d.get('conflicts') or []: items.append(dict(title=f"충돌 변경 {x['number']}", link=dict(url=f"/work/changes/{x['id']}", label='변경 보기 →')))
+            if d.get('problem'): items.append(linked.entry(p, 'PROBLEM', d['problem']['id'], '원인 문제'))
+            if d.get('release'): items.append(linked.entry(p, 'RELEASE', d['release']['id'], '릴리스'))
+            for x in d.get('conflicts') or []: items.append(linked.entry(p, 'CHANGE', x['id'], '일정이 겹치는 변경'))
             return dict(kind='timeline', empty='', items=items) if items else None
         def process(p, obj, params):
             d = obj._screen_data.get('process')
@@ -950,7 +949,7 @@ def _change():
             return [dict(value=o['code'], label=o['label']) for o in options(p, field or {}) or []]
         if cc.change_manager(p):
             freezes = ChangeFreeze.objects.filter(organization=p.organization).order_by('-starts_at')[:20]
-            sections.append(dict(title='변경 동결 기간', related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
+            sections.append(dict(title='변경 동결 기간', add=['freeze'], related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
                                                                       rows=[[f.name, f'{local_time(f.starts_at)} ~ {local_time(f.ends_at)}', '적용' if f.active else '중지'] for f in freezes])))
             commands.append(dict(key='freeze', label='동결 기간 등록', title='변경 동결 기간 등록', url='/api/v1/change-freezes', constants=json.dumps({'expected_version': 0}),
                                  inputs=[dict(key='name', label='이름', type='text', required=True), dict(key='starts_at', label='시작', type='datetime', required=True),
@@ -958,8 +957,8 @@ def _change():
                                          dict(key='active', label='적용', type='checkbox', value=True)]))
             works = list(PreApprovedChange.objects.filter(organization=p.organization).order_by('name')[:100])
             if works or listed(p.organization):
-                sections.append(dict(title='단순 변경 허용 목록', related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용', '승인'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
-                                                                             rows=[[w.name, w.description or '—', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지', f'{w.proposed_by.display_name} 요청 · 승인 대기' if w.pending is not None else '—'] for w in works])))
+                sections.append(dict(title='단순 변경 허용 목록', add=['allowed_new'], edit=[[f'allowed_{str(w.id)[:8]}', f'agree_{str(w.id)[:8]}'] for w in works], related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용', '승인'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
+                                                                             rows=[[w.name, w.description or '-', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지', f'{w.proposed_by.display_name} 요청 · 승인 대기' if w.pending is not None else '-'] for w in works])))
 
                 def work_inputs(w=None):
                     value = work_data(w) if w else dict(active=True)
@@ -970,17 +969,17 @@ def _change():
                         dict(key='active', label='사용', type='checkbox'), dict(key='reason', label='승인 근거 · 변경 사유', type='text', required=True))]
                 commands.append(dict(key='allowed_new', label='작업 등록', title='단순 변경 허용 목록 등록', url='/api/v1/pre-approved-changes', constants=json.dumps({'expected_version': 0}), inputs=work_inputs()))
                 commands += [dict(key=f'allowed_{str(w.id)[:8]}', label='저장', title=f'허용된 작업 · {w.name}', url=f'/api/v1/pre-approved-changes/{w.id}', constants=json.dumps({'expected_version': w.row_version}), inputs=work_inputs(w)) for w in works if w.pending is None]
-                commands += [decision(w, f'허용된 작업 승인 · {w.name}', f'/api/v1/pre-approved-changes/{w.id}', f"유효 기간 {w.pending['valid_from']} ~ {w.pending['valid_until']}, {'사용' if w.pending['active'] else '중지'}. 사유: {w.pending.get('reason') or '—'}") for w in works if w.pending is not None and w.proposed_by_id != p.id]
+                commands += [decision(w, f'허용된 작업 승인 · {w.name}', f'/api/v1/pre-approved-changes/{w.id}', f"유효 기간 {w.pending['valid_from']} ~ {w.pending['valid_until']}, {'사용' if w.pending['active'] else '중지'}. 사유: {w.pending.get('reason') or '-'}") for w in works if w.pending is not None and w.proposed_by_id != p.id]
             seats = list(CabMember.objects.filter(organization=p.organization).select_related('person', 'deputy', 'proposed_by').order_by('service', 'created_at')[:200])
             if seats or reviewed(p.organization, 'change.cab_members') or listed(p.organization):
                 from .duties import PROCESS_MANAGERS
                 deputies = {str(x.id): x.display_name for x in Person.objects.filter(organization=p.organization, id__in=[m.pending['deputy_id'] for m in seats if m.pending and m.pending['deputy_id']])}
 
                 def staff(chosen=()): return lookups.options(p, 'person', chosen, permissions=[*PROCESS_MANAGERS, 'service.work'])
-                sections.append(dict(title='CAB 위원과 대리자', related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
+                sections.append(dict(title='CAB 위원과 대리자', add=['cab_new'], edit=[[f'cab_{str(m.id)[:8]}', f'agree_{str(m.id)[:8]}'] for m in seats], related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
                                                                           note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다.',
-                                                                          rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '—', '사용' if m.active else '중지',
-                                                                                 f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '—'] for m in seats])))
+                                                                          rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '-', '사용' if m.active else '중지',
+                                                                                 f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '-'] for m in seats])))
 
                 def seat_inputs(m=None):
                     first = [] if m else [dict(key='service', label='대상 서비스 · 비우면 모든 변경', type='select', options=services()), dict(key='person_id', label='위원', type='select', options=staff(), required=True)]
@@ -988,16 +987,16 @@ def _change():
                                     dict(key='active', label='사용', type='checkbox', value=m.active if m else True), dict(key='reason', label='사유', type='text', required=True)]
                 commands.append(dict(key='cab_new', label='위원 등록', title='CAB 위원 등록', url='/api/v1/cab-members', constants=json.dumps({'expected_version': 0}), inputs=seat_inputs()))
                 commands += [dict(key=f'cab_{str(m.id)[:8]}', label='저장', title=f"CAB 위원 · {m.service or '모든 서비스'} · {m.person.display_name}", url=f'/api/v1/cab-members/{m.id}', constants=json.dumps({'expected_version': m.row_version}), inputs=seat_inputs(m)) for m in seats if m.pending is None]
-                commands += [decision(m, f'CAB 위원 승인 · {m.person.display_name}', f'/api/v1/cab-members/{m.id}', f"{'사용' if m.pending['active'] else '중지'}, 대리자 {deputies.get(m.pending['deputy_id'], '없음')}. 사유: {m.pending.get('reason') or '—'}") for m in seats if m.pending is not None and m.proposed_by_id != p.id]
+                commands += [decision(m, f'CAB 위원 승인 · {m.person.display_name}', f'/api/v1/cab-members/{m.id}', f"{'사용' if m.pending['active'] else '중지'}, 대리자 {deputies.get(m.pending['deputy_id'], '없음')}. 사유: {m.pending.get('reason') or '-'}") for m in seats if m.pending is not None and m.proposed_by_id != p.id]
             from . import change_work as cw
             from .models import ProcessVariant
             cw.ensure(p.organization)
             names = {'approval': '승인', 'full_plan': '작업·복구·시험 계획 필수', 'work_orders': '작업지시 사용', 'expedite': '신속 처리(동결 예외·조기 착수)',
                      'review_required': '사후 검토 필수', 'ci_required': '대상 CI 필수'}
             variants = list(ProcessVariant.objects.filter(organization=p.organization, object_key='CHANGE').order_by('value'))
-            sections.append(dict(title='변경 유형별 프로세스', related=dict(kind='table', columns=['유형', '값', *names.values(), '사용'], empty='',
+            sections.append(dict(title='변경 유형별 프로세스', edit=[[f'variant_{v.value.lower()}'] for v in variants], related=dict(kind='table', columns=['유형', '값', *names.values(), '사용'], empty='',
                 note='유형마다 승인·계획·작업지시·사후 검토 통제를 켜고 끕니다. 진행 중인 변경에도 다음 단계부터 적용됩니다.',
-                rows=[[v.name, v.value, *['예' if getattr(v, k) else '—' for k in names], '사용' if v.active else '중지'] for v in variants])))
+                rows=[[v.name, v.value, *['예' if getattr(v, k) else '-' for k in names], '사용' if v.active else '중지'] for v in variants])))
             for v in variants:
                 commands.append(dict(key=f'variant_{v.value.lower()}', label='저장', title=f'{v.name} 변경 프로세스 설정', url=f'/api/v1/process-variants/{v.id}',
                                      constants=json.dumps({'expected_version': v.row_version}),
@@ -1109,8 +1108,8 @@ def _change():
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='변경 내용 · 사유', type='textarea', required=True),
                             dict(key='type', label='유형', type='select', no_blank=True, required=True, asked=lambda p: not at_receipt(p.organization),
                                  options=[dict(value='NORMAL', label='일반 · 승인 · 작업지시'), dict(value='STANDARD', label='단순 · 사전 승인'), dict(value='EMERGENCY', label='긴급 · 신속 승인 · 사후 검토')]),
-                            dict(key='impact', label='영향도', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
-                            dict(key='likelihood', label='발생 가능성', type='select', options=levels, value='2', required=True, no_blank=True, number=True),
+                            dict(key='impact', label='영향도', type='select', options=levels, required=True, number=True),
+                            dict(key='likelihood', label='발생 가능성', type='select', options=levels, required=True, number=True),
                             dict(key='group_id', label='담당 그룹', type='select', choices='groups', required=True, no_blank=True),
                             dict(key='problem_id', label='원인 문제 · 선택', type='select', choices='problems', null_empty=True),
                             dict(key='ci_ids', label='대상 구성항목 (복수 선택)', type='multiselect', choices='cis'),
@@ -1145,8 +1144,8 @@ def _problem():
     def tabs():
         def content(p, obj, params):
             d = obj._screen_data
-            return dict(kind='pairs', pairs=[('현상 · 영향', d['description']), ('근본 원인', d['root_cause'] or '—'),
-                                             ('임시 해결책', d['workaround'] or '—'), ('해결 내용', d['resolution'] or '—'),
+            return dict(kind='pairs', pairs=[('현상 · 영향', d['description']), ('근본 원인', d['root_cause'] or '-'),
+                                             ('임시 해결책', d['workaround'] or '-'), ('해결 내용', d['resolution'] or '-'),
                                              *([('해결 구분', d['resolution_kind_label'])] if d.get('resolution_kind') else []),
                                              *([('재발 관찰 종료 예정', d['observed_until'][:10])] if d.get('observed_until') else []),
                                              *([('위험 수용 재검토일', d['review_on'])] if d.get('review_on') else [])])
@@ -1192,7 +1191,7 @@ def _problem():
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
         filters=[dict(param='status', label='상태', values=['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSING', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.')],
-        list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미배정'},
+        list_columns=['title', 'status', 'priority', 'group', 'assignee', 'created_at'], link_sub='number', empty_values={'assignee': '미지정'},
         value_labels={'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='문제 내용', related='content'), dict(title='관련 장애', related='incidents'),
@@ -1221,7 +1220,7 @@ def _problem():
 def _local_input(value):
     from django.utils import timezone
     from django.utils.dateparse import parse_datetime
-    return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%dT%H:%M') if value else ''
+    return timezone.localtime(parse_datetime(value)).strftime('%Y-%m-%d %H:%M') if value else ''
 
 
 def _release():
@@ -1233,7 +1232,7 @@ def _release():
     def serialize(o, p):
         d = cc.release_data(p, o, True)
         d['heading_line'] = f"{d['number']} · {TYPES[d['type']]} 릴리스"
-        d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"
+        d['subtitle'] = f"책임 {display(d['owner'])} · 배포 예정 {local_time(d['planned_start']) or '-'} ~ {local_time(d['planned_end']) or '-'}"
         for name in ('planned_start', 'planned_end', 'actual_start'): d[f'{name}_local'] = _local_input(d.get(name))
         d['owner_id'], d['tester_id'] = d['owner']['id'], d['tester']['id'] if d['tester'] else ''
         if uses(o, 'TESTING') and d['tester']: d['subtitle'] += f" · 시험 담당 {display(d['tester'])}"
@@ -1259,7 +1258,7 @@ def _release():
 
         def changes(p, obj, params):
             return dict(kind='table', columns=['변경', '상태', '위험도', '작업 예정', '배포 결과'], empty='포함된 변경이 없습니다.',
-                        rows=[[f"{c['number']} · {c['title']}", change_label(c['status']), change_label(c['risk']), local_time(c['planned_start']), OUTCOMES.get(c['deploy_outcome'], '—')]
+                        rows=[[f"{c['number']} · {c['title']}", change_label(c['status']), change_label(c['risk']), local_time(c['planned_start']), OUTCOMES.get(c['deploy_outcome'], '-')]
                               for c in obj._screen_data['changes']])
 
         def history(p, obj, params):
@@ -1268,7 +1267,8 @@ def _release():
                                for h in cc.history_rows(p, 'RELEASE', obj)])
 
         def links(p, obj, params):
-            items = [dict(title=f"{c['number']} · {c['title']}", link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →')) for c in obj._screen_data['changes']]
+            from . import linked
+            items = [linked.entry(p, 'CHANGE', c['id'], '포함 변경') for c in obj._screen_data['changes']]
             return dict(kind='timeline', empty='', items=items) if items else None
         def results(p, obj, params):
             d = obj._screen_data
@@ -1379,9 +1379,9 @@ def _work_order():
             return found + [dict(key='active', label='사용', type='checkbox', value=t.active)]
         table = dict(kind='table', columns=['묶음', '업무', '작업', '자동으로 추가할 서비스 항목', '사용'], empty='',
                      note='변경·릴리스·서비스요청 화면의 [작업 묶음으로 저장]으로 만듭니다. 작업 내용을 바꾸려면 묶음을 추가한 건에서 고친 뒤 새 이름으로 저장하십시오.',
-                     rows=[[t.name, wb.OBJECTS[t.object_key], ', '.join(f"{i}. {x['title']}" for i, x in enumerate(t.items, 1)), wb._item_name(t.catalog_item) if t.catalog_item_id else '—',
+                     rows=[[t.name, wb.OBJECTS[t.object_key], ', '.join(f"{i}. {x['title']}" for i, x in enumerate(t.items, 1)), wb._item_name(t.catalog_item) if t.catalog_item_id else '-',
                             '사용' if t.active else '중지'] for t in rows])
-        return dict(sections=[dict(title='작업 묶음', related=table)],
+        return dict(sections=[dict(title='작업 묶음', edit=[[f'bundle_{str(t.id)[:8]}'] for t in rows], related=table)],
                     commands=[dict(key=f'bundle_{str(t.id)[:8]}', label='저장', title=f'작업 묶음 · {t.name}', url=f'/api/v1/work-templates/{t.id}',
                                    constants=json.dumps({'expected_version': t.row_version}), inputs=inputs(t)) for t in rows])
 
@@ -1395,7 +1395,7 @@ def _work_order():
 
         def schedule(p, obj, params):
             d = obj._screen_data
-            pairs = [('작업 예정', f"{local_time(d['planned_start']) or '—'} ~ {local_time(d['planned_end']) or '—'}"), ('순서', str(d['position']))]
+            pairs = [('작업 예정', f"{local_time(d['planned_start']) or '-'} ~ {local_time(d['planned_end']) or '-'}"), ('순서', str(d['position']))]
             if d['before']: pairs.append(('선행 작업', ', '.join(f"{x['number']} ({cw.LABELS[x['status']]})" for x in d['before'])))
             if d['waiting_for']: pairs.append(('시작 대기', f"{', '.join(d['waiting_for'])} 완료 뒤 시작할 수 있습니다."))
             if d.get('actual_start'): pairs.append(('실제 작업', f"{local_time(d['actual_start'])} ~ {local_time(d['actual_end']) or '진행 중'}"))
@@ -1418,8 +1418,8 @@ def _work_order():
             return dict(kind='table', columns=['파이프라인', '상태', '요청자', '요청 시각', '종료 시각', '실행 기록'], empty='이 작업지시에서 실행한 배포가 없습니다.',
                         note='작업 중인 작업지시의 작업자가 등록된 Jenkins 작업·GitHub Actions 워크플로를 실행합니다. 결과는 파이프라인 회신으로 갱신되며, 작업 완료는 작업자가 직접 처리합니다.',
                         rows=[[r.connector.name, pl.LABELS[r.status] + (f' ({r.last_error})' if r.last_error else ''), r.requested_by.display_name,
-                               local_time(r.created_at.isoformat()), local_time(r.finished_at.isoformat()) if r.finished_at else '—',
-                               dict(url=r.external_url, text='열기 →') if r.external_url else '—'] for r in rows])
+                               local_time(r.created_at.isoformat()), local_time(r.finished_at.isoformat()) if r.finished_at else '-',
+                               dict(url=r.external_url, text='열기 →') if r.external_url else '-'] for r in rows])
         return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('원 건', change), 'pipelines': ('배포 실행', runs)}
     reason = dict(key='reason', label='메모', type='text')
     return dict(
@@ -1899,7 +1899,7 @@ def _knowledge():
         def compare(p, obj, params):
             if not obj.revises_id or obj.status not in ('DRAFT', 'REVIEW'): return None
             old = obj.revises
-            rows = [(label, getattr(old, k) or '—') for k, label in (('title', '제목'), ('symptom', '증상 · 질문'), ('cause', '원인'), ('resolution', '해결 · 답변 · 우회 방법')) if getattr(old, k) != getattr(obj, k)]
+            rows = [(label, getattr(old, k) or '-') for k, label in (('title', '제목'), ('symptom', '증상 · 질문'), ('cause', '원인'), ('resolution', '해결 · 답변 · 우회 방법')) if getattr(old, k) != getattr(obj, k)]
             return dict(kind='pairs', pairs=rows, empty='공개 중인 판과 내용이 같습니다.', note=f'공개 중인 {old.revision}판({old.number})에서 달라진 항목의 이전 내용입니다. 승인하면 이 내용으로 바뀝니다.')
 
         def versions(p, obj, params):
@@ -1910,14 +1910,14 @@ def _knowledge():
             rows.sort(key=lambda a: (-a.revision, a.id != top.id))
             return dict(kind='table', columns=['판', '번호', '상태', '공개', '승인'], rows=[[f'{a.revision}판', dict(text=a.number, url=f'/knowledge/{a.id}') if a.id != obj.id else a.number,
                 '공개 중' if a.status == 'PUBLISHED' else '이전 판' if a.status == 'RETIRED' and a.revises_id else kb.STATUS_LABELS[a.status],
-                local_time(a.published_at) if a.published_at else '—', a.published_by.display_name if a.published_by_id else '—'] for a in rows], empty='')
+                local_time(a.published_at) if a.published_at else '-', a.published_by.display_name if a.published_by_id else '-'] for a in rows], empty='')
 
         def rating(p, obj, params):
             d = obj._screen_data
             pairs = [('유효 확인 기한', d['valid_until'][:10])] if d['valid_until'] else []
             if d['rating']:
                 r = d['rating']
-                pairs += [('도움됨', f"{r['helpful']}명"), ('도움 안 됨', f"{r['unhelpful']}명"), ('조회', f"{r['views']}회"), ('내 평가', {True: '도움됨', False: '도움 안 됨'}.get(r['mine'], '—'))]
+                pairs += [('도움됨', f"{r['helpful']}명"), ('도움 안 됨', f"{r['unhelpful']}명"), ('조회', f"{r['views']}회"), ('내 평가', {True: '도움됨', False: '도움 안 됨'}.get(r['mine'], '-'))]
             return dict(kind='pairs', pairs=pairs) if pairs and obj.status == 'PUBLISHED' else None
 
         def source(p, obj, params):
@@ -1996,14 +1996,14 @@ def _sla_contract():
             for n in d['services']:
                 if n['level'] != 'GROUP': continue
                 services = [x for x in d['services'] if x['parent_id'] == n['id']]
-                if not services: rows.append([n['name'], '—', '—', '', '', '', '', '', '', ''])
+                if not services: rows.append([n['name'], '-', '-', '', '', '', '', '', '', ''])
                 for sv in services:
                     lines = [l for l in d['kpis'] if l['service_id'] == sv['id']]
-                    if not lines: rows.append([n['name'], sv['name'], '—', '', '', '', '', '', '', ''])
+                    if not lines: rows.append([n['name'], sv['name'], '-', '', '', '', '', '', '', ''])
                     for l in lines:
                         k = l['kpi']
                         rows.append([n['name'], sv['name'], f"{k['name']} ({k['code']})", slm.MEASURE_LABELS[k['measure']], slm.PERIOD_LABELS[k['period']],
-                                     f"{l['target']} {k['unit']}", f"{l['minimum']} {k['unit']}", l['weight'], l['bands'] or '—', l['group']['name'] if l['group'] else '전체'])
+                                     f"{l['target']} {k['unit']}", f"{l['minimum']} {k['unit']}", l['weight'], l['bands'] or '-', l['group']['name'] if l['group'] else '전체'])
             return dict(kind='table', columns=['서비스그룹', '서비스', 'KPI', '측정', '주기', '목표', '최소', '가중치', '구간표', '집계 범위'], rows=rows,
                         note=f"1단계 서비스그룹 → 2단계 서비스 → 3단계 KPI. 가중치 합계 {d['weight_total']} (적용하려면 100).",
                         empty='서비스그룹을 먼저 등록하십시오.')
@@ -2021,7 +2021,7 @@ def _sla_contract():
                 cells = [f"{l['kpi']['name']} ({l['kpi']['unit']})"]
                 for m in range(1, 13):
                     r = found.get((l['id'], m))
-                    cells.append('—' if not r else '제외' if r.excluded else '대상 없음' if r.value is None else f"{l_shown(r)} · {slm._dec(r.score)}점")
+                    cells.append('-' if not r else '제외' if r.excluded else '대상 없음' if r.value is None else f"{l_shown(r)} · {slm._dec(r.score)}점")
                 rows.append(cells)
             return dict(kind='table', columns=['KPI', *[f'{m}월' for m in range(1, 13)]], rows=rows,
                         note=f'{year}년 실적 · 점수 계산: {slm.SCORING[slm.setting(obj.organization, "scoring")]}, 구간표가 있는 지표는 구간표. 분기·연 지표는 기간이 끝나는 월에 표시합니다. 다른 연도는 주소에 ?year=YYYY.',
@@ -2046,13 +2046,13 @@ def _sla_contract():
             if not rows and not ev.used(obj.organization): return None
             return dict(kind='table', columns=['평가 월', '단계', '종합점수', '등급', '확정'], empty='아직 시작한 월 평가가 없습니다. 적용 중인 계약은 달마다 자동으로 시작합니다.',
                         rows=[[dict(text=e['month'] + (f" · 정정 {e['revision'] - 1}차" if e['revision'] > 1 else ''), url=f"/slm/evaluations/{e['id']}"),
-                               ev.STATUS_LABELS[e['status']] + (f" · {e['mark']}" if e['mark'] else ''), e['score'] or '—', e['grade'], local_time(e['finalized_at']) if e['finalized_at'] else '—'] for e in rows])
+                               ev.STATUS_LABELS[e['status']] + (f" · {e['mark']}" if e['mark'] else ''), e['score'] or '-', e['grade'], local_time(e['finalized_at']) if e['finalized_at'] else '-'] for e in rows])
 
         def compare(p, obj, params):
             if not obj.previous_id or obj.status not in ('DRAFT', 'APPLYING'): return None
             before = {(l['service'], l['kpi']): l['shown'] for l in _terms(obj.previous)}
             after = {(l['service'], l['kpi']): l['shown'] for l in _terms(obj)}
-            rows = [[*key, before.get(key, '—'), after.get(key, '—')] for key in sorted({*before, *after}) if before.get(key) != after.get(key)]
+            rows = [[*key, before.get(key, '-'), after.get(key, '-')] for key in sorted({*before, *after}) if before.get(key) != after.get(key)]
             return dict(kind='table', columns=['서비스', 'KPI', f'{obj.previous.degree}차', f'{obj.degree}차'], rows=rows, empty='이전 차수와 지표·목표·가중치가 같습니다.')
 
         def _terms(contract):
@@ -2063,11 +2063,11 @@ def _sla_contract():
             if obj.status != 'ACTIVE' or not obj._screen_data['kpis']: return None
             from . import slm_live
             snap = slm_live.snapshot(obj)
-            rows = [[l['service'], f"{l['kpi']} ({l['code']})", f"{l['period_start']} ~ {l['period_end']}", f"{l['value'] or '—'} {l['unit']}",
-                     f"{l['target']} / {l['minimum']}", l['score'] or '—', l['level_label'],
-                     f"{l['at_risk']} / {l['breached']}" if 'at_risk' in l else '—', l['source']] for l in snap['lines']]
+            rows = [[l['service'], f"{l['kpi']} ({l['code']})", f"{l['period_start']} ~ {l['period_end']}", f"{l['value'] or '-'} {l['unit']}",
+                     f"{l['target']} / {l['minimum']}", l['score'] or '-', l['level_label'],
+                     f"{l['at_risk']} / {l['breached']}" if 'at_risk' in l else '-', l['source']] for l in snap['lines']]
             return dict(kind='table', columns=['서비스', 'KPI', '기간', '현재 값', '목표 / 최소', '점수', '수준', '위험 / 위반', '출처'], rows=rows, empty='',
-                        note=f"현재 점수 {snap['score'] or '—'}{'점 · ' + snap['grade'] if snap['score'] else ''} · 이번 측정 기간을 지금까지 계산한 값입니다(저장하지 않음). "
+                        note=f"현재 점수 {snap['score'] or '-'}{'점 · ' + snap['grade'] if snap['score'] else ''} · 이번 측정 기간을 지금까지 계산한 값입니다(저장하지 않음). "
                              f"위험은 해결 기한이 {slm_live.WARN_HOURS}시간 안에 끝나는 미해결 장애, 위반은 기한이 지난 미해결 장애입니다. 전체 계약은 실시간 SLA 현황(/slm/live).")
         return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'live': ('실시간 현황', live), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees), 'evaluations': ('월 평가', evaluations), 'compare': ('이전 차수와 비교', compare), 'history': ('상태 이력', _record_history('SLA_CONTRACT', slm.STATUS_LABELS))}
 
@@ -2176,15 +2176,15 @@ def _sla_evaluation():
             for l in d['lines']:
                 basis = f" ({l['numerator']} / {l['denominator']})" if l['numerator'] and l['denominator'] else ''
                 why = slm.EXCLUSIONS.get(l['excluded'], '')
-                rows.append([l['service'], f"{l['kpi']} ({l['code']})", slm.MEASURE_LABELS[l['measure']], f"{l['value']} {l['unit']}{basis}" if l['value'] is not None else '—', f"{l['target']} / {l['minimum']}", l['weight'],
-                             *([l['score'] or '—'] if with_score else []), ev.level_label(l['level']), ' · '.join(x for x in [why, l['evidence'], l['note']] if x) or '—'])
+                rows.append([l['service'], f"{l['kpi']} ({l['code']})", slm.MEASURE_LABELS[l['measure']], f"{l['value']} {l['unit']}{basis}" if l['value'] is not None else '-', f"{l['target']} / {l['minimum']}", l['weight'],
+                             *([l['score'] or '-'] if with_score else []), ev.level_label(l['level']), ' · '.join(x for x in [why, l['evidence'], l['note']] if x) or '-'])
             return dict(kind='table', columns=['서비스', 'KPI', '측정', '실적', '목표 / 최소', '가중치', *(['점수'] if with_score else []), '판정', '증빙 · 사유'], rows=rows, empty='이 달에 평가하는 KPI가 없습니다.',
                         note='종합점수 = 점수가 있는 KPI의 가중 평균. 대상이 0건이거나 제외한 KPI는 빼고 가중치를 나머지에 나눕니다. 보류(미수집)인 KPI가 있으면 확정할 수 없습니다.')
 
         def improvements(p, obj, params):
             d = obj._screen_data
             if not d['improvements'] and obj.status not in ('REPORT', 'CLOSED'): return None
-            rows = [[i['kpi'], i['plan'], i['owner'], i['due_on'], dict(text=i['link']['number'], url=i['link']['url']) if i['link'] else '—', f"완료 · {i['result']}" if i['done_at'] else '진행 중'] for i in d['improvements']]
+            rows = [[i['kpi'], i['plan'], i['owner'], i['due_on'], dict(text=i['link']['number'], url=i['link']['url']) if i['link'] else '-', f"완료 · {i['result']}" if i['done_at'] else '진행 중'] for i in d['improvements']]
             return dict(kind='table', columns=['KPI', '개선 조치', '담당자', '기한', '연결된 건', '결과'], rows=rows, empty='등록한 개선 조치가 없습니다.' if d['missed'] else '목표에 못 미친 지표가 없습니다.')
 
         def opinion(p, obj, params):
@@ -2219,7 +2219,7 @@ def _sla_evaluation():
         search=lambda q: Q(number__icontains=q) | Q(contract__name__icontains=q) | Q(contract__code__icontains=q), search_label='번호 · 계약명 · 코드',
         filters=[dict(param='status', label='단계', values=list(ev.STATUS_LABELS), field='status', error='단계를 확인하십시오.', labels=ev.STATUS_LABELS.get)],
         list_columns=['title', 'customer', 'status', 'mark', 'score', 'grade', 'updated_at'], link_sub='number',
-        computed={'title': ('계약 · 월', lambda d: d['title']), 'customer': ('고객(수요 기관)', lambda d: d['customer'] or '—'), 'mark': ('표시', lambda d: d['mark'] or '—'), 'grade': ('등급', lambda d: d['grade'])},
+        computed={'title': ('계약 · 월', lambda d: d['title']), 'customer': ('고객(수요 기관)', lambda d: d['customer'] or '-'), 'mark': ('표시', lambda d: d['mark'] or '-'), 'grade': ('등급', lambda d: d['grade'])},
         value_labels={'status': lambda v, d: ev.STATUS_LABELS.get(v, v), 'updated_at': lambda v, d: local_time(v)},
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='KPI 실적', related='lines'), dict(title='개선 조치', related='improvements'), dict(title='총평 · 고객 의견', related='opinion'),
@@ -2318,14 +2318,14 @@ def _intake_panel(p, out):
     channels = list(IntakeChannel.objects.filter(organization=p.organization).select_related('run_as').order_by('code'))
     recent = list(IntakeMessage.objects.filter(organization=p.organization).select_related('channel', 'ticket').order_by('-created_at')[:20])
     sections = list(out['sections']) + [
-        dict(title='접수 채널 (메일·이벤트)', related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
+        dict(title='접수 채널 (메일·이벤트)', add=['intake'], edit=[[f'intake_{str(c.id)[:8]}'] for c in channels], related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
              empty='등록된 접수 채널이 없습니다.', note='메일 게이트웨이·모니터링 도구가 채널 토큰(Bearer)으로 수신 주소에 JSON을 보내면 장애로 등록하거나 기존 장애에 추가합니다.',
              rows=[[c.code, c.name, intake.KIND_LABELS[c.kind] + (f' · {c.adapter}' if c.adapter else ''), f'POST /api/intake/{c.id}/{c.kind.lower()}', c.run_as.display_name,
                     f'영향 {c.impact}·긴급 {c.urgency}' if c.kind == 'EMAIL' else f'최소 {intake.SEVERITY_LABELS[c.min_severity]}',
                     '발급됨' if c.issued else '미발급', '사용' if c.active else '중지'] for c in channels])),
         dict(title='최근 접수 이력', related=dict(kind='table', columns=['채널', '수신 ID', '보낸 사람·경보 키', '제목', '처리', '장애', '비고'], empty='접수 이력이 없습니다.',
              rows=[[m.channel.code, m.external_id[:40], m.sender or m.alert_key, m.subject, intake.OUTCOME_LABELS[m.outcome],
-                    dict(text=m.ticket.number[:20], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '—', m.note] for m in recent]))]
+                    dict(text=m.ticket.number[:20], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '-', m.note] for m in recent]))]
     levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
     severities = [dict(value=k, label=v) for k, v in intake.SEVERITY_LABELS.items()]
     adapter_options = [dict(value=x.plugin_id, label=f"{x.name} ({intake.KIND_LABELS[x.intake_kind]})") for kind in ('EMAIL', 'EVENT') for x in intake.adapters(kind)]
@@ -2363,10 +2363,10 @@ def _rules_panel(p, out):
         if r.catalog_item_id: parts.append(f"서비스 {names.get(str(r.catalog_item_id), '')}")
         if r.department_id: parts.append(f'요청 부서 {r.department.name}')
         return ' · '.join(parts)
-    sections = list(out['sections']) + [dict(title='자동 할당 규칙', related=dict(kind='table', columns=['순서', '대상', '규칙', '조건', '배정', '통보', '사용'], empty='등록된 규칙이 없습니다. 새 장애·서비스 요청은 기본 접수 그룹(서비스 항목의 처리 그룹)으로 들어갑니다.',
+    sections = list(out['sections']) + [dict(title='자동 할당 규칙', add=['rule'], edit=[[f'rule_{str(r.id)[:8]}'] for r in rules], related=dict(kind='table', columns=['순서', '대상', '규칙', '조건', '배정', '통보', '사용'], empty='등록된 규칙이 없습니다. 새 장애·서비스 요청은 기본 접수 그룹(서비스 항목의 처리 그룹)으로 들어갑니다.',
         note='새 장애·서비스 요청(워크플로우 연결 서비스 제외)에 순서대로 적용해 처음 맞는 규칙의 작업그룹·담당자로 배정하고 알림을 보냅니다.',
         rows=[[r.order, '장애' if r.object_key == 'INCIDENT' else '서비스 요청', r.name, cond(r), r.group.name + (f' / {r.assignee.display_name}' if r.assignee_id else ''),
-               '예' if r.notify else '—', '사용' if r.active else '중지'] for r in rules]))]
+               '예' if r.notify else '-', '사용' if r.active else '중지'] for r in rules]))]
     groups = [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')]
     items = [dict(value=str(i.id), label=i.code) for i in CatalogItem.objects.filter(organization=p.organization).order_by('code')[:300]]
     deps = [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')[:300]]
@@ -2410,8 +2410,8 @@ def _feedback():
         def answer(p, obj, params):
             d = obj._screen_data
             if not d['response'] and d['status'] == 'NEW': return None
-            return dict(kind='pairs', pairs=[('처리 상태', sd.FEEDBACK_LABELS[d['status']]), ('답변', d['response'] or '—'),
-                                             ('처리자', d['handled_by']['display_name'] if d.get('handled_by') else '—')])
+            return dict(kind='pairs', pairs=[('처리 상태', sd.FEEDBACK_LABELS[d['status']]), ('답변', d['response'] or '-'),
+                                             ('처리자', d['handled_by']['display_name'] if d.get('handled_by') else '-')])
         return {'body': ('내용', body), 'answer': ('처리 결과', answer)}
     kinds = [dict(value=k, label=v) for k, v in sd.FEEDBACK_KINDS.items()]
     response = dict(key='response', label='답변', type='textarea')
@@ -2466,11 +2466,18 @@ def _with_documents(key, build):
 
         def related(p, obj, params):
             rows = docs.documents_for(p, key, obj)
-            if not rows: return None
-            return dict(kind='table', columns=['문서', '폴더', '현재 버전', '수정'], empty='',
-                        note='웹 문서함에서 이 건에 연결한 문서입니다. 연결은 문서 상세 화면에서 합니다.',
-                        rows=[[dict(text=f'{d.number} · {d.title}', url=f'/documents/{d.id}'), d.folder.name,
-                               f'v{d.current.number} · {d.current.filename}' if d.current_id else '—', d.updated_at.strftime('%Y-%m-%d %H:%M')] for d in rows])
+            into = docs.attach_folders(p)
+            if not rows and not docs.staff(p): return None
+            from django.template.defaultfilters import filesizeformat
+            from .templatetags.desk_tags import local_time
+
+            def file(d):
+                v = d.current
+                if not v: return [dict(text=d.title, url=f'/documents/{d.id}'), '-', people_names.full(d.created_by), local_time(d.updated_at)]
+                return [dict(text=v.filename, url=f'/api/v1/documents/{d.id}/versions/{v.id}/content?download=1'), filesizeformat(v.size), people_names.full(v.uploaded_by), local_time(v.created_at)]
+            return dict(kind='table', columns=['파일', '크기', '올린 사람', '올린 일시', '문서'], empty='올린 파일이 없습니다.' if into else '파일을 올릴 수 있는 문서함 폴더가 없습니다. 서비스 관리자가 문서함에서 폴더를 등록하면 여기에서 올립니다.',
+                        rows=[[*file(d), dict(text=d.number if d.current_id and d.title == d.current.filename else f'{d.number} · {d.title}', url=f'/documents/{d.id}')] for d in rows],
+                        upload=dict(kind=key, object_id=str(obj.id), folders=into, limits=docs.limits(p.organization)) if into else None)
         sc['tabs'] = lambda: {**tabs(), 'documents': ('관련 문서', related)}
         sections = list(sc['sections'])
         sc['sections'] = sections[:-1] + [dict(title='관련 문서', related='documents')] + sections[-1:] if key != 'CI' else sections + [dict(title='관련 문서', related='documents')]
@@ -2568,7 +2575,7 @@ def cell(data, ext, key, kinds, status, empty=None, value_labels=None):
 # ---- pages ----
 
 def _dash(value):
-    return '—' if value is None or value == '' else value
+    return '-' if value is None or value == '' else value
 
 
 def _withheld(person, key):
@@ -2576,6 +2583,24 @@ def _withheld(person, key):
     from .objects import spec
     restricted = spec(key).get('restricted')
     return restricted[0] if restricted and not restricted[1](person) else set()
+
+
+NUMBERS = ('integer', 'decimal', 'number')
+NUMBER_COLUMNS = {'position', 'incident_count', 'change_count', 'quantity', 'received_quantity', 'amount', 'committed', 'remaining_amount', 'total', 'max_total', 'price'}
+
+
+def _numeric(key, kinds): return key != 'priority' and (kinds.get(key) in NUMBERS or key in NUMBER_COLUMNS)
+
+
+def _list_cell(key, label, value, kinds, badge, raw=None):
+    return dict(raw=raw, key=key, label=label, badge=badge, value=value, number=_numeric(key, kinds), priority=list_view.priority_class(value) if key == 'priority' else '')
+
+
+def _bulk(person, key, mode, open_only, managed):
+    from . import bulk_assign, itsm_flow
+    from .work_groups import work_groups
+    if not bulk_assign.offered(person, key, managed): return None
+    return dict(url=f'/api/v1/itsm/{next(k for k, v in itsm_flow.API.items() if v == key)}/group', most=bulk_assign.MOST, mode=mode or '', open=open_only, groups=work_groups(person.organization))
 
 
 def list_page(person, key, params, mode=None, open_only=False):
@@ -2601,20 +2626,31 @@ def list_page(person, key, params, mode=None, open_only=False):
         filters += status_filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
         sc = dict(sc, title=view['open_title'](person) if view and 'open_title' in view else OPEN_TITLES[key], description='종료·취소되지 않은 모든 건입니다. 종료된 건은 관리 목록에서 확인하십시오.',
                   list_title='진행 중', page_scope=sc['page_scope'] + ':open', filters=filters, list_extras=None)
-        board = summary(person, key, qs, filters) + trend(person, key, readable)
+        board = summary(person, key, qs, filters) + trend(person, key, readable, base=sc['base'] if key != 'WORK_ORDER' else '')
     elif managed:
         from .process_status import filters as status_filters, period_filter
         from .process_lists import filters as list_filters
         sc = dict(sc, filters=(sc.get('filters') or [sc['filter']]) + status_filters(person, key)[:1] + list_filters(person, key) + [period_filter()])
     controls = []
+    dated = any(flt['param'] == 'period' for flt in sc.get('filters') or [])
+    start, end = list_view.between(params) if dated else (None, None)
     for flt in sc.get('filters') or ([sc['filter']] if sc.get('filter') else []):
         chosen = params.get(flt['param'], '') or flt.get('default', '')
-        if chosen:
-            if chosen not in flt['values']: s.fail('INVALID_STATUS', flt['error'], 400)
-            qs = flt['apply'](person, qs, chosen) if flt.get('apply') else qs.filter(**{flt['field']: chosen})
-        controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels'), default=flt.get('default')))
+        if flt['param'] == 'period' and (start or end): chosen = 'ALL'  # the two dates say the period
+        several = [v for v in chosen.split(',') if v]
+        if any(v not in flt['values'] for v in several): s.fail('INVALID_STATUS', flt['error'], 400)
+
+        def matching(v, flt=flt, qs=qs): return flt['apply'](person, qs, v) if flt.get('apply') else qs.filter(**{flt['field']: v})
+        if len(several) == 1: qs = matching(chosen)
+        elif several:  # any of the values of one condition, all of the conditions
+            from django.db.models import Q
+            any_of = Q()
+            for v in several: any_of |= Q(id__in=matching(v).order_by().values('id'))
+            qs = qs.filter(any_of)
+        controls.append(dict(param=flt['param'], label=flt['label'], selected=chosen, values=flt['values'], labels=flt.get('labels'), default=flt.get('default'), on=several))
+    qs = list_view.within(qs, start, end)
     selected = controls[0]['selected'] if controls else ''
-    q = params.get('q', '')[:200]
+    q = params.get('q', '').strip()[:200]
     if q: qs = qs.filter(sc['search'](q))
     from .objects import fields
     meta = {f['key']: f for f in fields(person.organization, key)}
@@ -2626,6 +2662,8 @@ def list_page(person, key, params, mode=None, open_only=False):
         computed['tenant'] = (names['tenant'], lambda data, obj: customers.get(tenancy.of(obj)), 'tenant')
     cols = [k for k in columns_of(app, sc) if (k in meta or k in computed) and k not in _withheld(person, key)]
     if 'tenant' in meta and 'tenant' not in cols and len(customers) > 1 and not tenancy.picked(): cols.insert(1, 'tenant')  # the rows are of several customers
+    lead = 'number' if 'number' in meta else sc.get('link_sub') if sc.get('link_sub') in meta and sc['link_sub'] != 'requester' else None  # what people call a record by stands first (ADR-095)
+    if lead and lead not in _withheld(person, key): cols = [lead, *(k for k in cols if k != lead)]
     latest = [k for k in ('number', 'title', 'stage' if 'stage' in computed else 'status', 'assignee', 'created_at') if (k in meta or k in computed) and k not in _withheld(person, key)]
     kinds = {k: meta[k]['type'] for k in meta}
     badge = sc['heading'].get('badge')
@@ -2640,21 +2678,57 @@ def list_page(person, key, params, mode=None, open_only=False):
             if len(computed[k]) == 2: return computed[k][1](data)
             return None if computed[k][2] in hidden else computed[k][1](data, obj)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') and sc['link_sub'] not in cols else None,
-                    status=data.get(badge), cells=[dict(key=k, label=headers[k], badge=k == badge or k == 'stage', value=calculated(k) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels'))) for k in cols])
+                    status=data.get(badge), tone=list_view.tone(key, data.get(badge)), cells=[_list_cell(k, headers[k], calculated(k) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')), kinds, k == badge or k == 'stage', data.get(k)) for k in cols])
     if open_only:  # U-03: the five newest records, finished ones too
         newest = [row(obj, latest) for obj in readable.order_by('-created_at', '-id')[:5]]
         if newest: board.append(dict(type='RESULT_SET', title='최근 등록 5건', width='FULL', columns=[dict(label=headers[k]) for k in latest], rows=[dict(url=r['url'], values=[c['value'] for c in r['cells']]) for r in newest]))
-    # defaults are part of the cursor's scope, so the next-page link (which spells them out) matches this page
-    result = s.page(person, qs, {**params, **{c['param']: c['selected'] for c in controls if c['default']}}, row, sc['page_scope'])
+    from .process_status import _readable
+    total = qs.count()
+    sorted_by = [k for k in cols if _readable(person, key, k)]
+    qs, column, down = list_view.ordered(qs, key, params, sorted_by, status)
+    rows, pages = list_view.paged(qs, params, total)
+    items = [row(obj) for obj in rows]
+    people = people_names.named([{c['key']: c['raw'] for c in item['cells']} for item in items])  # a list shows the name, the department on hover
+    for item, full in zip(items, people):
+        for c in item['cells']:
+            raw, whole = c.pop('raw'), full[c['key']]
+            if raw is not whole: c.update(whole=whole['display_name'], value=c['value'] + (' (사용 안 함)' if whole['display_name'].endswith('(사용 안 함)') else ''))
     for c in controls:
-        c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v)) for v in c['values']]
-    from urllib.parse import urlencode
+        c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v), on=v in c['on']) for v in c['values']]
+    asked = [('q', q), *((c['param'], c['selected']) for c in controls if c['param'] != 'period' or not (start or end)), ('from', start and start.isoformat()), ('to', end and end.isoformat()),
+             ('sort', params.get('sort') if column else ''), ('limit', pages['size'] if pages['size'] != list_view.SIZES[0] else '')]
+    heads = [dict(key=k, label=headers[k], number=_numeric(k, kinds), sort='' if k not in sorted_by or list_view.ordering(key, qs.model, k, status) is None else list_view.link(asked, sort=k if k == column and down else f'-{k}'),
+                  way='' if k != column else 'descending' if down else 'ascending') for k in cols]
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
-    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=[dict(key=k, label=headers[k]) for k in cols], items=result['items'],
-                next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=controls[0]['options'] if controls else [],
-                controls=controls, filter_query=urlencode([('q', q)] + [(c['param'], c['selected']) for c in controls]),
-                extra_sections=extras['sections'], extra_commands=extras['commands'],
-                can_create=bool(sc.get('create') and sc['create']['allowed'](person)))
+    can_create = bool(sc.get('create') and sc['create']['allowed'](person))
+    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, page_query=list_view.link(asked), conditions=list_view.conditions(asked, q, controls, start, end),
+                dated=dated, start=start, end=end, spans=list_view.spans() if dated else [], total=total, q=q, selected=selected, filters=controls[0]['options'] if controls else [],
+                controls=controls, filter_query=list_view.link(asked)[1:], bulk=_bulk(person, key, mode, open_only, managed) if items else None,
+                **placed(extras['sections'], extras['commands']),
+                can_create=can_create, extra_forms=create_page(person, key)['extra_forms'] if can_create and sc['create'].get('modal') else [])
+
+
+
+NOUNS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '작업', 'KNOWLEDGE': '지식',
+         'FEEDBACK': '피드백', 'PURCHASE_REQUISITION': '구매 요청', 'PURCHASE_ORDER': '발주', 'ASSET': '입고', 'SLA_CONTRACT': '계약'}
+
+
+def placed(sections, commands):
+    """The commands of a list page, each where its data is: a section's `add` keys stand beside its title, its `edit` keys (one list per
+    row) in the row, and what no section names stays above the list (`loose_commands`). All of them open a dialog (ADR-093)."""
+    opener = {'저장': '수정', '확인': '승인 · 반려'}
+    by_key = {c['key']: dict(c, opener=opener.get(c['label'], c['label'])) for c in commands}
+    used = set()
+
+    def take(keys):
+        used.update(keys)
+        return [by_key[k] for k in keys if k in by_key]
+    out = []
+    for section in sections:
+        rows = section['related']['rows']
+        edits = [take(keys) for keys in section.get('edit') or [[] for _ in rows]]
+        out.append(dict(section, add=take(section.get('add', [])), editable=any(edits), lines=[dict(cells=r, commands=e) for r, e in zip(rows, edits)]))
+    return dict(extra_sections=out, extra_commands=commands, loose_commands=[c for k, c in by_key.items() if k not in used])
 
 
 EXPORT_ROWS = 5000
@@ -2663,14 +2737,15 @@ EXPORT_ROWS = 5000
 def list_export(person, key, params, mode=None, open_only=False):
     """엑셀 내려받기: the rows and columns of the list as this person sees it, with the chosen filters (C-23)."""
     from .xlsx import workbook
-    given, rows, columns = {k: v for k, v in params.items() if k not in ('export', 'cursor', 'limit')}, [], []
-    page = dict(next_cursor='')
-    while len(rows) < EXPORT_ROWS and page['next_cursor'] is not None:
-        page = list_page(person, key, {**given, 'limit': '100', **({'cursor': page['next_cursor']} if page['next_cursor'] else {})}, mode, open_only)
+    given, rows, columns = {k: v for k, v in params.items() if k not in ('export', 'page', 'limit')}, [], []
+    number = 1
+    while len(rows) < EXPORT_ROWS and number:
+        page = list_page(person, key, {**given, 'limit': '100', 'page': str(number)}, mode, open_only)
+        number = page['pages']['next']
         columns = [c['label'] for c in page['columns']]
-        rows += [[*(['' if c['value'] is None else str(c['value']) for c in item['cells']]), item['sub'] or ''] for item in page['items']]
+        rows += [[*(['' if c['value'] in (None, '-') else c['value'] if c['number'] and isinstance(c['value'], (int, float)) else str(c['value']) for c in item['cells']]), item['sub'] or ''] for item in page['items']]
     sub = any(r[-1] for r in rows)
-    notes = [] if page['next_cursor'] is None else [[f'{EXPORT_ROWS}건까지만 내려받았습니다. 조건을 좁혀 다시 내려받으십시오.']]
+    notes = [] if not number else [[f'{EXPORT_ROWS}건까지만 내려받았습니다. 조건을 좁혀 다시 내려받으십시오.']]
     return page['sc']['title'], min(len(rows), EXPORT_ROWS), workbook([(page['sc']['title'], [columns + (['번호'] if sub else []), *(r if sub else r[:-1] for r in rows[:EXPORT_ROWS]), *notes])])
 
 
@@ -2679,12 +2754,22 @@ def _field_value(field, data):
     return data.get(field.get('source') or field['key'])
 
 
+def _with_saved(field):
+    """A saved value that is no longer offered stays chosen and says so (G-34): otherwise the first of the list would be saved in its place."""
+    from .models import Department, Group, Person
+    value, options = field.get('value'), field.get('options')
+    if field.get('type') != 'select' or not value or not isinstance(options, list) or any(str(o['value']) == str(value) for o in options): return field
+    model = next((m for end, m in (('group_id', Group), ('department_id', Department), ('person_id', Person), ('owner_id', Person), ('assignee_id', Person), ('tester_id', Person)) if field['key'].endswith(end)), None)
+    row = model.objects.filter(pk=value, active=False).first() if model else None
+    return dict(field, options=[*options, dict(value=str(value), label=f"{getattr(row, 'display_name', None) or row.name} (사용 안 함)")]) if row else field
+
+
 def _form_fields(fields, data):
     out = []
     for f in fields:
         item = dict(f, value=_field_value(f, data) if data is not None else f.get('value'))
         if f.get('readonly_when') and data is not None: item['readonly'] = data.get(f['readonly_when'][0]) == f['readonly_when'][1]
-        out.append(item)
+        out.append(_with_saved(item))
     return out
 
 
@@ -2705,6 +2790,7 @@ def _command(person, obj, data, command, over=None):
     fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
     for f in fields:
         if f.get('default') and 'value' not in f: f['value'] = data.get(f['default'])
+    fields = [_with_saved(f) for f in fields]
     constants = command['constants'](person, data) if command.get('constants') else {}
     fields = app_dialogs.merge_fields(fields, over)
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
@@ -2770,8 +2856,8 @@ def _stage_groups(sections, actions, commands, links):
         wide = bool(s.get('related')) and s['related'].get('kind') == 'table' and len(s['related'].get('columns') or []) > 3
         items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s, wide=wide))
     if links: items['request'].append(dict(type='links', links=links))
-    if actions: items['work'].insert(0, dict(type='actions'))
-    choices = {}
+    choices, buttons = {}, {}  # of one stage: the Y/N questions, and the commands that each open a dialog (ADR-093)
+    if actions: buttons['work'] = dict(type='commands', actions=True, cmds=[])
     for c in commands:
         if c.get('in_side') or c.get('dialog') or c.get('in_section'): continue  # dialogs open from the buttons beside the title
         if 'chosen' in c:  # the Y/N questions of one stage share a card
@@ -2782,7 +2868,8 @@ def _stage_groups(sections, actions, commands, links):
             choices[stage]['cmds'].append(c)
             if stage != 'transfer': choices[stage]['title'] = ' · '.join(x['title'] for x in choices[stage]['cmds'])
             continue
-        items[_stage_of('cmd:' + c['key'])].append(dict(type='command', cmd=c))
+        buttons.setdefault(_stage_of('cmd:' + c['key']), dict(type='commands', cmds=[]))['cmds'].append(c)
+    for stage, card in buttons.items(): items[stage].insert(0, card)
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
 
 
@@ -2800,8 +2887,11 @@ def detail_page(person, key, ident, params, mode=None):
     if mode and sc['modes'][mode].get('base'): sc = dict(sc, base=sc['modes'][mode]['base'], list_title=sc['modes'][mode].get('list_title', sc['list_title']))
     app = app_for(person, key)
     obj = sc['get'](person, ident)
-    if sc.get('opened'): sc['opened'](person, obj)
+    if len(tenancy.choices()) > 1: clock.activate(tenancy.of(obj))  # the times of a record are those of its customer
+    if sc.get('opened') and not params.get('_background'): sc['opened'](person, obj)
     data, ext = values(person, key, obj, sc)
+    written = people_names.named([data])[0]
+    from . import incident_rules
     from .objects import fields
     meta = {f['key']: f for f in fields(person.organization, key)}
     kinds = {k: meta[k]['type'] for k in meta}
@@ -2819,12 +2909,15 @@ def detail_page(person, key, ident, params, mode=None):
         if section.get('related'):
             if section['related'] not in tabs: continue
             title, provider = tabs[section['related']]
-            try: content = contacts.shown(person, obj, provider(person, obj, params))
+            try:
+                content = contacts.shown(person, obj, provider(person, obj, params))
+                content = record_history.present(person, key, obj, section['related'], content)
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
             if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
-            pairs = [(names.get(k, k), _dash(cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
+            pairs = [(names.get(k, k), _dash(cell(written, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
+            if 'priority' in section['attributes'] and key in ('INCIDENT', 'PROBLEM'): pairs = [(n, v + incident_rules.how_set(key, obj)) if n == names.get('priority') and str(v).startswith('P') else (n, v) for n, v in pairs]
             if pairs: sections.append(dict(title=section['title'], pairs=pairs, key='attr:' + section['title'], assignment=bool({'group', 'assignee'} & set(section['attributes']))))
     actions = []
     spec = sc.get('actions')
@@ -2858,7 +2951,9 @@ def detail_page(person, key, ident, params, mode=None):
             route = decision if action in decisions else spec
             actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec['leave'](data, action) if callable(spec.get('leave')) else spec.get('leave'),
                                 blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
-                                note=over['note'] if 'note' in over else note and note(data)))
+                                note=over['note'] if 'note' in over else note and note(data),
+                                title=f'{NOUNS.get(key, "")} 취소'.strip() if label == '취소' else label,  # not to be taken for the button that closes a dialog
+                                final=action in ('CANCEL', 'RETIRE') and target_status not in {s for t in TRANSITIONS.get(key, {}).values() for s in t[0]}))
     commands = []
     detail_moves = detail_available(person, key, obj) if key in detail_keys() else []
     if detail_moves:  # R3 (ADR-057): detail transitions within the current status
@@ -2899,7 +2994,7 @@ def detail_page(person, key, ident, params, mode=None):
     return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
                 heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
-                             badge=data.get(head.get('badge')),
+                             badge=data.get(head.get('badge')), tone=list_view.tone(key, data.get(head.get('badge'))),
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None,
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,

@@ -422,6 +422,13 @@ def finish_children(p, t, request_id):
 
 # ---------------------------------------------------------------- manual priority
 
+def how_set(key, obj):
+    """What stands behind a priority on its record: worked out by the system, or set by a person (G-38)."""
+    from .models import AuditEvent
+    last = AuditEvent.objects.filter(organization_id=obj.organization_id, entity_id=obj.id, action=f'{key}_PRIORITY_ADJUSTED').order_by('-created_at').first()
+    return ' (직접 조정)' if last and 'impact' not in (last.after_data or {}) else ' (자동 · 영향도와 긴급도로 계산)'
+
+
 def can_adjust(p, key, obj):
     from .itsm_flow import ASSIGNABLE, _can_work, group_manager
     from .policies import on

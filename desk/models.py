@@ -299,6 +299,7 @@ class BusinessCalendar(Base):
     starts_at = models.CharField(max_length=5)
     ends_at = models.CharField(max_length=5)
     holidays = models.JSONField(default=list)
+    holiday_names = models.JSONField(null=True, blank=True)  # the date: its name, for those that have one
 
 class SLAPolicy(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)

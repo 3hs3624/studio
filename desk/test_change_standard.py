@@ -355,8 +355,8 @@ class CalendarTests(ChangeBase):
         ChangeFreeze.objects.create(organization=self.org, name='연말 마감', starts_at=now, ends_at=now + timedelta(days=1), reason='결산', updated_by=self.manager)
         for view in ('month', 'week'):
             page = self.ok_page(self.agent, f'/work/changes/calendar?view={view}')
-            self.assertContains(page, 'CHG-A'); self.assertContains(page, '동결 · 연말 마감'); self.assertContains(page, '충돌 CHG-B')
-            self.assertNotContains(page, '충돌 CHG-C')
+            self.assertContains(page, 'CHG-A'); self.assertContains(page, '동결 · 연말 마감'); self.assertContains(page, '겹침 CHG-B')
+            self.assertNotContains(page, '겹침 CHG-C')
         self.assertNotContains(self.ok_page(self.agent, '/work/changes/calendar?date=2025-01-15'), 'CHG-A')
         self.ok_page(self.agent, '/work/changes/calendar?date=wrong')
         self.client.force_login(self.employee.user)

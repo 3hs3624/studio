@@ -97,7 +97,7 @@ class LookupTests(TestCase):
         field = lookups.person_field(self.actor, str(self.people[2].id), group=str(group.id))
         self.assertEqual((field['display_value'], [o['id'] for o in field['options']]), ('직원002', [str(self.people[2].id)]))
         self.assertEqual(self.names(self.ask(field['options'], q='직원010')), [])
-        self.assertEqual(lookups.person_field(self.actor, 'not-an-id')['display_value'], '—')
+        self.assertEqual(lookups.person_field(self.actor, 'not-an-id')['display_value'], '-')
         others = lookups.options(self.actor, 'person', not_in_group=str(group.id), exclude=str(self.people[4].id))
         self.assertEqual(self.names(self.ask(others, q='직원00')), ['직원000', '직원001', '직원003', '직원005', '직원006', '직원007', '직원008', '직원009'])
 

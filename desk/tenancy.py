@@ -361,4 +361,8 @@ class Middleware:
                 from .api import error
                 return error(request, 'NOT_FOUND', '고객사를 찾을 수 없습니다.', 404)
             chosen = str(found.id)
-        with acting(person, chosen): return self.get_response(request)
+        from . import clock
+        with acting(person, chosen):
+            clock.activate(current())
+            try: return self.get_response(request)
+            finally: clock.activate(None)

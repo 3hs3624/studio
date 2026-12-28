@@ -13,3 +13,9 @@ def query(organization, since, until, user=''):
     rows = DownloadLog.objects.filter(organization=organization, created_at__gte=since, created_at__lt=until)
     if user: rows = rows.filter(actor__user__username__icontains=user)
     return rows.select_related('actor__user').order_by('-created_at', '-id')
+
+
+def file_name(title, extension='xlsx'):
+    """장애목록_20261228.xlsx: the name of the list and the day (ADR-095)."""
+    from django.utils import timezone
+    return f"{''.join(str(title).split()).replace('/', '·')}_{timezone.localdate():%Y%m%d}.{extension}"
