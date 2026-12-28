@@ -3616,9 +3616,14 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 
 **3. 화면과 동작**
 
-콘솔 > 그룹 관리(`/console/groups`)에 있다.
+콘솔 > 조직·권한 관리의 역할 탭(`/console/access?tab=roles`)과 일괄 배정 탭, 그룹 관리(`/console/groups`), 사용자 상세의 보유 역할 탭에 있다.
 
-- **그룹 추가**: 그룹 이름과 역할을 정하면 바로 배정에 쓸 수 있다.
+- **역할 탭**: 역할을 가진 사용자만 배정 경로(직접, 부서, 그룹)와 함께 50명씩 보여 준다. 검색하고 엑셀로 내려받는다.
+- **사용자 추가 / 회수**: 이름·ID·부서로 찾아 여러 명을 한 번에 더하거나 직접 배정을 회수한다. 고르지 않은 사람은 바뀌지 않는다.
+- **그룹 추가 / 부서 추가**(역할 탭): 역할을 그룹이나 부서에 준다. 그룹이나 부서에 들어온 사람은 역할을 자동으로 받는다.
+- **다른 역할로 복사**: 이 역할을 지금 가진 사람에게 다른 역할을 직접 배정으로 더한다.
+- **일괄 배정**: CSV의 결과를 먼저 보여 주고 [적용]하면 배정과 회수를 함께 처리한다.
+- **그룹 추가**(그룹 관리): 그룹 이름과 역할을 정하면 바로 배정에 쓸 수 있다.
 - **비활성화**: 새로 배정할 때 목록에서 빠진다. 진행 중인 건은 지금 담당자가 끝까지 처리한다. 다시 활성화할 수 있다.
 - **삭제**: 진행 중인 건이 있으면 넘겨받을 그룹을 고른 뒤 삭제한다. 끝난 건과 이력에는 그룹 이름이 남는다.
 - **담당자 넣기**: 그룹의 역할이 자동으로 생긴다.
@@ -3632,6 +3637,8 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 | 그 역할의 활성 그룹이 하나뿐인데 비활성화하거나 삭제할 때(`GROUP_REQUIRED`) | 그 역할의 업무를 맡을 팀이 없어지기 때문 | 같은 역할의 그룹을 먼저 만들거나 활성화한다 |
 | 워크플로우, 결재선, 서비스 카탈로그, 자동 할당 규칙이 지정했거나 기본 접수 그룹일 때(`GROUP_REQUIRED`) | 그 설정이 담당 없이 남기 때문 | 화면에 나오는 설정에서 다른 그룹으로 바꾼다 |
 | 진행 중인 건이 있는데 넘겨받을 그룹을 고르지 않았을 때(`SUCCESSOR_REQUIRED`) | 진행 중인 건의 담당이 없어지기 때문 | 같은 역할의 활성 그룹을 고른다 |
+| 한 번에 500명, CSV 1,000행을 넘길 때 | 한 번에 처리하는 양을 제한하기 때문 | 나누어 처리한다 |
+| 확인한 뒤 배정이 바뀐 상태로 복사나 CSV를 적용할 때(`COPY_CHANGED`) | 본 결과와 다르게 바뀌기 때문 | 다시 확인한 뒤 적용한다 |
 | 진행 중인 건의 담당자를 뺄 때(`OPEN_ASSIGNMENTS`) | 그 건을 처리할 권한이 없어지기 때문 | 그 건의 담당자를 먼저 바꾼다 |
 
 **5. 설정 옵션**
@@ -3653,7 +3660,7 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 
 **상세 내용**
 
-- 역할은 사용자, 부서, 그룹에 배정한다. 부서 배정은 하위 부서 포함을 고를 수 있다.
+- 역할은 사용자, 부서, 그룹에 배정한다. 부서 배정은 하위 부서 포함을 고를 수 있으며, 이 선택은 역할마다 하나다.
 - 내장 역할 14종은 바꾸거나 지울 수 없다. 필요하면 사용자 정의 역할을 만든다.
 - 접수 담당(INTAKE) 역할은 자기 그룹에 새로 들어온 미분류 장애를 보고 접수한다. 이 역할이 없으면 서비스 관리자만 본다.
 - 비활성 그룹의 구성원은 진행 건이 모두 끝날 때까지 그룹의 역할을 유지하고, 끝나면 잃는다.
@@ -3668,8 +3675,15 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 | `group-members/<id>` | `add_ids`, `remove_ids` |
 | `group-triage/<id>` | 없음 |
 | `group-delete/<id>` | `successor_id`(진행 건이 있으면 필수) |
+| `org-role-members/<역할>` | `add_ids`, `remove_ids` |
+| `org-role-scopes/<역할>` | `add_group_ids`, `remove_group_ids`, `add_department_ids`, `remove_department_ids`, `include_children` |
+| `org-person-roles/<사용자 id>` | `add_keys`, `remove_keys` |
+| `org-role-copy/<역할>` | `target_key`, `route`(`ALL`, `DIRECT`), `digest` |
+| `org-role-bulk` | `csv`, `digest` |
 
-모든 명령에 `expected_version`과 `reason`이 필요하다. 근거는 [ADR-069](../adr/069-work-groups.md)다.
+`digest`는 미리 보기(`/api/v1/organization-access/role-copy`, `/api/v1/organization-access/role-bulk`)가 돌려준 값이다. 모든 명령에 `expected_version`과 `reason`이 필요하다. 근거는 [ADR-069](../adr/069-work-groups.md)와 [ADR-088](../adr/088-role-assignment-at-scale.md)이다.
+
+사람과 구성항목을 고르는 입력은 전체 목록 대신 서버에서 20건씩 검색한다. 화면 코드는 `lookups.options(actor, 'person' 또는 'ci', 고른 레코드, 제한)`을 항목의 `options`로 넘긴다. 제한은 `grouped`, `permissions`, `group`, `not_in_group`, `not_in_change` 등이며 서명된 토큰에 담겨 `GET /api/v1/lookups`로 간다. `person` 유형의 확장 속성, 업무 화면, 워크플로우 항목은 자동으로 이 입력을 쓴다. 근거는 [ADR-090](../adr/090-search-fields.md)이다.
 
 ### 14.3 데이터 범위
 
@@ -3816,6 +3830,7 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 - **비밀번호 초기화·변경 강제**, **잠금 해제**, **MFA 초기화**, **세션 회수**: 계정 문제를 푼다.
 - **사전 검증·영향 확인**, **정책 적용**(보안 관리): 영향받는 사람 수를 확인한 뒤 정책을 바꾼다.
 - **비밀번호 변경**, **MFA 등록 / 해제**, **재인증**(내 계정 보안): 사용자가 직접 한다.
+- **재인증 창**: 민감한 작업을 저장할 때 마지막 비밀번호 확인이 유효 시간을 넘었으면 그 화면에서 비밀번호(MFA를 등록했으면 인증번호도)를 묻고, 확인되면 입력한 내용 그대로 저장한다([ADR-089](../adr/089-reauth-dialog.md)). SSO 전용 계정은 다시 로그인한다.
 
 **4. 제한**
 
@@ -5895,7 +5910,7 @@ python3 deploy/local_split/control.py verify
 | 서비스 카탈로그, SLA, 적기처리 | `/console/catalog`, `/console/sla`, `/console/slm` | `/api/v1/catalog/versions`, `/api/v1/sla/*`, `/api/v1/timeliness/*` |
 | 연계, 발행, 외부 시스템 | `/console/integrations`, `/console/publish-channels`, `/console/external-systems` | `/api/v1/integrations/*`, `/api/v1/publish-channels`, `/api/v1/external-systems` |
 | 알림 채널, SSO, 연계 운영 | `/console/notification-channels`, `/console/sso`, `/console/integration-health` | `/api/v1/notification-channels/*`, `/api/v1/sso-providers`, `/api/v1/integration-health` |
-| 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/copy` |
+| 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/*` |
 | 정책 설정, 보관·파기, 고객사 | `/console/policies`, `/console/retention`, `/console/customers` | `/api/v1/policies`, `/api/v1/retention`, `/api/v1/customers` |
 | 설정 변경 승인 | `/console/setting-changes` | `/api/v1/setting-changes` |
 | 예약 작업, 인사 연동 | `/console/scheduler`, `/console/hr` | `/api/v1/scheduled-jobs`, `/api/v1/hr/sync` |

@@ -15,6 +15,7 @@ import os
 import re
 from unittest import skipUnless
 from unittest.mock import patch
+from urllib.parse import quote
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.core.management import call_command
@@ -149,6 +150,21 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         self.act(action, **fields)
 
+    def pick(self, scope, field, text=''):
+        """Choose in a search field (ADR-090): type, wait for the answer, take the first candidate; returns its id."""
+        select = scope.locator(f'select[data-lookup]:is([name={field}],[data-field={field}])')
+        box = select.locator('xpath=preceding-sibling::span[1]')
+        before = select.evaluate('e=>[...e.selectedOptions].map(o=>o.value)')
+        with self.page.expect_response(lambda x: '/api/v1/lookups' in x.url and f'q={quote(text)}&' in x.url):
+            box.locator('input').click()
+            box.locator('input').fill(text)
+        option = box.locator('[role=option][aria-selected=false]', has_text=text).first
+        option.click()
+        if box.locator('.lookup-panel').is_visible(): box.locator('input').press('Escape')
+        chosen = select.evaluate('e=>[...e.selectedOptions].map(o=>o.value)')
+        self.assertTrue(set(chosen) - set(before), chosen)
+        return (set(chosen) - set(before)).pop()
+
     def act(self, action, **fields):
         """Run a generated screen action: a stage button with its dialog (ADR-064) or a foldable form."""
         if self.page.locator(f'dialog[data-action={action}]').count(): self.page.click(f'[data-dialog-open=stage-{action}]')
@@ -160,7 +176,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.page.expect_navigation():
             form.locator('button.primary').click()
 
-    def command(self, key, selects=None, fills=None):
+    def command(self, key, selects=None, fills=None, picks=None):
         """Submit a generated screen command dialog ([data-command]), opening its side tab first when it sits in one."""
         choice = self.page.locator(f'[data-command={key}][data-choice]')
         if choice.count():  # "... 여부 (Y/N)" first, then the button that opens the confirm/cancel dialog (ADR-063)
@@ -172,10 +188,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.page.locator(f'#{panel.get_attribute("aria-labelledby")}').click()
         for name, value in (selects or {}).items():
             form.locator(f'[name={name}]').select_option(**value)
+        for name, value in (picks or {}).items(): self.pick(form, name, value)
         for name, value in (fills or {}).items():
             form.locator(f'[name={name}]').fill(value)
         with self.page.expect_navigation():
-            form.locator('button:not([data-dialog-close])').click()
+            form.locator('button:not([type=button])').click()
 
     # -- flows -----------------------------------------------------------
     def test_process_menu_status_board_and_layout_editor(self):
@@ -272,6 +289,63 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page).to_have_url(self.url('/console/groups'))
         expect(self.page.locator('main')).not_to_contain_text('E2E 네트워크팀')
         self.assertEqual(Ticket.objects.get(id=incident_id).group_id, taker.id)
+        self.assert_clean()
+
+    def test_02c_role_assignment_with_search_and_password_dialog(self):
+        """조직·권한 > 역할 (ADR-088): search and add, take back, bulk file; the password dialog keeps what was typed (ADR-089)."""
+        from desk.models import Person, RoleGrant
+        self.login('orgadmin')
+        held = lambda role: set(RoleGrant.objects.filter(role=role).values_list('person__user__username', flat=True))
+        self.page.goto(self.url('/console/access?tab=roles&selected=LICENSE_MANAGER'))
+        self.assert_search_bars_aligned()
+        self.page.click('[data-dialog-open=role-add-people]')
+        dialog = self.page.locator('#role-add-people')
+        for name in ('employee', 'buyer'):  # the first choice stays while the search changes
+            dialog.locator('[data-picker-query]').fill(name)
+            expect(dialog.locator('[data-picker-results]')).to_contain_text(name)
+            expect(dialog.locator('[data-picker-results] label')).to_have_count(1)
+            dialog.locator('[data-picker-results] input').check()
+        expect(dialog.locator('[data-picker-total]')).to_have_text('2')
+        dialog.locator('[name=reason]').fill('E2E 시험')
+        # the last password check is too old: the dialog asks, refuses a wrong password and then sends the same request
+        cookie = next(c['value'] for c in self.context.cookies() if c['name'] == 'sessionid')
+        from django.contrib.sessions.backends.db import SessionStore
+        session = SessionStore(cookie); session['recent_auth_at'] = 0; session.save()
+        dialog.locator('button.primary').click()
+        again = self.page.locator('.reauth-dialog')
+        again.locator('[name=current_password]').fill('wrong')
+        again.locator('button.primary').click()
+        expect(again.locator('.form-error')).to_contain_text('현재 비밀번호')
+        self.assertEqual(held('LICENSE_MANAGER') & {'employee', 'buyer'}, set())
+        again.locator('[name=current_password]').fill(DEMO_PASSWORD)
+        with self.page.expect_navigation(): again.locator('button.primary').click()
+        self.assertLessEqual({'employee', 'buyer'}, held('LICENSE_MANAGER'))
+        self.problems = [p for p in self.problems if '403' not in p and '422' not in p]  # the two refusals above
+        row = self.page.locator('tr', has_text='employee')
+        row.locator('.row-revoke').click()
+        self.page.fill('#role-remove-people [name=reason]', 'E2E 시험')
+        with self.page.expect_navigation(): self.page.click('#role-remove-people button.primary')
+        self.assertNotIn('employee', held('LICENSE_MANAGER'))
+        self.page.goto(self.url('/console/access?tab=bulk'))
+        self.page.set_input_files('[data-bulk-file]', dict(name='roles.csv', mimeType='text/csv', buffer='로그인 ID,역할,구분\r\nemployee,라이선스 관리자,배정\r\nbuyer,LICENSE_MANAGER,회수\r\n'.encode('cp949')))
+        expect(self.page.locator('[data-bulk-summary]')).to_contain_text('배정 1건 · 회수 1건')
+        self.page.fill('[data-role-bulk] [name=reason]', 'E2E 시험')
+        with self.page.expect_navigation(): self.page.click('[data-role-bulk] form button.primary')
+        self.assertEqual(held('LICENSE_MANAGER') & {'employee', 'buyer'}, {'employee'})
+        self.page.goto(self.url(f"/console/users/{Person.objects.get(user__username='employee').id}?tab=roles"))
+        self.page.click('[data-dialog-open=person-add-roles]')
+        self.page.fill('#person-add-roles [data-option-filter]', '재고')
+        self.page.locator('#person-add-roles label:visible', has_text='재고 관리자').locator('input').check()
+        self.page.fill('#person-add-roles [name=reason]', 'E2E 시험')
+        with self.page.expect_navigation(): self.page.click('#person-add-roles button.primary')
+        self.assertIn('employee', held('STOCK_MANAGER'))
+        self.page.goto(self.url('/console/access?tab=roles&selected=LICENSE_MANAGER'))
+        self.page.click('[data-dialog-open=role-copy]')
+        self.page.select_option('#role-copy [data-field=target_key]', 'KNOWLEDGE_REVIEWER')
+        expect(self.page.locator('[data-copy-result]')).to_contain_text('명에게 새로 배정합니다')
+        self.page.fill('#role-copy [name=reason]', 'E2E 시험')
+        with self.page.expect_navigation(): self.page.click('#role-copy button.primary')
+        self.assertEqual(held('KNOWLEDGE_REVIEWER') & held('LICENSE_MANAGER'), held('LICENSE_MANAGER'))
         self.assert_clean()
 
     def test_incident_resources_link_and_unlink_on_the_table(self):
@@ -441,7 +515,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('[data-generated-app=ASSET]')).to_have_count(1)
         self.page.click('details[data-action=ISSUE] summary')
         dialog = self.page.locator('details[data-action=ISSUE] form')
-        dialog.locator('[name=person_id]').select_option(index=1)
+        self.pick(dialog, 'person_id')
         dialog.locator('[name=location]').fill('본사 3층')
         dialog.locator('[name=reason]').fill('E2E 지급')
         self.submit('details[data-action=ISSUE] form')
@@ -571,8 +645,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         beta = self.page.locator('[data-customer=BETA]')
         beta.locator('summary', has_text='소속과 담당').click()
         people = beta.locator('form[data-url$="/people"]')
-        manager = people.locator('[data-field=person_id] option', has_text='(manager)').get_attribute('value')
-        people.locator('[data-field=person_id]').select_option(manager)
+        self.pick(people, 'person_id', 'manager')
         people.locator('[data-field=reason]').fill('담당 지정')
         with self.page.expect_navigation(): people.locator('button[type=submit]').click()
         self.assertEqual(self.page.locator('.tenant-picker').count(), 0)  # the administrator handles the own customer only
@@ -596,12 +669,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         form = self.page.locator('main form[data-config-form]').first
         form.locator('[data-field=title]').fill('E2E 방화벽 정책 변경')
         form.locator('[data-field=description]').fill('신규 서비스 포트 개방')
-        form.locator('[data-field=ci_ids]').select_option(index=0)
+        self.pick(form, 'ci_ids')
         form.locator('[data-field=implementation_plan]').fill('정책 추가')
         form.locator('[data-field=backout_plan]').fill('정책 삭제')
         form.locator('[data-field=test_plan]').fill('포트 점검')
         with self.page.expect_navigation(url='**/work/changes/*-*'):
-            form.locator('button').click()
+            form.locator('button.primary').click()
         change_url = self.page.url
         self.assertIsNotNone(UUID_PATH.search(change_url), change_url)
         self.act('SUBMIT')
@@ -631,6 +704,21 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             form.locator('button').click()
         self.act('START')
         expect(self.page.locator('.page-heading .badge')).to_have_text('원인 분석')
+        # a search field: keys, two choices, one taken back, and what was typed never becomes a value
+        self.page.goto(self.url('/work/changes/new'))
+        form = self.page.locator('main form[data-config-form]').first
+        first, second = self.pick(form, 'ci_ids'), self.pick(form, 'ci_ids')
+        expect(form.locator('.lookup-chip')).to_have_count(2)
+        form.locator('.lookup-chip button').first.click()
+        self.assertEqual(form.locator('[data-field=ci_ids]').evaluate('e=>[...e.selectedOptions].map(o=>o.value)'), [second])
+        form.locator('.lookup input').fill('없는 구성항목')
+        expect(form.locator('.lookup-count')).to_have_text('찾는 항목이 없습니다.')
+        form.locator('.lookup input').press('Escape')
+        expect(form.locator('.lookup-panel')).to_be_hidden()
+        form.locator('.lookup input').press('ArrowDown')
+        expect(form.locator('.lookup-option').first).to_be_visible()
+        form.locator('.lookup input').press('ArrowDown'); form.locator('.lookup input').press('Enter')
+        self.assertEqual(set(form.locator('[data-field=ci_ids]').evaluate('e=>[...e.selectedOptions].map(o=>o.value)')), {first, second})
         self.page.goto(self.url('/work/releases/new'))
         form = self.page.locator('main form[data-config-form]').first
         form.locator('[data-field=name]').fill('E2E 12월 릴리스')
@@ -752,6 +840,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         form.locator('[data-field=code]').fill('E2E_ASSETS')
         form.locator('[data-field=name]').fill('E2E 자산 현황')
         form.locator('[data-field=dataset]').select_option('ASSETS_BY_STATUS')
+        self.pick(form, 'recipients', 'employee')
         form.locator('[data-field=reason]').fill('E2E 보고서')
         with self.page.expect_navigation():
             form.locator('button[type=submit]').click()
@@ -1017,8 +1106,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         choice.locator('[data-dialog-open]').click()
         self.page.locator('dialog[open] [data-dialog-close]').click()
         expect(self.page.locator('dialog[open]')).to_have_count(0)
-        self.command('wo_create', selects={'group_id': {'value': str(member.group_id)}, 'assignee_ids': {'value': [str(member.person_id)]}},
-                     fills={'title': 'DB 패치', 'instructions': '패치 후 재기동'})
+        self.command('wo_create', selects={'group_id': {'value': str(member.group_id)}, },
+                     fills={'title': 'DB 패치', 'instructions': '패치 후 재기동'}, picks={'assignee_ids': 'agent'})
         expect(self.page.locator('main')).to_contain_text('DB 패치')
         choice.locator('input[value=N]').click()
         expect(choice.locator('p.form-error')).to_contain_text('진행 중인 작업지시')

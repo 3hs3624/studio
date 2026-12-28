@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, contacts, services as s, tenancy
+from . import app_dialogs, contacts, lookups, services as s, tenancy
 from .itsm_flow import api_url as itsm_api_url
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
 
@@ -103,10 +103,9 @@ def _asset_links(p):
 
 def _asset_choices(p, obj):
     from .asset_views import candidates
-    from .models import Department, Person, Stockroom
-    people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name')
+    from .models import Department, Stockroom
     return {
-        'people': [dict(value=str(x.id), label=x.display_name) for x in people],
+        'people': lookups.options(p, 'person'),
         'departments': [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')],
         'requests': [dict(value=str(t.id), label=f'{t.title} · {t.requested_by.display_name}', extra={'expected_request_version': t.row_version}) for t in candidates(p)],
         'stockrooms': [dict(value=str(r.id), label=r.name) for r in Stockroom.objects.filter(organization=p.organization)],
@@ -904,7 +903,6 @@ def _change():
     def choices(p, obj):
         from . import change_work as cw
         from .permissions import people_with
-        linked = {c['id'] for c in obj._screen_data['cis']}
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
         from .change_work import CI_FIELDS
         keys = set()
@@ -917,20 +915,20 @@ def _change():
                 'approvers': [dict(value=str(x.id), label=x.display_name) for x in people_with(p.organization, 'change.manage').exclude(id=obj.requested_by_id).order_by('profile__full_name') if not refused_as_self(x, obj)],
                 'cab_members': [dict(value=str(x.id), label=x.display_name + (f' (대리, 위원 {m.display_name})' if m.id != x.id else '')) for x, m in member_choices(obj)] if obj._screen_data['confirms_cab'] else [],
                 'planned_items': [dict(value=i, label=label) for i, label in {u['ci']['id']: f"{u['ci']['ci_no']} · {u['ci']['name']}" for u in (obj._screen_data.get('process') or {}).get('ci_updates', []) if u['status'] == 'PENDING'}.items()],
-                'ci_targets': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]],
+                'ci_targets': lookups.options(p, 'ci'),
                 'ci_attributes': [dict(value=k, label=v) for k, v in CI_FIELDS.items()] + extension,
                 'ci_planned': [dict(value=f"{u['ci']['id']}|{u['attribute']}", label=f"{u['ci']['ci_no']} · {u['label']} → {u['proposed']}",
                                     extra={'ci_id': u['ci']['id'], 'attribute': u['attribute']})
                                for u in (obj._screen_data.get('process') or {}).get('ci_updates', []) if u['status'] == 'PENDING'],
                 'ci_failed': cw.failed_choices(p, change=obj),
                 'assignees': [dict(value=str(x.id), label=x.display_name) for x in members],
-                'add_cis': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300] if str(c.id) not in linked],
+                'add_cis': lookups.options(p, 'ci', not_in_change=str(obj.id)),
                 'linked_cis': [dict(value=c['id'], label=f"{c['ci_no']} · {c['name']}") for c in obj._screen_data['cis']]}
 
     def create_choices(p):
         return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
                 'problems': [dict(value=str(x.id), label=f'{x.number} · {x.title}') for x in cc.problem_query(p).exclude(status__in=['CLOSED', 'CANCELLED']).order_by('-created_at')[:100]],
-                'cis': [dict(value=str(c.id), label=f'{c.ci_no} · {c.name}') for c in s.resources_query(p, ConfigurationItem).order_by('ci_no')[:300]]}
+                'cis': lookups.options(p, 'ci')}
 
     def list_extras(p):
         start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -974,20 +972,23 @@ def _change():
                 commands += [dict(key=f'allowed_{str(w.id)[:8]}', label='저장', title=f'허용된 작업 · {w.name}', url=f'/api/v1/pre-approved-changes/{w.id}', constants=json.dumps({'expected_version': w.row_version}), inputs=work_inputs(w)) for w in works if w.pending is None]
                 commands += [decision(w, f'허용된 작업 승인 · {w.name}', f'/api/v1/pre-approved-changes/{w.id}', f"유효 기간 {w.pending['valid_from']} ~ {w.pending['valid_until']}, {'사용' if w.pending['active'] else '중지'}. 사유: {w.pending.get('reason') or '—'}") for w in works if w.pending is not None and w.proposed_by_id != p.id]
             seats = list(CabMember.objects.filter(organization=p.organization).select_related('person', 'deputy', 'proposed_by').order_by('service', 'created_at')[:200])
-            people = [dict(value=str(x.id), label=x.display_name) for x in Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name') if cc.staff(x)][:300] if seats or reviewed(p.organization, 'change.cab_members') or listed(p.organization) else []
-            if people:
+            if seats or reviewed(p.organization, 'change.cab_members') or listed(p.organization):
+                from .duties import PROCESS_MANAGERS
+                deputies = {str(x.id): x.display_name for x in Person.objects.filter(organization=p.organization, id__in=[m.pending['deputy_id'] for m in seats if m.pending and m.pending['deputy_id']])}
+
+                def staff(chosen=()): return lookups.options(p, 'person', chosen, permissions=[*PROCESS_MANAGERS, 'service.work'])
                 sections.append(dict(title='CAB 위원과 대리자', related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
                                                                           note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다.',
                                                                           rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '—', '사용' if m.active else '중지',
                                                                                  f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '—'] for m in seats])))
 
                 def seat_inputs(m=None):
-                    first = [] if m else [dict(key='service', label='대상 서비스 · 비우면 모든 변경', type='select', options=services()), dict(key='person_id', label='위원', type='select', options=people, required=True)]
-                    return first + [dict(key='deputy_id', label='대리자', type='select', options=people, value=str(m.deputy_id or '') if m else ''),
+                    first = [] if m else [dict(key='service', label='대상 서비스 · 비우면 모든 변경', type='select', options=services()), dict(key='person_id', label='위원', type='select', options=staff(), required=True)]
+                    return first + [dict(key='deputy_id', label='대리자', type='select', options=staff([m.deputy] if m else []), value=str(m.deputy_id or '') if m else ''),
                                     dict(key='active', label='사용', type='checkbox', value=m.active if m else True), dict(key='reason', label='사유', type='text', required=True)]
                 commands.append(dict(key='cab_new', label='위원 등록', title='CAB 위원 등록', url='/api/v1/cab-members', constants=json.dumps({'expected_version': 0}), inputs=seat_inputs()))
                 commands += [dict(key=f'cab_{str(m.id)[:8]}', label='저장', title=f"CAB 위원 · {m.service or '모든 서비스'} · {m.person.display_name}", url=f'/api/v1/cab-members/{m.id}', constants=json.dumps({'expected_version': m.row_version}), inputs=seat_inputs(m)) for m in seats if m.pending is None]
-                commands += [decision(m, f'CAB 위원 승인 · {m.person.display_name}', f'/api/v1/cab-members/{m.id}', f"{'사용' if m.pending['active'] else '중지'}, 대리자 {next((x['label'] for x in people if x['value'] == m.pending['deputy_id']), '없음')}. 사유: {m.pending.get('reason') or '—'}") for m in seats if m.pending is not None and m.proposed_by_id != p.id]
+                commands += [decision(m, f'CAB 위원 승인 · {m.person.display_name}', f'/api/v1/cab-members/{m.id}', f"{'사용' if m.pending['active'] else '중지'}, 대리자 {deputies.get(m.pending['deputy_id'], '없음')}. 사유: {m.pending.get('reason') or '—'}") for m in seats if m.pending is not None and m.proposed_by_id != p.id]
             from . import change_work as cw
             from .models import ProcessVariant
             cw.ensure(p.organization)
@@ -1529,7 +1530,7 @@ def _with_work(key, build):
     (작업 묶음) and, for releases and requests, the table of the work orders."""
     def wrapped():
         from . import change_work as cw, work_bundles as wb
-        from .models import CatalogItem, Group, Person
+        from .models import CatalogItem, Group
         sc = build()
         serialize, tabs, choices = sc['serialize'], sc['tabs'], sc['choices']
         api = {'CHANGE': '/api/v1/changes', 'RELEASE': '/api/v1/releases', 'SERVICE_REQUEST': '/api/v1/requests'}[key]
@@ -1558,9 +1559,8 @@ def _with_work(key, build):
 
         def with_work(p, obj):
             found = choices(p, obj)
-            workers = Person.objects.filter(organization=p.organization, membership__group__active=True, active=True, user__is_active=True).order_by('profile__full_name').distinct()
             found['wo_groups'] = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
-            found['wo_people'] = [dict(value=str(x.id), label=x.display_name) for x in workers[:300]]
+            found['wo_people'] = lookups.options(p, 'person', grouped=True)
             found['wo_before'] = [dict(value=str(w.id), label=f'{w.position}. {w.number} · {w.title}') for w in obj.work_orders.exclude(status='CANCELLED').order_by('position', 'created_at')]
             found['wo_bundles'] = [dict(value=str(t.id), label=f'{t.name} · 작업 {len(t.items)}건') for t in wb.usable(obj, key)]
             if key == 'SERVICE_REQUEST':
@@ -1675,9 +1675,9 @@ def _with_knowledge(key, build):
                          dict(key='keywords', label='검색어 (쉼표 구분)', type='text')])]
         if key == 'INCIDENT':
             def choices(p, obj):
-                from .models import Group as G, Person as P
+                from .models import Group as G
                 return {'brd_groups': [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')],
-                        'brd_people': [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]}
+                        'brd_people': lookups.options(p, 'person')}
             sc['commands'] = list(sc.get('commands', [])) + [
                 dict(key='broadcast', label='장애 전파', title='장애 전파', decision='BROADCAST', url='/api/v1/incidents/{id}/broadcasts', version=True, choices=choices,
                      when=lambda p, d: d.get('can_broadcast'),
@@ -1717,11 +1717,10 @@ def _with_standard(key, build):
             def with_people(p, obj):
                 out = choices(p, obj)
                 if s.staff(p, obj):
-                    from .models import Group, Person
+                    from .models import Group
                     from .itsm_flow import group_manager
                     out['brd_groups'] = [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')]
-                    out['brd_people'] = [dict(value=str(x.id), label=x.display_name) for x in
-                                         Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
+                    out['brd_people'] = lookups.options(p, 'person')
                 return out
             sc['choices'] = with_people
             spec['inputs'] = {**inputs, 'START': ask + inputs['START'] + [
@@ -1746,8 +1745,7 @@ def _with_standard(key, build):
             sc['sections'] = sections[:-1] + [dict(title='주요 장애', related='major'), dict(title='묶인 장애', related='family')] + sections[-1:]
 
             def leads(p, obj):
-                from .models import Person
-                people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')
+                people = lookups.around(p.organization, obj).order_by('profile__full_name', 'user__username')
                 return {'major_leads': [dict(value=str(x.id), label=x.display_name) for x in people if s.staff(x, obj)]}
 
             def others(p, obj):
@@ -2315,7 +2313,7 @@ def _with_desk(key, build):
 def _intake_panel(p, out):
     """Mail and event intake channels (ADR-023) on the incident work list, for service managers."""
     from . import intake
-    from .models import IntakeChannel, IntakeMessage, Person as P
+    from .models import IntakeChannel, IntakeMessage
     if not intake.can_manage(p): return out
     channels = list(IntakeChannel.objects.filter(organization=p.organization).select_related('run_as').order_by('code'))
     recent = list(IntakeMessage.objects.filter(organization=p.organization).select_related('channel', 'ticket').order_by('-created_at')[:20])
@@ -2328,7 +2326,6 @@ def _intake_panel(p, out):
         dict(title='최근 접수 이력', related=dict(kind='table', columns=['채널', '수신 ID', '보낸 사람·경보 키', '제목', '처리', '장애', '비고'], empty='접수 이력이 없습니다.',
              rows=[[m.channel.code, m.external_id[:40], m.sender or m.alert_key, m.subject, intake.OUTCOME_LABELS[m.outcome],
                     dict(text=m.ticket.number[:20], url=f'/work/incidents/{m.ticket_id}') if m.ticket_id else '—', m.note] for m in recent]))]
-    people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')[:300]]
     levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
     severities = [dict(value=k, label=v) for k, v in intake.SEVERITY_LABELS.items()]
     adapter_options = [dict(value=x.plugin_id, label=f"{x.name} ({intake.KIND_LABELS[x.intake_kind]})") for kind in ('EMAIL', 'EVENT') for x in intake.adapters(kind)]
@@ -2336,7 +2333,7 @@ def _intake_panel(p, out):
         note='등록하면 토큰이 한 번만 표시됩니다. 안전한 곳에 보관하십시오.', inputs=[
         dict(key='kind', label='종류', type='select', no_blank=True, required=True, options=[dict(value='EMAIL', label='메일 접수'), dict(value='EVENT', label='이벤트 수신')]),
         dict(key='code', label='코드', type='text', code_target='intake_channel', required=True), dict(key='name', label='이름', type='text', required=True),
-        dict(key='run_as_id', label='실행 계정 (모르는 보낸 사람·이벤트의 요청자)', type='select', options=people, required=True),
+        dict(key='run_as_id', label='실행 계정 (모르는 보낸 사람·이벤트의 요청자)', type='select', options=lookups.options(p, 'person'), required=True),
         dict(key='impact', label='메일 장애 영향도', type='select', options=levels, number=True, no_blank=True, value='2'),
         dict(key='urgency', label='메일 장애 긴급도', type='select', options=levels, number=True, no_blank=True, value='2'),
         dict(key='min_severity', label='이벤트 최소 심각도', type='select', options=severities, no_blank=True, value='MINOR'),
@@ -2354,7 +2351,7 @@ def _intake_panel(p, out):
 
 def _rules_panel(p, out):
     from . import service_desk as sd
-    from .models import AssignmentRule, CatalogItem, Department, Group as G, Person as P
+    from .models import AssignmentRule, CatalogItem, Department, Group as G
     from .templatetags.desk_tags import state_label
     rules = list(AssignmentRule.objects.filter(organization=p.organization).select_related('group', 'assignee', 'department').order_by('object_key', 'order', 'created_at'))
     names = {str(i.id): i.code for i in CatalogItem.objects.filter(organization=p.organization)}
@@ -2371,7 +2368,6 @@ def _rules_panel(p, out):
         rows=[[r.order, '장애' if r.object_key == 'INCIDENT' else '서비스 요청', r.name, cond(r), r.group.name + (f' / {r.assignee.display_name}' if r.assignee_id else ''),
                '예' if r.notify else '—', '사용' if r.active else '중지'] for r in rules]))]
     groups = [dict(value=str(g.id), label=g.name) for g in G.objects.filter(organization=p.organization, active=True).order_by('name')]
-    people = [dict(value=str(x.id), label=x.display_name) for x in P.objects.filter(organization=p.organization, active=True, user__is_active=True, membership__group__active=True).distinct().order_by('profile__full_name', 'user__username')[:300]]
     items = [dict(value=str(i.id), label=i.code) for i in CatalogItem.objects.filter(organization=p.organization).order_by('code')[:300]]
     deps = [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')[:300]]
     prio = [dict(value=str(v), label=f'P{v} 이상') for v in range(1, 6)]
@@ -2383,7 +2379,7 @@ def _rules_panel(p, out):
         dict(key='catalog_item_id', label='서비스 항목 조건 (서비스 요청)', type='select', options=items, null_empty=True),
         dict(key='department_id', label='요청 부서 조건', type='select', options=deps, null_empty=True),
         dict(key='group_id', label='배정 작업그룹', type='select', options=groups, required=True),
-        dict(key='assignee_id', label='담당자 (그룹 구성원, 비우면 그룹 큐)', type='select', options=people, null_empty=True),
+        dict(key='assignee_id', label='담당자 (그룹 구성원, 비우면 그룹 큐)', type='select', options=lookups.options(p, 'person', grouped=True), null_empty=True),
         dict(key='notify', label='배정 알림 발송', type='checkbox', value=True)])]
     for r in rules:
         commands.append(dict(key=f'rule_{str(r.id)[:8]}', label='저장', title=f'규칙 · {r.name}', url=f'/api/v1/assignment-rules/{r.id}',

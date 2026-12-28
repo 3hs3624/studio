@@ -3,8 +3,8 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import downloads, services as s, sam, reports, hr_sync
-from .models import ConfigurationItem, Contract, Entitlement, HRSyncRun, LicenseAssignment, Person, SoftwareInstall, SoftwareProduct, SoftwareRule
+from . import downloads, lookups, services as s, sam, reports, hr_sync
+from .models import Contract, Entitlement, HRSyncRun, LicenseAssignment, SoftwareInstall, SoftwareProduct, SoftwareRule
 from .sam_api import assignment_data
 from .views import context
 
@@ -31,8 +31,8 @@ def licenses(request):
                  assignments=[assignment_data(a) for a in LicenseAssignment.objects.filter(organization=org, revoked_at__isnull=True).select_related('entitlement__product', 'person', 'ci').order_by('-created_at')[:200]],
                  unmatched=SoftwareInstall.objects.filter(organization=org, product__isnull=True).select_related('ci').order_by('raw_name')[:100],
                  contracts=Contract.objects.filter(organization=org).order_by('code'),
-                 people=Person.objects.filter(organization=org, active=True).select_related('profile').order_by('profile__full_name')[:500],
-                 cis=ConfigurationItem.objects.filter(organization=org, status='ACTIVE').order_by('ci_no')[:500])
+                 people=lookups.options(p, 'person', stopped=True),
+                 cis=lookups.options(p, 'ci', all=True, status='ACTIVE'))
     return _render(request, 'licenses.html', build)
 
 
@@ -43,7 +43,7 @@ def report_list(request):
         objects = report_designer.objects_for(p)
         c.update(datasets=reports.available(p), designer_objects=objects, designer_buckets=report_designer.BUCKETS.items(),
                  designer_funcs=report_designer.FUNCS.items(), designer_charts=report_designer.CHARTS.items(), designer_sorts=report_designer.SORTS.items(), designer_layouts=report_designer.LAYOUTS.items(), reports=[reports.definition_data(d, p) for d in reports.visible(p).order_by('code')[:200]],
-                 people=Person.objects.filter(organization=p.organization, active=True).select_related('profile').order_by('profile__full_name')[:500])
+                 people=lookups.options(p, 'person', stopped=True))
     return _render(request, 'reports.html', build)
 
 

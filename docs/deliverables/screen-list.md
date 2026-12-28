@@ -93,6 +93,10 @@
 | CON-03 | 운영 콘솔: 조직·보안 | 사용자 상세 | `/console/users/{id}` | 콘솔 접근, users.manage | IAM-01, SEC-05 |
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |
 | CON-05 | 운영 콘솔: 조직·보안 | 조직·권한: 메뉴와 데이터 범위 | `/console/access?tab=menus` | 콘솔 접근, iam.manage | IAM-05 |
+| CON-05-1 | 운영 콘솔: 조직·보안 | 조직·권한: 역할 | `/console/access?tab=roles` | 콘솔 접근, iam.manage | IAM-04 |
+| CON-05-2 | 운영 콘솔: 조직·보안 | 조직·권한: 일괄 배정 | `/console/access?tab=bulk` | 콘솔 접근, iam.manage | IAM-04 |
+| CON-05-3 | 운영 콘솔: 조직·보안 | 사용자 상세: 보유 역할 | `/console/users/{id}?tab=roles` | 콘솔 접근, users.manage. 변경은 iam.manage | IAM-01, IAM-04 |
+| CON-05-4 | 운영 콘솔: 조직·보안 | 민감 작업 재인증 창 | 재인증이 필요한 화면 | 로그인 사용자 | SEC-02 |
 | CON-06 | 운영 콘솔: 조직·보안 | 역할 관리 | `/console/roles` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-07-1 | 운영 콘솔: 조직·보안 | 그룹 상세 | `/console/groups/{id}` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |

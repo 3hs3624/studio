@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from django.http import HttpResponse
 from django.shortcuts import render, redirect
-from . import services as s
+from . import lookups, services as s
 from .models import Person, Group, Membership, Asset, ConfigurationItem, Comment, StatusHistory, ROLES
 
 class LocalAccountAuthenticationForm(AuthenticationForm):
@@ -207,7 +207,7 @@ def catalog_detail(request,id):
         fields=[{**f,'value':values.get(f['key'],'')} for f in v.fields]
         from .stage_fields import REGISTER,inputs
         c['stage_fields']=inputs(c['actor'],'SERVICE_REQUEST',REGISTER)
-        if catalog.proxy(c['actor']) and not source:c['requesters']=[dict(id=str(x.id),name=x.display_name) for x in Person.objects.filter(organization=c['org'],active=True,user__is_active=True).exclude(id=c['actor'].id).select_related('profile','department')]
+        if catalog.proxy(c['actor']) and not source:c['requesters']=lookups.options(c['actor'],'person',exclude=str(c['actor'].id))
         c.update(offering=catalog.catalog_data(v),form_fields=fields,resubmission_of=str(previous.id) if previous else '')
         if v.workflow_version_id:
             from .screen_layout import visible_groups
@@ -229,7 +229,7 @@ def catalog_manage(request):
         c=context(request)
         catalog.require_manager(c['actor'])
         c.update(groups=Group.objects.filter(organization=c['org'],active=True),
-                 people=Person.objects.filter(organization=c['org'],active=True,user__is_active=True),
+                 people=lookups.options(c['actor'],'person'),
                  versions=CatalogVersion.objects.filter(organization=c['org']).select_related('item').order_by('item__code','-version'),
                  version_map={v.item.code:v.version for v in catalog.latest_versions(c['actor'],False)})
         from . import catalog_rules as rules

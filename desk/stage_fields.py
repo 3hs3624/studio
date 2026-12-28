@@ -80,6 +80,7 @@ def locked(key, obj): return {k for k, v in of(key, obj).items() if v in ('READ'
 def inputs(person, key, stage, obj=None):
     """Dialog fields of the attributes a stage asks for."""
     from .contacts import shown
+    from .lookups import person_field
     from .objects import attribute_field, attributes, domain_options, extension
     asked = rules(obj or person.organization, key).get(stage, {})
     if not asked: return []
@@ -90,7 +91,7 @@ def inputs(person, key, stage, obj=None):
         if rule not in ('REQUIRED', 'INPUT'): continue
         field = attribute_field(a)
         out.append(dict(field, ext=True, bag='fields', required=rule == 'REQUIRED', choices=_choices(field, person, domain_options), value=_shown(values.get(a.key, field.get('default')))))
-        if field['type'] == 'person': out[-1]['options'] = _people(person)
+        if field['type'] == 'person': out[-1].update(person_field(person, out[-1]['value']))
     return out
 
 
@@ -101,11 +102,6 @@ def _choices(field, person, domain_options):
     found = domain_options(field, person.organization, person)
     if found is None and field['type'] == 'choice': return [dict(code=o, label=o) for o in field.get('options') or []]
     return found
-
-
-def _people(person):
-    from .models import Person
-    return [dict(id=str(x.id), name=x.display_name) for x in Person.objects.filter(organization=person.organization, active=True, user__is_active=True).select_related('profile')]
 
 
 def asks(key, action):

@@ -994,7 +994,7 @@ def panel(actor, key, obj):
     if not chosen and not binding and not actions and not transitions: return None
     writable = writable_keys(actor, key, obj, current) if editable else set()
     flags = screen_flags(actor.organization, key, current)
-    people = None
+    from .lookups import person_field
     items = []
     hidden = hidden_keys(actor, key, obj, current)
     for field in chosen:
@@ -1003,10 +1003,7 @@ def panel(actor, key, obj):
         item = dict(field, value=current.get(field['key'], ''), read_only=field['key'] not in writable or bool(field.get('formula')), required=required)
         if item['value'] is None: item['value'] = ''
         if field['type'] == 'person':
-            if people is None:
-                people = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(organization=actor.organization, active=True, user__is_active=True)]
-            item['options'] = people
-            item['display_value'] = next((p['name'] for p in people if p['id'] == item['value']), '—')
+            item.update(person_field(actor, item['value']))
         domain = domain_options(field, actor.organization, actor)
         if domain is not None: item['choices'] = domain
         items.append(item)
@@ -1041,6 +1038,7 @@ def invoke_action(actor, key, obj, data, request_id):
 def invocable_actions(actor, key, obj, current=None):
     """Invocable actions this person may run here (signature options applied), with their dialog fields."""
     from .models import ActionDefinition
+    from .lookups import person_field
     from .object_security import signature_allows
     rows = list(ActionDefinition.objects.filter(organization=actor.organization, object_key=key, invocable=True, active=True).order_by('name'))
     if not rows or not can_write(actor, key, obj): return []
@@ -1053,7 +1051,7 @@ def invocable_actions(actor, key, obj, current=None):
         for field in action.dialog:
             item = dict(field, value=field.get('default', ''), read_only=False)
             if field['type'] == 'person':
-                item['options'] = [dict(id=str(p.id), name=p.display_name) for p in Person.objects.filter(organization=actor.organization, active=True, user__is_active=True)]
+                item.update(person_field(actor, item['value']))
             dialog.append(item)
         result.append(dict(code=action.code, name=action.name, kind=action.kind, dialog=dialog))
     return result
