@@ -144,6 +144,7 @@ urlpatterns = [
     path('api/v1/process-runs/<str:action>/<str:id>',api.process_command),
     path('account/profile',organization_views.my_profile),
     path('api/v1/organization-access/copy',organization_views.copy_preview),
+    path('api/v1/lookups',api.lookup),
     path('api/v1/organization-access/people',api.role_people),
     path('api/v1/organization-access/role-copy',api.role_copy_preview),
     path('api/v1/organization-access/role-bulk',api.role_bulk_preview),

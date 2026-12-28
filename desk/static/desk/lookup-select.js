@@ -1,0 +1,73 @@
+'use strict';
+// select[data-lookup=token]: a search box in place of a long list (ADR-090). The select stays in the form and keeps the
+// value, so everything that reads it works as before; it holds only the chosen options, and the box adds and removes them.
+document.querySelectorAll('select[data-lookup]').forEach(select=>{
+ const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;};
+ const caption=[...(select.closest('label')?.childNodes||[])].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(' ').trim()||document.querySelector(`label[for="${select.id}"]`)?.textContent.trim()||'검색';
+ const noun=select.dataset.lookupNoun||'이름·ID·부서';
+ const box=make('span','lookup'),input=make('input'),panel=make('span','lookup-panel'),list=make('span','lookup-list'),count=make('span','lookup-count'),chips=make('span','lookup-chips');
+ const more=make('button','link-button','더 보기'),clear=make('button','lookup-clear','×');
+ input.type='search';input.maxLength=150;input.autocomplete='off';input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');input.setAttribute('aria-label',`${caption} 검색`);
+ list.id=`lookup-${Math.random().toString(36).slice(2)}`;list.setAttribute('role','listbox');list.setAttribute('aria-label',`${caption} 검색 결과`);input.setAttribute('aria-controls',list.id);if(select.multiple)list.setAttribute('aria-multiselectable','true');
+ count.setAttribute('role','status');more.type=clear.type='button';more.hidden=true;clear.setAttribute('aria-label',`${caption} 선택 취소`);panel.hidden=true;
+ const row=make('span','lookup-input');row.append(input,clear);panel.append(count,list,more);box.append(chips,row,panel);
+ select.before(box);select.classList.add('lookup-value');select.tabIndex=-1;select.setAttribute('aria-hidden','true');
+ if(select.id){const label=document.querySelector(`label[for="${select.id}"]`);input.id=`${select.id}-search`;if(label)label.htmlFor=input.id;}
+ const picked=()=>[...select.selectedOptions].filter(o=>o.value);
+ const changed=()=>{sync();select.dispatchEvent(new Event('change',{bubbles:true}));};
+ const drop=value=>{for(const o of [...select.options])if(o.value&&o.value===value)o.remove();changed();};
+ const sync=()=>{
+  const now=picked();
+  chips.replaceChildren(...(select.multiple?now.map(o=>{const chip=make('span','lookup-chip',o.label),x=make('button','','×');x.type='button';x.setAttribute('aria-label',`${o.label} 선택 취소`);x.addEventListener('click',()=>{drop(o.value);input.focus();});chip.append(x);return chip;}):[]));
+  input.placeholder=!select.multiple&&now[0]?now[0].label:`${noun}로 검색`;
+  row.classList.toggle('chosen',!select.multiple&&!!now[0]);
+  clear.hidden=select.multiple||!now[0]||(![...select.options].some(o=>!o.value)&&!select.required);
+  for(const el of list.children)el.setAttribute('aria-selected',now.some(o=>o.value===el.dataset.id));
+ };
+ let next=null,turn=0,timer,at=-1;
+ const mark=n=>{const all=[...list.children];at=Math.max(-1,Math.min(n,all.length-1));all.forEach((el,i)=>el.classList.toggle('active',i===at));if(at>=0){all[at].scrollIntoView({block:'nearest'});input.setAttribute('aria-activedescendant',all[at].id);}else input.removeAttribute('aria-activedescendant');};
+ const open=on=>{panel.hidden=!on;input.setAttribute('aria-expanded',on);if(!on){clearTimeout(timer);turn++;input.value='';mark(-1);}};
+ const choose=item=>{
+  if(picked().some(o=>o.value===item.id)){if(select.multiple)drop(item.id);else open(false);return;}
+  const text=item.note?`${item.name} (${item.note})`:item.name,option=new Option(text,item.id,false,true);
+  if(!select.multiple)for(const o of [...select.options])if(o.value)o.remove();
+  select.add(option);option.selected=true;changed();if(!select.multiple)open(false);
+ };
+ const load=async page=>{
+  const mine=++turn,url=new URL('/api/v1/lookups',location.origin);
+  url.searchParams.set('token',select.dataset.lookup);url.searchParams.set('q',input.value.trim());url.searchParams.set('page',page);
+  try{
+   const response=await fetch(url,{credentials:'same-origin'}),result=await response.json();
+   if(mine!==turn)return;
+   if(!response.ok)throw new Error(result.error?.message||'검색에 실패했습니다.');
+   if(page===1)list.replaceChildren();
+   list.append(...result.items.map((item,i)=>{
+    const el=make('span','lookup-option',item.name),note=[item.note,item.detail].filter(Boolean).join(' · ');
+    el.id=`${list.id}-${page}-${i}`;el.dataset.id=item.id;el.setAttribute('role','option');if(note)el.append(' ',make('small','',note));
+    el.addEventListener('click',()=>choose(item));return el;
+   }));
+   next=result.next;more.hidden=!next;
+   count.textContent=result.total?`${result.total}건 중 ${list.children.length}건 표시`:'찾는 항목이 없습니다.';sync();if(page===1)mark(-1);
+  }catch(reason){if(mine===turn){count.textContent=reason.message;more.hidden=true;}}
+ };
+ const show=()=>{if(panel.hidden){open(true);list.replaceChildren();count.textContent='';load(1);}};
+ input.addEventListener('focus',show);input.addEventListener('click',show);
+ input.addEventListener('input',event=>{event.stopPropagation();show();clearTimeout(timer);timer=setTimeout(()=>load(1),300);});
+ input.addEventListener('change',event=>event.stopPropagation());
+ input.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'){event.preventDefault();show();mark(at+1);}
+  else if(event.key==='ArrowUp'){event.preventDefault();mark(at-1);}
+  else if(event.key==='Enter'){event.preventDefault();if(at>=0)list.children[at].click();else{clearTimeout(timer);show();load(1);}}
+  else if(event.key==='Escape'&&!panel.hidden){event.preventDefault();event.stopPropagation();open(false);}
+ });
+ // Inside a <label> a click would go to the search box as well.
+ box.addEventListener('click',event=>{if(event.target!==input)event.preventDefault();});
+ panel.addEventListener('mousedown',event=>event.preventDefault());
+ box.addEventListener('focusout',event=>{if(!box.contains(event.relatedTarget))open(false);});
+ more.addEventListener('click',()=>{if(next)load(next);});
+ clear.addEventListener('click',()=>{const now=picked()[0];if(now)drop(now.value);select.value='';sync();});
+ select.addEventListener('focus',()=>input.focus());
+ const first=[...select.options].map(o=>o.cloneNode(true));
+ select.form?.addEventListener('reset',()=>setTimeout(()=>{select.replaceChildren(...first.map(o=>o.cloneNode(true)));open(false);sync();}));
+ sync();
+});

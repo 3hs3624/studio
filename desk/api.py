@@ -536,6 +536,13 @@ def common_code_items(request, id):
 
 
 @endpoint(['GET'])
+def lookup(request):
+    """Candidates of a search field: ?token=&q=&page= (ADR-090)."""
+    from .lookups import find
+    return find(request.actor,query(request,['token','q','page']))
+
+
+@endpoint(['GET'])
 def role_people(request):
     """People to give a role to: ?role=&q=&page= (ADR-088)."""
     from .role_members import find

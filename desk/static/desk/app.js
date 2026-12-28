@@ -232,7 +232,7 @@ document.querySelectorAll('.api-form').forEach(form => {
       form.dataset.payload = fingerprint;
       form.dataset.key = crypto.randomUUID();
     }
-    const button = event.submitter || form.querySelector('button[type="submit"], button'), error = form.querySelector('.form-error');
+    const button = event.submitter || form.querySelector('button:not([type=button])'), error = form.querySelector('.form-error');
     button.disabled = true;
     error.hidden = true;
     let url = policyPreview?form.dataset.previewUrl:form.dataset.url;
