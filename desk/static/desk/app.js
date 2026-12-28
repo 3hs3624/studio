@@ -37,8 +37,28 @@ const confirmAgain=()=>asking||=(async()=>{
     return !!need&&(need.recent||await dialog(need));
   }catch{return false;}finally{asking=null;}
 })();
-window.fetch=async(...args)=>{
-  let response=await plain(...args);
+// The first record of a kind settles some settings for good (ADR-092). The server refuses it once for an administrator who
+// has not confirmed them; the dialog shows which ones, and 등록 sends the same request again.
+const settle=message=>new Promise(resolve=>{
+  const [first,...lines]=message.split('\n'),cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),go=node('button',{type:'button',className:'primary',textContent:'이대로 등록'});
+  const box=node('dialog',{className:'record-dialog launch-dialog'},node('h2',{id:'launch-title',textContent:'운영 시작 전 확인'}),node('p',{textContent:first}),node('ul',{},...lines.map(line=>node('li',{textContent:line.replace(/^· /,'')}))),
+    node('p',{},node('a',{className:'launch-link',href:'/console/launch-checks',textContent:'설정을 확인하고 바꾸기'})),node('div',{className:'dialog-buttons'},cancel,go));
+  box.setAttribute('aria-labelledby','launch-title');
+  let done=false;
+  cancel.addEventListener('click',()=>box.close());go.addEventListener('click',()=>{done=true;box.close();});
+  box.addEventListener('close',()=>{box.remove();resolve(done);});
+  document.body.append(box);box.showModal();
+});
+const answering=([url,init,...rest],answer)=>typeof url==='string'&&url.startsWith('/')&&init?.method&&init.method!=='GET'?[url,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),'X-Launch-Prompt':answer}},...rest]:[url,init,...rest];
+window.fetch=async(...given)=>{
+  let args=answering(given,'ask'),response=await plain(...args);
+  if(response.status===409){
+    const refused=await response.clone().json().catch(()=>({}));
+    if(refused.error?.code==='LAUNCH_NOT_CONFIRMED'){
+      if(await settle(refused.error.message)){args=answering(given,'yes');response=await plain(...args);}
+      else return new Response(JSON.stringify({error:{code:'LAUNCH_NOT_CONFIRMED',message:'등록하지 않았습니다. 설정을 확인한 뒤 다시 등록하십시오.'}}),{status:409,headers:{'Content-Type':'application/json'}});
+    }
+  }
   if(response.status===403){
     const refused=await response.clone().json().catch(()=>({}));
     if(refused.error?.code==='REAUTH_REQUIRED'&&await confirmAgain())response=await plain(...args);

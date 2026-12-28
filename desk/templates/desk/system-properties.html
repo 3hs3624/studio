@@ -1,15 +1,36 @@
 {% extends base_template %}{% load static %}{% block content %}
-<div class="page-heading"><div><h1>시스템 속성</h1><p class="muted">조직 단위로 바꿀 수 있는 운영 설정입니다. 저장 즉시 적용되며 값을 비우고 저장하면 기본값으로 되돌립니다. 변경은 사유와 함께 감사 기록에 남습니다.</p></div></div>
-<section class="panel"><h2>조직 속성</h2><div class="table-wrap"><table><thead><tr><th>분류</th><th>속성</th><th>현재 값</th><th>기본값</th><th>허용 범위</th><th>변경</th></tr></thead><tbody>
-{% for p in properties %}<tr><td>{{ p.category }}</td><td><strong>{{ p.label }}</strong><br><code>{{ p.key }}</code><br><small class="muted">{{ p.description }}</small></td><td>{{ p.value }}{% if p.customized %} · 조직 설정{% endif %}</td><td>{{ p.default }}</td><td>{% if p.minimum is not None %}{{ p.minimum }} ~ {{ p.maximum }}{% else %}—{% endif %}</td>
-<td><form data-config-form data-url="/api/v1/system-properties/{{ p.key }}" data-reload="1" class="inline-form">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
-<label>값<input data-field="value" data-null-empty value="{% if p.customized %}{{ p.value }}{% endif %}" placeholder="기본값 {{ p.default }}" maxlength="500" aria-label="{{ p.label }} 값"></label>
-<label>사유<input data-field="reason" required maxlength="500" aria-label="{{ p.label }} 변경 사유"></label><input type="hidden" data-field="expected_version" data-number value="{{ p.version }}">
-<button class="secondary" type="submit">저장</button></form></td></tr>{% endfor %}</tbody></table></div></section>
-<section class="panel"><details class="code-rules" id="code-rules"><summary>코드 작명 규칙 ({{ code_rules|length }})</summary><p class="muted">코드를 직접 입력하는 생성 화면의 예시, 물음표 안내, 이름으로 코드 추천에 쓰는 규칙입니다. <code>형식 | 예시</code>로 적으며 형식의 첫 한글 앞 영문이 접두어입니다. 추천 용어는 <code>용어=약어</code>를 쉼표로 잇습니다. 비우고 저장하면 기본값으로 돌아갑니다. 이미 만든 코드는 바뀌지 않습니다.</p>
-<div class="code-rule-row code-rule-head" aria-hidden="true"><span>대상</span><span>규칙</span><span>변경 사유</span><span></span></div>
-{% for p in code_rules %}<form data-config-form data-url="/api/v1/system-properties/{{ p.key }}" data-reload="1" class="code-rule-row" title="{{ p.description }}">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
-<strong>{{ p.label }}</strong><input data-field="value" data-null-empty value="{% if p.customized %}{{ p.value }}{% endif %}" placeholder="{{ p.default|default:'예: 그룹웨어=GW, 전산실=IT' }}" maxlength="500" aria-label="{{ p.label }} 값">
-<input data-field="reason" required maxlength="500" aria-label="{{ p.label }} 변경 사유"><input type="hidden" data-field="expected_version" data-number value="{{ p.version }}"><button class="secondary" type="submit">저장</button></form>{% endfor %}</details></section>
+<div class="page-heading"><div><h1>시스템 속성</h1><p class="muted">조직 단위로 바꿀 수 있는 운영 설정입니다. 저장하면 바로 적용되고, 변경은 사유와 함께 감사 기록에 남습니다.</p></div></div>
+<section class="panel"><h2>조직 속성</h2><div class="table-wrap"><table class="property-table"><thead><tr><th>분류</th><th>속성</th><th>현재 값</th><th>기본값</th><th>허용 범위</th><th>구분</th><th>변경</th></tr></thead><tbody>
+{% for p in properties %}<tr data-property="{{ p.key }}"><td>{{ p.category }}</td><td><strong data-help-text="{{ p.description }}{% if p.launch %} {{ p.launch.why }}{% endif %}" data-help-key="{{ p.key }}" data-help-title="{{ p.label }}">{{ p.label }}</strong>{% if p.launch %} <span class="badge launch-{{ p.launch.state }}" data-launch-badge title="{{ p.launch.why }}">{{ p.launch.text }}</span>{% endif %}</td><td>{{ p.shown }}</td><td>{{ p.default_shown }}</td><td>{% if p.minimum is not None %}{{ p.minimum }} ~ {{ p.maximum }}{% else %}—{% endif %}</td><td>{% if p.customized %}<span class="badge NEW">조직 설정</span>{% else %}기본값{% endif %}</td>
+<td><button type="button" class="secondary"{% if p.locked %} disabled title="{{ p.launch.why }}"{% endif %} data-property-edit="{{ p.key }}" data-version="{{ p.version }}" data-property-data="{{ p.data }}" aria-haspopup="dialog" aria-label="{{ p.label }} 수정">수정</button></td></tr>{% endfor %}</tbody></table></div>
+<dialog class="record-dialog" id="property-edit" aria-labelledby="property-title"><h2 id="property-title">속성 수정</h2><form data-config-form data-url="">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<p class="muted" data-description></p>
+<label data-kind="integer"><span data-range>값</span><input name="integer" type="number" step="1" required></label>
+<label data-kind="boolean">값<select name="boolean"><option value="true">사용</option><option value="false">사용 안 함</option></select></label>
+<label data-kind="text">값<input name="text" maxlength="500" required></label>
+<label>변경 사유<input name="reason" data-field="reason" required maxlength="500"></label>
+<input type="hidden" data-field="value" data-null-empty><input type="hidden" data-field="expected_version" data-number>
+<div class="dialog-buttons"><button type="button" class="secondary" data-reset>기본값으로 되돌리기</button><button type="button" class="secondary" data-close>취소</button><button class="primary" type="submit">저장</button></div></form></dialog></section>
+<section class="panel"><details class="code-rules" id="code-rules"><summary>코드 작명 규칙 ({{ code_rules|length }})</summary><p class="muted">코드를 직접 입력하는 화면의 예시, 물음표 안내, 코드 추천에 쓰는 규칙입니다. 회사 표준이 따로 있을 때만 바꾸면 됩니다. 이미 만든 코드는 바뀌지 않습니다.</p>
+<div class="search-bar"><label>대상 찾기<input type="search" id="code-rule-search" autocomplete="off" placeholder="예: 결재선, APR_"></label><label class="check"><input type="checkbox" id="code-rule-changed"> 조직에서 바꾼 규칙만</label></div>
+<div class="table-wrap"><table class="code-rule-table"><thead><tr><th>대상</th><th>접두어</th><th>형식 (접두어 뒤)</th><th>예시</th><th>구분</th><th>변경</th></tr></thead><tbody>
+{% for r in code_rules %}<tr data-code-rule data-custom="{{ r.customized|yesno:'1,' }}"><td><strong>{{ r.target }}</strong></td><td>{% if r.prefix %}<code>{{ r.prefix }}</code>{% else %}없음{% endif %}</td><td>{{ r.rest }}</td><td><code>{{ r.example }}</code></td><td>{% if r.customized %}<span class="badge NEW">조직 설정</span>{% else %}기본값{% endif %}</td>
+<td><button type="button" class="secondary" data-rule-edit="{{ r.key }}" data-version="{{ r.version }}" data-rule="{{ r.data }}" aria-haspopup="dialog" aria-label="{{ r.target }} 코드 규칙 수정">수정</button></td></tr>{% endfor %}
+<tr id="code-rule-none" hidden><td colspan="6">조건에 맞는 규칙이 없습니다.</td></tr></tbody></table></div>
+<div class="code-terms"><div><strong>코드 추천 용어</strong> {% if code_terms.customized %}<span class="badge NEW">조직 설정</span>{% endif %}<p class="muted">{% if code_terms.value %}{{ code_terms.value }}{% else %}등록한 용어가 없습니다. 우리 조직의 말을 약어로 바꿔 추천하려면 등록하십시오(예: 그룹웨어=GW).{% endif %}</p></div><button type="button" class="secondary" data-dialog-open="code-terms-edit" aria-haspopup="dialog" aria-label="코드 추천 용어 수정">수정</button></div></details>
+<dialog class="record-dialog" id="code-rule-edit" aria-labelledby="code-rule-title"><h2 id="code-rule-title">코드 규칙 수정</h2><form data-config-form data-url="">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<p class="muted">쓸 수 있는 문자: <span data-allowed></span></p>
+<label>접두어 (없으면 비움)<input name="prefix" maxlength="20" autocomplete="off" spellcheck="false"></label>
+<label>형식 (접두어 뒤)<input name="rest" required maxlength="80" autocomplete="off"></label>
+<label>예시<input name="example" required maxlength="80" autocomplete="off" spellcheck="false"></label>
+<p class="code-rule-preview">물음표 안내에 나오는 형식 <code data-preview></code></p>
+<label>변경 사유<input name="reason" data-field="reason" required maxlength="500"></label>
+<input type="hidden" data-field="value" data-null-empty><input type="hidden" data-field="expected_version" data-number>
+<div class="dialog-buttons"><button type="button" class="secondary" data-reset>기본값으로 되돌리기</button><button type="button" class="secondary" data-close>취소</button><button class="primary" type="submit">저장</button></div></form></dialog>
+<dialog class="record-dialog" id="code-terms-edit" aria-labelledby="code-terms-title"><h2 id="code-terms-title">코드 추천 용어 수정</h2><form data-config-form data-url="/api/v1/system-properties/{{ code_terms.key }}">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<p class="muted">용어=약어를 쉼표로 이어 적습니다. 제품에 들어 있는 용어보다 먼저 쓰며, 비우고 저장하면 등록한 용어를 모두 지웁니다.</p>
+<label>용어<input name="value" data-field="value" data-null-empty maxlength="500" value="{% if code_terms.customized %}{{ code_terms.value }}{% endif %}" placeholder="그룹웨어=GW, 전산실=IT"></label>
+<label>변경 사유<input name="reason" data-field="reason" required maxlength="500"></label><input type="hidden" data-field="expected_version" data-number value="{{ code_terms.version }}">
+<div class="dialog-buttons"><button type="button" class="secondary" data-dialog-close>취소</button><button class="primary" type="submit">저장</button></div></form></dialog></section>
 <section class="panel"><h2>배포 설정 (읽기 전용)</h2><p class="muted">환경변수로 정하는 값입니다. 비밀값은 표시하지 않으며 변경은 배포 절차(<code>docs/development.md</code>)를 따릅니다.</p><div class="table-wrap"><table><thead><tr><th>설정</th><th>이름</th><th>값</th></tr></thead><tbody>{% for d in deployment %}<tr><td><code>{{ d.key }}</code></td><td>{{ d.label }}</td><td>{{ d.value }}</td></tr>{% endfor %}</tbody></table></div></section>
-<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/record-dialogs.js' %}" defer></script><script src="{% static 'desk/system-properties.js' %}" defer></script>{% endblock %}

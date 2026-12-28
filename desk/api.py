@@ -756,6 +756,16 @@ def system_properties(request):
     return {'properties': metadata.properties(_config_reader(request)), 'deployment': metadata.deployment_settings()}
 
 @endpoint(['GET'])
+def launch_checks(request):
+    from . import launch_checks as launch
+    launch.require(request.actor);query(request,[])
+    return {'items':[launch.public(row) for row in launch.listing(request.actor.organization)]}
+
+@endpoint(['POST'])
+def launch_check(request,key):
+    return command(request,'launch_confirm',key)
+
+@endpoint(['GET'])
 def code_rules(request):
     from . import code_rules as rules
     return rules.listing(request.actor,query(request,['targets']).get('targets',''))

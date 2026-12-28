@@ -16,7 +16,9 @@ SEQUENTIAL = r'^[A-Z]+-([0-9]{4}-)?[0-9]{4,8}$'  # the random form is longer: 10
 
 
 def new(organization, prefix, length=10):
+    from .launch_checks import starting
     from .metadata import prop
+    starting(organization, prefix)
     if not prop(organization, 'number.sequential'): return f'{prefix}-{uuid.uuid4().hex[:length].upper()}'
     from .models import NumberCounter
     year = timezone.localdate().year if prop(organization, 'number.year') else 0

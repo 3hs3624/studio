@@ -1,6 +1,7 @@
 // Naming guide of the codes people type themselves (ADR-091). input[data-code-target=TARGET]: example as the placeholder,
 // a (?) beside the label that shows the rule on hover, focus or click, a code proposed from the name field next to it,
 // and a check while typing. th[data-code-help=TARGET]: the (?) for a column of such inputs.
+// [data-help-text][data-help-title][data-help-key]: the same (?) with a text of the page.
 // Nothing here adds a line under the input: the result stands on the label line, the full text in the (?) box.
 // Hints only: without an answer from the server the form works as before, and the server decides on saving.
 (()=>{'use strict';
@@ -14,10 +15,10 @@ function show(button){
   const r=rules[button.dataset.target];if(!r)return;
   if(!bubble){bubble=el('div','code-guide-bubble');bubble.id='code-guide-bubble';bubble.setAttribute('role','tooltip');bubble.popover='manual';document.body.append(bubble);}
   if(shownFor&&shownFor!==button)hide();
-  bubble.replaceChildren(el('strong','',`${r.label} 코드 규칙`));
+  bubble.replaceChildren(el('strong','',r.title||`${r.label} 코드 규칙`));
   const list=el('dl');
   const line=(name,value)=>{if(value)list.append(el('dt','',name),el('dd','',value));};
-  line('형식',r.format);line('예시',r.example);line('문자',r.allowed);line('변경',r.note);line('확인',button.dataset.message);
+  line('설명',r.text);line('키',r.key);line('형식',r.format);line('예시',r.example);line('문자',r.allowed);line('변경',r.note);line('확인',button.dataset.message);
   bubble.append(list);bubble.hidden=false;if(bubble.showPopover&&!bubble.matches(':popover-open'))bubble.showPopover();
   const at=button.getBoundingClientRect(),w=bubble.offsetWidth,h=bubble.offsetHeight;
   bubble.style.left=Math.max(8,Math.min(at.left,innerWidth-w-8))+'px';
@@ -25,7 +26,7 @@ function show(button){
   shownFor=button;button.setAttribute('aria-expanded','true');button.setAttribute('aria-describedby',bubble.id);
 }
 function helpButton(target){
-  const b=el('button','code-guide-help');b.type='button';b.dataset.target=target;b.setAttribute('aria-label',`${rules[target].label} 코드 규칙 보기`);b.setAttribute('aria-expanded','false');
+  const b=el('button','code-guide-help');b.type='button';b.dataset.target=target;b.setAttribute('aria-label',rules[target].title?`${rules[target].title} 설명 보기`:`${rules[target].label} 코드 규칙 보기`);b.setAttribute('aria-expanded','false');
   // drawn, not typed: a character sits at a different height in every font
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
   svg.setAttribute('viewBox','0 0 12 12');svg.setAttribute('aria-hidden','true');path.setAttribute('d','M4.3 4.3a1.7 1.7 0 1 1 2.6 1.45c-.6.4-.9.7-.9 1.35M6 9.2v.01');svg.append(path);b.append(svg);
@@ -82,6 +83,7 @@ function setup(input){
   if(name)name.addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(()=>{if(!s.typed)propose(input,name);},350);});
 }
 async function scan(){
+  document.querySelectorAll('[data-help-text]:not([data-help-ready])').forEach(h=>{const d=h.dataset,id='text:'+d.helpKey;d.helpReady='1';rules[id]={title:d.helpTitle,text:d.helpText,key:d.helpKey};h.append(helpButton(id));});
   const inputs=[...document.querySelectorAll('input[data-code-target]')].filter(i=>!seen.has(i)&&!i.readOnly),heads=[...document.querySelectorAll('th[data-code-help]:not([data-code-ready])')];
   const missing=[...new Set([...inputs.map(i=>i.dataset.codeTarget),...heads.map(h=>h.dataset.codeHelp)])].filter(k=>!(k in rules));
   if(missing.length){const found=await get(`${API}?`+new URLSearchParams({targets:missing.join(',')}));missing.forEach(k=>{rules[k]=found?.rules[k]||null;});}

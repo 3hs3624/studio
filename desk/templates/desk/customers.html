@@ -1,5 +1,5 @@
 {% extends base_template %}{% load static %}{% block title %}고객사 관리 · 통합 ITSM{% endblock %}{% block content %}
-<div class="page-heading"><div><h1>고객사 관리</h1><p class="muted">고객사와 계열사입니다. 모든 자료와 설정이 고객사로 나뉘고, 사용자는 소속되거나 담당하는 고객사의 것만 봅니다. 정책 값, 우선순위 기준, 목표 시간, 업무 달력은 고객사가 따로 정하지 않으면 공통 값을 씁니다.</p></div></div>
+<div class="page-heading"><div><h1>고객사 관리 {% include 'desk/launch-badge.html' %}</h1><p class="muted">고객사와 계열사입니다. 모든 자료와 설정이 고객사로 나뉘고, 사용자는 소속되거나 담당하는 고객사의 것만 봅니다. 정책 값, 우선순위 기준, 목표 시간, 업무 달력은 고객사가 따로 정하지 않으면 공통 값을 씁니다.</p></div></div>
 {% if not divided %}<p class="security-notice" role="status">고객사가 하나입니다. 하나 더 등록하면 화면 위에 고객사 선택이 나오고 자료가 고객사로 나뉩니다. 지금까지의 자료와 사용자는 기본 고객사에 있습니다.</p>{% endif %}
 {% for t in customers %}<section class="panel form-panel" data-customer="{{ t.code }}"><h2>{{ t.name }}{% if t.is_default %} <span class="badge">기본</span>{% endif %}{% if not t.active %} <span class="badge">사용 중지</span>{% endif %}</h2>
 <dl class="pairs-grid"><div><dt>코드</dt><dd>{{ t.code }}</dd></div><div><dt>업무 달력</dt><dd>{{ t.calendar.name|default:"공통 달력" }}</dd></div><div><dt>사용자</dt><dd>{{ t.people|length }}명</dd></div></dl>

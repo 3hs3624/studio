@@ -104,6 +104,9 @@ def start_center_page(request,c,area):
 def home(request):
     c=context(request)
     from .notices import current,data
+    if s.has_permission(c['actor'],'config.manage'):
+        from .launch_checks import waiting
+        c['launch_waiting']=len(waiting(c['org']))
     c['service_notices']=[dict(data(x),starts=x.starts_at,ends=x.ends_at) for x in current(c['org']).select_related('created_by')[:5]]
     page=start_center_page(request,c,'HOME')
     if page:return page
@@ -146,6 +149,8 @@ def sla_settings(request):
         c=context(request)
         require_manager(c['actor'])
         from .itsm_rules import lowest
+        from .launch_checks import badge
+        c['launch_badge']=badge(c['org'],'sla')
         c.update(priorities=range(1,lowest(c['org'],'INCIDENT')+1),calendars=BusinessCalendar.objects.filter(organization=c['org']).order_by('-created_at'),
                  policies=SLAPolicy.objects.filter(organization=c['org']).select_related('calendar').order_by('priority','-version'))
         return render(request,'desk/sla-settings.html',c)
@@ -426,6 +431,9 @@ def console_home(request):
         c = context(request)
         if not c['can_console']:
             s.fail('FORBIDDEN', '운영 콘솔 접근 권한이 없습니다.', 403)
+        from . import launch_checks
+        if s.has_permission(c['actor'], 'config.manage'):
+            c['launch_rows'] = [row for row in launch_checks.for_page(c) if row['state'] == 'OPEN']
         return render(request, 'desk/console-home.html', c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)
