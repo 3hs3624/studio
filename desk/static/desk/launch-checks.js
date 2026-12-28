@@ -1,4 +1,5 @@
-// 운영 시작 전 확인 (ADR-092). The console home opens the list in a dialog once in a login; the page of all settings shows it
+// 운영 시작 전 확인 (ADR-092). The home, or the console home when it is opened first, shows the list in a dialog
+// once in a login; closing it leaves the person on the screen where it opened; the page of all settings shows it
 // in place. One setting is confirmed in a form: inside the list dialog when there is one, otherwise in a dialog of its own.
 // The page is not loaded again; only the row changes.
 (()=>{'use strict';
@@ -6,8 +7,8 @@ const form=document.querySelector('[data-launch-form]');if(!form)return;
 const box=form.closest('dialog'),view=box.querySelector('[data-launch-view]'),error=form.querySelector('.form-error'),send=form.querySelector('[type=submit]');
 const put=(name,text)=>{form.querySelector(`[data-launch-${name}]`).textContent=text;};
 const reason=form.querySelector('[data-launch-reason]'),said=reason.querySelector('input');
-let row,key,opener,undoing=false,sending=false;
-const list=shown=>{if(view){box.classList.toggle('confirming',!shown);view.hidden=!shown;form.hidden=shown;box.setAttribute('aria-labelledby',shown?'launch-list-title':'launch-confirm-title');}else if(shown)box.close();else box.showModal();};
+let row,key,opener,place=0,undoing=false,sending=false;
+const list=shown=>{if(view){if(!shown)place=box.scrollTop;box.classList.toggle('confirming',!shown);view.hidden=!shown;form.hidden=shown;box.setAttribute('aria-labelledby',shown?'launch-list-title':'launch-confirm-title');box.scrollTop=shown?place:0;}else if(shown)box.close();else box.showModal();};
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-launch-confirm],[data-launch-reopen]');if(!button)return;
   opener=button;undoing='launchReopen' in button.dataset;row=button.closest('[data-launch]');key=crypto.randomUUID();
@@ -47,8 +48,8 @@ function show(result){
   view.querySelector('[data-launch-later-button]').textContent=left?'나중에 하기':'닫기';view.querySelector('[data-launch-done]').hidden=!!left;document.getElementById('launch-checks').hidden=!left;
 }
 if(!view)return;
-document.querySelector('[data-launch-open]').addEventListener('click',()=>{list(true);box.showModal();});
+document.querySelector('[data-launch-open]').addEventListener('click',()=>{box.showModal();});
 view.querySelector('[data-launch-later-button]').addEventListener('click',()=>box.close());
 box.addEventListener('cancel',event=>{if(view.hidden){event.preventDefault();back();}});  // Esc in the form goes back to the list
-if('now' in box.dataset){box.showModal();history.replaceState(null,'',location.pathname);}  // closed stays closed when the page is loaded again
+if('now' in box.dataset){box.showModal();const url=new URL(location);url.searchParams.delete('launch');history.replaceState(null,'',url);}  // closed stays closed when the page is loaded again
 })();
