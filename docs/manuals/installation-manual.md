@@ -51,7 +51,7 @@
 
 | 용도 | CPU | 메모리 | 디스크 여유 |
 |---|---|---|---|
-| PC(A, C) | 2코어 이상 | 8GB 이상 | 10GB |
+| PC(A, C, 6.8절의 D) | 2코어 이상 | 8GB 이상 | 10GB |
 | 서버 한 대(B, D, E) | 4코어 | 8GB | 50GB 이상 |
 | AP서버(D 두 대) | 4코어 | 8GB | 30GB |
 | DB서버(D 두 대) | 4코어 | 8GB 이상 | 업무 자료와 백업 크기에 맞게 |
@@ -526,7 +526,7 @@ docker compose exec web sh -c 'SECRET_KEY=$(cat /run/studio/secret_key) DB_PASSW
 
 ## 6. 방법 D: Docker AP·DB 분리
 
-AP와 DB를 별도 묶음으로 설치하고 HTTPS로 접속합니다. 한 대에 모두 설치할 수도, 두 대에 나눌 수도 있습니다. 관리 도구는 `deploy/local_split/control.py` 하나입니다. Windows에서는 `python3` 대신 `python`을 씁니다.
+AP와 DB를 별도 묶음으로 설치하고 HTTPS로 접속합니다. 한 대에 모두 설치할 수도, 두 대에 나눌 수도 있습니다. 관리 도구는 `deploy/local_split/control.py` 하나입니다. **Windows PC에서는 6.8절의 순서대로 WSL Ubuntu 안에서 설치하십시오.** 그 안에서는 아래 명령을 그대로 씁니다.
 
 | 컨테이너 | 역할 | 밖으로 여는 포트 |
 |---|---|---|
@@ -664,6 +664,72 @@ python3 deploy/local_split/control.py ap-up
 
 두 대일 때 `backup`과 `restore`는 DB서버에서, `verify`는 AP서버에서 실행합니다. `.env.ap`, `.env.db`, `access` 폴더를 잃어버리면 기존 DB에 접속할 수 없습니다. `configure`를 다시 실행해도 비밀번호가 새로 만들어져 맞지 않으므로 이 파일들을 백업해 두십시오.
 
+### 6.8 Windows PC에 설치(WSL Ubuntu)
+
+노트북이나 사무실 PC를 시험 서버로 쓰면서 사내의 다른 PC에서도 접속하게 할 때의 순서입니다. 2026-12-28에 실제 Windows 노트북에 설치해 노트북에서는 인증서를 등록해 경고 없이 열리고, 사내의 다른 PC에서도 접속되는 것을 확인했습니다. 다른 PC는 그 PC에도 인증서를 등록해야 경고가 없어집니다. 같은 노트북의 PowerShell에서 D 드라이브 폴더로 설치했을 때는 `Access is denied` 오류로 실패했습니다.
+
+**1단계. Docker Desktop과 Ubuntu 준비**
+
+1. 2.6절대로 WSL과 Docker Desktop을 설치하고 Docker Desktop을 켭니다.
+2. PowerShell에서 `wsl -l -v`를 실행해 Ubuntu가 있고 VERSION이 2인지 확인합니다. 없으면 `wsl --install -d Ubuntu`로 설치하고, 처음 열 때 묻는 Ubuntu 계정과 비밀번호를 정합니다.
+3. Docker Desktop의 Settings > Resources > WSL integration에서 Ubuntu를 켜고 적용합니다.
+4. 시작 메뉴에서 Ubuntu를 열고 확인합니다. 두 명령 모두 오류가 없어야 합니다.
+
+```bash
+docker version
+python3 --version
+```
+
+`docker`를 찾지 못하거나 `docker.sock` 오류가 나오면 3번 설정을 다시 보고 Docker Desktop을 다시 시작합니다. `wsl --shutdown`을 실행한 뒤에도 Docker Desktop을 다시 시작해야 합니다.
+
+**2단계. 이 PC의 IP 확인.** 사내 DNS에 이름을 등록할 수 없으면 IP로 설치합니다. PowerShell에서 `ipconfig`를 실행해 실제로 쓰는 Wi-Fi나 이더넷의 IPv4 주소를 적습니다. `vEthernet (WSL)`의 주소는 이 PC 안에서만 쓰므로 고르지 않습니다. 예시는 10.0.0.11입니다.
+
+**3단계. 설치.** Ubuntu 창에서 실행합니다. 소스는 `/mnt/c`나 `/mnt/d` 같은 Windows 드라이브가 아니라 Ubuntu 홈 폴더에 받습니다.
+
+```bash
+cd ~
+git clone https://github.com/3hs3624/studio.git
+cd studio
+python3 deploy/local_split/control.py configure --hostname 10.0.0.11
+python3 deploy/local_split/control.py up
+python3 deploy/local_split/control.py verify
+```
+
+실제 노트북에서 컨테이너가 모두 준비되는 데 약 6분 걸렸습니다. 끝나면 `URL: https://10.0.0.11/login/`이 나옵니다. 443 포트를 쓰므로 주소에 포트를 적지 않습니다. 계정은 `cat deploy/local_split/access/accounts.json`으로 봅니다.
+
+**4단계. 인증서 등록.** Ubuntu에서 인증서를 Windows 폴더로 복사합니다.
+
+```bash
+cp deploy/local_split/local-root.crt /mnt/c/Users/Public/Downloads/
+```
+
+PowerShell에서 등록하고 브라우저를 모두 닫았다가 엽니다. 접속할 다른 PC에도 이 파일을 옮겨 9.2절대로 등록합니다.
+
+```powershell
+Import-Certificate -FilePath C:\Users\Public\Downloads\local-root.crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+**5단계. 다른 PC에 열기.** Windows 방화벽이 막으면 관리자 권한 PowerShell에서 사내망에만 허용합니다.
+
+```powershell
+New-NetFirewallRule -DisplayName "Studio HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Profile Private,Domain -RemoteAddress LocalSubnet -Action Allow
+```
+
+현재 네트워크가 "공용"으로 되어 있으면 이 규칙이 적용되지 않습니다. 설정 > 네트워크 및 인터넷에서 회사 네트워크인지 확인하고 "개인"으로 바꿉니다. 다른 대역의 PC도 접속해야 하면 `LocalSubnet` 자리에 `10.0.0.0/16`처럼 사내 대역을 적습니다. 그래도 안 되면 무선 공유기가 기기끼리의 접속을 막는지 확인합니다.
+
+**PC를 서버로 쓸 때 주의할 점**
+
+- IP를 자동으로 받는(DHCP) PC는 주소가 바뀔 수 있습니다. 네트워크 담당자에게 주소 고정(DHCP 예약)을 요청하십시오. 바뀌었다면 새 IP로 `access --hostname 새IP`와 `ap-up`을 실행합니다. 자료와 비밀번호는 그대로입니다.
+- PC가 절전 모드로 들어가거나 Docker Desktop이 꺼지면 접속이 끊깁니다.
+- 시연과 시험용입니다. 운영은 고정 IP를 쓰는 Linux 서버에 설치하십시오.
+
+**실패한 설치가 남아 있을 때.** 앞서 다른 폴더에서 설치하다 실패했으면 그때 만든 DB가 남아 비밀번호가 맞지 않습니다. 새로 설치하기 전에 지웁니다. **이 명령은 DB 자료를 모두 지웁니다.** 쓰던 자료가 있는 PC에서는 실행하지 마십시오.
+
+```bash
+docker compose -p itsm-local-ap down -v
+docker compose -p itsm-local-db down -v
+```
+
 ## 7. 방법 E: Docker HTTPS 서버
 
 도메인으로 접속하는 서버 한 대 구성입니다. 인터넷에서 확인되는 도메인이면 공인 인증서를 자동으로 받습니다. Linux나 macOS에서 설치합니다. 설정 도구 `deploy/configure.py`는 Windows에서 실행되지 않습니다.
@@ -791,7 +857,24 @@ B~F는 아래 계정 5개를 만듭니다. 계정마다 비밀번호가 다르�
 | macOS | 키체인 접근에 파일을 추가하고 신뢰 > 항상 신뢰 |
 | Ubuntu | `sudo cp local-root.crt /usr/local/share/ca-certificates/studio-root.crt` 후 `sudo update-ca-certificates` |
 
-등록한 뒤 브라우저를 모두 닫았다가 엽니다. Firefox는 설정 > 인증서에서 따로 가져와야 할 수 있습니다. 브라우저의 인증서 경고를 무시하고 쓰지 마십시오.
+Windows에서 명령 대신 마우스로 등록하려면 다음 순서로 합니다. 관리자 권한이 필요하며, 그 PC의 모든 계정에 적용됩니다.
+
+1. `local-root.crt`를 그 PC로 옮겨 두 번 누르고 "인증서 설치"를 누릅니다.
+2. 저장소 위치에서 "로컬 컴퓨터"를 고르고 다음을 누릅니다.
+3. "모든 인증서를 다음 저장소에 저장"을 고르고 찾아보기에서 "신뢰할 수 있는 루트 인증 기관"을 선택합니다. 자동 선택으로 두면 다른 곳에 들어갈 수 있습니다.
+4. 다음과 마침을 누르고 "가져오기를 완료했습니다"가 나오는지 확인합니다.
+
+등록한 뒤 브라우저를 모두 닫았다가 엽니다.
+
+주소창에 "주의 요함"이 나오고 `https`에 빨간 줄이 그어져 있으면 그 PC가 인증서를 아직 믿지 않는 상태입니다. 화면은 열려도 접속한 서버가 진짜인지 확인되지 않은 것이므로, 접속하는 PC마다 위의 등록을 해야 합니다. 등록했는데도 남아 있으면 다음을 차례로 확인합니다.
+
+1. Chrome, Edge, Whale 같은 브라우저의 창을 모두 닫고 다시 엽니다. 남아 있으면 PC를 다시 시작합니다.
+2. 등록할 때와 같은 Windows 계정인지 확인합니다. PowerShell 명령은 현재 계정에만 등록합니다.
+3. "신뢰할 수 있는 루트 인증 기관"에 들어갔는지 확인합니다. PowerShell에서 `Get-ChildItem Cert:\CurrentUser\Root, Cert:\LocalMachine\Root | Where-Object Subject -like "*Caddy*"`를 실행해 Caddy가 들어간 줄이 나오면 등록된 것입니다.
+4. 서버를 지우고 새로 설치했으면 인증서도 새로 만들어집니다. 이전 것이 등록되어 있어도 소용없으므로 새 `local-root.crt`를 다시 등록합니다.
+5. 설치할 때 정한 이름이나 IP로 접속했는지 확인합니다.
+
+Firefox는 설정 > 인증서에서 따로 가져와야 할 수 있습니다. 브라우저의 인증서 경고를 무시하고 쓰지 마십시오.
 
 ### 9.3 설치 점검
 
@@ -1088,6 +1171,10 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | 증상 | 원인 | 조치 |
 |---|---|---|
 | `Cannot connect to the Docker daemon` | Docker가 꺼져 있음 | Docker Desktop을 켜거나 `sudo systemctl start docker` |
+| WSL에서 `docker`를 찾지 못하거나 `docker.sock`이 없음 | Ubuntu 연동이 꺼져 있거나 WSL만 다시 시작됨 | Docker Desktop의 WSL integration에서 Ubuntu를 켜고 Docker Desktop을 다시 시작(6.8절) |
+| Windows에서 `python`을 실행하면 Microsoft Store가 열리거나 Python을 찾지 못함 | Windows의 앱 실행 별칭 | 새 창을 열고 `py`로 실행. 설정 > 앱 > 고급 앱 설정 > 앱 실행 별칭에서 `python.exe`를 끄는 방법도 있음 |
+| Windows에서 D를 설치할 때 `Error response from daemon: Access is denied` | 확인하지 못함. PowerShell에서 D 드라이브 폴더로 설치할 때 발생 | WSL Ubuntu의 홈 폴더에서 설치(6.8절) |
+| `verify`에서 `local-root.crt`를 찾지 못함(`FileNotFoundError`) | `up`이 끝나지 않아 인증서가 없음 | 위쪽에 나온 `up`의 오류부터 해결하고 `up`을 다시 실행 |
 | `permission denied ... docker.sock` | docker 그룹이 아님 | 2.6절의 `usermod` 실행 후 다시 로그인 |
 | `port is already allocated`, `address already in use` | 다른 프로그램이 포트를 씀 | C는 `STUDIO_PORT`, D는 포트 옵션. A와 C를 같은 PC에 함께 띄우면 8000이 겹침 |
 | `service "upgrade-check" didn't complete successfully` | PostgreSQL 16 자료가 있음 | 10.3절의 이전 명령 |
@@ -1099,10 +1186,10 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | `Bad Request (400)` | 접속 주소가 허용 목록에 없음 | `ALLOWED_HOSTS`에 주소창의 이름이나 IP 추가 |
 | 로그인할 때 CSRF 오류 | 주소나 포트가 다름 | `CSRF_TRUSTED_ORIGINS`를 `https://이름:포트`로 맞춤(443이면 포트 생략) |
 | 화면에 색과 배치가 없음 | 화면 파일을 만들지 않음 | B는 `collectstatic` 실행과 `SERVE_STATIC=1` 확인 |
-| 브라우저의 인증서 경고 | 자체 인증서를 등록하지 않았거나 이름이 다름 | 9.2절, 인증서의 이름과 접속 이름이 같은지 확인 |
+| 브라우저의 인증서 경고, 주소창의 "주의 요함" | 자체 인증서를 등록하지 않았거나 이름이 다름 | 9.2절, 인증서의 이름과 접속 이름이 같은지 확인 |
 | 다른 PC에서 접속이 안 됨 | 그 PC 전용으로 설치, 방화벽 | C는 다른 PC에서 접속할 수 없음. D는 `--hostname`으로 설치. 방화벽 443 확인 |
 | `502 Bad Gateway` | 웹이 꺼져 있음 | `systemctl status studio-web`, `docker compose ps` |
-| `password authentication failed` | DB와 설정 파일의 비밀번호가 다름 | 설정 파일을 새로 만들지 말고 설치할 때의 파일을 복구 |
+| `password authentication failed` | DB와 설정 파일의 비밀번호가 다름 | 설정 파일을 새로 만들지 말고 설치할 때의 파일을 복구. 실패한 설치가 남은 것이면 6.8절의 마지막 순서로 지움 |
 | 알림이나 자동 처리가 안 됨 | 작업자가 꺼져 있음 | `check_install`의 워커 항목, `studio-worker`나 worker 컨테이너 확인 |
 | PowerShell에서 스크립트를 실행할 수 없음 | 실행 정책 | 3.2절의 `Set-ExecutionPolicy` 줄 실행 |
 | `no space left on device` | 디스크 부족 | `docker image prune`으로 쓰지 않는 이미지 정리. `docker volume prune`은 자료를 지울 수 있어 쓰지 않음 |
@@ -1157,7 +1244,7 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 
 ## 14. 확인한 범위와 남은 확인
 
-2026-12-28에 Ubuntu 24.04 개발 컨테이너에서 이 매뉴얼의 명령을 실행한 결과입니다. 자동 시험(CI)은 저장소에서 변경할 때마다 도는 시험입니다.
+2026-12-28에 Ubuntu 24.04 개발 컨테이너에서 이 매뉴얼의 명령을 실행한 결과입니다. 6.8절은 같은 날 실제 Windows 노트북에서 설치한 결과입니다. 자동 시험(CI)은 저장소에서 변경할 때마다 도는 시험입니다.
 
 | 방법 | 확인한 내용 | 확인하지 못한 내용 |
 |---|---|---|
@@ -1165,6 +1252,7 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | B | PostgreSQL 16에서 설치, HTTPS 로그인, 화면 파일, 콘솔, 설치 점검 실패 0건, 백업과 복원. 서비스 파일은 문법 검사와 같은 명령의 직접 실행 | 부팅 때 자동 시작, PostgreSQL 19 패키지 설치, 방화벽 명령, RHEL 계열, DB를 다른 서버에 두는 구성 |
 | C | 설치, 다섯 계정 로그인, 백업과 복원, 이미지를 파일로 옮겨 다시 켜기 | 실제 Windows PC의 Docker Desktop |
 | D | 한 대 설치, IP로 주소 변경, 백업과 복원, 표준 대시보드 자동 설치, 환경 표시 변경, 시험용 메일 서버로 발송, 지표 토큰, 이미지를 파일로 옮겨 `--no-build`로 설치. 두 대 구성은 자동 시험에서 확인 | 실제 서버 두 대, 인터넷을 실제로 끊은 서버 |
+| D(Windows PC, 6.8절) | WSL Ubuntu에서 IP 주소로 설치해 컨테이너가 모두 정상으로 켜지고 인증서를 등록한 노트북에서 경고 없이 접속, 사내의 다른 PC에서 접속(등록 전이라 "주의 요함" 표시) | `verify` 명령의 결과, 다른 PC에서 인증서를 등록한 뒤의 화면, 방화벽 규칙이 꼭 필요한지, IP가 바뀐 뒤 주소 변경. PowerShell에서 직접 설치하면 실패한 원인 |
 | E | 자동 시험에서 localhost 설치, 로그인, 백업 복원 연습. 이중화는 설정 문법만 | 실제 도메인의 공인 인증서 발급 |
 | F | 구성 파일 대조. 현재 미리보기 서버가 이 구성으로 동작 | 새 계정에서 처음부터 만들기 |
 
