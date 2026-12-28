@@ -422,7 +422,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
         self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)
         self.assertIn('data-dialog-open="stage-RESOLVE"', page)
-        groups = {g['key']: [i.get('cmd', {}).get('key') or i.get('section', {}).get('key') or i['type'] for i in g['items']] for g in agent.context['stage_groups']}
+        groups = {g['key']: [k for i in g['items'] for k in ([c['key'] for c in i.get('cmds', [])] or [i.get('section', {}).get('key') or i['type']])] for g in agent.context['stage_groups']}
         self.assertNotIn('actions', groups.get('work', [])); self.assertIn('attr:담당 정보', groups['assign']); self.assertIn('content', groups['request'])
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
@@ -435,11 +435,11 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertContains(agent, f'data-dialog-open="dialog-detach-{link}"')
         self.assertFalse({'attach', 'detach'} & {k for keys in groups.values() for k in keys})
         self.assertNotContains(self.get(self.employee, f"/portal/incidents/{t['id']}"), 'data-dialog-open')
-        # an operator layout without that table keeps the inputs as cards
+        # an operator layout without that table keeps the inputs as buttons of the stage
         from .models import MetaApp
         app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')
         app.sections = [dict(title='장애 내용', related='content')]; app.save()
-        cards = [i['cmd']['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] if i.get('cmd')]
+        cards = [c['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] for c in i.get('cmds', [])]
         self.assertLessEqual({'attach', 'detach'}, set(cards))
         app.sections = []; app.save()
         requester = self.get(self.employee, f"/portal/incidents/{t['id']}")

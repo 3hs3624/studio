@@ -547,7 +547,7 @@ def condition_library(request,code=None):
         rows=ConditionDefinition.objects.filter(organization=actor.organization).order_by('code')
         selected=rows.filter(code=code).first() if code else None
         if code and not selected and code!='new':return HttpResponse('조건식을 찾을 수 없습니다.',status=404)
-        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(actor.organization),
+        c.update(conditions=rows,condition=selected,creating=code=='new',object_types=objects.catalogue(actor.organization),
                  expression_text=json.dumps(selected.expression,ensure_ascii=False,indent=2) if selected else '{\n  "all": [\n    {"field": "priority", "op": "lte", "value": 2}\n  ]\n}',
                  usages=conditions.usages(actor.organization,selected.code) if selected else [],
                  operators=sorted(conditions.OPS))
@@ -576,7 +576,7 @@ def automation_console(request,tab='escalations'):
             current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
                      'actions':lambda r:dict(kind=r.kind,params=r.params,invocable=r.invocable,dialog=r.dialog),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
         else:current=samples[tab]
-        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(actor.organization),
+        c.update(automation_tab=tab,automation_url='/console/automation/'+tab,automation_noun={'escalations':'에스컬레이션','actions':'액션','templates':'커뮤니케이션 템플릿'}[tab],automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(actor.organization),
                  automation_json=json.dumps(current,ensure_ascii=False,indent=2),
                  escalation_logs=EscalationLog.objects.filter(escalation=selected).order_by('-fired_at')[:50] if tab=='escalations' and selected else [])
         return render(request,'desk/automation.html',c)

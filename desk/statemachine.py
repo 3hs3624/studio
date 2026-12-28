@@ -180,7 +180,7 @@ def rows(organization, key):
 
 
 def data(row):
-    return dict(action=row.action, label=row.label_override or row.label, default_label=row.label, from_values=row.from_values, to_value=row.to_value,
+    return dict(action=row.action, label=row.label_override or row.label, default_label=row.label, label_override=row.label_override, from_values=row.from_values, to_value=row.to_value,
                 roles=row.roles, condition=row.condition, system=row.system, active=row.active, version=row.row_version)
 
 

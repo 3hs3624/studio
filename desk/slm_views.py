@@ -18,7 +18,9 @@ def _year(request):
 def _page(request, build):
     def fill(c, p):
         slm.require_read(p)
-        c.update(build(p))
+        from .app_runtime import placed
+        built = build(p)
+        c.update(built, **placed(built.get('extra_sections', []), built.get('extra_commands', [])))
     return _render(request, 'slm-page.html', fill)
 
 
@@ -58,7 +60,7 @@ def kpis(request):
     def build(p):
         slm.ensure(p.organization)
         pool = list(SlaKpiDefinition.objects.filter(organization=p.organization).order_by('code'))
-        section = dict(title='KPI Pool', related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
+        section = dict(title='KPI Pool', add=['kpidef'], edit=[[f'kpidef_{k.code.lower()}'] for k in pool], related=dict(kind='table', columns=['코드', '지표', '측정', '주기', '단위', '방향', '산식', '사용'], empty='',
                        rows=[[k.code, k.name, slm.MEASURE_LABELS[k.measure], slm.PERIOD_LABELS[k.period], k.unit, slm.DIRECTION_LABELS[k.direction], k.formula or '—', '사용' if k.active else '중지'] for k in pool]))
         return dict(title='KPI Pool', note='계약의 KPI는 이 목록에서 고릅니다. 자동 집계 지표는 기록에서 매월 계산하고, 수기 지표는 월 평가에서 실적과 증빙을 입력합니다. 자동 집계의 계산식은 바꿀 수 없습니다.',
                     extra_sections=[section], extra_commands=_forms(pool) if slm.can_manage(p) else [])

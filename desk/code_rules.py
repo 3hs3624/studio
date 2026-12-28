@@ -11,8 +11,8 @@ import unicodedata
 from . import services as s
 
 UPPER, UPPER2 = r'[A-Z][A-Z0-9_]{0,39}', r'[A-Z][A-Z0-9_]{1,39}'
-LOWER, SLUG = r'[a-z][a-z0-9_]{0,39}', r'[a-z0-9][a-z0-9-]{1,39}'
-LEVEL, COLLECT, CATALOG, CUSTOMER, FREE = r'[A-Z0-9][A-Z0-9_-]{1,39}', r'[A-Z0-9_-]{2,40}', r'[A-Z][A-Z0-9_-]{0,39}', r'[A-Z][A-Z0-9_-]{1,29}', r'.{1,80}'
+LOWER, SLUG = r'[a-z][a-z0-9_]{0,39}', r'[a-z0-9][a-z0-9\-]{1,39}'
+LEVEL, COLLECT, CATALOG, CUSTOMER, FREE = r'[A-Z0-9][A-Z0-9_\-]{1,39}', r'[A-Z0-9_\-]{2,40}', r'[A-Z][A-Z0-9_\-]{0,39}', r'[A-Z][A-Z0-9_\-]{1,29}', r'.{1,80}'
 ALLOWED = {
     UPPER: '영문 대문자로 시작, 대문자·숫자·밑줄(_), 40자 이내', UPPER2: '영문 대문자로 시작, 대문자·숫자·밑줄(_), 2~40자',
     LOWER: '영문 소문자로 시작, 소문자·숫자·밑줄(_), 40자 이내', SLUG: '영문 소문자·숫자·하이픈(-), 2~40자',

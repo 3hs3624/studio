@@ -164,7 +164,7 @@ def _asset():
                           dict(key='serial_number', label='일련번호', type='text', readonly_when=('status', 'IN_USE')),
                           dict(key='reason', label='수정 사유', type='textarea', required=True, value=''),
                           dict(key='portal_visible', label='기본 자산 정보 공개', type='checkbox')]),
-        create=dict(allowed=assets.manager, url='/api/v1/assets', title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
+        create=dict(allowed=assets.manager, url='/api/v1/assets', modal=True, title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
                     description='입고 확인을 사용하면 미확인으로, 사용하지 않으면 보관 중으로 시작하며 등록 이력이 남습니다.',
                     fields=[dict(key='asset_no', label='자산번호', type='text', required=True), dict(key='name', label='자산 이름', type='text', required=True),
                             dict(key='manufacturer', label='제조사', type='text'), dict(key='model', label='모델', type='text'),
@@ -250,7 +250,7 @@ def _ci_attribute_panel(p):
     if not cmdb.manager(p): return dict(sections=[], commands=[])
     ci_attributes.ensure(p.organization)
     rows = list(CiTypeAttribute.objects.filter(organization=p.organization).order_by('ci_type', 'order', 'key'))
-    section = dict(title='CI 기본항목·유형별 속성', related=dict(kind='table', columns=['적용 유형', '키', '이름', '자료형', '필수', '순서', '사용'], empty='정의가 없습니다.',
+    section = dict(title='CI 기본항목·유형별 속성', add=['ci_attr'], edit=[[f'ci_attr_{str(d.id)[:8]}'] for d in rows], related=dict(kind='table', columns=['적용 유형', '키', '이름', '자료형', '필수', '순서', '사용'], empty='정의가 없습니다.',
         note='공통(기본항목)은 모든 CI에, 유형별 속성은 해당 유형 CI에 표시·검증됩니다. 값은 CI 속성으로 저장되어 대사·기준선·변경 예정과 함께 쓰입니다.',
         rows=[[ci_attributes.data(d)['scope'], d.key, d.label, ci_attributes.TYPES[d.data_type], '예' if d.required else '—', d.order, '사용' if d.active else '중지'] for d in rows]))
     types = sorted(set(ConfigurationItem.objects.filter(organization=p.organization).values_list('type', flat=True)) | {d.ci_type for d in rows if d.ci_type})
@@ -352,7 +352,7 @@ def _contract():
                  hidden={'contract_id': '{id}'}, choices=asset_choices,
                  fields=[dict(key='asset_id', label='자산', type='select', choices='assets', required=True), dict(key='reason', label='연결 사유', type='textarea', required=True)]),
         ],
-        create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
+        create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', modal=True, title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
                     link='+ 계약 등록', description='공급업체를 먼저 등록한 뒤 계약을 등록합니다.', choices=suppliers,
                     fields=[dict(key='code', label='계약 코드', type='text', code_target='contract', required=True), dict(key='name', label='계약 이름', type='text', required=True),
                             dict(key='supplier_id', label='계약 공급업체', type='select', choices='suppliers', required=True),
@@ -950,7 +950,7 @@ def _change():
             return [dict(value=o['code'], label=o['label']) for o in options(p, field or {}) or []]
         if cc.change_manager(p):
             freezes = ChangeFreeze.objects.filter(organization=p.organization).order_by('-starts_at')[:20]
-            sections.append(dict(title='변경 동결 기간', related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
+            sections.append(dict(title='변경 동결 기간', add=['freeze'], related=dict(kind='table', columns=['이름', '기간', '적용'], empty='등록된 동결 기간이 없습니다.',
                                                                       rows=[[f.name, f'{local_time(f.starts_at)} ~ {local_time(f.ends_at)}', '적용' if f.active else '중지'] for f in freezes])))
             commands.append(dict(key='freeze', label='동결 기간 등록', title='변경 동결 기간 등록', url='/api/v1/change-freezes', constants=json.dumps({'expected_version': 0}),
                                  inputs=[dict(key='name', label='이름', type='text', required=True), dict(key='starts_at', label='시작', type='datetime', required=True),
@@ -958,7 +958,7 @@ def _change():
                                          dict(key='active', label='적용', type='checkbox', value=True)]))
             works = list(PreApprovedChange.objects.filter(organization=p.organization).order_by('name')[:100])
             if works or listed(p.organization):
-                sections.append(dict(title='단순 변경 허용 목록', related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용', '승인'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
+                sections.append(dict(title='단순 변경 허용 목록', add=['allowed_new'], edit=[[f'allowed_{str(w.id)[:8]}', f'agree_{str(w.id)[:8]}'] for w in works], related=dict(kind='table', columns=['작업', '설명', '유효 기간', '사용', '승인'], empty='등록된 작업이 없습니다. 워크플로우의 접수 단계에서 "허용 목록에 있는 작업만"을 고르면 이 목록에 있는 작업만 단순 변경으로 접수할 수 있습니다.',
                                                                              rows=[[w.name, w.description or '—', f'{w.valid_from} ~ {w.valid_until}', '사용' if w.active else '중지', f'{w.proposed_by.display_name} 요청 · 승인 대기' if w.pending is not None else '—'] for w in works])))
 
                 def work_inputs(w=None):
@@ -977,7 +977,7 @@ def _change():
                 deputies = {str(x.id): x.display_name for x in Person.objects.filter(organization=p.organization, id__in=[m.pending['deputy_id'] for m in seats if m.pending and m.pending['deputy_id']])}
 
                 def staff(chosen=()): return lookups.options(p, 'person', chosen, permissions=[*PROCESS_MANAGERS, 'service.work'])
-                sections.append(dict(title='CAB 위원과 대리자', related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
+                sections.append(dict(title='CAB 위원과 대리자', add=['cab_new'], edit=[[f'cab_{str(m.id)[:8]}', f'agree_{str(m.id)[:8]}'] for m in seats], related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
                                                                           note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다.',
                                                                           rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '—', '사용' if m.active else '중지',
                                                                                  f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '—'] for m in seats])))
@@ -995,7 +995,7 @@ def _change():
             names = {'approval': '승인', 'full_plan': '작업·복구·시험 계획 필수', 'work_orders': '작업지시 사용', 'expedite': '신속 처리(동결 예외·조기 착수)',
                      'review_required': '사후 검토 필수', 'ci_required': '대상 CI 필수'}
             variants = list(ProcessVariant.objects.filter(organization=p.organization, object_key='CHANGE').order_by('value'))
-            sections.append(dict(title='변경 유형별 프로세스', related=dict(kind='table', columns=['유형', '값', *names.values(), '사용'], empty='',
+            sections.append(dict(title='변경 유형별 프로세스', edit=[[f'variant_{v.value.lower()}'] for v in variants], related=dict(kind='table', columns=['유형', '값', *names.values(), '사용'], empty='',
                 note='유형마다 승인·계획·작업지시·사후 검토 통제를 켜고 끕니다. 진행 중인 변경에도 다음 단계부터 적용됩니다.',
                 rows=[[v.name, v.value, *['예' if getattr(v, k) else '—' for k in names], '사용' if v.active else '중지'] for v in variants])))
             for v in variants:
@@ -1381,7 +1381,7 @@ def _work_order():
                      note='변경·릴리스·서비스요청 화면의 [작업 묶음으로 저장]으로 만듭니다. 작업 내용을 바꾸려면 묶음을 추가한 건에서 고친 뒤 새 이름으로 저장하십시오.',
                      rows=[[t.name, wb.OBJECTS[t.object_key], ', '.join(f"{i}. {x['title']}" for i, x in enumerate(t.items, 1)), wb._item_name(t.catalog_item) if t.catalog_item_id else '—',
                             '사용' if t.active else '중지'] for t in rows])
-        return dict(sections=[dict(title='작업 묶음', related=table)],
+        return dict(sections=[dict(title='작업 묶음', edit=[[f'bundle_{str(t.id)[:8]}'] for t in rows], related=table)],
                     commands=[dict(key=f'bundle_{str(t.id)[:8]}', label='저장', title=f'작업 묶음 · {t.name}', url=f'/api/v1/work-templates/{t.id}',
                                    constants=json.dumps({'expected_version': t.row_version}), inputs=inputs(t)) for t in rows])
 
@@ -2318,7 +2318,7 @@ def _intake_panel(p, out):
     channels = list(IntakeChannel.objects.filter(organization=p.organization).select_related('run_as').order_by('code'))
     recent = list(IntakeMessage.objects.filter(organization=p.organization).select_related('channel', 'ticket').order_by('-created_at')[:20])
     sections = list(out['sections']) + [
-        dict(title='접수 채널 (메일·이벤트)', related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
+        dict(title='접수 채널 (메일·이벤트)', add=['intake'], edit=[[f'intake_{str(c.id)[:8]}'] for c in channels], related=dict(kind='table', columns=['코드', '이름', '종류', '수신 주소', '실행 계정', '기준', '토큰', '사용'],
              empty='등록된 접수 채널이 없습니다.', note='메일 게이트웨이·모니터링 도구가 채널 토큰(Bearer)으로 수신 주소에 JSON을 보내면 장애로 등록하거나 기존 장애에 추가합니다.',
              rows=[[c.code, c.name, intake.KIND_LABELS[c.kind] + (f' · {c.adapter}' if c.adapter else ''), f'POST /api/intake/{c.id}/{c.kind.lower()}', c.run_as.display_name,
                     f'영향 {c.impact}·긴급 {c.urgency}' if c.kind == 'EMAIL' else f'최소 {intake.SEVERITY_LABELS[c.min_severity]}',
@@ -2363,7 +2363,7 @@ def _rules_panel(p, out):
         if r.catalog_item_id: parts.append(f"서비스 {names.get(str(r.catalog_item_id), '')}")
         if r.department_id: parts.append(f'요청 부서 {r.department.name}')
         return ' · '.join(parts)
-    sections = list(out['sections']) + [dict(title='자동 할당 규칙', related=dict(kind='table', columns=['순서', '대상', '규칙', '조건', '배정', '통보', '사용'], empty='등록된 규칙이 없습니다. 새 장애·서비스 요청은 기본 접수 그룹(서비스 항목의 처리 그룹)으로 들어갑니다.',
+    sections = list(out['sections']) + [dict(title='자동 할당 규칙', add=['rule'], edit=[[f'rule_{str(r.id)[:8]}'] for r in rules], related=dict(kind='table', columns=['순서', '대상', '규칙', '조건', '배정', '통보', '사용'], empty='등록된 규칙이 없습니다. 새 장애·서비스 요청은 기본 접수 그룹(서비스 항목의 처리 그룹)으로 들어갑니다.',
         note='새 장애·서비스 요청(워크플로우 연결 서비스 제외)에 순서대로 적용해 처음 맞는 규칙의 작업그룹·담당자로 배정하고 알림을 보냅니다.',
         rows=[[r.order, '장애' if r.object_key == 'INCIDENT' else '서비스 요청', r.name, cond(r), r.group.name + (f' / {r.assignee.display_name}' if r.assignee_id else ''),
                '예' if r.notify else '—', '사용' if r.active else '중지'] for r in rules]))]
@@ -2650,11 +2650,35 @@ def list_page(person, key, params, mode=None, open_only=False):
         c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v)) for v in c['values']]
     from urllib.parse import urlencode
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
+    can_create = bool(sc.get('create') and sc['create']['allowed'](person))
     return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=[dict(key=k, label=headers[k]) for k in cols], items=result['items'],
                 next_cursor=result.get('next_cursor'), total=qs.count(), q=q, selected=selected, filters=controls[0]['options'] if controls else [],
                 controls=controls, filter_query=urlencode([('q', q)] + [(c['param'], c['selected']) for c in controls]),
-                extra_sections=extras['sections'], extra_commands=extras['commands'],
-                can_create=bool(sc.get('create') and sc['create']['allowed'](person)))
+                **placed(extras['sections'], extras['commands']),
+                can_create=can_create, extra_forms=create_page(person, key)['extra_forms'] if can_create and sc['create'].get('modal') else [])
+
+
+
+NOUNS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스', 'WORK_ORDER': '작업', 'KNOWLEDGE': '지식',
+         'FEEDBACK': '피드백', 'PURCHASE_REQUISITION': '구매 요청', 'PURCHASE_ORDER': '발주', 'ASSET': '입고', 'SLA_CONTRACT': '계약'}
+
+
+def placed(sections, commands):
+    """The commands of a list page, each where its data is: a section's `add` keys stand beside its title, its `edit` keys (one list per
+    row) in the row, and what no section names stays above the list (`loose_commands`). All of them open a dialog (ADR-093)."""
+    opener = {'저장': '수정', '확인': '승인 · 반려'}
+    by_key = {c['key']: dict(c, opener=opener.get(c['label'], c['label'])) for c in commands}
+    used = set()
+
+    def take(keys):
+        used.update(keys)
+        return [by_key[k] for k in keys if k in by_key]
+    out = []
+    for section in sections:
+        rows = section['related']['rows']
+        edits = [take(keys) for keys in section.get('edit') or [[] for _ in rows]]
+        out.append(dict(section, add=take(section.get('add', [])), editable=any(edits), lines=[dict(cells=r, commands=e) for r, e in zip(rows, edits)]))
+    return dict(extra_sections=out, extra_commands=commands, loose_commands=[c for k, c in by_key.items() if k not in used])
 
 
 EXPORT_ROWS = 5000
@@ -2770,8 +2794,8 @@ def _stage_groups(sections, actions, commands, links):
         wide = bool(s.get('related')) and s['related'].get('kind') == 'table' and len(s['related'].get('columns') or []) > 3
         items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s, wide=wide))
     if links: items['request'].append(dict(type='links', links=links))
-    if actions: items['work'].insert(0, dict(type='actions'))
-    choices = {}
+    choices, buttons = {}, {}  # of one stage: the Y/N questions, and the commands that each open a dialog (ADR-093)
+    if actions: buttons['work'] = dict(type='commands', actions=True, cmds=[])
     for c in commands:
         if c.get('in_side') or c.get('dialog') or c.get('in_section'): continue  # dialogs open from the buttons beside the title
         if 'chosen' in c:  # the Y/N questions of one stage share a card
@@ -2782,7 +2806,8 @@ def _stage_groups(sections, actions, commands, links):
             choices[stage]['cmds'].append(c)
             if stage != 'transfer': choices[stage]['title'] = ' · '.join(x['title'] for x in choices[stage]['cmds'])
             continue
-        items[_stage_of('cmd:' + c['key'])].append(dict(type='command', cmd=c))
+        buttons.setdefault(_stage_of('cmd:' + c['key']), dict(type='commands', cmds=[]))['cmds'].append(c)
+    for stage, card in buttons.items(): items[stage].insert(0, card)
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
 
 
@@ -2858,7 +2883,9 @@ def detail_page(person, key, ident, params, mode=None):
             route = decision if action in decisions else spec
             actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec['leave'](data, action) if callable(spec.get('leave')) else spec.get('leave'),
                                 blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
-                                note=over['note'] if 'note' in over else note and note(data)))
+                                note=over['note'] if 'note' in over else note and note(data),
+                                title=f'{NOUNS.get(key, "")} 취소'.strip() if label == '취소' else label,  # not to be taken for the button that closes a dialog
+                                final=action in ('CANCEL', 'RETIRE') and target_status not in {s for t in TRANSITIONS.get(key, {}).values() for s in t[0]}))
     commands = []
     detail_moves = detail_available(person, key, obj) if key in detail_keys() else []
     if detail_moves:  # R3 (ADR-057): detail transitions within the current status

@@ -1,21 +1,20 @@
 // System properties: one dialog for the value and the reason of a property, and for the naming rules (ADR-091) a search in
 // the list and a dialog that edits one rule in three fields. config-forms.js sends the forms.
 // A stored rule stays "format | example" (format = prefix + the rest).
-(()=>{'use strict';
+desk.ready(root=>{'use strict';
+
 // a shared dialog: fill() on opening, back to nothing on closing
 function edit(dialog,selector,open,restore){
   const form=dialog.querySelector('form'),value=form.querySelector('[data-field=value]'),reset=form.querySelector('[data-reset]');
   document.addEventListener('click',event=>{
-    const button=event.target.closest(selector);if(!button||button.disabled)return;
+    const button=event.target.closest(selector);if(!button||button.disabled||!dialog.isConnected)return;
     form.querySelector('[data-field=expected_version]').value=button.dataset.version;
-    reset.hidden=!open(button,form);dialog.showModal();
+    reset.hidden=!open(button,form);desk.show(dialog);
   });
   reset.addEventListener('click',()=>{restore();value.value='';form.requestSubmit();}); // no value = the default
-  form.querySelector('[data-close]').addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('close',()=>{form.reset();form.querySelector('.form-error').hidden=true;});
   return {form,value};
 }
-{
+if(desk.all(root,'#property-edit').length){
   const dialog=document.getElementById('property-edit');let input,data;
   const {form,value}=edit(dialog,'[data-property-edit]',(button,form)=>{
     data=JSON.parse(button.dataset.propertyData);form.dataset.url=`/api/v1/system-properties/${button.dataset.propertyEdit}`;
@@ -28,9 +27,8 @@ function edit(dialog,selector,open,restore){
   form.querySelector('[type=submit]').addEventListener('click',()=>{value.value=input.value;});
 }
 
-const box=document.getElementById('code-rules');if(!box)return;
+const box=desk.all(root,'#code-rules')[0];if(!box)return;
 const rows=[...box.querySelectorAll('[data-code-rule]')],search=document.getElementById('code-rule-search'),changed=document.getElementById('code-rule-changed'),none=document.getElementById('code-rule-none');
-// the list stays open after a save, which loads the page again
 if(location.hash==='#code-rules')box.open=true;
 box.addEventListener('toggle',()=>history.replaceState(null,'',box.open?'#code-rules':location.pathname+location.search));
 function filter(){
@@ -71,4 +69,4 @@ edit(dialog,'[data-rule-edit]',button=>{
   document.getElementById('code-rule-title').textContent=`${rule.target} 코드 규칙 수정`;form.querySelector('[data-allowed]').textContent=rule.allowed;
   fill(rule.now);return rule.customized;
 },()=>fill(rule.default));
-})();
+});

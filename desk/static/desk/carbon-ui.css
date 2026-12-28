@@ -446,3 +446,27 @@ label:not(.check):has(>input[type=checkbox]:first-child),label:not(.check):has(>
 .badge.launch-OPEN{background:#fff1c7;color:#684e00}.badge.launch-CONFIRMED{background:#defbe6;color:#0e6027}.badge.launch-CLOSED{background:#e0e0e0;color:#393939}
 .launch-panel{border-left:3px solid #f1c21b}.launch-link,[data-launch-waiting] a{color:#0f62fe;text-decoration:underline}.launch-table td{vertical-align:middle}.launch-table td:nth-child(1),.launch-table td:nth-child(2){white-space:nowrap}
 .launch-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:0}.launch-actions :is(button,.button){margin:0;white-space:nowrap}.launch-dialog ul{margin:0 0 16px;padding-left:20px}.launch-dialog li{margin:4px 0}
+
+/* Editing in a dialog without leaving the screen (ADR-093): title and buttons stay in sight while the body scrolls */
+.record-dialog.large{width:min(960px,calc(100vw - 32px))}.record-dialog.covered{visibility:hidden}.record-dialog.covered::backdrop{background:none}
+.record-dialog>.dialog-title{position:sticky;top:-24px;z-index:3;margin:-24px -24px 0;padding:24px 24px 12px;background:#fff}
+.record-dialog form>.dialog-buttons{position:sticky;bottom:-24px;z-index:2;margin:20px -24px -24px;padding:12px 24px 24px;background:#fff}
+.record-dialog .form-panel,.record-dialog .panel{border:0;margin:0;padding:0;box-shadow:none}.record-dialog .form-row{align-items:end}
+.confirm-dialog p{margin:0 0 8px;line-height:1.6}
+.desk-toast{position:fixed;z-index:60;top:64px;left:50%;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));display:flex;align-items:center;gap:16px;padding:14px 16px;background:#393939;color:#fff;box-shadow:0 4px 16px rgba(0,0,0,.3)}.desk-toast[hidden]{display:none}.desk-toast a{color:#a6c8ff;text-decoration:underline;white-space:nowrap}
+.section-heading>.heading-actions,.panel-header>.heading-actions,.row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.section-heading>button,.heading-actions>:is(button,.button),.row-actions>:is(button,.button,form),.row-actions form>button{margin:0}
+.panel:is(.form-panel,.plugin-panel)>.section-heading{padding:0}
+.list-commands{display:flex;flex-wrap:wrap;gap:8px}.record-dialog .dialog-result:not(:empty){max-height:40vh;margin:16px 0 0;padding:12px;overflow:auto;background:#f4f4f4;white-space:pre-wrap;overflow-wrap:anywhere}.record-dialog .dialog-result:empty{display:none}
+/* Forms in a dialog: even spacing, a lone last field takes the whole row, the tick box stands before its words */
+.record-dialog .form-row{gap:0 24px}.record-dialog .form-row:not(:has(.lookup))>label:nth-child(odd):last-child{grid-column:1/-1}
+.record-dialog label:not([hidden],.check):has(>input[type=checkbox]){display:flex;align-items:center;gap:0 8px;margin:14px 0}.record-dialog label>input[type=checkbox]{order:-1;margin:0}
+.record-dialog label:not([hidden],.check):has(>input[type=checkbox])+label:has(>input[type=checkbox]){margin-top:0}.record-dialog .form-row>label:has(>input[type=checkbox]){min-height:40px;margin:0}.record-dialog .form-footer{border-top:0}
+.record-dialog :is(.table-wrap,table)+p,.record-dialog p+:is(.table-wrap,table){margin-top:12px}
+.record-dialog.answered form>:not(.dialog-result,.dialog-secret,.dialog-buttons),.record-dialog.answered .dialog-buttons>:not([data-dialog-close]),.record-dialog.answered>p{display:none}
+.dialog-secret{margin:16px 0 0;padding:16px;background:#edf5ff}.dialog-secret :is(strong,code){display:block}.dialog-secret code{margin-top:8px;font-size:14px;user-select:all;overflow-wrap:anywhere}
+.page-heading>.heading-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}@media(min-width:901px){.page-heading>.heading-actions{flex:none}}
+td :is(button,.button):is(.primary,.secondary):not(dialog *){min-width:0;min-height:32px;height:auto;padding:5px 12px;margin:0;font-size:13px;white-space:nowrap}
+table:has(.row-actions,td>[data-dialog-open]) :is(td,th){word-break:keep-all}
+.record-dialog button.danger{background:#da1e28;border-color:#da1e28}.record-dialog button.danger:hover{background:#b81921}
+.dialog-target{margin:0 0 12px;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:767px){.record-dialog:not(.confirm-dialog){width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;box-shadow:none}}

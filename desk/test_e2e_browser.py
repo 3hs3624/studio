@@ -13,6 +13,7 @@ Run locally (see docs/e2e-testing.md):
 """
 import os
 import re
+from contextlib import contextmanager
 from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import quote
@@ -120,10 +121,28 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         return page
 
     def submit(self, form_selector, page=None):
-        """Submit a JS api-form and wait for the page it reloads or redirects to."""
+        """Submit a JS api-form and wait for the page to show the result: the same one brought up to date, or the next one."""
         page = page or self.page
-        with page.expect_navigation():
+        self.opened(form_selector, page)
+        with self.saving(page):
             page.click(f'{form_selector} button[type=submit], {form_selector} button:not([type])')
+
+    @contextmanager
+    def saving(self, page=None):
+        """What is saved in a dialog shows on the page without loading it again (ADR-093); other saves lead to a page."""
+        page = page or self.page
+        page.evaluate("document.documentElement.dataset.saving='1';document.addEventListener('desk-refreshed',()=>{delete document.documentElement.dataset.saving;},{once:true})")
+        yield
+        page.wait_for_selector('html:not([data-saving])')
+        page.wait_for_load_state()
+
+    def opened(self, selector, page=None):
+        """The form with this selector, after opening the dialog it stands in."""
+        page = page or self.page
+        form = page.locator(selector).first
+        ident = form.evaluate("e=>{const d=e.closest('dialog');return d&&!d.open?d.id:null}")
+        if ident: page.locator(f'[data-dialog-open="{ident}"]').first.click()
+        return form
 
     def assert_clean(self):
         self.assertEqual(self.problems, [], '\n'.join(self.problems))
@@ -166,14 +185,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         return (set(chosen) - set(before)).pop()
 
     def act(self, action, **fields):
-        """Run a generated screen action: a stage button with its dialog (ADR-064) or a foldable form."""
-        if self.page.locator(f'dialog[data-action={action}]').count(): self.page.click(f'[data-dialog-open=stage-{action}]')
-        else: self.page.click(f'details[data-action={action}] summary')
-        form = self.page.locator(f':is(dialog,details)[data-action={action}] form')
+        """Run a generated screen action: a stage button with its dialog (ADR-064)."""
+        form = self.opened(f'dialog[data-action={action}] form')
         for name, value in fields.items():
             field = form.locator(f'[name={name}]')
             field.select_option(value) if field.evaluate('e=>e.tagName') == 'SELECT' else field.fill(value)
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button.primary').click()
 
     def command(self, key, selects=None, fills=None, picks=None):
@@ -186,12 +203,13 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         panel = self.page.locator(f'[role=tabpanel]:has([data-command={key}])')
         if panel.count() and not form.is_visible():
             self.page.locator(f'#{panel.get_attribute("aria-labelledby")}').click()
+        self.opened(f'[data-command={key}] form')
         for name, value in (selects or {}).items():
             form.locator(f'[name={name}]').select_option(**value)
         for name, value in (picks or {}).items(): self.pick(form, name, value)
         for name, value in (fills or {}).items():
             form.locator(f'[name={name}]').fill(value)
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button:not([type=button])').click()
 
     # -- flows -----------------------------------------------------------
@@ -199,7 +217,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.create_incident('현황 E2E 장애')
         self.login('manager')
         self.page.goto(self.url('/catalog'))
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('.sidebar nav a:has-text("장애 현황")')
         with self.page.expect_navigation(url='**/work/incidents/open?status=NEW'):
             self.page.click('.status-board a[href="?status=NEW"]')
@@ -208,7 +226,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/console/menus'))
         self.page.click('button[aria-label="장애 관리 그룹 위로"]')
         self.page.fill('[data-field=reason]', '장애 관리를 앞으로')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-config-form] button[type=submit]')
         self.login('manager')
         self.page.goto(self.url('/catalog'))
@@ -235,7 +253,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
         self.page.click('[data-dialog-open=stage-START]')  # [접수]: a manager appoints the person
         self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
-        with self.page.expect_navigation(): self.page.click('dialog[data-action=START] button.primary')
+        with self.saving(): self.page.click('dialog[data-action=START] button.primary')
         expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
         self.login('agent')
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
@@ -259,12 +277,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             for name, value in {'reason': 'E2E 시험', **fields}.items():
                 field = self.page.locator(f'{dialog} [name={name}]')
                 (field.select_option if name.endswith('_id') else field.fill)(value)
-            with self.page.expect_navigation(): self.page.click(f'{dialog} button.primary')
+            with self.saving(): self.page.click(f'{dialog} button.primary')
         for name in ('E2E 서버팀', 'E2E 네트워크팀'):
             self.page.goto(self.url('/console/groups/new'))
-            self.page.fill('[name=name]', name)
-            self.page.select_option('[name=role_key]', 'AGENT')
-            confirm('main')
+            self.page.fill('#group-create [name=name]', name)
+            self.page.select_option('#group-create [name=role_key]', 'AGENT')
+            confirm('#group-create')
         self.page.click('[data-dialog-open=group-add]')
         self.page.locator('#group-add label', has_text='agent').first.locator('input').check()
         confirm('#group-add')
@@ -277,7 +295,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         dialog.locator('[name=group_id]').select_option(str(team.id))
         expect(dialog.locator('[name=assignee_id] option:not([hidden])')).to_have_count(2)  # the queue, and its one member
         dialog.locator('[name=assignee_id]').select_option('')
-        with self.page.expect_navigation(): dialog.locator('button.primary').click()
+        with self.saving(): dialog.locator('button.primary').click()
         self.assertEqual((Ticket.objects.get(id=incident_id).group_id, Ticket.objects.get(id=incident_id).assignee_id), (team.id, None))
         self.login('orgadmin')
         self.page.goto(self.url(f'/console/groups/{team.id}'))
@@ -318,33 +336,33 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(again.locator('.form-error')).to_contain_text('현재 비밀번호')
         self.assertEqual(held('LICENSE_MANAGER') & {'employee', 'buyer'}, set())
         again.locator('[name=current_password]').fill(DEMO_PASSWORD)
-        with self.page.expect_navigation(): again.locator('button.primary').click()
+        with self.saving(): again.locator('button.primary').click()
         self.assertLessEqual({'employee', 'buyer'}, held('LICENSE_MANAGER'))
         self.problems = [p for p in self.problems if '403' not in p and '422' not in p]  # the two refusals above
         row = self.page.locator('tr', has_text='employee')
         row.locator('.row-revoke').click()
         self.page.fill('#role-remove-people [name=reason]', 'E2E 시험')
-        with self.page.expect_navigation(): self.page.click('#role-remove-people button.primary')
+        with self.saving(): self.page.click('#role-remove-people button.primary')
         self.assertNotIn('employee', held('LICENSE_MANAGER'))
         self.page.goto(self.url('/console/access?tab=bulk'))
         self.page.set_input_files('[data-bulk-file]', dict(name='roles.csv', mimeType='text/csv', buffer='로그인 ID,역할,구분\r\nemployee,라이선스 관리자,배정\r\nbuyer,LICENSE_MANAGER,회수\r\n'.encode('cp949')))
         expect(self.page.locator('[data-bulk-summary]')).to_contain_text('배정 1건 · 회수 1건')
         self.page.fill('[data-role-bulk] [name=reason]', 'E2E 시험')
-        with self.page.expect_navigation(): self.page.click('[data-role-bulk] form button.primary')
+        with self.saving(): self.page.click('[data-role-bulk] form button.primary')
         self.assertEqual(held('LICENSE_MANAGER') & {'employee', 'buyer'}, {'employee'})
         self.page.goto(self.url(f"/console/users/{Person.objects.get(user__username='employee').id}?tab=roles"))
         self.page.click('[data-dialog-open=person-add-roles]')
         self.page.fill('#person-add-roles [data-option-filter]', '재고')
         self.page.locator('#person-add-roles label:visible', has_text='재고 관리자').locator('input').check()
         self.page.fill('#person-add-roles [name=reason]', 'E2E 시험')
-        with self.page.expect_navigation(): self.page.click('#person-add-roles button.primary')
+        with self.saving(): self.page.click('#person-add-roles button.primary')
         self.assertIn('employee', held('STOCK_MANAGER'))
         self.page.goto(self.url('/console/access?tab=roles&selected=LICENSE_MANAGER'))
         self.page.click('[data-dialog-open=role-copy]')
         self.page.select_option('#role-copy [data-field=target_key]', 'KNOWLEDGE_REVIEWER')
         expect(self.page.locator('[data-copy-result]')).to_contain_text('명에게 새로 배정합니다')
         self.page.fill('#role-copy [name=reason]', 'E2E 시험')
-        with self.page.expect_navigation(): self.page.click('#role-copy button.primary')
+        with self.saving(): self.page.click('#role-copy button.primary')
         self.assertEqual(held('KNOWLEDGE_REVIEWER') & held('LICENSE_MANAGER'), held('LICENSE_MANAGER'))
         self.assert_clean()
 
@@ -360,14 +378,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             dialog = self.page.locator('dialog[open]')
             options = dialog.locator('[name=resource] option')
             dialog.locator('[name=resource]').select_option(index=options.count() - 1 - table.locator('.row-remove').count())
-            with self.page.expect_navigation():
+            with self.saving():
                 dialog.locator('button[type=submit]').click()
         expect(table.locator('.row-remove')).to_have_count(2)
         table.locator('.row-remove').first.click()
         self.page.locator('dialog[open] [data-dialog-close]').click()
         expect(table.locator('.row-remove')).to_have_count(2)
         table.locator('.row-remove').first.click()
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.locator('dialog[open] button[type=submit]').click()
         expect(table.locator('.row-remove')).to_have_count(1)
         self.assert_clean()
@@ -418,13 +436,13 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         dialog.locator('[name=prefix]').fill('ap')
         dialog.locator('[name=prefix]').press('Tab')
         expect(dialog.locator('[name=example]')).to_have_value('AP_SR_DEPT')
-        with page.expect_navigation(): dialog.locator('[type=submit]').click()
+        with self.saving(): dialog.locator('[type=submit]').click()
         expect(page.locator('#code-rules')).to_have_attribute('open', '')  # the list stays open
         page.locator('#code-rule-changed').check()
         expect(row).to_have_count(1); expect(row).to_contain_text('AP_'); expect(row).to_contain_text('조직 설정')
         row.locator('button').click()
         dialog.locator('[name=reason]').fill('되돌림')
-        with page.expect_navigation(): dialog.locator('[data-reset]').click()
+        with self.saving(): dialog.locator('[data-reset]').click()
         expect(page.locator('[data-custom="1"]')).to_have_count(0)
         self.assertEqual(self.problems, [])
 
@@ -442,11 +460,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             row(key).locator('button.secondary').click()
             choose(dialog.locator(f'[name={field}]'))
             dialog.locator('[name=reason]').fill('조직 기준')
-            with page.expect_navigation(): dialog.locator('[type=submit]').click()
+            with self.saving(): dialog.locator('[type=submit]').click()
             expect(row(key).locator('td').nth(2)).to_have_text(shown); expect(row(key)).to_contain_text('조직 설정')
         row('change.max_approvers').locator('button.secondary').click()
         dialog.locator('[name=reason]').fill('되돌림')
-        with page.expect_navigation(): dialog.locator('[data-reset]').click()
+        with self.saving(): dialog.locator('[data-reset]').click()
         expect(row('change.max_approvers').locator('td').nth(2)).to_have_text('5')
         self.assertEqual(self.problems, [])
 
@@ -458,7 +476,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         page.goto(self.url('/console'))
         rows = page.locator('#launch-checks [data-launch]')
         before = rows.count()
-        with page.expect_navigation(): page.locator('[data-launch=customers] button').click()
+        with self.saving(): page.locator('[data-launch=customers] button').click()
         expect(rows).to_have_count(before - 1)
         page.goto(self.url('/console/properties'))
         expect(page.locator('[data-property="number.digits"] [data-launch-badge]')).to_have_text('운영 전 결정')
@@ -473,7 +491,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(form.locator('.form-error')).to_contain_text('등록하지 않았습니다')
         expect(form.locator('[name=title]')).to_have_value('첫 장애')
         send.click()
-        with page.expect_navigation(): asked.locator('button.primary').click()
+        with self.saving(): asked.locator('button.primary').click()
         page.goto(self.url('/console/properties'))
         row = page.locator('[data-property="number.digits"]')
         expect(row.locator('[data-launch-badge]')).to_have_text('잠김'); expect(row.locator('[data-property-edit]')).to_be_disabled()
@@ -493,7 +511,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             dialog = self.page.locator('dialog[open]')
             dialog.locator('[name=message]').fill(f'{n + 1}차 전파\n' + '웹메일로 우회하십시오.\n' * 4)
             dialog.locator('[name=group_ids]').select_option(index=0)
-            with self.page.expect_navigation():
+            with self.saving():
                 dialog.locator('button[type=submit]').click()
         self.page.locator('#side-tab-broadcasts').click()
         expect(self.page.locator('#side-panel-broadcasts')).to_contain_text('받은 사람')
@@ -527,7 +545,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/portal/incidents/new'))
         self.page.fill('[name=title]', '중복 제출 확인')
         self.page.fill('[name=description]', '버튼을 두 번 누릅니다.')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.dblclick('main form button[type=submit], main form button:not([type])')
         self.assertEqual(Ticket.objects.filter(title='중복 제출 확인').count(), 1)
         self.assert_clean()
@@ -535,21 +553,21 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def test_05_catalog_request_and_approval(self):
         self.login('employee')
         self.page.goto(self.url('/catalog'))
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('main a[href^="/catalog/items/"]')
         form = self.page.locator('main form').filter(has=self.page.locator('[data-field], textarea, select')).first
         for field in form.locator('textarea').all():
             field.fill('신규 입사자 업무용 장비가 필요합니다.')
         for select in form.locator('select').all():
             select.select_option(index=1)
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit], button:not([type])').last.click()
         match = UUID_PATH.search(self.page.url)
         self.assertIsNotNone(match, self.page.url)
         self.login('manager')
         self.page.goto(self.url('/approvals'))
         expect(self.page.locator('main')).to_contain_text('업무용 노트북')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click(f'main a[href*="{match.group(0)[1:]}"]')
         self.act('APPROVE', reason='업무상 필요 확인')  # stage button of the generated request screen (ADR-064)
         expect(self.page.locator('[data-dialog-open=stage-APPROVE]')).to_have_count(0)
@@ -566,12 +584,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         ticket.refresh_from_db()
         s.execute(manager, 'req_action', {'action': 'START', 'reason': 'E2E', 'expected_version': ticket.row_version}, uuid.uuid4().hex, uuid.uuid4(), ticket.id)
         self.page.reload()
-        issue = self.page.locator('[data-command=issue] form')
-        issue.locator('[name=asset_id]').select_option(index=1)
-        issue.locator('[name=location]').fill('본사 3층')
-        issue.locator('[name=reason]').fill('E2E 요청 지급')
-        with self.page.expect_navigation():
-            issue.locator('button').click()
+        self.command('issue', selects={'asset_id': {'index': 1}}, fills={'location': '본사 3층', 'reason': 'E2E 요청 지급'})
         expect(self.page.locator('[data-section="자산 지급·반납"]')).to_contain_text('지급')
         # completion, then the requester's survey closes the request (ADR-064)
         self.act('FULFILL', reason='지급 완료')
@@ -595,14 +608,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('E2E 검증용 모니터')
         # generated detail screen (ADR-017): signature-option dialog runs the business command
         expect(self.page.locator('[data-generated-app=ASSET]')).to_have_count(1)
-        self.page.click('details[data-action=ISSUE] summary')
-        dialog = self.page.locator('details[data-action=ISSUE] form')
+        dialog = self.opened('dialog[data-action=ISSUE] form')
         self.pick(dialog, 'person_id')
         dialog.locator('[name=location]').fill('본사 3층')
         dialog.locator('[name=reason]').fill('E2E 지급')
-        self.submit('details[data-action=ISSUE] form')
+        self.submit('dialog[data-action=ISSUE] form')
         expect(self.page.locator('.page-heading .badge')).to_contain_text('사용 중')
         expect(self.page.locator('main')).to_contain_text('E2E 지급')
+        self.opened('form[data-method=PUT]')
         self.page.fill('form[data-method=PUT] [name=model]', 'E2E-27')
         self.page.fill('form[data-method=PUT] [name=reason]', 'E2E 모델 입력')
         self.submit('form[data-method=PUT]')
@@ -620,12 +633,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident('확장 속성 확인')
         self.login('orgadmin')
         self.page.goto(self.url('/console/objects/INCIDENT'))
-        form = self.page.locator('form[data-url$="/attribute"]')
+        form = self.opened('form[data-url$="/attribute"]')
         form.locator('[data-field=key]').fill('vendor_ticket')
         form.locator('[data-field=label]').fill('제조사 접수번호')
         form.locator('[data-field=type]').select_option('text')
         form.locator('[data-field=reason]').fill('E2E 확장 속성 추가')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
         expect(self.page.locator('main')).to_contain_text('vendor_ticket')
         self.login('manager')
@@ -637,12 +650,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.create_incident('목록 화면 확인')
         self.login('orgadmin')
         self.page.goto(self.url('/console/objects/INCIDENT'))
-        form = self.page.locator('form[data-url$="/list"]')
+        form = self.opened('form[data-url$="/list"]')
         form.locator('[data-field=code]').fill('E2E_OPEN')
         form.locator('[data-field=name]').fill('E2E 열린 장애')
         form.locator('[data-json=columns]').fill('["number", "title", "status"]')
         form.locator('[data-field=reason]').fill('E2E 목록 추가')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
         self.login('manager')
         self.page.goto(self.url('/objects/INCIDENT/lists/E2E_OPEN'))
@@ -721,25 +734,59 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('orgadmin')
         self.page.goto(self.url('/console/customers'))
         self.assertEqual(self.page.locator('.tenant-picker').count(), 0)
-        form = self.page.locator('#customer-create')
+        form = self.opened('#customer-create form')
         for field, value in (('code', 'BETA'), ('name', '베타물산'), ('reason', '계열사 등록')): form.locator(f'[data-field={field}]').fill(value)
-        with self.page.expect_navigation(): form.locator('button[type=submit]').click()
+        with self.saving(): form.locator('button[type=submit]').click()
         beta = self.page.locator('[data-customer=BETA]')
-        beta.locator('summary', has_text='소속과 담당').click()
-        people = beta.locator('form[data-url$="/people"]')
+        people = self.opened('[data-customer=BETA] form[data-url$="/people"]')
         self.pick(people, 'person_id', 'manager')
         people.locator('[data-field=reason]').fill('담당 지정')
-        with self.page.expect_navigation(): people.locator('button[type=submit]').click()
+        with self.saving(): people.locator('button[type=submit]').click()
         self.assertEqual(self.page.locator('.tenant-picker').count(), 0)  # the administrator handles the own customer only
         self.login('manager')
         self.page.goto(self.url('/work/incidents'))
         table = self.page.locator('table.list-cards')
         self.assertIn('고객사', table.locator('thead').inner_text())
         self.assertIn('기본 고객사 장애', table.inner_text())
-        with self.page.expect_navigation(): self.page.locator('.tenant-picker select').select_option(label='베타물산')
+        with self.saving(): self.page.locator('.tenant-picker select').select_option(label='베타물산')
         self.assertNotIn('기본 고객사 장애', self.page.locator('main').inner_text())
-        with self.page.expect_navigation(): self.page.locator('.tenant-picker select').select_option(label='모든 고객사')
+        with self.saving(): self.page.locator('.tenant-picker select').select_option(label='모든 고객사')
         self.assertIn('기본 고객사 장애', self.page.locator('main').inner_text())
+        self.assert_clean()
+
+    def test_an_edit_opens_over_the_screen_and_leaves_it_as_it_was(self):
+        """ADR-093: the list keeps its search, place and address; Esc and 취소 ask first; focus goes back to the opener."""
+        from desk.models import Tenant
+        self.login('orgadmin')
+        page = self.page
+        page.goto(self.url('/console/customers'))
+        opener, dialog = page.locator('[data-dialog-open=customer-create]'), page.locator('#customer-create')
+        opener.click()
+        page.keyboard.press('Escape')  # nothing typed: closes without a question
+        expect(dialog).to_be_hidden(); expect(opener).to_be_focused()
+        opener.click()
+        dialog.locator('[data-field=code]').fill('GAMMA')
+        page.keyboard.press('Escape')
+        ask = page.locator('.confirm-dialog')
+        expect(ask).to_contain_text('저장하지 않은 내용이 있습니다.')
+        ask.get_by_role('button', name='계속 쓰기').click()
+        expect(dialog.locator('[data-field=code]')).to_have_value('GAMMA')
+        dialog.get_by_role('button', name='취소', exact=True).click()
+        ask.get_by_role('button', name='버리고 나가기').click()
+        expect(dialog).to_be_hidden()
+        opener.click()
+        for name, value in (('code', 'GAMMA'), ('name', '감마상사'), ('reason', '계열사 등록')): dialog.locator(f'[data-field={name}]').fill(value)
+        page.evaluate("window.samePage=true")
+        with self.saving(): dialog.locator('button[type=submit]').click()
+        self.assertTrue(page.evaluate("window.samePage"))  # the page was not loaded again
+        expect(dialog).to_be_hidden(); expect(page.locator('[data-customer=GAMMA]')).to_contain_text('감마상사')
+        expect(page.locator('.desk-toast')).to_contain_text('등록했습니다')
+        expect(page.locator('[data-dialog-open=customer-create]')).to_be_focused()
+        self.assertTrue(Tenant.objects.filter(code='GAMMA').exists())
+        page.set_viewport_size({'width': 390, 'height': 800})
+        page.locator('[data-dialog-open=customer-create]').click()
+        box = dialog.bounding_box()
+        self.assertEqual((box['x'], box['y'], box['width'], box['height']), (0, 0, 390, 800))
         self.assert_clean()
 
     def test_11_change_request_submit_approve_schedule(self):
@@ -769,7 +816,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         start = timezone.localtime() - timedelta(hours=1)
         approval.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
         approval.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
-        with self.page.expect_navigation():
+        with self.saving():
             approval.locator('button.primary').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('변경 승인')
         self.act('APPROVE')
@@ -840,7 +887,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         start = timezone.localtime() + timedelta(days=9)
         form.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
         form.locator('[data-field=planned_end]').fill((start + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M'))
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button.primary').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('변경 승인')
         expect(self.page.locator('[data-section="위험 · 일정"]')).to_contain_text('CAB 심의')
@@ -852,24 +899,25 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def test_12_cmdb_impact_relation_and_baseline(self):
         self.login('manager')
         self.page.goto(self.url('/work/cmdb'))
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('a.ticket-title:has-text("가상화 호스트")')
         impact = self.page.locator('section:has(h2:has-text("영향 분석"))')
         expect(impact).to_contain_text('메일 서버')
         expect(impact).to_contain_text('사내 메일 서비스')
         expect(impact).to_contain_text('사내 네트워크')  # dependency side
-        form = self.page.locator('form[data-form=add-relation]')
+        form = self.opened('form[data-form=add-relation]')
         form.locator('[data-field=type]').select_option('USES')
         form.locator('[data-field=target_id]').select_option(label='CI-001 · 사내 네트워크')
         form.locator('[data-field=reason]').fill('E2E 관계')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
         expect(self.page.locator('section:has(h2:has-text("관계"))').first).to_contain_text('사용 → CI-001')
         self.page.goto(self.url('/work/cmdb'))
-        baseline = self.page.locator('form[data-url="/api/v1/cmdb/baselines"]')
+        baseline = self.opened('form[data-url="/api/v1/cmdb/baselines"]')
         baseline.locator('[data-field=name]').fill('E2E 기준선')
-        with self.page.expect_navigation():
+        with self.saving():
             baseline.locator('button[type=submit]').click()
+        with self.page.expect_navigation(): self.page.locator('main a', has_text='E2E 기준선').click()
         expect(self.page.locator('h1')).to_have_text('E2E 기준선')
         expect(self.page.locator('main')).to_contain_text('추가 0 · 제거 0 · 변경 0')
         self.assert_search_bars_aligned()
@@ -878,18 +926,18 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def test_13_stock_count_and_contract_expiry(self):
         self.login('stockadmin')
         self.page.goto(self.url('/inventory/counts'))
-        form = self.page.locator('form[data-url="/api/v1/inventory/counts"]')
+        form = self.opened('form[data-url="/api/v1/inventory/counts"]')
         form.locator('[data-field=stockroom_id]').select_option(label='IT 중앙 창고')
         form.locator('[data-field=reason]').fill('E2E 정기 실사')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
         self.page.fill('input[aria-label="USB 케이블 실사 수량"]', '3')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url$="/record"] button[type=submit]')
         expect(self.page.locator('main')).to_contain_text('차이 1건')
-        action = self.page.locator('form[data-url$="/actions"]')
+        action = self.opened('form[data-url$="/actions"]:has(input[value=POST])')
         action.locator('[data-field=reason]').fill('E2E 반영')
-        with self.page.expect_navigation():
+        with self.saving():
             action.locator('button[type=submit]').click()
         expect(self.page.locator('.page-heading .badge')).to_have_text('반영 완료')
         self.page.goto(self.url('/inventory/movements'))
@@ -897,11 +945,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('buyer')
         self.page.goto(self.url('/contracts'))
         expect(self.page.locator('main')).to_contain_text('만료 임박')
-        with self.page.expect_navigation():  # generated contract detail (ADR-017): renewal dialog
+        with self.saving():  # generated contract detail (ADR-017): renewal dialog
             self.page.click('a.ticket-title:has-text("데모 유지보수 계약")')
         from datetime import timedelta
         from django.utils import timezone
-        renew = self.page.locator('[data-command=renew] form')
+        renew = self.opened('[data-command=renew] form')
         renew.locator('[name=code]').fill('E2E-RENEW-1')
         renew.locator('[name=ends_on]').fill((timezone.localdate() + timedelta(days=400)).isoformat())
         renew.locator('[name=amount]').fill('1000000')
@@ -918,17 +966,17 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_contain_text('Demo Soft Server OS')
         expect(self.page.locator('main')).to_contain_text('부족')
         self.page.goto(self.url('/reports'))
-        form = self.page.locator('form[data-url="/api/v1/reports"]')
+        form = self.opened('form[data-url="/api/v1/reports"]')
         form.locator('[data-field=code]').fill('E2E_ASSETS')
         form.locator('[data-field=name]').fill('E2E 자산 현황')
         form.locator('[data-field=dataset]').select_option('ASSETS_BY_STATUS')
         self.pick(form, 'recipients', 'employee')
         form.locator('[data-field=reason]').fill('E2E 보고서')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('text=E2E 자산 현황')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url$="/run"] button[type=submit]')
         expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
         self.assert_clean()
@@ -948,21 +996,21 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         form.locator('[data-field=object]').select_option('ENT_E2E_VENDOR')
         form.locator('[data-field=title]').fill('E2E 공급사 앱')
         form.locator('[data-field=reason]').fill('E2E 앱 생성')
-        with self.page.expect_navigation():
+        with self.saving():
             form.locator('button[type=submit]').click()
         expect(self.page.locator('main')).to_contain_text('/apps/E2E_VENDOR_APP')
         self.page.goto(self.url('/apps/E2E_VENDOR_APP/new'))
         self.page.fill('[data-value=vendor]', 'E2E 상사')
         self.page.fill('[data-value=score]', '4')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('button[type=submit]')
         expect(self.page.locator('[data-value=vendor]')).to_have_value('E2E 상사')
         self.page.fill('[data-value=score]', '8')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('button[type=submit]')
         expect(self.page.locator('[data-value=score]')).to_have_value('8')
         self.page.goto(self.url('/apps'))
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('text=E2E 공급사 앱')
         expect(self.page.locator('main')).to_contain_text('E2E 상사')
         self.assert_search_bars_aligned()
@@ -984,31 +1032,30 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         request_url = self.page.url.replace(self.live_server_url, '')
         self.login('buyer')
         self.page.goto(self.url(request_url))
-        decide = self.page.locator('[data-command=decide] form')
+        decide = self.opened('[data-command=decide] form')
         decide.locator('[data-field=decision]').select_option('APPROVE')
-        with self.page.expect_navigation():
-            decide.locator('button').click()
-        order = self.page.locator('[data-command=order] form')
+        with self.saving():
+            decide.locator('button.primary').click()
+        order = self.opened('[data-command=order] form')
         order.locator('[data-field=supplier_id]').select_option(index=1)
         order.locator('[data-field=unit_price]').fill('1400000')
         with self.page.expect_navigation(url='**/procurement/orders/**'):
-            order.locator('button').click()
-        self.page.click('details[data-action=RELEASE] summary')
-        release = self.page.locator('details[data-action=RELEASE] form')
+            order.locator('button.primary').click()
+        release = self.opened('dialog[data-action=RELEASE] form')
         release.locator('[data-field=reason]').fill('E2E 발주 확정')
-        with self.page.expect_navigation():
-            release.locator('button').click()
+        with self.saving():
+            release.locator('button.primary').click()
         order_url = self.page.url.replace(self.live_server_url, '')
         self.login('stockadmin')
         self.page.goto(self.url(order_url))
-        receive = self.page.locator('[data-command=receive] form')
+        receive = self.opened('[data-command=receive] form')
         receive.locator('[data-field=stockroom_id]').select_option(label='IT 중앙 창고')
         receive.locator('[data-field=quantity]').fill('1')
         receive.locator('[data-field=reference]').fill('E2E-DELIVERY-1')
         receive.locator('[data-lines=serials]').fill('E2E-NB-1,E2E-SN-1')
         receive.locator('[data-field=reason]').fill('E2E 입고')
-        with self.page.expect_navigation():
-            receive.locator('button').click()
+        with self.saving():
+            receive.locator('button.primary').click()
         expect(self.page.locator('main')).to_contain_text('E2E-DELIVERY-1 · 1개')
         expect(self.page.locator('main')).to_contain_text('E2E-NB-1 →')
         self.assert_clean()
@@ -1027,7 +1074,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         form.locator('[name=reason]').fill('E2E 디자이너')
         with self.page.expect_navigation(url='**/reports/*-*'):
             form.locator('button[type=submit]').click()
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url$="/run"] button[type=submit]')
         expect(self.page.locator('svg rect.chart-bar').first).to_be_visible()
         expect(self.page.locator('main')).to_contain_text('CSV 내려받기')
@@ -1051,7 +1098,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         move.locator('[data-dialog-field=hidden]').check()
         expect(editor.locator('[data-preview] th').first).to_be_visible()
         self.page.fill('[data-field=reason]', 'E2E 시각 편집')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url$="/apps/ASSET"] button.primary[type=submit]')
         saved = self.page.request.get(self.url('/api/v1/metadata/apps/ASSET')).json()
         self.assertEqual(saved['list_columns'][:2], [second, first])
@@ -1082,7 +1129,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         added.get_by_label('섹션에 속성 추가').first.select_option('number')
         added.locator('button', has_text='+ 추가').click()
         self.page.fill('[data-field=reason]', 'E2E 섹션 확장')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url$="/apps/INCIDENT"] button.primary[type=submit]')
         saved = self.page.request.get(self.url('/api/v1/metadata/apps/INCIDENT')).json()['sections']
         self.assertEqual((len(saved), saved[1]['title'], saved[-1]), (before + 1, moved, {'title': 'E2E 추가 섹션', 'attributes': ['number']}))
@@ -1108,7 +1155,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         editor.locator('button[aria-label="머리 버튼 추가"]').click()
         editor.locator('[aria-label="이름"]').first.fill('E2E 서비스 요청')
         editor.locator('[aria-label="내부 경로(/...)"]').first.fill('/catalog')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-url="/api/v1/start-centers"] button[type=submit]')
         saved = self.page.request.get(self.url('/api/v1/start-centers')).json()['items']
         center = next(x for x in saved if x['code'] == 'E2E_SERVICE')
@@ -1130,8 +1177,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident()
         self.login('orgadmin')
         self.page.goto(self.url('/console/workflows'))
+        self.page.click('[data-stage-workflow=INCIDENT] button')
         with self.page.expect_navigation(url='**/console/workflows/*-*'):
-            self.page.click('[data-stage-workflow=INCIDENT] button')
+            self.page.click('.confirm-dialog button.primary')
         self.page.locator('[data-node-picker] button', has_text='처리').first.click()
         node = self.page.locator('.selected-node')
         node.locator('[data-p=label]').fill('조치')
@@ -1140,7 +1188,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.locator('[data-node-picker] button', has_text='종료').first.click()
         self.page.locator('.selected-node [data-stage-setting=reopen_days]').fill('5')
         self.page.fill('[name=reason]', 'E2E 단계 명칭')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-editor .configuration-savebar button')
         draft = ProcessDefinition.objects.get(code='ITSM_INCIDENT')
         self.assertEqual(draft.validation_errors, [])
@@ -1163,13 +1211,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         RoleGrant.objects.get_or_create(organization=manager.organization, person=operator, role='DEVELOPER')
         self.login('orgadmin')
         self.page.goto(self.url('/console/workflows'))
+        self.page.click('[data-stage-workflow=CHANGE] button')
         with self.page.expect_navigation(url='**/console/workflows/*-*'):
-            self.page.click('[data-stage-workflow=CHANGE] button')
+            self.page.click('.confirm-dialog button.primary')
         self.page.locator('[data-node-picker] button', has_text='작업 중').first.click()
         rule = self.page.locator('.selected-node [data-stage-action=WORK_ORDER]')
         rule.get_by_label('다음 단계 전 필수').check()
         self.page.fill('[name=reason]', 'E2E 작업 중 단계는 작업 지시 필수')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-editor .configuration-savebar button')
         self.page.locator('[data-node-picker] button', has_text='작업 중').first.click()
         expect(self.page.locator('.selected-node [data-stage-action=WORK_ORDER]').get_by_label('다음 단계 전 필수')).to_be_checked()
@@ -1215,7 +1264,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.select_option('#process-object', 'PROBLEM')
         self.page.fill('[name=code]', 'E2E_PROBLEM_FLOW')
         self.page.fill('[name=name]', 'E2E 문제 흐름')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-create button[type=submit]')
         picker = self.page.locator('[data-node-picker] button')
         expect(picker).to_have_count(5)
@@ -1237,7 +1286,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
         self.shot('workflow-designer')
         self.page.fill('#process-editor [name=reason]', 'E2E 병렬 분석 추가')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-editor .configuration-savebar button')
         draft = ProcessDefinition.objects.get(code='E2E_PROBLEM_FLOW')
         self.assertEqual(draft.validation_errors, [])
@@ -1251,28 +1300,28 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url(f'/processes/{run.id}'))
         self.page.locator('[data-stage-input=assignee_id]').select_option(str(agent.id))
         self.shot('workflow-task')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('form[data-kind=flow-act] button.primary')
         self.assertEqual(Problem.objects.get(id=out['id']).status, 'ANALYSIS')
         # the parallel steps of the stage are finished on the record itself, which stays where it is
         self.page.goto(self.url(f"/work/problems/{out['id']}"))
         steps = self.page.locator('.open-steps li')
         expect(steps).to_have_count(1)
-        steps.locator('summary').click()
-        with self.page.expect_navigation():
-            steps.locator('button.primary').click()
+        steps.locator('[data-dialog-open]').click()
+        with self.saving():
+            steps.locator('dialog[open] button.primary').click()
         expect(steps).to_have_count(2)
-        steps.filter(has_text='로그 분석').locator('summary').click()
+        steps.filter(has_text='로그 분석').locator('[data-dialog-open]').click()
         self.shot('workflow-record')
-        with self.page.expect_navigation():
-            steps.filter(has_text='로그 분석').locator('button.primary').click()
+        with self.saving():
+            steps.filter(has_text='로그 분석').locator('dialog[open] button.primary').click()
         expect(steps).to_have_count(1)
         self.assertIn('/work/problems/', self.page.url)
         # an open problem goes back to the plain buttons and under the workflow again
         self.login('orgadmin')
         self.page.goto(self.url('/console/objects/PROBLEM'))
+        self.opened('#workflow-switch')
         self.page.fill('#workflow-switch [name=reason]', 'E2E 해제')
-        self.page.once('dialog', lambda d: d.accept())
         self.page.click('#workflow-switch [value=STOP]')
         expect(self.page.get_by_text('워크플로우로 진행 중 0건')).to_be_visible()
         self.assertEqual(ProcessRun.objects.get(id=run.id).status, 'CANCELLED')
@@ -1293,7 +1342,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.select_option('#process-object', 'CHANGE')
         self.page.fill('[name=code]', 'E2E_CHANGE_FLOW')
         self.page.fill('[name=name]', 'E2E 변경 흐름')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-create button[type=submit]')
         self.page.locator('[data-node-picker] button', has_text='변경 승인').first.click()
         node = self.page.locator('.selected-node')
@@ -1305,7 +1354,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
         self.shot('change-designer')
         self.page.fill('#process-editor [name=reason]', 'E2E')
-        with self.page.expect_navigation():
+        with self.saving():
             self.page.click('#process-editor .configuration-savebar button')
         draft = ProcessDefinition.objects.get(code='E2E_CHANGE_FLOW')
         self.assertEqual(draft.validation_errors, [])
@@ -1323,15 +1372,15 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             self.page.goto(self.url(f'/processes/{run.id}'))
             for name, value in picks.items(): self.page.locator(f'[data-stage-input={name}]').select_option(value)
             self.shot('change-step-' + next(iter(picks)))
-            with self.page.expect_navigation():
+            with self.saving():
                 self.page.click('form[data-kind=flow-act] button.primary')
         self.login('manager')
         self.page.goto(self.url(f"/work/changes/{out['id']}"))
         step = self.page.locator('.open-steps li', has_text='CAB 승인')
-        step.locator('summary').click()
+        step.locator('[data-dialog-open]').click()
         self.shot('change-approval')
-        with self.page.expect_navigation():
-            step.locator('button.primary').click()
+        with self.saving():
+            step.locator('dialog[open] button.primary').click()
         self.assertEqual(ChangeRequest.objects.get(id=out['id']).status, 'SCHEDULED')
         self.assert_clean()
 
@@ -1352,7 +1401,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         manifest['components'].append(dict(kind='property', key='report.max_rows', object_key='', data=dict(value='100')))
         self.login('orgadmin')
         self.page.goto(self.url('/console/packages'))
-        form = self.page.locator('#release-new')
+        form = self.opened('#release-create form')
         form.locator('[data-field=title]').fill('E2E 이관')
         form.locator('input[type=file]').set_input_files(dict(name='package.json', mimeType='application/json', buffer=json.dumps(manifest).encode()))
         expect(form.locator('textarea')).to_have_value(re.compile('priority_matrix'))
@@ -1367,16 +1416,18 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('#release-submit [data-field=reason]', '우선순위 조정')
         self.submit('#release-submit')
         expect(self.page.locator('#release-status')).to_have_attribute('data-status', 'SUBMITTED')
-        expect(self.page.locator('#release-decide')).to_have_count(0)  # the requester does not decide
+        expect(self.page.locator('#release-decide-dialog')).to_have_count(0)  # the requester does not decide
         self.login('agent')
         self.page.goto(address)
-        self.page.fill('#release-decide [data-field=reason]', '확인함')
-        self.submit('#release-decide')
-        expect(self.page.locator('#release-apply')).to_have_count(0)  # the approver does not apply
+        self.opened('#release-decide-dialog form')
+        self.page.fill('#release-decide-dialog [data-field=reason]', '확인함')
+        self.submit('#release-decide-dialog form')
+        expect(self.page.locator('#release-apply-dialog')).to_have_count(0)  # the approver does not apply
         self.login('orgadmin')
         self.page.goto(address)
-        self.page.fill('#release-apply [data-field=reason]', '정기 이관')
-        self.submit('#release-apply')
+        self.opened('#release-apply-dialog form')
+        self.page.fill('#release-apply-dialog [data-field=reason]', '정기 이관')
+        self.submit('#release-apply-dialog form')
         expect(self.page.locator('#release-status')).to_have_attribute('data-status', 'APPLIED')
         self.assertEqual(PriorityRule.objects.get(organization=operator.organization, process='INCIDENT', impact=1, urgency=3).priority, 1)
         from .metadata import prop
@@ -1396,28 +1447,32 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('manager')  # opens the console with the built-in role
         self.page.goto(self.url('/console/sla'))
         form = 'form[data-kind=sla-policy]'
+        self.opened(form)
         self.page.fill(f'{form} [name=name]', 'E2E 목표')
         self.page.select_option(f'{form} [name=priority]', '2')
         self.page.select_option(f'{form} [name=calendar_id]', index=1)
         self.page.fill(f'{form} [name=response_minutes]', '45')
-        with self.page.expect_navigation(url='**/console/setting-changes/*'):
-            self.page.click(f'{form} button')
-        address = self.page.url
+        self.page.click(f'{form} button.primary')
+        check = self.page.locator('#setting-change-dialog')  # what changes is checked right here, over the same page
+        address = check.get_attribute('data-dialog-fetched').replace(self.live_server_url, '')
+        self.assertRegex(address, '/console/setting-changes/.+'); self.assertTrue(self.page.url.endswith('/console/sla'))
         self.assertEqual(SLAPolicy.objects.count(), before)
         expect(self.page.locator('#setting-lines')).to_contain_text('45')
         self.page.check('#setting-submit [data-field=confirmed]')
         self.page.fill('#setting-submit [data-field=starts_at]', (timezone.localtime() + timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'))
         self.submit('#setting-submit')
+        expect(check).to_have_count(0)
+        self.page.goto(self.url(address))
         expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'REVIEW')
         expect(self.page.locator('#setting-decide')).to_have_count(0)
         self.login('agent')
         self.page.goto(self.url('/console/setting-changes'))
-        self.page.goto(address)
+        self.page.goto(self.url(address))
         self.submit('#setting-decide')
         expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPROVED')
         self.assertEqual((setting_changes.apply_due(), SLAPolicy.objects.count()), (0, before))
         self.assertEqual((setting_changes.apply_due(timezone.now() + timedelta(days=1, minutes=1)), SLAPolicy.objects.count()), (1, before + 1))
         self.login('manager')
-        self.page.goto(address)
+        self.page.goto(self.url(address))
         expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPLIED')
         self.assert_clean()

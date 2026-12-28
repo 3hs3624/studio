@@ -1,10 +1,12 @@
 'use strict';
 // select[data-lookup=token]: a search box in place of a long list (ADR-090). The select stays in the form and keeps the
 // value, so everything that reads it works as before; it holds only the chosen options, and the box adds and removes them.
-document.querySelectorAll('select[data-lookup]').forEach(select=>{
+desk.ready(root=>desk.all(root,'select[data-lookup]').forEach(select=>{
+ if(select.classList.contains('lookup-value'))return;
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;};
  const caption=[...(select.closest('label')?.childNodes||[])].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(' ').trim()||document.querySelector(`label[for="${select.id}"]`)?.textContent.trim()||'검색';
  const noun=select.dataset.lookupNoun||'이름·ID·부서';
+ const last=(noun.charCodeAt(noun.length-1)-0xAC00)%28,josa=last>0&&last!==8?'으로':'로';
  const box=make('span','lookup'),input=make('input'),panel=make('span','lookup-panel'),list=make('span','lookup-list'),count=make('span','lookup-count'),chips=make('span','lookup-chips');
  const more=make('button','link-button','더 보기'),clear=make('button','lookup-clear','×');
  input.type='search';input.maxLength=150;input.autocomplete='off';input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');input.setAttribute('aria-label',`${caption} 검색`);
@@ -19,7 +21,7 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
  const sync=()=>{
   const now=picked();
   chips.replaceChildren(...(select.multiple?now.map(o=>{const chip=make('span','lookup-chip',o.label),x=make('button','','×');x.type='button';x.setAttribute('aria-label',`${o.label} 선택 취소`);x.addEventListener('click',()=>{drop(o.value);input.focus();});chip.append(x);return chip;}):[]));
-  input.placeholder=!select.multiple&&now[0]?now[0].label:`${noun}로 검색`;
+  input.placeholder=!select.multiple&&now[0]?now[0].label:`${noun}${josa} 검색`;
   row.classList.toggle('chosen',!select.multiple&&!!now[0]);
   clear.hidden=select.multiple||!now[0]||(![...select.options].some(o=>!o.value)&&!select.required);
   for(const el of list.children)el.setAttribute('aria-selected',now.some(o=>o.value===el.dataset.id));
@@ -51,7 +53,8 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
   }catch(reason){if(mine===turn){count.textContent=reason.message;more.hidden=true;}}
  };
  const show=()=>{if(panel.hidden){open(true);list.replaceChildren();count.textContent='';load(1);}};
- input.addEventListener('focus',show);input.addEventListener('click',show);
+ input.addEventListener('focus',()=>{if(!input.closest('dialog[data-opening]'))show();}); // a dialog that opens puts the cursor here: the list waits
+ input.addEventListener('click',show);
  input.addEventListener('input',event=>{event.stopPropagation();show();clearTimeout(timer);timer=setTimeout(()=>load(1),300);});
  input.addEventListener('change',event=>event.stopPropagation());
  input.addEventListener('keydown',event=>{
@@ -70,4 +73,4 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
  const first=[...select.options].map(o=>o.cloneNode(true));
  select.form?.addEventListener('reset',()=>setTimeout(()=>{select.replaceChildren(...first.map(o=>o.cloneNode(true)));open(false);sync();}));
  sync();
-});
+}));
