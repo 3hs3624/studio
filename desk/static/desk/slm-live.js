@@ -3,7 +3,7 @@
 const status=document.getElementById('slm-live-asof');
 if(!status)return;
 const cell=(text,small)=>{const td=document.createElement('td');td.textContent=text;if(small){const s=document.createElement('small');s.textContent=small;td.append(s);}return td;};
-const dash=(v)=>v===null||v===undefined||v===''?'—':v;
+const dash=(v)=>v===null||v===undefined||v===''?'-':v;
 const refresh=async()=>{
   try{
     const response=await fetch(status.dataset.url,{credentials:'same-origin',headers:{'Accept':'application/json'}});
@@ -22,7 +22,7 @@ const refresh=async()=>{
         const badge=document.createElement('span');badge.className='badge '+l.level;badge.textContent=l.level_label;
         const level=document.createElement('td');level.append(badge);
         tr.append(cell(l.service),cell(l.kpi,`${l.code} · ${l.scope}`),cell(`${l.period_start} ~ ${l.period_end}`),cell(`${dash(l.value)} ${l.unit}`),
-          cell(`${l.target} / ${l.minimum}`),cell(dash(l.score)),level,cell(l.at_risk===undefined?'—':`${l.at_risk} / ${l.breached}`),cell(l.source));
+          cell(`${l.target} / ${l.minimum}`),cell(dash(l.score)),level,cell(l.at_risk===undefined?'-':`${l.at_risk} / ${l.breached}`),cell(l.source));
         return tr;}));
     });
     status.querySelector('time').textContent=board.as_of.slice(0,19);

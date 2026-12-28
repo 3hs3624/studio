@@ -104,7 +104,7 @@ def differences(before, after, path=''):
 
 
 def _show(value):
-    if value is None: return '—'
+    if value is None: return '-'
     return value if isinstance(value, str) and value else json.dumps(value, ensure_ascii=False)
 
 

@@ -63,7 +63,7 @@ class ReportDesignerExtensionTests(NoCodeHelpers, Fixtures, TestCase):
         d = self.design('CHG_BY_PRB', object='CHANGE', group_by=['problem.priority'], sort='GROUP')
         out = self.run_report(d)
         self.assertEqual(out['columns'], ['원인 문제 · 우선순위', '건수'])
-        self.assertCountEqual(out['rows'], [[1, 2], [3, 1], ['—', 1]])  # NULL ordering differs between SQLite and PostgreSQL
+        self.assertCountEqual(out['rows'], [[1, 2], [3, 1], ['-', 1]])  # NULL ordering differs between SQLite and PostgreSQL
 
     def test_crosstab_layout_page_and_excel_export(self):
         for impact, urgency in ((1, 1), (2, 2), (2, 2), (3, 3)):

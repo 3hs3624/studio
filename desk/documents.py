@@ -303,6 +303,36 @@ def upload(p, ident, upload_file, note, key, request_id):
     return version_data(v), 201
 
 
+def limits(organization):
+    """What a file has to be, said before it is chosen (C-19, G-52)."""
+    from .policies import values
+    given = values(organization, 'attachment')
+    kinds = '문서·그림·압축 파일' if given['types'] == 'DOCS' else '실행 파일을 뺀 모든 형식'
+    text = f"파일당 {given['size']}MB 이하 · {kinds}" + (f" · 한 건에 {given['count']}개까지" if given['count'] else '')
+    return dict(size=given['size'] * 1024 * 1024, count=given['count'], text=text)
+
+
+def attach_folders(p):
+    return list(folders(p, True).order_by('name')) if staff(p) else []
+
+
+def attach(p, kind, ident, upload_file, folder_id, key, request_id):
+    """One file on a record: a new document with the file as its first version, linked to the record (G-52)."""
+    if kind not in DOCUMENT_LINK_KINDS: s.fail('INVALID_KIND', '연결 대상 종류를 확인하십시오.')
+    if not staff(p): s.fail('FORBIDDEN', '문서 등록은 서비스 담당자가 합니다.', 403)
+    if not isinstance(key, str) or not 8 <= len(key) <= 100: s.fail('IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key 헤더가 필요합니다.', 400)
+    if upload_file is None: s.fail('FILE_REQUIRED', '파일을 선택하십시오.')
+    scoped = hashlib.sha256(f'{p.id}:{key}'.encode()).hexdigest()
+    with transaction.atomic():
+        obj = _target(p, kind, ident)
+        done = DocumentVersion.objects.filter(organization=p.organization, upload_key=scoped).defer('content').select_related('uploaded_by').first()
+        if done: return version_data(done), 200
+        given = {'folder_id': folder_id, 'title': clean_name(upload_file.name)}
+        document = create(p, given, request_id, None)[0]
+        link(p, {'kind': kind, 'object_id': str(obj.id)}, request_id, document['id'])
+        return upload(p, document['id'], upload_file, None, key, request_id)
+
+
 def content(p, ident, version_id):
     d = get_document(p, ident)
     v = d.versions.filter(id=s.identifier(version_id)).first()

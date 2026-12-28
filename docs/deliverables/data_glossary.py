@@ -142,7 +142,8 @@ SlaContract.provider=서비스 제공자;DeliveryRecord.revision=커밋 식별�
 ProcessTask.mode=처리 방식(전원·한 명);ObjectSignature.option=실행 항목;MetaStatusTransition.inputs=입력 항목;Notification.link=이동 주소;CIRelation.origin=등록 출처;VulnFinding.reopened=재발견 횟수;
 AssignmentRule.group=배정 그룹;Ticket.group=담당 그룹;Problem.group=담당 그룹;ChangeRequest.group=담당 그룹;ChangeWorkOrder.group=담당 그룹;SlaContractKpi.group=측정 대상 그룹;CommonCodeItem.group=공통코드 그룹;
 StartCenter.priority=표시 우선순위;SoftwareRule.priority=적용 순서;DiscoverySource.priority=신뢰 순위;SLAPolicy.priority=적용 우선순위;IdempotencyRecord.key=중복 요청 방지 키;ExternalIdentity.provider=외부 인증 제공자;
-SecurityPolicy.configuration=정책 값
+SecurityPolicy.configuration=정책 값;
+BusinessCalendar.holiday_names=휴일 이름;
 '''
 
 # 'value=label'; 'Model.field:value=label' wins over the plain value.
@@ -178,7 +179,7 @@ RoleDataPolicy.write_scope:NONE=허용 안 함;RoleDataPolicy.read_scope:ASSIGNE
 PurchaseRequisition.status:PENDING=승인 대기;RequestApproval.status:PENDING=승인 대기;ChangeApproval.decision:PENDING=승인 대기;Feedback.status:ACCEPTED=접수;StockCount.status:OPEN=실사 중;AssetHistory.kind:RETURN=반납;
 StockMovement.kind:RETURN=반납 입고;StockMovement.kind:ISSUE=출고;WorkAssignment.kind:GROUP=그룹 배정;WorkAssignment.kind:PERSON=담당자 지정;ActionDefinition.kind:GROUP=액션 묶음;DiscoverySource.kind:SOURCE=출처;
 ApprovalSeat.state:WAITING=차례 전;ApprovalSeat.state:ASKED=대기;ApprovalSeat.state:TOLD=참조;ApprovalSeat.state:DROPPED=결정 불필요;
-TimelinessPolicy.basis:RECEIPT=접수 시각;RoleGrant.role:INTAKE=접수 담당;BOTH=그룹과 담당자
+TimelinessPolicy.basis:RECEIPT=접수 시각;RoleGrant.role:INTAKE=접수 담당;BOTH=그룹과 담당자;LaunchCheck.action:REOPENED=확정 풀기
 '''
 
 

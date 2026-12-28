@@ -44,6 +44,30 @@ class Base(Fixtures, TestCase):
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 class RoleMemberTests(Base):
+    def test_one_window_gives_the_role_to_people_groups_and_departments(self):
+        """G-08: how many people get the role is known before it is saved, and all of it is saved together."""
+        inside = self.people(12, 'group')
+        group = Group.objects.create(organization=self.org, name='현장 그룹')
+        Membership.objects.bulk_create([Membership(organization=self.org, group=group, person=p) for p in inside])
+        staff = self.people(2, 'team', self.team)
+        one = self.people(1, 'one')[0]
+        def preview(expected=200, **data):
+            r = self.client.post('/api/v1/organization-access/role-give', json.dumps({'role': 'RESOURCE_READER', **data}), content_type='application/json')
+            self.assertEqual(r.status_code, expected, r.content.decode()); return r.json()
+        self.assertEqual(preview(add_group_ids=[str(group.id)]), {'total': 12, 'new': 12})
+        self.assertEqual(preview(add_department_ids=[str(self.top.id)]), {'total': 0, 'new': 0})
+        self.assertEqual(preview(), {'total': 0, 'new': 0})
+        chosen = dict(add_ids=[str(one.id), str(inside[0].id)], add_group_ids=[str(group.id)], add_department_ids=[str(self.top.id)], include_children=True)
+        self.assertEqual(preview(**chosen), {'total': 15, 'new': 15})
+        self.post('org-role-give', 'RESOURCE_READER', **chosen)
+        self.assertLessEqual({p.id for p in (*inside, *staff, one)}, set(Holders(self.org, 'RESOURCE_READER').people().values_list('id', flat=True)))
+        self.assertEqual(preview(**chosen), {'total': 15, 'new': 0})
+        self.post('org-role-give', 'RESOURCE_READER', 422)
+        other = self.people(1, 'late')[0]
+        self.post('org-role-give', 'RESOURCE_READER', 409, add_ids=[str(other.id)], add_group_ids=[str(group.id)])  # the group has a role already
+        self.assertNotIn(other.id, self.direct('RESOURCE_READER'))  # nothing of it was saved
+        self.client.force_login(self.employee.user); preview(403)
+
     def test_holders_follow_the_same_rules_as_the_roles_of_a_person(self):
         self.employee.department, self.peer.department, self.agent.department = self.team, self.closed, self.top
         for p in (self.employee, self.peer, self.agent): p.save()

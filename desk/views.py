@@ -14,6 +14,11 @@ class LocalAccountAuthenticationForm(AuthenticationForm):
         if not Person.objects.filter(user=user,active=True,organization__active=True).exists():
             raise ValidationError('로그인할 수 없습니다. 계정 상태를 확인하십시오.',code='inactive')
 
+def resumed(session,user_id,destination):
+    """After an expired login the same person returns to the page; someone else starts at the first page (ADR-095)."""
+    left=session.pop('resume',None)
+    return '/' if left and left['path']==destination and left['user']!=user_id else destination
+
 class StudioLoginView(LoginView):
     authentication_form = LocalAccountAuthenticationForm
     def get_context_data(self,**kwargs):
@@ -33,9 +38,11 @@ class StudioLoginView(LoginView):
             from django.utils import timezone
             self.request.session['pending_mfa_user']=person.user_id
             self.request.session['pending_mfa_time']=timezone.now().timestamp()
-            self.request.session['pending_mfa_next']=self.get_success_url()
+            self.request.session['pending_mfa_next']=resumed(self.request.session,person.user_id,self.get_success_url())
             return redirect('/login/mfa/')
-        return super().form_valid(form)
+        destination=resumed(self.request.session,person.user_id,self.get_success_url())
+        super().form_valid(form)
+        return redirect(destination)
 
 def context(request):
     from .sla import visible_notifications
@@ -59,6 +66,9 @@ def context(request):
     from . import tenancy
     choices=tenancy.choices()
     if len(choices)>1: c.update(tenant_choices=choices,tenant_picked=tenancy.picked())
+    c['session_ends']=getattr(request,'session_ends',None)
+    from .launch_checks import effect
+    c['setting_effect']=effect(request.path)
     c['tenant_name']=next((t.name for t in choices if t.id==tenancy.current()),'')
     c['can_console'] = s.can_console(p)
     c['can_entity_write'] = s.has_permission(p,'entity.write')
@@ -239,7 +249,7 @@ def catalog_manage(request):
         from . import catalog_rules as rules
         from .itsm_rules import lowest
         from .policies import on
-        for v in c['versions']:v.category_name=rules.CATEGORIES.get(v.category,'—')
+        for v in c['versions']:v.category_name=rules.CATEGORIES.get(v.category,'-')
         c.update(categories=rules.CATEGORIES,priorities=range(1,lowest(c['org'],'SERVICE_REQUEST')+1),review_on=on(c['org'],'catalog.review'),
                  proposals=[dict(data=rules.proposal_data(x),changes=rules.describe(x),can_decide=x.requested_by_id!=c['actor'].id) for x in rules.waiting(c['org'])])
         from .process_views import versions as process_versions
@@ -399,7 +409,7 @@ def entity_management(request, id=None):
                         value = label.label if label else value
                     elif type(value) is bool:
                         value = '예' if value else '아니오'
-                    lines.append(field['label'] + ': ' + (str(value) if value is not None else '—'))
+                    lines.append(field['label'] + ': ' + (str(value) if value is not None else '-'))
                 records.append({'id':record.id, 'version':record.schema_version.version,
                                 'values':'\n'.join(lines), 'created_at':record.created_at,
                                 'created_by':record.created_by.display_name, 'updated_at':record.updated_at,
@@ -549,7 +559,7 @@ def condition_library(request,code=None):
         rows=ConditionDefinition.objects.filter(organization=actor.organization).order_by('code')
         selected=rows.filter(code=code).first() if code else None
         if code and not selected and code!='new':return HttpResponse('조건식을 찾을 수 없습니다.',status=404)
-        c.update(conditions=rows,condition=selected,object_types=objects.catalogue(actor.organization),
+        c.update(conditions=rows,condition=selected,creating=code=='new',object_types=objects.catalogue(actor.organization),
                  expression_text=json.dumps(selected.expression,ensure_ascii=False,indent=2) if selected else '{\n  "all": [\n    {"field": "priority", "op": "lte", "value": 2}\n  ]\n}',
                  usages=conditions.usages(actor.organization,selected.code) if selected else [],
                  operators=sorted(conditions.OPS))
@@ -578,7 +588,7 @@ def automation_console(request,tab='escalations'):
             current={'escalations':lambda r:dict(condition=r.definition.get('condition'),interval_minutes=r.interval_minutes,points=r.definition.get('points',[])),
                      'actions':lambda r:dict(kind=r.kind,params=r.params,invocable=r.invocable,dialog=r.dialog),'templates':lambda r:dict(subject=r.subject,body=r.body,recipients=r.recipients)}[tab](selected)
         else:current=samples[tab]
-        c.update(automation_tab=tab,automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(actor.organization),
+        c.update(automation_tab=tab,automation_url='/console/automation/'+tab,automation_noun={'escalations':'에스컬레이션','actions':'액션','templates':'커뮤니케이션 템플릿'}[tab],automation_rows=rows,automation_selected=selected,object_types=objects.catalogue(actor.organization),
                  automation_json=json.dumps(current,ensure_ascii=False,indent=2),
                  escalation_logs=EscalationLog.objects.filter(escalation=selected).order_by('-fired_at')[:50] if tab=='escalations' and selected else [])
         return render(request,'desk/automation.html',c)

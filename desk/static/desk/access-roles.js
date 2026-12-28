@@ -1,31 +1,49 @@
 'use strict';
 // Role screens (ADR-088): taking assignments back, copying a role, and the CSV of many assignments.
-(()=>{
+desk.ready(root=>{
  // buttons [data-revoke=dialog id] put what they stand for into that dialog; [data-revoke-checked] takes the ticked rows
  const boxes=()=>[...document.querySelectorAll('[data-check]')],ticked=()=>boxes().filter(b=>b.checked);
  const all=document.querySelector('[data-check-all]'),many=document.querySelector('[data-revoke-checked]');
  const sync=()=>{if(many){many.disabled=!ticked().length;many.textContent=ticked().length?`선택 회수 (${ticked().length})`:'선택 회수';}if(all)all.checked=boxes().length>0&&ticked().length===boxes().length;};
- for(const b of boxes())b.addEventListener('change',sync);
+ for(const b of desk.all(root,'[data-check]'))b.addEventListener('change',sync);
  all?.addEventListener('change',()=>{for(const b of boxes())b.checked=all.checked;sync();});
- for(const button of document.querySelectorAll('[data-revoke]'))button.addEventListener('click',()=>{
+ for(const button of desk.all(root,'[data-revoke]'))button.addEventListener('click',()=>{
   const dialog=document.getElementById(button.dataset.revoke),rows='revokeChecked' in button.dataset?ticked().map(b=>({id:b.value,name:b.dataset.name})):[{id:button.dataset.id,name:button.dataset.name}];
   dialog.querySelector('[data-revoke-names]').textContent=rows.slice(0,10).map(r=>r.name).join(', ')+(rows.length>10?` 외 ${rows.length-10}명`:'');
   dialog.querySelector('[data-revoke-values]').replaceChildren(...rows.map(r=>{const el=document.createElement('input');el.type='checkbox';el.defaultChecked=true;el.value=r.id;el.dataset.list=button.dataset.revokeList;return el;}));
-  dialog.showModal();
+  desk.show(dialog);
  });
- for(const dialog of document.querySelectorAll('dialog:has([data-revoke-names])')){
-  for(const b of dialog.querySelectorAll('[data-dialog-close]'))b.addEventListener('click',()=>dialog.close());
-  dialog.addEventListener('close',()=>{dialog.querySelector('form').reset();const e=dialog.querySelector('.form-error');e.textContent='';e.hidden=true;});
- }
-
- for(const input of document.querySelectorAll('[data-option-filter]')){
-  const options=[...input.closest('form').querySelectorAll('.assignment-options label')];
+ for(const input of desk.all(root,'[data-option-filter]')){
+  const options=[...(input.closest('[data-options]')||input.closest('form')).querySelectorAll('.assignment-options label')];
   const show=()=>{const q=input.value.trim().toLowerCase();for(const o of options)o.hidden=!!q&&!o.textContent.toLowerCase().includes(q)&&!o.querySelector('input').checked;};
   input.addEventListener('input',show);input.form.addEventListener('reset',()=>setTimeout(show));
   input.addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
  }
 
- for(const form of document.querySelectorAll('[data-role-copy]')){
+ // G-08: how many people get the role is said before it is saved
+ for(const form of desk.all(root,'[data-role-give]')){
+  const out=form.querySelector('[data-give-count]'),button=form.querySelector('button.primary'),start=out.textContent;
+  let turn=0,timer,last='';
+  const chosen=()=>{const data={role:form.dataset.roleGive};for(const el of form.querySelectorAll('[data-list]:checked'))(data[el.dataset.list]||=[]).push(el.value);const all=form.querySelector('[data-field=include_children]');if(all)data.include_children=all.checked;return data;};
+  const check=()=>{
+   const data=chosen(),now=JSON.stringify(data);if(now===last)return;
+   last=now;const mine=++turn,any=Object.keys(data).some(k=>k.startsWith('add_'));clearTimeout(timer);button.disabled=!any;
+   if(!any){out.textContent=start;return;}
+   out.textContent='받을 사람을 세는 중…';
+   timer=setTimeout(async()=>{
+    try{
+     const response=await fetch('/api/v1/organization-access/role-give',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value},body:now}),result=await response.json();
+     if(mine!==turn)return;
+     if(!response.ok)throw new Error(result.error?.message||'받을 사람을 세지 못했습니다.');
+     out.textContent=`${result.total.toLocaleString('ko-KR')}명이 이 역할을 받습니다.`+(result.new<result.total?` 이 가운데 ${(result.total-result.new).toLocaleString('ko-KR')}명은 이미 이 역할을 가지고 있습니다.`:'');
+    }catch(reason){if(mine===turn)out.textContent=reason.message;}
+   },200);
+  };
+  form.addEventListener('change',check);form.addEventListener('reset',()=>setTimeout(check));
+  new MutationObserver(check).observe(form.querySelector('[data-picker-chosen]'),{childList:true});
+ }
+
+ for(const form of desk.all(root,'[data-role-copy]')){
   const target=form.querySelector('[data-field=target_key]'),route=form.querySelector('[data-field=route]'),out=form.querySelector('[data-copy-result]'),digest=form.querySelector('[data-field=digest]'),button=form.querySelector('button.primary');
   let turn=0;
   const check=async()=>{
@@ -43,7 +61,7 @@
   form.addEventListener('reset',()=>setTimeout(check));
  }
 
- const bulk=document.querySelector('[data-role-bulk]');
+ const bulk=desk.all(root,'[data-role-bulk]')[0];
  if(bulk){
   const file=bulk.querySelector('[data-bulk-file]'),form=bulk.querySelector('form'),error=bulk.querySelector('[data-bulk-error]'),text=form.querySelector('[data-field=csv]'),digest=form.querySelector('[data-field=digest]');
   const summary=form.querySelector('[data-bulk-summary]'),body=form.querySelector('tbody'),button=form.querySelector('button.primary');
@@ -71,4 +89,4 @@
    link.download='role-assignments.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href));
   });
  }
-})();
+});

@@ -9,15 +9,70 @@ def state_label(value):
 
 @register.filter
 def sla_label(value):
-    return {'RUNNING':'진행 중','AT_RISK':'기한 임박','OVERDUE':'기한 초과',
-            'PAUSED':'시간 정지','MET':'목표 달성'}.get(value,value)
+    from desk.sla import GOAL_STATES
+    return GOAL_STATES.get(value,value)
 
 @register.filter
-def local_time(value):
+def goals(summary):return [('응답',summary['response']),('해결',summary['resolution'])]
+
+def _moment(value):
     from django.utils.dateparse import parse_datetime
     from django.utils import timezone
     moment=parse_datetime(value) if isinstance(value,str) else value
-    return timezone.localtime(moment).strftime('%m.%d %H:%M %Z') if moment else '—'
+    return timezone.localtime(moment) if moment else None
+
+@register.filter
+def local_time(value):
+    """2026-12-28 21:05; the name of the time zone only where a customer lives in another one."""
+    moment=_moment(value)
+    if not moment:return '-'
+    from desk.clock import elsewhere
+    return f'{moment:%Y-%m-%d %H:%M}'+(f' ({moment:%Z})' if elsewhere() else '')
+
+@register.filter
+def local_date(value):
+    if isinstance(value,str) and len(value)==10:return value
+    moment=_moment(value)
+    return f'{moment:%Y-%m-%d}' if moment else '-'
+
+@register.filter
+def local_seconds(value):
+    """Histories and access logs keep the seconds."""
+    moment=_moment(value)
+    return f'{moment:%Y-%m-%d %H:%M:%S}' if moment else '-'
+
+@register.filter
+def ago(value):
+    """3분 전, within a day; notices and comments only. The template shows the moment itself on hover."""
+    from django.utils import timezone
+    moment=_moment(value)
+    if not moment:return '-'
+    seconds=(timezone.now()-moment).total_seconds()
+    if not 0<=seconds<86400:return local_time(value)
+    return '방금' if seconds<60 else f'{int(seconds//60)}분 전' if seconds<3600 else f'{int(seconds//3600)}시간 전'
+
+@register.filter
+def figure(value):
+    """1,234. A text stays as it is, so a number of a record or a year never gets a comma."""
+    if value is None or value=='':return '-'
+    if isinstance(value,bool) or isinstance(value,str):return value
+    return f'{value:,}'
+
+@register.filter
+def money(value,currency='KRW'):
+    from decimal import Decimal, InvalidOperation
+    if value is None or value=='':return '-'
+    try:amount=Decimal(str(value))
+    except InvalidOperation:return value
+    return f'{amount:,.0f}원' if (currency or 'KRW')=='KRW' else f'{currency} {amount:,.2f}'
+
+@register.filter
+def ratio(value):
+    """One decimal; nothing to measure is not zero."""
+    return '대상 없음' if value is None or value=='' else f'{float(value):.1f}%'
+
+@register.filter
+def unread(value):return '99+' if value and value>99 else value
 
 @register.filter
 def asset_label(value):

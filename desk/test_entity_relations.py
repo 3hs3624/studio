@@ -149,7 +149,8 @@ class EntityRelationTests(Fixtures, TestCase):
     def test_list_create_and_grid_are_separate_and_system_fields_visible(self):
         response = self.client.get('/console/entities')
         self.assertContains(response, '엔티티 목록')
-        self.assertNotContains(response, 'data-kind="entity-save"')
+        page = response.content.decode()  # the list stays in sight: the new entity is written in a dialog over it (ADR-093)
+        self.assertLess(page.index('id="entity-create"'), page.index('data-kind="entity-save"')); self.assertNotIn('data-dialog-auto', page)
         response = self.client.get('/console/entities?new=1')
         self.assertContains(response, '시스템 필드')
         entity = self.published()

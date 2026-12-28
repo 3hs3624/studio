@@ -43,7 +43,7 @@ class EntityTests(Fixtures, TestCase):
     def test_draft_publish_form_and_actual_record(self):
         entity=self.published()
         self.assertEqual(entity['published']['version'],1)
-        self.assertContains(self.client.get('/admin/entities/'+entity['id']), '입력 검증')
+        self.assertContains(self.client.get('/admin/entities/'+entity['id']), '필드 정의로 검증합니다')
         response=self.create(entity)
         self.assertEqual(response.status_code,201,response.content)
         self.assertEqual(response.json()['values'],{'title':'원본'})

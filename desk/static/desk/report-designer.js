@@ -9,7 +9,7 @@ const fill=(select,items,blank)=>{select.replaceChildren();if(blank!==undefined)
 let fields=[];
 objectSelect.addEventListener('change',async()=>{
   error.hidden=true;fields=[];
-  form.querySelectorAll('[data-group],[data-measure],[data-conditions]').forEach(el=>fill(el,[],'—'));
+  form.querySelectorAll('[data-group],[data-measure],[data-conditions]').forEach(el=>fill(el,[],'-'));
   if(!objectSelect.value)return;
   try{
     const response=await fetch(form.dataset.fieldsUrl+'?object='+encodeURIComponent(objectSelect.value),{credentials:'same-origin'});
@@ -17,8 +17,8 @@ objectSelect.addEventListener('change',async()=>{
     if(!response.ok)throw new Error(data.error?.message||'항목을 불러오지 못했습니다.');
     fields=data.fields;
     const groups=fields.filter(f=>f.group).map(f=>[f.key,f.label+(['date','datetime'].includes(f.type)?' (날짜)':'')]);
-    form.querySelectorAll('[data-group]').forEach(el=>fill(el,groups,'optional' in el.dataset?'—':undefined));
-    fill(form.querySelector('[data-measure]'),fields.filter(f=>f.measure).map(f=>[f.key,f.label]),'—');
+    form.querySelectorAll('[data-group]').forEach(el=>fill(el,groups,'optional' in el.dataset?'-':undefined));
+    fill(form.querySelector('[data-measure]'),fields.filter(f=>f.measure).map(f=>[f.key,f.label]),'-');
     fill(form.querySelector('[data-conditions]'),data.conditions.map(c=>[c.code,c.name+' ('+c.code+')']),'조건 없음');
   }catch(reason){show(reason.message);}
 });

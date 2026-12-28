@@ -236,7 +236,7 @@ class WorkGroupTests(CatalogFixtures, TestCase):
         group = self.make('네트워크', people=[self.employee]); self.make('예비')
         self.client.force_login(self.admin.user)
         page = self.client.get('/console/groups')
-        for text in ('네트워크', '배정 방식', '그룹과 담당자', '그룹 추가'): self.assertContains(page, text)
+        for text in ('네트워크', '배정 방식', '그룹과 담당자', '그룹 등록'): self.assertContains(page, text)
         self.assertContains(self.client.get('/console/groups/new'), '접수 담당')
         page = self.client.get(f'/console/groups/{group.id}')
         for text in ('비활성화', '담당자 넣기', '넘겨받을 그룹', '예비'): self.assertContains(page, text)

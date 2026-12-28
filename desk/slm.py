@@ -342,7 +342,7 @@ def month_scores(contract, year):
 
 
 def grade(value):
-    if value is None: return '—'
+    if value is None: return '-'
     return '탁월' if value >= 95 else '우수' if value >= 90 else '보통' if value >= 80 else '미흡' if value >= 70 else '불량'
 
 

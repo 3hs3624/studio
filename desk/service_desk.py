@@ -205,7 +205,7 @@ def _handler(key, obj):
     if obj.status == 'RETURNED':
         from .process_marks import owner
         return f'{owner(key, obj).display_name} (등록자)'
-    return obj.assignee.display_name if obj.assignee_id else f'{obj.group.name} (담당자 미배정)'
+    return obj.assignee.display_name if obj.assignee_id else f'{obj.group.name} (담당자 미지정)'
 
 
 def closed_at(key, obj):

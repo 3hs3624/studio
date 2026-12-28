@@ -64,7 +64,7 @@ def _record(p, key, base, step=None):
         name = 'name' if key in ('RELEASE', 'SLA_CONTRACT') else 'title'
         shown = [] if hidden & {'assignee', 'group', 'owner'} else [x for x in (group.name if group else None, owner.display_name if owner else None) if x]
         return dict(type=LABELS[key], number=obj.number, title='(비공개)' if name in hidden else shown_to(p, obj, getattr(obj, name)), url=f'{base}/{obj.id}', status=obj.status,
-                    status_label='—' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '—', created_at=obj.created_at, due=due_of(obj))
+                    status_label='-' if 'status' in hidden else step or status_labels(p.organization, key).get(obj.status, obj.status), owner=' · '.join(shown) or '-', created_at=obj.created_at, due=due_of(obj))
     return row
 
 
@@ -86,7 +86,7 @@ def _task(p):
 
     def row(task):
         return dict(type=LABELS['WORKFLOW'], number='', title=in_run(p, task.run, task.run.title), url=f'/processes/{task.run_id}', status='IN_PROGRESS',
-                    status_label=task.label, owner='—', created_at=task.created_at, due=task.due_at)
+                    status_label=task.label, owner='-', created_at=task.created_at, due=task.due_at)
     return row
 
 

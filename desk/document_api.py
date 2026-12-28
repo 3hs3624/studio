@@ -47,6 +47,17 @@ def versions(request, id):
     return JsonResponse(result, status=status)
 
 
+@endpoint(['POST'])
+def attach(request):
+    """multipart/form-data: file, folder_id, kind, object_id. A file put on a record from the screen of the record."""
+    if not request.content_type.startswith('multipart/form-data'): s.fail('INVALID_CONTENT_TYPE', 'multipart/form-data 형식이 필요합니다.', 400)
+    from django.http import JsonResponse
+    given = request.POST
+    result, status = docs.attach(request.actor, given.get('kind'), given.get('object_id'), request.FILES.get('file'), given.get('folder_id'),
+                                 request.headers.get('Idempotency-Key'), getattr(request, 'request_id', None))
+    return JsonResponse(result, status=status)
+
+
 @endpoint(['GET'])
 def content(request, id, version_id):
     params = query(request, ['download'])

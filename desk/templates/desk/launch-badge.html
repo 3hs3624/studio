@@ -1,1 +1,1 @@
-{% if launch_badge %}<span class="badge launch-{{ launch_badge.tone }}" data-launch-badge title="{{ launch_badge.why }}">{{ launch_badge.text }}</span>{% endif %}
+{% if launch_badge %}<span class="badge launch-{{ launch_badge.tone }}" data-launch-badge title="{{ launch_badge.why }}">{{ launch_badge.text }}</span>{% elif setting_effect %}<span class="badge launch-FREE" data-launch-badge>언제든 변경 ({{ setting_effect }})</span>{% endif %}

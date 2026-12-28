@@ -280,7 +280,7 @@ def _in_line(organization, use):
 # ---------------------------------------------------------------- shown
 
 def _named(model, ident):
-    if ident in (None, ''): return '—'
+    if ident in (None, ''): return '-'
     with tenancy.everything(): found = model.objects.filter(id=ident).first()
     if found is None: return '새로 만드는 값'
     if model.__name__ == 'ProcessVersion': return f'{found.definition.name} 버전 {found.version}'
@@ -288,9 +288,9 @@ def _named(model, ident):
 
 
 def _text(value):
-    if value is None or value == '': return '—'
+    if value is None or value == '': return '-'
     if value is True or value is False: return '예' if value else '아니오'
-    if isinstance(value, list) and all(isinstance(v, (str, int)) for v in value): return ', '.join(map(str, value)) or '—'
+    if isinstance(value, list) and all(isinstance(v, (str, int)) for v in value): return ', '.join(map(str, value)) or '-'
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 

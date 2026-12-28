@@ -1,7 +1,7 @@
 'use strict';
-// Record dialogs (ADR-063): buttons that open a confirm/cancel dialog, the "... 여부 (Y/N)" radios that reveal a
-// button, and the knowledge search dialog. Forms inside the dialogs are submitted by config-forms.js.
-(()=>{
+// Record dialogs (ADR-063): the "... 여부 (Y/N)" radios that reveal a
+// button, and the knowledge search dialog. Opening and closing is in dialogs.js; forms inside the dialogs are sent by config-forms.js.
+desk.ready(root=>{
  const post=async(url,csrf,payload)=>{
   const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':csrf,'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify(payload)});
   const result=await response.json();
@@ -11,15 +11,7 @@
  const csrfOf=el=>el.querySelector('[name=csrfmiddlewaretoken]').value;
  const show=(box,message)=>{box.textContent=message;box.hidden=!message;};
 
- for(const opener of document.querySelectorAll('[data-dialog-open]')){
-  const dialog=document.getElementById(opener.dataset.dialogOpen);
-  opener.addEventListener('click',()=>dialog.showModal());
-  for(const b of dialog.querySelectorAll('[data-dialog-close]'))b.addEventListener('click',()=>dialog.close());
-  // cancel (button or Esc) discards what was typed
-  dialog.addEventListener('close',()=>{for(const f of dialog.querySelectorAll('form'))f.reset();for(const e of dialog.querySelectorAll('.form-error'))show(e,'');});
- }
-
- for(const box of document.querySelectorAll('[data-choice]')){
+ for(const box of desk.all(root,'[data-choice]')){
   const radios=[...box.querySelectorAll('input[type=radio]')],run=box.querySelector('.record-choice-run'),error=box.querySelector(':scope > .form-error');
   let saved=radios.find(r=>r.checked)?.value||'';
   for(const radio of radios)radio.addEventListener('change',async()=>{
@@ -34,7 +26,7 @@
   });
  }
 
- for(const panel of document.querySelectorAll('[data-knowledge-search]')){
+ for(const panel of desk.all(root,'[data-knowledge-search]')){
   const list=panel.querySelector('[data-knowledge-results]'),empty=panel.querySelector('[data-knowledge-empty]'),heading=panel.querySelector('[data-knowledge-heading]'),error=panel.querySelector('.form-error');
   const kinds={FAQ:'FAQ',KEDB:'알려진 오류(KEDB)',GUIDE:'처리 가이드'};
   const row=a=>{
@@ -57,8 +49,8 @@
   list.addEventListener('click',async event=>{
    const button=event.target.closest('[data-knowledge-link]');if(!button)return;
    button.disabled=true;show(error,'');
-   try{await post(panel.dataset.linkUrl,csrfOf(panel),{article_id:button.dataset.knowledgeLink});location.reload();}
+   try{await post(panel.dataset.linkUrl,csrfOf(panel),{article_id:button.dataset.knowledgeLink});await desk.done(panel.querySelector('form'),{message:'지식을 연결했습니다.'});}
    catch(reason){show(error,reason.message);button.disabled=false;}
   });
  }
-})();
+});

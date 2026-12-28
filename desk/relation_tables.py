@@ -79,7 +79,7 @@ def table(person, key, obj, section):
         for column in section['columns']:
             if column in hidden: cells.append('(비공개)'); continue
             value = display(data.get(column), meta.get(column, {}).get('type', 'text'))
-            cells.append('—' if value in (None, '') else value)
+            cells.append('-' if value in (None, '') else value)
         url = item['url'](row) if item.get('url') else None
         out.append([dict(text=cells[0], url=url)] + cells[1:] if url else cells)
         if len(out) >= MAX_ROWS: break

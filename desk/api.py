@@ -20,12 +20,12 @@ def csrf_failure(request, reason=''):
 def not_found(request, exception=None):
     if request.path.startswith('/api/'):
         return error(request,'NOT_FOUND','대상을 찾을 수 없습니다.',404)
-    return HttpResponse('페이지를 찾을 수 없습니다.',status=404)
+    return HttpResponse('찾을 수 없는 화면입니다. 주소를 확인하거나 목록에서 다시 여십시오.',status=404)
 
 def server_error(request):
     if request.path.startswith('/api/'):
         return error(request,'INTERNAL_ERROR','처리 중 오류가 발생했습니다.',500)
-    return HttpResponse('처리 중 오류가 발생했습니다.',status=500)
+    return HttpResponse('화면을 불러오지 못했습니다. 잠시 뒤 다시 시도하고, 계속되면 아래 문의 번호를 관리자에게 알려 주십시오.',status=500)
 
 def endpoint(methods):
     def decorate(fn):
@@ -300,6 +300,10 @@ def notifications(request):
 def notification_read(request,id):
     return command(request,'notification_read',id)
 
+@endpoint(['POST'])
+def notification_read_all(request):
+    return command(request,'notification_read_all')
+
 @endpoint(['GET'])
 def catalog_items(request,id=None):
     from . import catalog
@@ -563,8 +567,16 @@ def role_bulk_preview(request):
 
 
 @endpoint(['POST'])
+def role_give_preview(request):
+    """How many people would hold the role: {role, add_ids, add_group_ids, add_department_ids, include_children}. Nothing is written."""
+    from .role_members import give_preview
+    data=body(request)
+    s.check_fields(data,['role','add_ids','add_group_ids','add_department_ids','include_children'],['role'])
+    return give_preview(request.actor,data)
+
+@endpoint(['POST'])
 def identity_command(request,kind,id=None):
-    commands={'org-department':'org_department','org-department-delete':'org_department-delete','org-role-targets':'org_role-targets','org-group-targets':'org_group-targets','org-menus':'org_menus','org-role-members':'org_role-members','org-role-scopes':'org_role-scopes','org-person-roles':'org_person-roles','org-role-copy':'org_role-copy','org-role-bulk':'org_role-bulk','users':'user_create' if id is None else 'user_save','roles':'role_save','groups':'group_save',
+    commands={'org-department':'org_department','org-department-delete':'org_department-delete','org-role-targets':'org_role-targets','org-group-targets':'org_group-targets','org-menus':'org_menus','org-role-members':'org_role-members','org-role-scopes':'org_role-scopes','org-person-roles':'org_person-roles','org-role-copy':'org_role-copy','org-role-bulk':'org_role-bulk','org-role-give':'org_role-give','users':'user_create' if id is None else 'user_save','roles':'role_save','groups':'group_save',
               'role-delete':'role_delete','role-grant':'role_grant','group-delete':'group_delete','group-active':'group_active','group-members':'group_members','group-triage':'group_triage','group-security':'group_security',
               'user-reset':'user_reset','user-unlock':'user_unlock','user-invite':'user_invite',
               'user-mfa-reset':'user_mfa_reset','user-session':'user_session','user-erase':'user_erase', 'policies':'policy_save','policy-preview':'policy_preview'}

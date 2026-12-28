@@ -1,6 +1,6 @@
 // Decision table simulation (ADR-036): GET the matching row for an existing record and show it.
 (()=>{'use strict';
-document.querySelectorAll('form[data-simulate]').forEach(form=>{
+desk.ready(root=>desk.all(root,'form[data-simulate]').forEach(form=>{
   form.addEventListener('submit',async event=>{
     event.preventDefault();
     const error=form.querySelector('.form-error'),out=document.getElementById('dt-simulation');
@@ -12,4 +12,4 @@ document.querySelectorAll('form[data-simulate]').forEach(form=>{
       out.textContent=JSON.stringify(result,null,2);out.hidden=false;
     }catch(reason){error.textContent=reason.message;error.hidden=false;}
   });
-});})();
+}));})();

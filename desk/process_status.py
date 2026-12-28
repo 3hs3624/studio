@@ -8,6 +8,7 @@ from datetime import timedelta
 from django.db.models import Count, Q
 from django.utils import timezone
 
+from . import list_view
 from .slm_live import WARN_HOURS  # one meaning of "SLA due soon" across the product
 
 PRIORITY = {'INCIDENT': 'incident__priority', 'SERVICE_REQUEST': 'request_priority__priority', 'PROBLEM': 'priority'}
@@ -124,7 +125,7 @@ def _ends(key, organization, records, since):
     return [at for _, at in rows.annotate(last=Max('created_at'))]
 
 
-def trend(person, key, records, now=None):
+def trend(person, key, records, now=None, base=''):
     """Registered and finished records per month, of the records the reader may open."""
     if not _readable(person, key, 'status'): return []
     today = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -144,6 +145,8 @@ def trend(person, key, records, now=None):
         for n, (name, row) in enumerate(counts.items()):
             height = max(round(PLOT * row[i] / top), 2 if row[i] else 0)
             x = i * 100 + 26 + n * (BAR + 2)
-            bars.append(dict(name=name, value=row[i], series=n + 1, x=x, y=20 + PLOT - height, height=height, width=BAR, middle=x + BAR // 2, text=14 + PLOT - height))
+            first = today.replace(year=number // 12, month=number % 12 + 1).date()
+            url = list_view.link([], **{'from': first.isoformat(), 'to': ((first + timedelta(days=32)).replace(day=1) - timedelta(days=1)).isoformat()}) if n == 0 and base and row[i] else ''
+            bars.append(dict(url=base + url if url else '', name=name, value=row[i], series=n + 1, x=x, y=20 + PLOT - height, height=height, width=BAR, middle=x + BAR // 2, text=14 + PLOT - height))
         months.append(dict(label=f'{number // 12}-{number % 12 + 1:02d}', middle=i * 100 + 49, bars=bars))
     return [dict(type='TREND', title=f'월별 추이 (최근 {MONTHS}개월)', width='FULL', months=months, legend=[dict(name=name, series=n) for n, name in enumerate(counts, 1)], base=20 + PLOT, foot=38 + PLOT, height=46 + PLOT)]

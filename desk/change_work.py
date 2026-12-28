@@ -662,7 +662,7 @@ def failed_cis(p):
 
 
 def failed_row(ci):
-    return dict(type='구성항목', number=ci.ci_no, title=ci.name, url=f'/cis/{ci.id}', status=ci.status, status_label='변경 값 반영 실패', owner=ci.owner_group.name if ci.owner_group_id else '—', created_at=ci.created_at, due=None)
+    return dict(type='구성항목', number=ci.ci_no, title=ci.name, url=f'/cis/{ci.id}', status=ci.status, status_label='변경 값 반영 실패', owner=ci.owner_group.name if ci.owner_group_id else '-', created_at=ci.created_at, due=None)
 
 
 def settle_failed(p, data, request_id, target):

@@ -166,7 +166,7 @@ class GeneratedContractScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_list_columns_follow_the_buyer_rule(self):
         self.get(self.employee, '/contracts', 403)
         buyer = self.get(self.manager, '/contracts')
-        self.assertIn('amount', [c['key'] for c in buyer.context['columns']]); self.assertContains(buyer, 'KRW 1000000')
+        self.assertIn('amount', [c['key'] for c in buyer.context['columns']]); self.assertContains(buyer, '1,000,000원')
         asset_manager = self.get(self.agent, '/contracts')
         self.assertNotIn('amount', [c['key'] for c in asset_manager.context['columns']]); self.assertNotContains(asset_manager, '1000000')
         self.assertContains(asset_manager, '유효')
@@ -225,7 +225,7 @@ class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procur
         pending = self.request_purchase()
         listing = self.get(self.manager, '/procurement/requisitions')
         self.assertEqual([r['id'] for r in listing.context['items']], [str(r.id) for r in procurement.request_query(self.manager).order_by('-created_at', '-id')[:25]])
-        self.assertContains(listing, 'KRW 5000'); self.assertContains(listing, '+ 구매 요청')
+        self.assertContains(listing, '5,000원'); self.assertContains(listing, '+ 구매 요청')
         self.get(self.employee, '/procurement/requisitions/new', 403)
         new = self.get(self.manager, '/procurement/requisitions/new')
         approvers = next(f for f in new.context['create']['fields'] if f['key'] == 'approver_id')['options']
@@ -246,10 +246,10 @@ class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procur
         draft = self.get(self.buyer, f"/procurement/orders/{order['id']}")
         self.assertEqual([a['action'] for a in draft.context['actions']], ['RELEASE', 'CANCEL'])
         self.assertEqual([a['label'] for a in draft.context['actions']], ['발주 확정', '발주 취소'])
-        self.assertContains(draft, 'KRW 5000')
+        self.assertContains(draft, '5,000원')
         released = self.release(order)
         stock = self.get(self.stock, f"/procurement/orders/{order['id']}")
-        self.assertNotContains(stock, 'KRW 5000')  # amounts are buyer-only
+        self.assertNotContains(stock, '5,000원')  # amounts are buyer-only
         self.assertNotIn('total', [c['key'] for c in self.get(self.stock, '/procurement/orders').context['columns']])
         receive = stock.context['commands'][0]
         self.assertEqual(receive['key'], 'receive'); self.assertNotIn('serials', [f['key'] for f in receive['inputs']])
@@ -309,7 +309,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
             self.assertEqual([r['id'] for r in page.context['items']], [str(t.id) for t in qs.order_by('-created_at', '-id')[:25]], url)
         self.assertEqual(self.get(self.peer, '/approvals').context['sc']['title'], '승인함')
         self.assertEqual(self.get(self.admin, '/portal/requests').context['sc']['title'], '전체 서비스 요청')
-        self.assertContains(self.get(self.employee, '/portal/requests'), '미배정')
+        self.assertContains(self.get(self.employee, '/portal/requests'), '미지정')
         self.get(self.employee, '/work/requests', 403)
         self.assertIn(str(pending['id']), [r['id'] for r in self.get(self.peer, '/approvals').context['items']])
 
@@ -319,7 +319,7 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual(self.keys(approver), ['comment'])
         self.assertEqual([a['label'] for a in approver.context['stage_buttons']], ['승인', '승인 반려'])
         answers = dict(next(s for s in approver.context['sections'] if s['title'] == '신청 내용')['related']['pairs'])
-        self.assertEqual((answers['원격 근무'], answers['수량'], answers['희망일']), ('아니오', 0, '—'))
+        self.assertEqual((answers['원격 근무'], answers['수량'], answers['희망일']), ('아니오', 0, '-'))
         r = self.call(self.peer, 'req_decision', {'decision': 'APPROVE', 'reason': '확인', 'expected_version': r['version']}, r['id'])
         manager = self.get(self.manager, f"/portal/requests/{r['id']}")
         self.assertIn('itsm_dispatch', self.keys(manager))
@@ -336,12 +336,12 @@ class GeneratedServiceRequestScreenTests(NoCodeHelpers, __import__('desk.test_ca
         self.assertEqual(issue['url_template'], '/api/v1/assets/{id}/actions')
         self.assertIn('"service_request_id"', issue['constants'])
         visibility = next(f for f in next(c for c in agent.context['commands'] if c['key'] == 'comment')['inputs'] if f['key'] == 'visibility')['options']
-        self.assertEqual([o['value'] for o in visibility], ['PUBLIC', 'INTERNAL'])
+        self.assertEqual([o['value'] for o in visibility], ['INTERNAL', 'PUBLIC'])
         requester = self.get(self.employee, f"/portal/requests/{r['id']}")
         self.assertNotContains(requester, '내부-메모-비밀')
         self.assertEqual(self.keys(requester), ['comment'])
         history = next(s for s in requester.context['sections'] if s['title'] == '처리 이력')['related']['items']
-        self.assertEqual([h['title'] for h in history][-1], '처리')
+        self.assertEqual([h['title'] for h in history][0], '접수 → 처리')
         # stages, comments, processing history (and the workflow, when one runs) are vertical side tabs in this order
         labels = [t['label'] for t in requester.context['side_tabs']]
         self.assertIn(labels, (['처리 단계', '댓글', '처리 이력'], ['처리 단계', '댓글', '처리 이력', '적용 워크플로우']))
@@ -422,7 +422,7 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         side = page[page.index('<aside class="record-side"'):page.index('</aside>', page.index('<aside class="record-side"'))]
         self.assertNotIn('data-actions', side); self.assertNotIn('data-command="itsm_assign"', side); self.assertNotIn('data-command="attach"', side)
         self.assertIn('data-dialog-open="stage-RESOLVE"', page)
-        groups = {g['key']: [i.get('cmd', {}).get('key') or i.get('section', {}).get('key') or i['type'] for i in g['items']] for g in agent.context['stage_groups']}
+        groups = {g['key']: [k for i in g['items'] for k in ([c['key'] for c in i.get('cmds', [])] or [i.get('section', {}).get('key') or i['type']])] for g in agent.context['stage_groups']}
         self.assertNotIn('actions', groups.get('work', [])); self.assertIn('attr:담당 정보', groups['assign']); self.assertIn('content', groups['request'])
         detach = next(c for c in agent.context['commands'] if c['key'] == 'detach')
         self.assertEqual((detach['url_template'], detach['method']), (f"/api/v1/incidents/{t['id']}/resources/{{id}}", 'DELETE'))
@@ -435,11 +435,11 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertContains(agent, f'data-dialog-open="dialog-detach-{link}"')
         self.assertFalse({'attach', 'detach'} & {k for keys in groups.values() for k in keys})
         self.assertNotContains(self.get(self.employee, f"/portal/incidents/{t['id']}"), 'data-dialog-open')
-        # an operator layout without that table keeps the inputs as cards
+        # an operator layout without that table keeps the inputs as buttons of the stage
         from .models import MetaApp
         app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')
         app.sections = [dict(title='장애 내용', related='content')]; app.save()
-        cards = [i['cmd']['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] if i.get('cmd')]
+        cards = [c['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] for c in i.get('cmds', [])]
         self.assertLessEqual({'attach', 'detach'}, set(cards))
         app.sections = []; app.save()
         requester = self.get(self.employee, f"/portal/incidents/{t['id']}")
@@ -526,7 +526,7 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(self.client.get(f"/work/releases/{r['id']}").status_code, 403)
         self.assertEqual(self.client.get('/work/problems/new').status_code, 403)
 
-    def test_hidden_risk_does_not_break_the_detail_and_create_defaults_are_kept(self):
+    def test_hidden_risk_does_not_break_the_detail_and_only_standard_values_are_preset(self):
         c = self.new_change()
         self.ok(self.post(self.admin, '/api/v1/object-config/CHANGE/restriction', dict(code='NO_RISK', kind='HIDDEN', attribute='risk', roles=['CHANGE_MANAGER'],
                                                                                    active=True, expected_version=0, reason='숨김')))
@@ -539,4 +539,4 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         problem = {f['key']: f for f in self.client.get('/work/problems/new').context['create']['fields']}
         self.assertEqual(problem['priority']['value'], '3')
         change = self.client.get('/work/changes/new')
-        self.assertContains(change, '<option value="2" selected')
+        self.assertNotContains(change, '<option value="2" selected')  # impact and likelihood start empty (ADR-095)

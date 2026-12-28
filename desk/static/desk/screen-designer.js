@@ -125,7 +125,7 @@ function openPreview(){
    const label=element('label',field.label+(field.required?' *':''));label.className='screen-field screen-span-'+item.span+' screen-height-'+item.height;
    const value=field.default??'';let control;
    if(state.read_only.includes(field.key)){
-    control=element('span',field.type==='boolean'&&typeof value==='boolean'?(value?'예':'아니오'):typeof value==='object'?JSON.stringify(value,null,2):String(value===''?'—':value));control.className='process-readonly';
+    control=element('span',field.type==='boolean'&&typeof value==='boolean'?(value?'예':'아니오'):typeof value==='object'?JSON.stringify(value,null,2):String(value===''?'-':value));control.className='process-readonly';
    }else if(['boolean','person'].includes(field.type)){
     control=element('select');const options=field.type==='boolean'?[['','선택'],['true','예'],['false','아니오']]:[['','사용자 선택']];for(const [key,text] of options){const option=element('option',text);option.value=key;control.append(option);}control.value=value===''?'':String(value);
    }else if(['textarea','json','entityset'].includes(field.type)){

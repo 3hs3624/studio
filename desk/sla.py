@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 from .business_time import validate_calendar, add_business_microseconds, business_microseconds, CalendarError
 from . import tenancy
+from .durations import by_calendar
 from .tenancy import current, of, own
 from .models import (Organization, BusinessCalendar, SLAPolicy, SLAInstance, SLAClockEvent,
                      SLAAlert, Notification, Person, RoleGrant, OutboxEvent)
@@ -20,7 +21,7 @@ def require_manager(p):
 
 def calendar_data(c):
     return {'id':str(c.id),'name':c.name,'timezone':c.timezone,'weekdays':c.weekdays,
-            'starts_at':c.starts_at,'ends_at':c.ends_at,'holidays':c.holidays}
+            'starts_at':c.starts_at,'ends_at':c.ends_at,'holidays':c.holidays,'holiday_names':c.holiday_names or {}}
 
 def policy_data(p):
     return {'id':str(p.id),'name':p.name,'priority':p.priority,'version':p.version,
@@ -32,12 +33,15 @@ def publish(p,operation,data,request_id):
     from . import services as s
     require_manager(p)
     if operation=='sla_calendar':
-        s.check_fields(data,['name','timezone','weekdays','starts_at','ends_at','holidays'],
+        s.check_fields(data,['name','timezone','weekdays','starts_at','ends_at','holidays','holiday_names'],
                        ['name','timezone','weekdays','starts_at','ends_at','holidays'])
         validate_calendar(data)
+        names=data.get('holiday_names') or {}
+        if not isinstance(names,dict) or not set(names)<=set(data['holidays']) or any(not isinstance(v,str) or not v.strip() or len(v)>40 for v in names.values()):
+            s.fail('INVALID_CALENDAR','휴일 이름은 휴일로 넣은 날짜에 40자까지 붙입니다.')
         c=BusinessCalendar.objects.create(organization=p.organization,name=s.text(data,'name',200),
              timezone=data['timezone'],weekdays=sorted(data['weekdays']),starts_at=data['starts_at'],
-             ends_at=data['ends_at'],holidays=sorted(data['holidays']))
+             ends_at=data['ends_at'],holidays=sorted(data['holidays']),holiday_names={k:names[k].strip() for k in sorted(names)})
         s.record(p,c,'SLA_CALENDAR_PUBLISHED',request_id,after=calendar_data(c))
         return calendar_data(c),201
     s.check_fields(data,['name','calendar_id','priority','response_minutes','resolution_minutes','warning_percent','pause_on_pending'],
@@ -260,10 +264,24 @@ def summary(t,at=None):
         result[goal.lower()]={'state':state,'target_minutes':budget(instance,goal)//MINUTE_US,
             'paused':paused(instance,goal),
             'elapsed_seconds':elapsed(instance,goal)//1_000_000,
+            'over_seconds':max(0,elapsed(instance,goal)-budget(instance,goal))//1_000_000,
+            'target_text':by_calendar(budget(instance,goal)//MINUTE_US,instance.snapshot['calendar']),
+            'remaining_text':by_calendar(max(0,budget(instance,goal)-elapsed(instance,goal))//MINUTE_US,instance.snapshot['calendar']),
+            'over_text':by_calendar(max(0,elapsed(instance,goal)-budget(instance,goal))//MINUTE_US,instance.snapshot['calendar']),
             'remaining_seconds':max(0,budget(instance,goal)-elapsed(instance,goal))//1_000_000,
             'percent':percent,'due_at':None if paused(instance,goal) else due(instance,goal).isoformat(),
             'completed_at':done.isoformat() if done else None}
     return result
+
+GOAL_STATES={'RUNNING':'남음','AT_RISK':'임박','OVERDUE':'초과','PAUSED':'멈춤','MET':'준수'}
+
+def goal_text(goal):
+    """임박 · 25분 남음 · 기한 2026-12-28 21:30: how a target stands, how long is left and until when (ADR-095)."""
+    from .templatetags.desk_tags import local_time
+    state=goal['state']
+    left='' if goal['completed_at'] else f"{goal['over_text']} 초과" if state=='OVERDUE' else f"{goal['remaining_text']} 남음"
+    due=f"기한 {local_time(goal['due_at'])}" if goal['due_at'] and not goal['completed_at'] else ''
+    return ' · '.join(x for x in ('' if state in ('RUNNING','OVERDUE') and left else GOAL_STATES[state],left,due) if x)
 
 def evaluate_due(at=None,limit=500):
     at=at or timezone.now()

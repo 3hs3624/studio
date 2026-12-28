@@ -271,9 +271,9 @@ def build(owner, params):
     for r in rows:
         cells = []
         for i, v in enumerate(r):
-            if i in person_cols: v = people.get(str(v), '—') if v else '—'
+            if i in person_cols: v = people.get(str(v), '-') if v else '-'
             elif isinstance(v, bool): v = '예' if v else '아니오'
-            elif v is None: v = '—' if i < len(names) else None
+            elif v is None: v = '-' if i < len(names) else None
             elif hasattr(v, 'isoformat'): v = v.isoformat()[:10]
             elif not isinstance(v, (int, float, str)): v = round(float(v), 2)
             elif isinstance(v, float): v = round(v, 2)

@@ -32,7 +32,7 @@ def _pick(row, names):
 
 
 def _calendar(row):
-    return _pick(row, CALENDAR_FIELDS) if row else None
+    return dict(_pick(row, CALENDAR_FIELDS), **({'holiday_names': row.holiday_names} if row.holiday_names else {})) if row else None
 
 
 def _latest(rows, key):
@@ -234,7 +234,7 @@ def _role_menu(actor, key, data, run):
 
 def _calendar_id(actor, data, run):
     from .models import BusinessCalendar
-    values = {name: data[name] for name in CALENDAR_FIELDS}
+    values = {name: data[name] for name in CALENDAR_FIELDS} | ({'holiday_names': data['holiday_names']} if data.get('holiday_names') else {})
     for row in BusinessCalendar.objects.filter(organization=actor.organization, name=values['name']).order_by('-created_at'):
         if _calendar(row) == values: return str(row.id)
     return run('sla_calendar', None, values)['id']

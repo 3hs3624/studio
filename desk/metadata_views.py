@@ -288,15 +288,16 @@ def standard_package_console(request, code):
 def system_list(request, key, mode=None, open_only=False):
     from . import app_runtime
     def build(c, p):
+        asked = {k: ','.join(v for v in values if v) for k, values in request.GET.lists()}  # several values of one condition
         if request.GET.get('export') == 'xlsx':
             from urllib.parse import quote
-            title, count, content = app_runtime.list_export(p, key, request.GET.dict(), mode, open_only)
+            title, count, content = app_runtime.list_export(p, key, asked, mode, open_only)
             downloads.record(p, f'LIST:{key}', title, count, request)
             response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-            response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(title)}.xlsx"
+            response['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(downloads.file_name(title))}"
             response['Cache-Control'] = 'no-store, private'
             return response
-        c.update(app_runtime.list_page(p, key, request.GET.dict(), mode, open_only), _template='system-list.html')
+        c.update(app_runtime.list_page(p, key, asked, mode, open_only), _template='system-list.html')
     return _runtime(request, build)
 
 
@@ -304,7 +305,7 @@ def system_list(request, key, mode=None, open_only=False):
 def system_record(request, key, id, mode=None):
     from . import app_runtime
     def build(c, p):
-        c.update(app_runtime.detail_page(p, key, id, request.GET.dict(), mode), _template='system-record.html')
+        c.update(app_runtime.detail_page(p, key, id, dict(request.GET.dict(), _background=request.headers.get('X-Background') == '1'), mode), _template='system-record.html')
     return _runtime(request, build)
 
 

@@ -4,8 +4,9 @@
 // [data-redirect] URL prefix after success (+ result[data-redirect-field], default code or id),
 // select[data-url-param] chooses the target ({id} in [data-url-template]) and also merges its option [data-extra],
 // select[data-extra-select] sends only the chosen option's [data-extra] JSON (composite choices such as group:person),
+// [data-result=selector] shows the answer in that <pre> (desk.answer); with [data-once] only when it holds a token,
 // [data-method] HTTP method (default POST; DELETE sends no body, only ?expected_version= as the API reads it), select option [data-extra] JSON merged into the payload when chosen,
-// [data-leave] list to go to when the command took the record out of this person's sight (otherwise the page reloads),
+// [data-leave] list to go to when the command took the record out of this person's sight (otherwise the page is brought up to date in place, dialogs.js),
 // [data-lines=name][data-columns=a,b] textarea -> list of {a,b} objects, one per non-empty comma-separated line,
 // [data-matrix=name][data-row][data-col] -> payload[name][row][col] numbers (rule tables, ADR-030),
 // input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
@@ -15,6 +16,7 @@
 // [data-value-list=key] a group of checkboxes -> payload.values[key], the list of the checked values; data-type=string keeps an empty text,
 // (or payload[data-bag][key]: `fields` carries the attributes a workflow stage asks for, ADR-070).
 (()=>{'use strict';
+if(window.deskConfigForms)return;window.deskConfigForms=true;
 const typed=(el)=>{
   const raw=el.value,type=el.dataset.type;
   if(type==='string')return raw;
@@ -24,7 +26,7 @@ const typed=(el)=>{
   if(type==='json')return JSON.parse(raw);
   return raw;
 };
-document.querySelectorAll('form[data-config-form]').forEach(form=>{
+desk.ready(root=>desk.all(root,'form[data-config-form]').forEach(form=>{
   if(form.dataset.bound)return;form.dataset.bound='1';
   form.querySelectorAll('[data-show-for]').forEach(label=>{
     const [name,value]=label.dataset.showFor.split(':'),source=form.querySelector(`[data-field="${name}"]`);
@@ -35,7 +37,10 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
   form.querySelectorAll('[data-json-file]').forEach(el=>el.addEventListener('change',async()=>{
     if(el.files[0])form.querySelector(`[data-json="${el.dataset.jsonFile}"]`).value=await el.files[0].text();
   }));
-  form.addEventListener('submit',async event=>{
+}));
+// on the document, so that forms of a replaced part or of a dialog fetched later work as well
+document.addEventListener('submit',async event=>{
+    const form=event.target;if(!form.matches('form[data-config-form]'))return;
     event.preventDefault();
     const error=form.querySelector('.form-error'),button=event.submitter||form.querySelector('button:not([type=button])');
     const payload={};
@@ -71,16 +76,15 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
     }
     const serialized=JSON.stringify(payload);
     if(form.dataset.payload!==serialized){form.dataset.payload=serialized;form.dataset.key=crypto.randomUUID();}
-    button.disabled=true;error.hidden=true;
+    desk.busy(button);error.hidden=true;
     try{
       const method=form.dataset.method||'POST',remove=method==='DELETE';
       const url=form.dataset.url+(remove?`?${new URLSearchParams({expected_version:payload.expected_version})}`:'');
       const response=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},...(remove?{}:{body:serialized})});
       const result=response.status===204?{}:await response.json();
       if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
-      if(form.dataset.result){const out=document.querySelector(form.dataset.result);out.textContent=JSON.stringify(result,null,2);out.hidden=false;button.disabled=false;form.dataset.payload='';}
-      else if(form.dataset.redirect)location.assign(form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''));else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
-      else location.reload();
+      if(form.dataset.result&&(!('once' in form.dataset)||result.token)){button.disabled=false;desk.answer(form,document.querySelector(form.dataset.result),result);}
+      else if(form.dataset.redirect)desk.go(form,form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''),button,result);else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
+      else desk.done(form,{button,result});
     }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
-  });
 });})();

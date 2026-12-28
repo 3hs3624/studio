@@ -1,10 +1,18 @@
 'use strict';
 // select[data-lookup=token]: a search box in place of a long list (ADR-090). The select stays in the form and keeps the
 // value, so everything that reads it works as before; it holds only the chosen options, and the box adds and removes them.
-document.querySelectorAll('select[data-lookup]').forEach(select=>{
+// A select that holds all its options gets the same box when there are more than 20 of them or several can be chosen (G-34,
+// G-36, ADR-095). Its options stay where they are: the box searches them and chooses, it adds and removes none.
+(()=>{
+const here=select=>!('lookup' in select.dataset);
+const wide=select=>!select.closest('.search-bar,.filter,[data-plain-selects]')&&(select.multiple||[...select.options].filter(o=>o.value).length>20);
+desk.ready(root=>desk.all(root,'select').forEach(select=>{
+ if(select.classList.contains('lookup-value')||here(select)&&!wide(select))return;
+ const own=here(select);
  const make=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text)el.textContent=text;return el;};
  const caption=[...(select.closest('label')?.childNodes||[])].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(' ').trim()||document.querySelector(`label[for="${select.id}"]`)?.textContent.trim()||'검색';
- const noun=select.dataset.lookupNoun||'이름·ID·부서';
+ const noun=select.dataset.lookupNoun||(own?'이름':'이름·ID·부서');
+ const last=(noun.charCodeAt(noun.length-1)-0xAC00)%28,josa=last>0&&last!==8?'으로':'로';
  const box=make('span','lookup'),input=make('input'),panel=make('span','lookup-panel'),list=make('span','lookup-list'),count=make('span','lookup-count'),chips=make('span','lookup-chips');
  const more=make('button','link-button','더 보기'),clear=make('button','lookup-clear','×');
  input.type='search';input.maxLength=150;input.autocomplete='off';input.setAttribute('role','combobox');input.setAttribute('aria-expanded','false');input.setAttribute('aria-label',`${caption} 검색`);
@@ -15,11 +23,13 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
  if(select.id){const label=document.querySelector(`label[for="${select.id}"]`);input.id=`${select.id}-search`;if(label)label.htmlFor=input.id;}
  const picked=()=>[...select.selectedOptions].filter(o=>o.value);
  const changed=()=>{sync();select.dispatchEvent(new Event('change',{bubbles:true}));};
- const drop=value=>{for(const o of [...select.options])if(o.value&&o.value===value)o.remove();changed();};
+ const drop=value=>{if(own){for(const o of select.options)if(o.value===value)o.selected=false;changed();return;}for(const o of [...select.options])if(o.value&&o.value===value)o.remove();changed();};
  const sync=()=>{
   const now=picked();
   chips.replaceChildren(...(select.multiple?now.map(o=>{const chip=make('span','lookup-chip',o.label),x=make('button','','×');x.type='button';x.setAttribute('aria-label',`${o.label} 선택 취소`);x.addEventListener('click',()=>{drop(o.value);input.focus();});chip.append(x);return chip;}):[]));
-  input.placeholder=!select.multiple&&now[0]?now[0].label:`${noun}로 검색`;
+  if(select.multiple&&now.length)chips.prepend(make('span','lookup-total',`${now.length}개 고름`));
+  input.disabled=select.disabled;
+  input.placeholder=!select.multiple&&now[0]?now[0].label:`${noun}${josa} 검색`;
   row.classList.toggle('chosen',!select.multiple&&!!now[0]);
   clear.hidden=select.multiple||!now[0]||(![...select.options].some(o=>!o.value)&&!select.required);
   for(const el of list.children)el.setAttribute('aria-selected',now.some(o=>o.value===el.dataset.id));
@@ -29,17 +39,22 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
  const open=on=>{panel.hidden=!on;input.setAttribute('aria-expanded',on);if(!on){clearTimeout(timer);turn++;input.value='';mark(-1);}};
  const choose=item=>{
   if(picked().some(o=>o.value===item.id)){if(select.multiple)drop(item.id);else open(false);return;}
+  if(own){if(!select.multiple)select.value=item.id;else for(const o of select.options)if(o.value===item.id)o.selected=true;changed();if(!select.multiple)open(false);return;}
   const text=item.note?`${item.name} (${item.note})`:item.name,option=new Option(text,item.id,false,true);
   if(!select.multiple)for(const o of [...select.options])if(o.value)o.remove();
   select.add(option);option.selected=true;changed();if(!select.multiple)open(false);
+ };
+ const find=page=>{ // among the options of the select itself
+  const text=input.value.trim().toLowerCase(),hits=[...select.options].filter(o=>o.value&&!o.disabled&&!o.hidden&&o.label.toLowerCase().includes(text)),end=page*50;
+  return {items:hits.slice(end-50,end).map(o=>({id:o.value,name:o.label})),total:hits.length,next:hits.length>end?page+1:null};
  };
  const load=async page=>{
   const mine=++turn,url=new URL('/api/v1/lookups',location.origin);
   url.searchParams.set('token',select.dataset.lookup);url.searchParams.set('q',input.value.trim());url.searchParams.set('page',page);
   try{
-   const response=await fetch(url,{credentials:'same-origin'}),result=await response.json();
+   const response=own?null:await fetch(url,{credentials:'same-origin'}),result=own?find(page):await response.json();
    if(mine!==turn)return;
-   if(!response.ok)throw new Error(result.error?.message||'검색에 실패했습니다.');
+   if(response&&!response.ok)throw new Error(result.error?.message||'검색에 실패했습니다.');
    if(page===1)list.replaceChildren();
    list.append(...result.items.map((item,i)=>{
     const el=make('span','lookup-option',item.name),note=[item.note,item.detail].filter(Boolean).join(' · ');
@@ -51,8 +66,9 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
   }catch(reason){if(mine===turn){count.textContent=reason.message;more.hidden=true;}}
  };
  const show=()=>{if(panel.hidden){open(true);list.replaceChildren();count.textContent='';load(1);}};
- input.addEventListener('focus',show);input.addEventListener('click',show);
- input.addEventListener('input',event=>{event.stopPropagation();show();clearTimeout(timer);timer=setTimeout(()=>load(1),300);});
+ input.addEventListener('focus',()=>{if(!input.closest('dialog[data-opening]'))show();}); // a dialog that opens puts the cursor here: the list waits
+ input.addEventListener('click',show);
+ input.addEventListener('input',event=>{event.stopPropagation();show();clearTimeout(timer);timer=setTimeout(()=>load(1),own?0:300);});
  input.addEventListener('change',event=>event.stopPropagation());
  input.addEventListener('keydown',event=>{
   if(event.key==='ArrowDown'){event.preventDefault();show();mark(at+1);}
@@ -68,6 +84,12 @@ document.querySelectorAll('select[data-lookup]').forEach(select=>{
  clear.addEventListener('click',()=>{const now=picked()[0];if(now)drop(now.value);select.value='';sync();});
  select.addEventListener('focus',()=>input.focus());
  const first=[...select.options].map(o=>o.cloneNode(true));
- select.form?.addEventListener('reset',()=>setTimeout(()=>{select.replaceChildren(...first.map(o=>o.cloneNode(true)));open(false);sync();}));
+ select.form?.addEventListener('reset',()=>setTimeout(()=>{if(!own)select.replaceChildren(...first.map(o=>o.cloneNode(true)));open(false);sync();}));
  sync();
-});
+ if(!own)return;
+ // scripts of the page change the options or the value: the box follows
+ const plain=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+ Object.defineProperty(select,'value',{configurable:true,get(){return plain.get.call(select);},set(value){plain.set.call(select,value);sync();}});
+ new MutationObserver(sync).observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','hidden']});
+}));
+})();
