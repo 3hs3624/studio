@@ -27,6 +27,10 @@ class MaskTests(SimpleTestCase):
 
     def test_other_numbers_stay(self):
         for value in ('INC-20261225-0001', '2026-12-25 10:30', '서버 10.0.0.12', '1234567890123', '금액 12,000,000'): self.assertEqual(contacts.text(value, 'BOTH'), value)
+        # the id of a record may hold digits like a telephone number
+        for value in ('13ee0745-59cf-4b04-8761-1878f9b75b97', '/portal/requests/13ee0745-0212-4567-8761-1878f9b75b97', '13ee074502123456789a4b041878f9b7'):
+            self.assertEqual(contacts.text(value, 'BOTH'), value)
+        self.assertEqual(contacts.text('tel010-1234-5678', 'PHONE'), 'tel010-****-5678')
 
 
 class CoverageTests(SimpleTestCase):
