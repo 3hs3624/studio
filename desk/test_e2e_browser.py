@@ -537,9 +537,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('#side-panel-broadcasts')).to_contain_text('받은 사람')
         rail, body = self.page.locator('.side-tab-rail'), self.page.locator('#side-body')
         self.page.mouse.move(600, 300)
-        self.page.evaluate('window.scrollTo(0, 400)')
+        self.page.evaluate('window.scrollTo(0, 380)')
         before = (rail.bounding_box(), body.bounding_box())
-        self.page.evaluate('window.scrollTo(0, 700)')
+        self.page.evaluate('window.scrollTo(0, 460)')  # the page ends soon after: its blocks stand beside each other (ADR-096)
         self.assertEqual((rail.bounding_box(), body.bounding_box()), before)
         self.assertGreaterEqual(before[1]['y'], 48)  # below the fixed top bar
         self.assertLessEqual(before[1]['y'] + before[1]['height'], 600)

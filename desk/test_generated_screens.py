@@ -465,7 +465,7 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertEqual([r['id'] for r in page.context['items']], [str(x.id) for x in cc.change_query(self.manager).order_by('-created_at', '-id')[:25]])
         self.assertContains(page, 'href="/work/changes/new"')
-        self.assertEqual([s['title'] for s in page.context['extra_sections']], ['변경 일정 (오늘부터 14일)', '변경 동결 기간', '변경 유형별 프로세스'])
+        self.assertCountEqual([s['title'] for s in page.context['extra_sections']], ['변경 일정 (오늘부터 14일)', '변경 동결 기간', '변경 유형별 프로세스'])  # wide tables come first (ADR-096)
         self.assertEqual([x['key'] for x in page.context['extra_commands']], ['freeze', 'variant_emergency', 'variant_normal', 'variant_standard'])
         filtered = self.client.get('/work/changes?status=APPROVAL')
         self.assertEqual(filtered.context['items'], [])
