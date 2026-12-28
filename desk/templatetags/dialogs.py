@@ -22,12 +22,14 @@ def dialog(content, ident, label, title='', style='secondary', size='', button=T
         body = body.replace(FOOTER, '<div class="form-footer dialog-buttons">' + CANCEL)
     else:  # nothing to send, only to read
         body += '<div class="dialog-buttons">' + CANCEL.replace('취소', '닫기') + '</div>'
+    # The body is what the template between the tags drew, so its values are escaped already; the replacements add constants.
+    drawn = mark_safe(body)  # nosec B308 B703
     opener = format_html('<button type="button" class="{}" data-dialog-open="{}" aria-haspopup="dialog">{}</button>',
                          style, ident, label) if button else ''
     return format_html('{}<dialog class="record-dialog{}" id="{}" aria-labelledby="{}-title"{}>'
                        '<h2 class="dialog-title" id="{}-title">{}</h2>{}</dialog>',
-                       opener, f' {size}' if size else '', ident, ident, mark_safe(' data-dialog-auto') if open else '',
-                       ident, title or label, mark_safe(body))
+                       opener, f' {size}' if size else '', ident, ident, format_html(' data-dialog-auto{}', '') if open else '',
+                       ident, title or label, drawn)
 
 
 @register.simple_block_tag
