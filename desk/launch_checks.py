@@ -1,12 +1,16 @@
-"""운영 시작 전 확인 (ADR-092): settings to look at before the first record.
+"""운영 시작 전 확인 (C-44, ADR-092, ADR-094): settings to look at before the first record.
 
-Two kinds, kept apart on every screen: `locks` can never be changed after the first record; the others can be changed at any
-time and only the records already registered keep what they had.
+Two kinds, kept apart on every screen: `locks` can never be changed after the first record (the form of the record numbers and
+whether customers are kept apart); the others can be changed at any time and only the records already registered keep what they had.
 
 Each item says what it is now, what the first record does to it and where it is changed. An administrator confirms it with
-the value shown; when the value changes afterwards the item is open again. The first record of a kind closes the item:
-`starting`, called where every record takes its number, writes down that it happened. An administrator who registers it on
-a screen while items are open is asked once; anyone else registers without being stopped and the administrators are told.
+the value shown and can take the confirmation back, with a reason, until the first record; when the value changes afterwards
+the item is open again. The first record of any kind closes every item: `starting`, called where every record takes its
+number, writes down that it happened.
+
+In the production environment nobody can register before the settings that lock are confirmed, on whichever way the record
+comes in. Elsewhere, and for the settings that can be changed later, an administrator who registers on a screen is asked once;
+anyone else registers without being stopped and the administrators are told.
 """
 import uuid
 
@@ -38,12 +42,6 @@ def _number(org):
     return f'INC-{f"{timezone.localdate().year}-" if prop(org, "number.year") else ""}{"1".zfill(prop(org, "number.digits"))} · {_number_value(org)}'
 
 
-def _customers(org):
-    from .models import Tenant
-    names = list(Tenant.objects.filter(organization=org).order_by('-is_default', 'name').values_list('name', flat=True))
-    return f'고객사 {len(names)}곳: ' + ', '.join(names[:5]) + (' 외' if len(names) > 5 else '')
-
-
 def _latest(rows, key):
     out = {}
     for row in rows.filter(tenant__isnull=True).order_by('version'): out[getattr(row, key)] = row
@@ -69,68 +67,133 @@ def _deadlines(org):
     return ' / '.join([one('SERVICE_REQUEST', '서비스 요청'), one('INCIDENT', '장애')])
 
 
-def _any(*names):
-    def passed(org):
-        from . import models
-        return any(getattr(models, name).objects.filter(organization=org).exists() for name in names)
-    return passed
+RECORDS = ('Ticket', 'Problem', 'ChangeRequest', 'Release', 'ChangeWorkOrder')
 
 
-def _incident(org):
-    from .models import Incident
-    return Incident.objects.filter(ticket__organization=org).exists()
+def first_record(org):
+    """When the first record of any kind was registered; None before that."""
+    from . import models
+    with tenancy.everything():
+        found = [getattr(models, name).objects.filter(organization=org).order_by('created_at').values_list('created_at', flat=True).first() for name in RECORDS]
+    return min((at for at in found if at), default=None)
 
 
+def _customer_mode(org):
+    from .metadata import prop
+    return '여러 고객사' if prop(org, 'customer.several') else '한 고객사'
+
+
+def _calendars(org):
+    from .models import BusinessCalendar
+    rows = BusinessCalendar.objects.filter(organization=org).order_by('name')
+    return ' / '.join(f'{c.name} {"".join("월화수목금토일"[d] for d in sorted(c.weekdays) if 0 <= d < 7)} {str(c.starts_at)[:5]}~{str(c.ends_at)[:5]}, 휴일 {len(c.holidays)}일' for c in rows) or '등록한 업무 달력 없음'
+
+
+def _priorities(org):
+    from .itsm_rules import matrix
+    levels = ('상', '중', '하')
+    def one(process, label): return f'{label} ' + ', '.join(f'영향 {levels[i]} ' + '·'.join(f'P{v}' for v in row) for i, row in enumerate(matrix(org, process)))
+    return ' / '.join([one('INCIDENT', '장애'), one('SERVICE_REQUEST', '서비스 요청')]) + ' (긴급 상·중·하 순)'
+
+
+def _lines(org):
+    from .models import ProcessDefinition
+    names = list(ProcessDefinition.objects.filter(organization=org, kind='APPROVAL', active=True, published__isnull=False).order_by('name').values_list('name', flat=True))
+    return f'게시한 결재선 {len(names)}개: ' + ', '.join(names) if names else '게시한 결재선 없음'
+
+
+def minimums(raw):
+    """'ORG_ADMIN=2, AGENT=1' -> dict, or None. Roles are those of the product."""
+    from .permissions import BUILTIN
+    found = {}
+    for pair in filter(None, (x.strip() for x in str(raw).split(','))):
+        role, _, count = (x.strip() for x in pair.partition('='))
+        if role not in BUILTIN or role == 'EVERYONE' or not count.isdigit() or int(count) > 99: return None
+        found[role] = int(count)
+    return found
+
+
+def _staff(org):
+    """Real people, whichever way they got the role."""
+    from .metadata import prop
+    from .role_members import Holders, usable
+    from .templatetags.desk_tags import role_label
+    wanted = minimums(prop(org, 'role.minimums')) or {}
+    short = [(role, usable(Holders(org, role).people()).count(), least) for role, least in wanted.items()]
+    short = [f'{role_label(role)} {count}명(최소 {least}명)' for role, count, least in short if count < least]
+    return '부족한 역할: ' + ', '.join(short) if short else '모든 역할이 최소 인원을 채웠습니다.'
+
+
+def _item(no, label, url, locks, value, why, stored=None, owner='시스템 관리자'): return dict(no=no, label=label, url=url, locks=locks, value=value, stored=stored or value, why=why, owner=owner)
+
+
+LATER = '언제든 바꿀 수 있습니다. '
+SERVICE = '서비스 관리자'
 ITEMS = {
-    'number': dict(label='건 번호 형식', url='/console/properties', prefixes=tuple(KINDS), locks=True, value=_number, stored=_number_value, passed=numbers.fixed,
-                   why='첫 건을 등록하면 자릿수, 연도, 순번 사용 여부를 바꿀 수 없습니다.', closed='순번으로 등록한 건이 있어 바꿀 수 없습니다.'),
-    'customers': dict(label='고객사 구분', url='/console/customers', prefixes=tuple(KINDS), locks=False, value=_customers, stored=_customers, passed=_any('Ticket', 'Problem', 'ChangeRequest', 'Release', 'ChangeWorkOrder'),
-                      why='운영 중에도 언제든 추가할 수 있습니다. 이미 등록한 건, 자산, 구성항목은 등록할 때의 고객사에 남습니다.'),
-    'sla': dict(label='장애 SLA 목표와 업무 달력', url='/console/sla', prefixes=('INC',), locks=False, value=_targets, stored=_targets, passed=_incident,
-                why='언제든 바꿀 수 있습니다. 바꾼 목표는 그 뒤에 등록한 장애부터 적용됩니다.'),
-    'deadline': dict(label='처리 기한 기준 (적기처리)', url='/console/slm', prefixes=('SR', 'INC'), locks=False, value=_deadlines, stored=_deadlines, passed=_any('Ticket'),
-                     why='언제든 바꿀 수 있습니다. 바꾼 기준은 그 뒤에 등록한 건부터 적용됩니다.'),
+    'number': _item('C-39', '건 번호 형식', '/console/properties', True, _number, '첫 건을 등록하면 자릿수, 연도, 순번 사용 여부를 바꿀 수 없습니다.', _number_value),
+    'customers': _item('C-40', '고객사 구분', '/console/properties', True, _customer_mode, '첫 건을 등록하면 한 고객사로 쓸지 여러 고객사로 쓸지 바꿀 수 없습니다. 여러 고객사로 정하면 고객사는 운영 중에도 추가할 수 있습니다. 나중에 고객사가 늘 수 있으면 여러 고객사로 정하십시오.'),
+    'calendar': _item('C-14', '업무 달력', '/console/sla', False, _calendars, LATER + '바꾼 달력은 그 뒤에 등록한 건부터 적용됩니다.', owner=SERVICE),
+    'sla': _item('INC-15', '장애 응답·해결 목표', '/console/sla', False, _targets, LATER + '바꾼 목표는 그 뒤에 등록한 장애부터 적용됩니다.', owner=SERVICE),
+    'deadline': _item('SR-14', '처리 기한 기준 (적기처리)', '/console/slm', False, _deadlines, LATER + '바꾼 기준은 그 뒤에 등록한 건부터 적용됩니다.', owner=SERVICE),
+    'priority': _item('C-12', '우선순위 표', '/console/itsm-rules', False, _priorities, LATER + '바꾼 표는 그 뒤에 접수한 건부터 적용됩니다.', owner=SERVICE),
+    'approval': _item('C-11', '결재선', '/console/approval-lines', False, _lines, LATER + '바꾼 결재선은 다음 상신부터 적용됩니다.'),
+    'staff': _item('C-44', '역할별 최소 인원', '/console/access?tab=roles', False, _staff, LATER + '배정한 역할은 바로 적용됩니다.'),
 }
 
 
 LABELS = {True: {OPEN: '확정 필요', CONFIRMED: '확정', CLOSED: '잠김'}, False: {OPEN: '확인 필요', CONFIRMED: '확인함', CLOSED: '변경 가능'}}
 
 
-def _applies(org, key):
-    """The random form of numbers can be left at any time, so nothing is decided by a record."""
-    from .metadata import prop
-    return key != 'number' or prop(org, 'number.sequential')
-
-
 def _confirmed(org, key):
+    """The last confirmation, unless it was taken back."""
     from .models import LaunchCheck
-    return LaunchCheck.objects.filter(organization=org, item=key, action='CONFIRMED').select_related('actor').order_by('-created_at').first()
+    last = LaunchCheck.objects.filter(organization=org, item=key, action__in=['CONFIRMED', 'REOPENED']).select_related('actor').order_by('-created_at').first()
+    return last if last and last.action == 'CONFIRMED' else None
 
 
-def state(org, key):
+def state(org, key, started=None):
+    """`started`: whether the first record exists, when the caller knows."""
     item, last = ITEMS[key], _confirmed(org, key)
     stored = item['stored'](org)
-    closed = item['passed'](org)
+    closed = bool(first_record(org)) if started is None else started
     same = bool(last and last.value == stored)
     now = CLOSED if closed else CONFIRMED if same else OPEN
-    return dict(key=key, label=item['label'], url=item['url'], locks=item['locks'], value=item['value'](org), stored=stored, why=item['closed'] if closed and item['locks'] else item['why'],
+    return dict(key=key, no=item['no'], label=item['label'], url=item['url'], locks=item['locks'], owner=item['owner'], value=item['value'](org), stored=stored,
+                why='첫 건을 등록해 바꿀 수 없습니다.' + (' 고객사는 추가할 수 있습니다.' if key == 'customers' and stored == '여러 고객사' else '') if closed and item['locks'] else item['why'],
                 state=now, changed=bool(last and not same and not closed),
                 state_label=LABELS[item['locks']][now], tone=now if item['locks'] or now == CONFIRMED else 'FREE',
                 confirmed_by=last.actor.display_name if last and same else None, confirmed_at=last.created_at if last and same else None)
 
 
 def listing(org):
-    with tenancy.everything(): return [state(org, key) for key in ITEMS]
+    started = bool(first_record(org))
+    with tenancy.everything(): return [state(org, key, started) for key in ITEMS]
 
 
 def waiting(org): return [row for row in listing(org) if row['state'] == OPEN]
 
 
+def locked(org): return first_record(org) is not None
+
+
+def refuse_locked(org, key):
+    """For the command that changes a setting which the first record locks, whichever way it comes in."""
+    at = first_record(org)
+    if at: s.fail('SETTING_LOCKED', f"{ITEMS[key]['no']} {ITEMS[key]['label']}: 첫 건을 등록한 뒤에는 바꿀 수 없습니다.", 409, dict(setting=ITEMS[key]['no'], locked_at=at.isoformat()))
+
+
 def badge(org, key):
-    """For the page where the setting is changed."""
+    """For the page where the setting is changed (G-09)."""
     with tenancy.everything(): row = state(org, key)
-    if not row['locks']: return dict(row, text='변경 가능', tone='FREE')
-    return dict(row, text=row['state_label'] if row['state'] == CLOSED else '운영 전 결정')
+    if not row['locks']: return dict(row, text='언제든 변경', tone='FREE')
+    return dict(row, text='잠김' if row['state'] == CLOSED else '첫 건 이후 변경 불가')
+
+
+def policy_rows(org):
+    """The two settings on the list of policies."""
+    with tenancy.everything(): rows = [state(org, key) for key, item in ITEMS.items() if item['locks']]
+    return [dict(key='', no=r['no'], area='공통', label=r['label'], effect='첫 건 등록 전까지', current=r['value'], range='', url=URL, locked=r['state'] == CLOSED,
+                 changed_by=r['confirmed_by'], changed_at=r['confirmed_at'].isoformat() if r['confirmed_at'] else None, reason=r['why']) for r in rows]
 
 
 # ---------------------------------------------------------------- the first record
@@ -138,18 +201,28 @@ def badge(org, key):
 def starting(org, prefix):
     """A record of this kind is about to be registered. Costs one query once the first one is known."""
     from .models import LaunchCheck
-    keys = [key for key, item in ITEMS.items() if prefix in item['prefixes']]
-    known = set(LaunchCheck.objects.filter(organization=org, item__in=keys, action='STARTED').values_list('item', flat=True)) if keys else set()
-    left = [key for key in keys if key not in known and _applies(org, key)]
+    if prefix not in KINDS: return
+    known = set(LaunchCheck.objects.filter(organization=org, item__in=ITEMS, action='STARTED').values_list('item', flat=True))
+    left = [key for key in ITEMS if key not in known]
     if not left: return
-    with tenancy.everything(): rows = [state(org, key) for key in left]
+    started = bool(first_record(org))  # registered before this list was kept, or before an item was added to it
+    with tenancy.everything(): rows = [state(org, key, started) for key in left]
     undecided = [row for row in rows if row['state'] == OPEN]
     person, answer = _asker()
+    must = [row for row in undecided if row['locks']]
+    if must and _production():
+        s.fail('GO_LIVE_NOT_CONFIRMED', '\n'.join(['운영 시작을 확정하지 않아 등록할 수 없습니다. 시스템 관리자가 [운영 시작 전 확인]에서 아래 설정을 먼저 확정해야 합니다.', *(f'· {row["no"]} {row["label"]}: {row["value"]}' for row in must)]),
+               409, dict(settings=[row['no'] for row in must]))
     if undecided and answer == 'ask' and _administrator(person):
-        s.fail('LAUNCH_NOT_CONFIRMED', '\n'.join([f'첫 {KINDS[prefix]}입니다. 등록하기 전에 아래 설정이 맞는지 확인하십시오.', *(_line(row) for row in undecided)]), 409)
+        s.fail('LAUNCH_NOT_CONFIRMED', '\n'.join(['첫 건입니다. 등록하기 전에 아래 설정이 맞는지 확인하십시오.', *(_line(row) for row in undecided)]), 409)
     made = [LaunchCheck(organization=org, item=row['key'], action='STARTED', value=row['stored'], actor=person if person and person.organization_id == org.id else None) for row in rows]
     LaunchCheck.objects.bulk_create(made, ignore_conflicts=True)
     if undecided and not (answer == 'yes' and _administrator(person)): _tell(org, made[0], prefix, undecided, person)
+
+
+def _production():
+    from django.conf import settings
+    return settings.STUDIO_ENVIRONMENT == 'production'
 
 
 def _line(row): return f'· {row["label"]}: {row["value"]}. ' + ('등록한 뒤에는 바꿀 수 없습니다.' if row['locks'] else row['why'])
@@ -190,20 +263,47 @@ def authorize(p, operation, target):
     if target not in ITEMS: s.fail('NOT_FOUND', '확인할 설정을 찾을 수 없습니다.', 404)
 
 
-def mutate(p, operation, given, request_id, target):
+def mutate(p, operation, given, request_id, target): return (reopen if operation == 'launch_reopen' else confirm)(p, given, request_id, target)
+
+
+def confirm(p, given, request_id, target):
     from .models import LaunchCheck
     s.check_fields(given, ['value'], ['value'])
-    with tenancy.everything(): row = state(p.organization, target)
-    if row['state'] == CLOSED: s.fail('ALREADY_STARTED', '이미 등록한 건이 있어 확정할 수 없습니다. 화면을 새로 고치십시오.', 409)
+    row = _open_state(p, target)
     if given['value'] != row['stored']: s.fail('SETTING_CHANGED', '그 사이에 설정이 바뀌었습니다. 화면을 새로 고쳐 지금 값을 확인하십시오.', 409)
     if row['state'] == OPEN:
         made = LaunchCheck.objects.create(organization=p.organization, item=target, action='CONFIRMED', value=row['stored'], actor=p)
         s.record(p, made, 'LAUNCH_SETTING_CONFIRMED', request_id, after=dict(item=target, value=row['value']))
+    return _answer(p, target, _did(row['locks']))
+
+
+def reopen(p, given, request_id, target):
+    """확정 풀기: until the first record, with a reason."""
+    from .models import LaunchCheck
+    s.check_fields(given, ['reason'], ['reason'])
+    reason = s.text(given, 'reason', 500)
+    row = _open_state(p, target)
+    if row['state'] != CONFIRMED: s.fail('NOT_CONFIRMED', '확정하지 않은 설정입니다. 화면을 새로 고치십시오.', 409)
+    made = LaunchCheck.objects.create(organization=p.organization, item=target, action='REOPENED', value=row['stored'], reason=reason, actor=p)
+    s.record(p, made, 'LAUNCH_SETTING_REOPENED', request_id, after=dict(item=target, value=row['value'], reason=reason))
+    return _answer(p, target, _undid(row['locks']))
+
+
+def _open_state(p, target):
     with tenancy.everything(): row = state(p.organization, target)
-    return dict(public(row), item=target, confirmed_what=_did(row['locks']), confirmed_shown=timezone.localtime(row['confirmed_at']).strftime('%Y-%m-%d %H:%M')), 200
+    if row['state'] == CLOSED: s.fail('ALREADY_STARTED', '이미 등록한 건이 있어 확정하거나 풀 수 없습니다. 화면을 새로 고치십시오.', 409)
+    return row
+
+
+def _answer(p, target, what):
+    from .models import LaunchCheck
+    with tenancy.everything(): row = state(p.organization, target)
+    last = LaunchCheck.objects.filter(organization=p.organization, item=target).select_related('actor').order_by('-created_at').first()
+    return dict(public(row), item=target, what=what, by=last.actor.display_name, shown=timezone.localtime(last.created_at).strftime('%Y-%m-%d %H:%M'), reason=last.reason), 200
 
 
 def _did(locks): return '확정' if locks else '확인'
+def _undid(locks): return '확정 풀기' if locks else '확인 풀기'
 
 
 def public(row): return {**{k: v for k, v in row.items() if k != 'stored'}, 'value_key': row['stored'], 'confirmed_at': row['confirmed_at'].isoformat() if row['confirmed_at'] else None}
@@ -212,8 +312,15 @@ def public(row): return {**{k: v for k, v in row.items() if k != 'stored'}, 'val
 def for_page(c):
     """The rows with the links this person may follow."""
     from .menu_access import path_allowed
-    may = {'/console/properties': True, '/console/customers': c['can_iam'], '/console/sla': c['is_service_manager'], '/console/slm': c['is_service_manager']}
-    return [dict(row, owner='서비스 관리자' if row['key'] in ('sla', 'deadline') else '사용자·권한 관리자', can_open=may[row['url']] and path_allowed(c['actor'], row['url'])) for row in listing(c['org'])]
+    from .permissions import allowed
+    may = {'/console/sla': c['is_service_manager'], '/console/slm': c['is_service_manager'], '/console/itsm-rules': c['is_service_manager'], '/console/approval-lines': allowed(c['actor'], 'workflow.manage'), '/console/access?tab=roles': c['can_iam']}
+    return [dict(row, can_open=may.get(row['url'], True) and path_allowed(c['actor'], row['url'].partition('?')[0]), link=row['url'] + ('&' if '?' in row['url'] else '?')) for row in listing(c['org'])]
+
+
+def _history(x):
+    locks = ITEMS[x.item]['locks']
+    what = _did(locks) if x.action == 'CONFIRMED' else _undid(locks) if x.action == 'REOPENED' else '첫 건 등록으로 정해짐' if locks else '첫 건 등록'
+    return dict(label=ITEMS[x.item]['label'], what=what, value=x.value, reason=x.reason, by=x.actor.display_name if x.actor else '자동 처리', at=x.created_at)
 
 
 @login_required
@@ -225,8 +332,8 @@ def page(request):
         c = context(request)
         require(c['actor'])
         c['launch_rows'] = for_page(c)
-        c['launch_history'] = [dict(label=ITEMS[x.item]['label'], what=_did(ITEMS[x.item]['locks']) if x.action == 'CONFIRMED' else '첫 건 등록으로 정해짐' if ITEMS[x.item]['locks'] else '첫 건 등록', value=x.value, by=x.actor.display_name if x.actor else '자동 처리', at=x.created_at)
-                               for x in LaunchCheck.objects.filter(organization=c['org'], item__in=ITEMS).select_related('actor').order_by('-created_at')[:100]]
+        c['launch_production'] = _production()
+        c['launch_history'] = [_history(x) for x in LaunchCheck.objects.filter(organization=c['org'], item__in=ITEMS).select_related('actor').order_by('-created_at')[:100]]
         return render(request, 'desk/launch-checks.html', c)
     except s.BusinessError as exc:
         return HttpResponse(exc.message, status=exc.status)

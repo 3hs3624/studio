@@ -47,7 +47,7 @@ class CodeRuleTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(code_rules.check(self.other_org, 'group', 'GRP_SECURITY')['state'], 'ok')
         from django.utils import timezone
         g.deleted_at = timezone.now(); g.active = False; g.save()
-        self.assertEqual(code_rules.check(self.org, 'group', 'GRP_SECURITY')['state'], 'ok')  # a deleted group gives its code back
+        self.assertEqual(code_rules.check(self.org, 'group', 'GRP_SECURITY')['state'], 'error')  # the code of a deleted group stays used (C-45)
         self.assertEqual(code_rules.check(self.org, 'role', 'ORG_ADMIN')['state'], 'error')
 
     def test_check_tells_format_rule_and_reserved_codes(self):

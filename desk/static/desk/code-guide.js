@@ -1,6 +1,6 @@
 // Naming guide of the codes people type themselves (ADR-091). input[data-code-target=TARGET]: example as the placeholder,
 // a (?) beside the label that shows the rule on hover, focus or click, a code proposed from the name field next to it,
-// and a check while typing. th[data-code-help=TARGET]: the (?) for a column of such inputs.
+// and a check while typing. [data-code-when="field=VALUE"]: only while that field of the form has the value. th[data-code-help=TARGET]: the (?) for a column of such inputs.
 // [data-help-text][data-help-title][data-help-key]: the same (?) with a text of the page.
 // Nothing here adds a line under the input: the result stands on the label line, the full text in the (?) box.
 // Hints only: without an answer from the server the form works as before, and the server decides on saving.
@@ -52,14 +52,15 @@ function report(input,result){
   if(result&&result.state!=='ok'){live=live||document.body.appendChild(Object.assign(el('div','code-guide-live'),{role:'status'}));live.textContent=result.message;}
   if(shownFor&&shownFor===s.help)show(s.help);
 }
+const applies=input=>{const [name,value]=(input.dataset.codeWhen||'').split('=');return !name||input.closest('form').querySelector(`[data-field="${name}"],[name="${name}"]`)?.value.trim().toUpperCase()===value;};
 async function check(input){
-  const code=input.value.trim();if(!code||code===input.defaultValue){report(input,null);return;}
+  const code=input.value.trim();if(!code||code===input.defaultValue||!applies(input)){report(input,null);return;}
   const found=await get(`${API}/${input.dataset.codeTarget}?`+new URLSearchParams({code}));
   if(input.value.trim()===code)report(input,found?.check);
 }
 async function propose(input,name){
   const s=state.get(input),text=name.value.trim();
-  if(input.value&&input.value!==s.proposed)return; // the person wrote a code
+  if(!applies(input)||(input.value&&input.value!==s.proposed))return; // for other kinds, or the person wrote a code
   const found=text?await get(`${API}/${input.dataset.codeTarget}?`+new URLSearchParams({name:text})):{suggestion:''};
   if(!found||name.value.trim()!==text||(input.value&&input.value!==s.proposed)||s.typed)return;
   input.value=s.proposed=found.suggestion||'';check(input);
@@ -80,6 +81,8 @@ function setup(input){
     s.typed=!!input.value;report(input,null);clearTimeout(timer);timer=setTimeout(()=>check(input),350);
   });
   const name=nameOf(input);let wait;
+  const kind=input.dataset.codeWhen&&input.closest('form').querySelector(`[data-field="${input.dataset.codeWhen.split('=')[0]}"]`);
+  if(kind)kind.addEventListener('change',()=>{if(s.typed||!name?.value)check(input);else propose(input,name);});
   if(name)name.addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(()=>{if(!s.typed)propose(input,name);},350);});
 }
 async function scan(){

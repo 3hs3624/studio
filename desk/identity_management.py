@@ -9,7 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 from . import services as s, tenancy
 from .permissions import PERMISSIONS, BUILTIN, effective, require
-from .security_policy import require_recent, policy, state, validate, password_check, change_password, allowed_ip, FIELDS
+from .security_policy import policy, state, validate, password_check, change_password, allowed_ip, FIELDS
 from .models import (Person,UserProfile,PrivacyAccessEvent,RoleDefinition,CustomRoleGrant,Group,group_code,
                      SecurityPolicy,RoleGrant,LoginSession)
 
@@ -34,11 +34,10 @@ def group(actor,id):
 
 def authorize(actor,operation,target):
     if operation.startswith('manage_org_'):
-        require(actor,'iam.manage');require_recent(actor);return
+        require(actor,'iam.manage');return
     if operation not in {'manage_user_create','manage_user_save','manage_user_reset','manage_user_invite','manage_user_unlock','manage_user_mfa_reset','manage_user_session','manage_user_erase','manage_role_save','manage_role_grant','manage_role_delete','manage_group_save','manage_group_active','manage_group_members','manage_group_triage','manage_group_security','manage_group_delete','manage_policy_save','manage_policy_preview'}:s.fail('INVALID_OPERATION','허용되지 않은 작업입니다.')
     category=operation.split('_')[1]
     require(actor,'security.manage' if category=='policy' else 'users.manage' if category=='user' else 'iam.manage')
-    require_recent(actor)
     if target and category!='policy':
         value={'user':person,'role':role,'group':group}[category](actor,target)
         if category=='user' and RoleGrant.objects.filter(person=value,role='ORG_ADMIN').exists() and not RoleGrant.objects.filter(person=actor,role='ORG_ADMIN').exists():s.fail('PRIVILEGED_ACCOUNT','시스템 관리자 계정은 시스템 관리자만 변경할 수 있습니다.',403)
@@ -49,6 +48,12 @@ def code(data):
     value=s.text(data,'code',40).upper()
     if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,39}',value):s.fail('INVALID_CODE','영문 대문자·숫자·밑줄 코드를 입력하십시오.')
     return value
+
+
+def _free_group_code(actor,data):
+    from . import code_rules
+    numbered=code_rules.rule(actor.organization,'group')['digits'] and code_rules.suggest(actor.organization,'group','')
+    return numbered or group_code()
 
 
 def profile_values(data):
@@ -157,7 +162,7 @@ def mutate(actor,operation,data,request_id,target):
         s.check_fields(data,['code','name','description','role_key','active','expected_version','reason'],['name','active','expected_version','reason'])
         from . import work_groups
         value=group(actor,target) if target else None
-        key=code(data) if data.get('code') else value.code if value else group_code()  # a new group needs no code of its own
+        key=code(data) if data.get('code') else value.code if value else _free_group_code(actor,data)  # a new group needs no code of its own
         if type(data['active']) is not bool:s.fail('INVALID_INPUT','사용 여부를 확인하십시오.')
         if value:
             s.version(value,data)

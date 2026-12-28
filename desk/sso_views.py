@@ -8,7 +8,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET
 from . import services as s, sso
 from .api import endpoint, body
-from .models import IdentityProvider, NotificationChannel, NotificationDelivery
+from .models import IdentityProvider, NotificationChannel, NotificationDelivery, Person
 from .notification_delivery import ADAPTERS, EVENT_KINDS, record_number
 from .permissions import require
 from .views import context
@@ -30,6 +30,7 @@ def sso_start(request, slug):
 @require_GET
 def sso_callback(request, slug):
     from .security import evidence
+    if (request.session.get('sso_pending') or {}).get('again'): return recheck_done(request, slug)
     try:
         person, idp_mfa = sso.complete(request, slug)
     except sso.SSOError as exc:
@@ -57,6 +58,34 @@ def sso_callback(request, slug):
         request.session['mfa_verified_for'] = str(person.id)
     evidence('SSO_LOGIN', person, request)
     return redirect(destination)
+
+
+@require_GET
+@login_required
+def recheck_start(request, slug):
+    """The window the identity check opens for a person who signs in through SSO (ADR-094)."""
+    try: return redirect(sso.start(request, slug, again=True))
+    except sso.SSOError as exc: return _recheck_page(request, exc)
+
+
+def _recheck_page(request, refused=None):
+    response = render(request, 'desk/sso-recheck.html', dict(refused=sso.MESSAGES.get(refused.code, sso.MESSAGES['IDP_ERROR']) if refused else ''))
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+def recheck_done(request, slug):
+    from .account_views import confirmed
+    from .security import evidence
+    if not request.user.is_authenticated: return redirect('/login/')
+    person = Person.objects.select_related('user', 'organization').get(user=request.user)
+    try: sso.complete_again(request, slug, person)
+    except sso.SSOError as exc:
+        evidence('REAUTH_FAILED', person, request, detail='통합 로그인')
+        return _recheck_page(request, exc)
+    confirmed(request, person)
+    evidence('REAUTHENTICATED', person, request, detail='통합 로그인')
+    return _recheck_page(request)
 
 
 def login_providers():

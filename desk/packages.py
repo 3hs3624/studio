@@ -47,7 +47,7 @@ PROCESS_KINDS = ('process', 'object_screen', 'object_workflow', 'process_binding
 VERSION_KEYS = ('screen_version_id', 'approval_version_id', 'version_id')
 MAX_COMPONENTS = 5000
 MAX_BYTES = 8 * 1024 * 1024  # request size of an import or review
-ENVIRONMENT_PROPERTIES = {'package.approval_required', 'number.sequential', 'number.year', 'number.digits'}  # belong to one environment: never exported or imported
+ENVIRONMENT_PROPERTIES = {'package.approval_required', 'number.sequential', 'number.year', 'number.digits', 'customer.several'}  # belong to one environment: never exported or imported
 # Commands whose schema has no reason; the import reason stays on the PACKAGE_IMPORTED record.
 NO_REASON = {'sla_calendar', 'sla_policy', 'catalog_publish', 'dt_create', 'sd_rule_create', 'sd_rule_update',
              'slm_kpidef_create', 'slm_kpidef_update', 'cmdb_type_attr_create', 'cmdb_type_attr_update'}
@@ -313,7 +313,9 @@ def components(organization):
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').exclude(key__in=ENVIRONMENT_PROPERTIES).order_by('key'):
         result.append(('property', p.key, '', dict(value=p.value)))
     from .models import PolicyValue
+    from .policies import POLICIES
     for p in PolicyValue.objects.filter(organization=organization, tenant__isnull=True, status='APPLIED').order_by('key'):  # values in force (ADR-071)
+        if POLICIES.get(p.key, {}).get('environment'): continue  # chosen in every installation
         result.append(('policy', p.key, '', dict(values=p.values)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
     for d in ProcessDefinition.objects.filter(organization=organization, published__isnull=False).select_related('published').order_by('code'):
@@ -501,6 +503,10 @@ def _step(actor, kind, key, data, object_key=''):
         from .menu_layout import saved
         return [('nav_save', key, dict(payload, expected_version=version(saved(org, key))))]
     if kind == 'property':
+        from .metadata import LAUNCH
+        if key in LAUNCH:
+            from .launch_checks import refuse_locked
+            refuse_locked(org, LAUNCH[key])
         if key in ENVIRONMENT_PROPERTIES: s.fail('ENVIRONMENT_PROPERTY', f'{key}은(는) 환경마다 따로 정하는 속성이라 패키지로 바꿀 수 없습니다.', 422)
         row = SystemProperty.objects.filter(organization=org, key=key).first()
         return [('meta_property', key, dict(value=data['value'], expected_version=version(row)))]
@@ -692,12 +698,11 @@ def review(actor, data, request_id):
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     if operation.startswith('pkg_release_'):
         from .package_releases import authorize as authorize_release
         authorize_release(actor, operation, target); return
     if operation not in ('pkg_import', 'pkg_review', 'pkg_std_install', 'pkg_std_review'): s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
-    require(actor, 'workflow.review' if operation in ('pkg_review', 'pkg_std_review') else 'config.manage'); require_recent(actor)
+    require(actor, 'workflow.review' if operation in ('pkg_review', 'pkg_std_review') else 'config.manage')
 
 
 @tenancy.everything()

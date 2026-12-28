@@ -1,5 +1,7 @@
 # ADR-089 민감 작업 재인증 창
 
+> 2026-12-28 [ADR-094](094-settings-locks-codes-identity.md)가 언제 묻는지를 운영 정책으로 옮겼습니다. 창에서 묻고 하던 작업을 이어 가는 방식은 그대로이고, 오류 코드는 `IDENTITY_CHECK_REQUIRED`로, `require_recent`와 정책 `reauth_minutes`는 `desk/identity_check.py`로 바뀌었습니다.
+
 - 상태: 채택 (2026-12-28)
 - 관련: [사용자·권한·보안](../identity-security.md), [ADR-085 설정 변경 승인](085-settings-changes-approved.md)
 

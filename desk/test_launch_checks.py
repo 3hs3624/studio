@@ -2,7 +2,7 @@
 from django.utils import timezone
 
 from . import launch_checks as launch, numbers
-from .models import AuditEvent, LaunchCheck, Notification, Person, SystemProperty, Tenant, Ticket
+from .models import AuditEvent, BusinessCalendar, LaunchCheck, Notification, Person, SystemProperty, Ticket
 from .test_incident_problem_standard import Base
 
 
@@ -19,14 +19,16 @@ class LaunchCheckTests(Base):
         return self.client.post('/api/v1/incidents', json.dumps(dict(title='접속 장애', description='연결이 되지 않습니다.', impact=2, urgency=2)), content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex, **extra)
 
     def test_an_administrator_confirms_each_item_with_the_value_shown(self):
+        BusinessCalendar.objects.create(organization=self.org, name='평일', timezone='Asia/Seoul', weekdays=[0, 1, 2, 3, 4], starts_at='09:00', ends_at='18:00', holidays=['2026-01-01'])
         self.assertEqual({row['state'] for row in self.rows().values()}, {'OPEN'})
+        self.assertEqual(self.rows()['calendar']['value'], '평일 월화수목금 09:00~18:00, 휴일 1일')
         year = timezone.localdate().year
         self.assertIn(f'INC-{year}-000001', self.rows()['number']['value'])
         self.assertEqual(self.confirm('number', person=self.agent).status_code, 403)
         self.assertEqual(self.confirm('none', value='x').status_code, 404)
         self.assertEqual(self.confirm('number', value='순번 4자리').json()['error']['code'], 'SETTING_CHANGED')
         told = self.ok(self.confirm('number'))
-        self.assertEqual((told['state_label'], told['confirmed_what'], told['confirmed_by']), ('확정', '확정', self.admin.display_name))
+        self.assertEqual((told['state_label'], told['what'], told['by']), ('확정', '확정', self.admin.display_name))
         row = self.rows()['number']
         self.assertEqual((row['state'], row['confirmed_by']), ('CONFIRMED', self.admin.display_name))
         self.assertTrue(AuditEvent.objects.filter(action='LAUNCH_SETTING_CONFIRMED', actor=self.admin).exists())
@@ -34,7 +36,7 @@ class LaunchCheckTests(Base):
     def test_a_value_changed_after_the_confirmation_opens_the_item_again(self):
         self.ok(self.confirm('number')); self.ok(self.confirm('customers'))
         SystemProperty.objects.create(organization=self.org, key='number.digits', value='5', updated_by=self.admin)
-        Tenant.objects.create(organization=self.org, code='BETA', name='베타산업')
+        SystemProperty.objects.create(organization=self.org, key='customer.several', value='false', updated_by=self.admin)
         for key in ('number', 'customers'):
             self.assertEqual((self.rows()[key]['state'], self.rows()[key]['changed']), ('OPEN', True))
 
@@ -88,7 +90,7 @@ class LaunchCheckTests(Base):
 
     def test_the_setting_pages_say_when_it_is_decided_and_when_it_is_locked(self):
         self.client.force_login(self.admin.user)
-        self.assertContains(self.client.get('/console/properties'), '운영 전 결정')
+        self.assertContains(self.client.get('/console/properties'), '첫 건 이후 변경 불가')
         self.ok(self.register(self.employee), 201)
         self.client.force_login(self.admin.user)
         self.assertContains(self.client.get('/console/properties'), '잠김')
@@ -109,10 +111,10 @@ class LaunchCheckTests(Base):
                 self.assertEqual('언제든' in row['why'], not row['locks'], key)
         check('확정 필요', '확인 필요')
         asked = self.register(self.admin, 'ask').json()['error']['message'].split('\n')
-        self.assertEqual([('바꿀 수 없습니다' in line, '언제든 바꿀 수 있습니다' in line) for line in asked if 'SLA' in line or '건 번호' in line], [(True, False), (False, True)])
+        self.assertEqual([('바꿀 수 없습니다' in line, '언제든 바꿀 수 있습니다' in line) for line in asked if '장애 응답' in line or '건 번호' in line], [(True, False), (False, True)])
         self.ok(self.register(self.employee), 201)
         check('잠김', '변경 가능')
-        self.assertEqual(launch.badge(self.org, 'sla')['text'], '변경 가능')
+        self.assertEqual(launch.badge(self.org, 'sla')['text'], '언제든 변경')
 
     def test_every_setting_page_shows_the_way_back_to_the_list(self):
         from .models import RoleGrant
@@ -120,15 +122,14 @@ class LaunchCheckTests(Base):
         self.client.force_login(self.admin.user)
         for item in launch.ITEMS.values():
             for where, back in (('list', '/console?launch=open'), ('page', launch.URL)):
-                page = self.client.get(f"{item['url']}?launch={where}")
+                page = self.client.get(f"{item['url']}{'&' if '?' in item['url'] else '?'}launch={where}")
                 self.assertContains(page, 'data-launch-return'); self.assertContains(page, f'href="{back}"')
             self.assertNotContains(self.client.get(item['url']), 'data-launch-return')
 
-    def test_random_numbers_are_never_decided_by_a_record(self):
+    def test_the_first_record_locks_random_numbers_too(self):
         SystemProperty.objects.create(organization=self.org, key='number.sequential', value='false', updated_by=self.admin)
         self.ok(self.register(self.employee), 201)
-        self.assertEqual(self.rows()['number']['state'], 'OPEN')
-        self.assertFalse(LaunchCheck.objects.filter(item='number').exists())
+        self.assertEqual(self.rows()['number']['state'], 'CLOSED')
 
     def test_a_later_record_costs_one_query(self):
         self.ok(self.register(self.employee), 201)

@@ -8,8 +8,8 @@ from . import contacts, services as s
 from .models import Person, Group, Membership, Ticket, Asset, ConfigurationItem, Comment, StatusHistory
 from .business_time import CalendarError
 
-def error(request, code, message, status):
-    return JsonResponse({'error':{'code':code,'message':message,'fields':{},
+def error(request, code, message, status, details=None):
+    return JsonResponse({'error':{'code':code,'message':message,'fields':{},**({'details':details} if details else {}),
                                  'request_id':getattr(request,'request_id','')}},status=status)
 
 def csrf_failure(request, reason=''):
@@ -39,7 +39,6 @@ def endpoint(methods):
                 request.actor=s.actor_for(request.user)
                 from .security import SESSION_KEY
                 request.actor._session_binding=request.session.get(SESSION_KEY,'')
-                request.actor._recent_auth=request.session.get('recent_auth_at',0)
                 request.actor._request_context=request
                 from django.conf import settings
                 request.actor._proxy_unverified=bool(request.META.get('HTTP_X_FORWARDED_FOR') and not settings.SECURITY_TRUSTED_PROXY_CIDRS)
@@ -51,7 +50,7 @@ def endpoint(methods):
                 result=fn(request,*args,**kwargs)
                 return result if isinstance(result,HttpResponse) else JsonResponse(result)
             except s.BusinessError as exc:
-                return error(request,exc.code,exc.message,exc.status)
+                return error(request,exc.code,exc.message,exc.status,exc.details)
             except CalendarError as exc:
                 return error(request,'INVALID_CALENDAR',str(exc),422)
             except (json.JSONDecodeError,UnicodeDecodeError):
@@ -77,9 +76,6 @@ def query(request,allowed):
     return request.GET.dict()
 
 def command(request,operation,target=None,subtarget=None):
-    if operation.startswith('admin_'):
-        from .security_policy import require_recent
-        require_recent(request.actor)
     data=body(request) if request.method!='DELETE' else {'expected_version':parse_version(request.GET.get('expected_version'))}
     if request.method=='DELETE':
         query(request,['expected_version'])
@@ -404,7 +400,7 @@ def security_events(request):
     s.require_admin(request.actor)
     params=query(request,['limit','cursor'])
     return s.page(request.actor,SecurityEvent.objects.filter(organization=request.actor.organization).select_related('person'),
-        params,lambda e:{'id':str(e.id),'action':e.action,'person':s.person_data(e.person) if e.person else None,
+        params,lambda e:{'id':str(e.id),'action':e.action,'label':e.label,'detail':e.detail,'person':s.person_data(e.person) if e.person else None,
                         'created_at':e.created_at.isoformat(),'request_id':str(e.request_id)},'security_events')
 
 
@@ -764,6 +760,10 @@ def launch_checks(request):
 @endpoint(['POST'])
 def launch_check(request,key):
     return command(request,'launch_confirm',key)
+
+@endpoint(['POST'])
+def launch_reopen(request,key):
+    return command(request,'launch_reopen',key)
 
 @endpoint(['GET'])
 def code_rules(request):

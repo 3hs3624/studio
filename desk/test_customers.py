@@ -14,7 +14,6 @@ class NumberTests(Base):
     def test_an_organization_can_keep_the_random_form(self):
         self.random()
         self.assertRegex(self.new(impact=2, urgency=2)['number'], r'^INC-[0-9A-F]{32}$')
-        self.assertFalse(numbers.fixed(self.org))
 
     def test_numbers_run_on_by_kind_and_year_and_are_not_used_twice(self):
         self.random()
@@ -39,7 +38,7 @@ class NumberTests(Base):
             from . import metadata, services as s
             with self.assertRaises(s.BusinessError) as caught:
                 metadata.mutate(self.admin, 'meta_property', dict(value=value, expected_version=0, reason='x'), None, key)
-            self.assertEqual(caught.exception.code, 'NUMBER_FIXED')
+            self.assertEqual(caught.exception.code, 'SETTING_LOCKED')
 
     def test_a_mail_reply_finds_the_record_by_either_form(self):
         for subject, number in (('RE: [장애] INC-2026-000012 처리', 'INC-2026-000012'), ('RE: INC-' + 'A1' * 16, 'INC-' + 'A1' * 16), ('INC-000012', 'INC-000012')):

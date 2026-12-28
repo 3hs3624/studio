@@ -20,9 +20,19 @@ def binding(person):
             'groups':sorted(str(x) for x in __import__('desk.access_graph',fromlist=['group_ids']).group_ids(person))}
     return hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
 
-def evidence(action,person=None,request=None):
+EVENTS = {
+    'LOGIN_SUCCESS': '로그인', 'LOGOUT': '로그아웃', 'LOGIN_FAILED': '로그인 실패', 'LOGIN_THROTTLED': '로그인 시도 제한', 'ACCOUNT_LOCKED': '계정 잠금',
+    'SESSION_REVOKED': '세션 종료', 'SESSION_EXPIRED': '세션 만료', 'PASSWORD_CHANGED': '비밀번호 변경', 'INVITATION_ACCEPTED': '초대 수락',
+    'MFA_CHALLENGE': 'MFA 확인 요청', 'MFA_FAILED': 'MFA 실패', 'MFA_ENROLLED': 'MFA 등록', 'MFA_DISABLED': 'MFA 해제', 'CHAT_UNLINKED': '메신저 연결 해제',
+    'REAUTHENTICATED': '본인 확인', 'REAUTH_FAILED': '본인 확인 실패', 'IDENTITY_CHECK_SKIPPED': '본인 확인 생략',
+    'SSO_LOGIN': '통합 로그인', 'SSO_FAILED': '통합 로그인 실패', 'SSO_DENIED': '통합 로그인 거부', 'SSO_LINKED': '통합 로그인 계정 연결', 'SSO_NOT_LINKED': '통합 로그인 계정 없음',
+    'SSO_PROVISIONED': '통합 로그인 계정 생성', 'SSO_MFA_REQUIRED': '통합 로그인 MFA 요구',
+}
+
+
+def evidence(action,person=None,request=None,detail=''):
     SecurityEvent.objects.create(organization=person.organization if person else None,person=person,
-        action=action,request_id=getattr(request,'request_id',uuid.uuid4()))
+        action=action,detail=detail,request_id=getattr(request,'request_id',uuid.uuid4()))
 
 @receiver(user_logged_in, dispatch_uid='desk.bind_session')
 def login_event(sender,request,user,**kwargs):

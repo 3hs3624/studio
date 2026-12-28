@@ -21,13 +21,13 @@ FIELDS = {
  'login': {'max_failures':(5,3,20,'계정별 실패 제한 횟수'),'window_minutes':(15,1,60,'실패 집계 시간(분)'),
   'lock_minutes':(15,1,1440,'잠금 시간(분)'),'ip_limit':(100,10,1000,'접속 경로별 요청 제한'),'ip_window_minutes':(5,1,60,'접속 경로 집계 시간(분)')},
  'session': {'idle_minutes':(30,5,240,'유휴 만료(분)'),'max_hours':(8,1,24,'최대 유지시간(시간)'),
-  'max_sessions':(3,1,10,'동시 세션 수'),'reauth_minutes':(10,1,30,'민감 작업 재인증 유효시간(분)')},
+  'max_sessions':(3,1,10,'동시 세션 수')},
  'account': {'inactive_days':(0,0,365,'미접속 계정 제한(일, 0=미사용)'),'default_expiry_days':(0,0,365,'신규 계정 기본 사용기간(일, 0=별도 종료일)')},
  'access': {'admin_mfa_required':(False,None,None,'관리 기능 MFA 필수'),'admin_allowed_cidrs':('',None,None,'관리자 허용 IP/CIDR(쉼표 구분, 비움=제한 없음)')},
  'audit': {'minimum_retention_days':(365,90,3650,'감사 이력 최소 보존기간(일)'), 'mask_contacts':(True,None,None,'개인정보 기본 마스킹'),
           'access_log_retention_days':(730,365,3650,'개인정보 접속기록 보관기간(일)'),'reveal_review_threshold':(50,1,10000,'원문 조회 점검 기준(1인 1일 건수)')},
 }
-LABELS = {'password':'비밀번호 생성·수명','login':'로그인 실패·잠금','session':'세션·재인증','account':'계정 수명','access':'관리자 접근·MFA','audit':'감사·개인정보'}
+LABELS = {'password':'비밀번호 생성·수명','login':'로그인 실패·잠금','session':'세션','account':'계정 수명','access':'관리자 접근·MFA','audit':'감사·개인정보'}
 
 
 from .access_cache import read_cached
@@ -153,9 +153,3 @@ def allowed_ip(person,request,configuration=None):
         return any(address in ipaddress.ip_network(item.strip(),strict=False) for item in configuration['admin_allowed_cidrs'].split(',') if item.strip())
     except ValueError:
         return False
-
-
-def require_recent(person):
-    age=policy(person.organization,'session')['reauth_minutes']*60
-    if timezone.now().timestamp()-getattr(person,'_recent_auth',0)>age:
-        s.fail('REAUTH_REQUIRED','민감 작업 전 내 계정 보안에서 비밀번호를 다시 확인하십시오.',403)

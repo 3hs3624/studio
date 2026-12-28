@@ -41,7 +41,6 @@ def context(request):
     from .sla import visible_notifications
     from .models import RequestApproval
     p=s.actor_for(request.user)
-    p._recent_auth=request.session.get('recent_auth_at',0)
     from .navigation import navigation, console_navigation, LEGACY_CONSOLE_PATHS, person_flags
     c = person_flags(p)
     c.update(pending_approvals=__import__('desk.catalog',fromlist=['pending_approval_requests']).pending_approval_requests(p).count(),

@@ -246,7 +246,7 @@ def _linked(c, user):
     if not (p.active and p.user.is_active):
         _revoke(link, 'PERSON_INACTIVE')
         raise ChatError('LINK_REVOKED', '사용할 수 없는 계정이라 연결을 해제했습니다.')
-    p._recent_auth = 0  # messenger commands never count as a recent sign-in: sensitive operations stay refused
+    p._recent_auth = 0  # messenger commands never count as an identity check (C-47)
     return link, p
 
 

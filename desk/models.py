@@ -637,9 +637,14 @@ class SecurityEvent(Base):
     organization = models.ForeignKey(Organization, null=True, on_delete=models.PROTECT)
     person = models.ForeignKey(Person, null=True, on_delete=models.PROTECT)
     action = models.CharField(max_length=40)
+    detail = models.CharField(max_length=200, blank=True, default='', db_default='')  # identity checks (ADR-094): the way, or the task and why it was skipped
     request_id = models.UUIDField()
     class Meta:
         indexes = [models.Index(fields=['organization','-created_at'])]
+    @property
+    def label(self):
+        from .security import EVENTS
+        return EVENTS.get(self.action,self.action)
 
 class PluginBinding(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
@@ -3868,9 +3873,10 @@ class LaunchCheck(Base):
     item = models.CharField(max_length=20)
     action = models.CharField(max_length=10)
     value = models.TextField(blank=True, default='')
+    reason = models.TextField(blank=True, default='', db_default='')  # why a confirmation was taken back
     actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # empty: automatic work
     class Meta:
-        constraints = [models.CheckConstraint(condition=Q(action__in=['CONFIRMED', 'STARTED']), name='launch_check_action'),
+        constraints = [models.CheckConstraint(condition=Q(action__in=['CONFIRMED', 'REOPENED', 'STARTED']), name='launch_check_action'),
                        models.UniqueConstraint(fields=['organization', 'item'], condition=Q(action='STARTED'), name='launch_check_started_once')]
         indexes = [models.Index(fields=['organization', 'item', '-created_at'], name='launch_check_latest')]
 

@@ -42,9 +42,9 @@ def domains(request, code=None):
 
 
 def _property_row(r):
-    shown = lambda v: ('사용' if v else '사용 안 함') if r['type'] == 'boolean' else v
+    shown = lambda v: ('사용' if v else '사용 안 함') if r['type'] == 'boolean' else f"역할 {len(v.split(','))}개" if r['type'] == 'role_minimums' and v else v
     raw = lambda v: str(v).lower() if r['type'] == 'boolean' else str(v)
-    data = {k: r[k] for k in ('label', 'type', 'minimum', 'maximum', 'description', 'customized')}
+    data = {k: 'text' if (k, r[k]) == ('type', 'role_minimums') else r[k] for k in ('label', 'type', 'minimum', 'maximum', 'description', 'customized')}
     return dict(r, shown=shown(r['value']), default_shown=shown(r['default']), data=json.dumps(dict(data, now=raw(r['value']), default=raw(r['default'])), ensure_ascii=False))
 
 

@@ -113,7 +113,7 @@ def copy_preview(request):
     from .api import error
     try:
         if request.method!='GET':s.fail('METHOD_NOT_ALLOWED','조회 요청만 허용됩니다.',405)
-        actor=s.actor_for(request.user);actor._recent_auth=request.session.get('recent_auth_at',0)
+        actor=s.actor_for(request.user)
         data=preview(actor,request.GET.get('kind'),request.GET.get('id'))
         response=JsonResponse(data);response['Cache-Control']='no-store, private';return response
     except s.BusinessError as exc:return error(request,exc.code,exc.message,exc.status)

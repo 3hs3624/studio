@@ -9,12 +9,16 @@ count, as the screen writes it), note, fields, and
 - check: values -> why they do not fit together,
 - ready: (organization, values) -> what has to be set up before the values can come into force,
 - applied: (organization, now) -> run when a version comes into force,
+- shared: one value for all customers,
+- environment: chosen in every installation, so configuration packages leave it out,
+- range: what the list says about the possible values when the fields say too much,
 - owner: the permission of the people who hear about a new value (standard: service.manage).
 
-A field: label and either options, or min, max and unit; default is the value without a version or a workflow setting.
+A field: label and options (one), choices (several), text (the longest length), or min, max and unit; help; default is the value without a version or a workflow setting.
 """
 from django.db.models import Count, F, OuterRef, Subquery
 
+from . import identity_check
 from .catalog_rules import CATEGORIES
 from .models import (Asset, AssetCustody, CabMember, PreApprovedChange, CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance, ConfigurationItem, ReconciliationConflict, ReconciliationRun,
                      SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
@@ -31,6 +35,33 @@ def _number(label, low, high, default, unit): return dict(label=label, min=low, 
 def _second_approver(organization):
     from .permissions import people_with
     return None if len(people_with(organization, 'policy.approve')) else '설정 변경을 승인할 사람이 없습니다. 역할 "정책 승인자"를 먼저 지정하십시오.'
+
+
+def _scoped_only(organization):
+    """[(role, people)]: who holds a role only through a group or a department."""
+    from .models import ScopedRoleGrant
+    from .role_members import Holders, role_names
+    names, out = role_names(organization), []
+    for key in ScopedRoleGrant.objects.filter(organization=organization).values_list('role_key', flat=True).distinct():
+        holders = Holders(organization, key, every=True)
+        ids = set(holders.people().order_by().values_list('id', flat=True)) - set(holders.people('direct').order_by().values_list('id', flat=True))
+        if ids: out.append((names.get(key, key), ids))
+    return out
+
+
+def replay_role_scope(organization, given, since):
+    found = _scoped_only(organization)
+    if not found: return '그룹이나 부서로 역할을 받은 사람이 없습니다.'
+    people = len(set().union(*(ids for _, ids in found)))
+    return f'그룹이나 부서로만 역할을 받은 사람은 {people}명입니다' + ('. 이 사람들의 역할이 없어집니다: ' if given['scope'] == 'PERSON' else ': ') + ', '.join(f'{name} {len(ids)}명' for name, ids in sorted(found)) + '.'
+
+
+def role_scope_ready(organization, given):
+    """Real people have to be left for the duties nobody else can take over."""
+    if given['scope'] != 'PERSON': return None
+    from .models import Person, RoleGrant
+    left = Person.objects.filter(organization=organization, active=True, user__is_active=True, id__in=RoleGrant.objects.filter(organization=organization, role__in=('ORG_ADMIN', 'POLICY_APPROVER')).values('person_id'))
+    return None if left.exists() else '사용자에게 직접 준 시스템 관리자나 정책 승인자가 없어 바꿀 수 없습니다.'
 
 
 def replay_retention(organization, given, since):
@@ -333,6 +364,15 @@ POLICIES = {
                            fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
     'asset.holder_return': dict(no='AST-T09', area='자산', label='사용자 반납', control='REVIEW', effect='즉시', note='자산을 쓰는 사람이 [반납]을 눌러 사유와 함께 돌려줍니다. 자산 관리자에게 알리고, 관리자가 상태를 확인해야 재고로 돌아갑니다. 자산 흐름의 반납 확인 단계를 사용할 때만 적용됩니다.', owner='asset.manage',
                                 fields={'use': dict(_switch(), default='OFF')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE').count()),
+    'common.role_scope': dict(no='C-46', area='공통', label='그룹·부서 단위 역할 부여', control='REVIEW', effect='즉시', note='역할을 사용자에게만 줄지, 그룹이나 부서에도 줄 수 있는지 정합니다. 사용자만으로 바꾸면 그룹과 부서에 준 역할은 효력이 없어지고, 다시 바꾸면 돌아옵니다. 그룹이나 부서에서 빠진 사람은 그 역할도 없어집니다.', shared=True, owner='iam.manage',
+                              fields={'scope': dict(label='역할을 주는 대상', options={'GROUP': '그룹·부서까지', 'PERSON': '사용자만'}, default='GROUP')}, count=lambda o: 0, replay=replay_role_scope, ready=role_scope_ready),
+    'common.identity_check': dict(no='C-47', area='공통', label='민감 작업의 본인 확인', control='REVIEW', effect='즉시', note='대상 작업을 저장하기 전에 본인인지 다시 확인합니다. 확인 방법은 로그인한 방식(비밀번호, 통합 로그인, 추가 인증)을 따릅니다. 건너뛰는 조건은 하나라도 맞으면 묻지 않고 접근 기록에 남깁니다. 사용하는 동안 이 정책을 바꿀 때는 조건에 맞아도 묻습니다.', shared=True, owner='security.manage',
+                                  range='사용 안 함 / 사용(확인 주기, 대상 작업, 건너뛰는 조건)', check=identity_check.problem, count=lambda o: 0, environment=True,
+                                  fields={'use': dict(_switch(), default='OFF'), 'period': dict(label='확인 주기', options=identity_check.PERIODS, default='10'),
+                                          'targets': dict(label='대상 작업', choices=identity_check.TASKS, default=[]), 'skip': dict(label='건너뛰는 조건', choices=identity_check.SKIPS, default=[]),
+                                          'login_minutes': dict(label='방금 로그인함: 로그인 뒤', options={'5': '5분 안', '10': '10분 안', '30': '30분 안'}, default='10', help='통합 로그인이나 추가 인증을 마친 로그인만 해당합니다.'),
+                                          'networks': dict(label='허용한 네트워크', text=500, default='', help='IP 주소나 대역을 쉼표로 잇습니다. 예: 10.0.0.0/24, 192.168.0.10'),
+                                          'skip_tasks': dict(label='지정한 작업: 건너뛸 작업', choices=identity_check.TASKS, default=[])}),
     'settings.approval': dict(no='P-04', area='공통', label='설정 변경의 승인', control='REVIEW', effect='즉시', note='화면·양식, 코드·분류, SLA, KPI, 권한의 설정을 바꾸면 바로 적용하지 않고 다른 사람(정책 승인자)이 승인한 뒤 적용합니다. 바뀌는 내용과 영향 건수를 먼저 보여 주고, 적용 시각을 정하거나 되돌릴 수 있습니다. 워크플로우와 결재선은 검토를 마친 초안을 게시할 때 같은 화면에서 확인합니다.', owner='config.manage',
                                fields={'use': dict(_switch(), default='OFF')}, count=lambda o: 0,
                                ready=lambda o, v: _second_approver(o) if v.get('use') == 'ON' else None),
@@ -381,8 +421,8 @@ FIXED = [
     _fixed('C-26', '공통', '접수 반려의 도착 단계', '등록한 사람에게 돌아가 고치거나 취소합니다.'),
     _fixed('C-27', '공통', '이관 건의 접수 반려 금지', '이관으로 들어온 건은 담당을 바꿔 처리합니다.'),
     _fixed('C-34', '공통', '동시 수정 방지', '다른 사람이 저장한 내용을 덮어쓰지 않게 합니다.'),
-    _fixed('C-39', '공통', '건 번호', '운영 중에 바꾸면 검색과 연계가 끊깁니다.'),
-    _fixed('C-40', '공통', '고객사 구분', '자료가 보이는 범위를 정합니다.'),
+    _fixed('C-44', '공통', '운영 시작 전 확인', '첫 건을 등록하면 잠기는 설정을 사람이 먼저 확정합니다. 확정과 잠금은 끄지 않습니다.'),
+    _fixed('C-48', '공통', '되돌릴 수 없는 동작의 확인', '실수로 삭제, 취소, 폐기하는 일을 막습니다.'),
     _fixed('INC-10', '장애', '처리완료 뒤 가는 단계', '장애는 바로 끝나고 재처리 요청으로 다시 엽니다.'),
     _fixed('PRB-09', '문제', '해결 구분', '구분마다 다음 단계가 다르고, 문제 관리자가 확인해야 끝납니다.', _stage('PROBLEM', 'close_confirm', 'ON')),
     _fixed('PRB-10', '문제', '종료 뒤 재발', '새 문제로 등록해 앞 문제의 기록을 보존합니다.', _stage('PROBLEM', 'reopen_days', 0)),

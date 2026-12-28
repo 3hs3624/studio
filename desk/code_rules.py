@@ -1,8 +1,13 @@
 """Naming rules for the codes operators type themselves (ADR-091).
 
-A rule is advice, one system property per target (`code_rule.<target>`): "format | example". The ASCII start of the
-format is the prefix. What a code may contain is not configurable: the pattern here repeats what the service of the
-target accepts, and that service stays the one that decides on saving.
+A rule is one system property per target (`code_rule.<target>`): "format | example". The ASCII start of the format is the
+prefix; `#` after it stands for a serial number of that many digits ("CUS-### | CUS-001"). What a code may contain is not
+configurable: the pattern here repeats what the service of the target accepts, and that service stays the one that decides
+on saving.
+
+A code that exists is always refused, also when it is no longer in use (C-45, ADR-094). Whether a new code has to follow the
+rule is the property `code_rule.enforce`: without it the rule is advice. `guard`, called by the command pipeline, looks at
+new codes only; codes that exist stay as they are, and packages bring their own.
 """
 import json
 import re
@@ -43,6 +48,7 @@ TARGETS = {
     'code_group': _t('공통코드 그룹', 'CD_업무_항목', 'CD_INC_CATEGORY', UPPER, 'code.write', 'CommonCodeGroup'),
     'code_item': _t('공통코드 값', '값의뜻', 'NETWORK', UPPER, 'code.write'),
     'catalog': _t('서비스 카탈로그', 'SVC_분야_서비스', 'SVC_PC_LAPTOP', CATALOG, 'service.manage', 'CatalogItem', reuse='이미 있는 코드입니다. 게시하면 그 서비스의 새 버전이 됩니다.'),
+    'service_ci': _t('대상 서비스 번호', 'SVC_업무', 'SVC_HR', FREE, 'cmdb.manage', 'ConfigurationItem'),
     'entity': _t('엔티티', '업무_대상', 'VENDOR_RISK', UPPER, 'entity.write', 'EntityDefinition'),
     'application': _t('업무 앱', '업무_대상', 'VENDOR_RISK', UPPER, 'config.manage', 'MetaApp'),
     'field_key': _t('항목 식별자', '대상_항목', 'desired_date', LOWER, ''),
@@ -74,6 +80,19 @@ TARGETS = {
     'stock_item': _t('재고 품목', 'ITEM_분류_품목', 'ITEM_CABLE_USB', FREE, 'inventory.manage', 'StockItem'),
 }
 GLOBAL = ('IdentityProvider',)  # unique in the whole installation, field `slug`
+SERIAL = re.compile(r'#{2,8}')  # the whole format after the prefix
+# operation -> target: the commands that take a code people type, in the field `code` unless FIELD says otherwise
+GUARDED = {
+    'cus_create': 'customer', 'cus_update': 'customer', 'manage_group_save': 'group', 'manage_role_save': 'role', 'manage_org_department': 'department', 'code_group': 'code_group',
+    'catalog_publish': 'catalog', 'cond_save': 'condition', 'dt_create': 'decision_table', 'sc_create': 'start_center', 'pub_structure_create': 'object_structure', 'pub_channel_create': 'publish_channel',
+    'xs_create': 'external_system', 'rpt_save': 'report', 'slm_create': 'sla_contract', 'slm_kpidef_create': 'sla_kpi', 'buy_supplier': 'supplier', 'buy_contract': 'contract', 'buy_contract_renew': 'contract',
+    'stock_room': 'stockroom', 'stock_item': 'stock_item', 'entity_save': 'entity', 'cmdb_source': 'cmdb_source', 'dc_create': 'cmdb_collector', 'in_create': 'intake_channel', 'vf_save': 'vuln_feed',
+    'pl_save': 'pipeline', 'int_save': 'integration', 'sso_provider': 'sso_provider', 'flow_save': '', 'cmdb_ci_create': 'service_ci',
+}
+FIELD = {'cmdb_ci_create': 'ci_no', 'sso_provider': 'slug'}
+FLOWS = {'WORKFLOW': 'workflow', 'APPROVAL': 'approval_line', 'SCREEN': 'screen'}
+# the same command changes what has the code already, or (slm_create) goes on with the code of a first draft that was cancelled
+UPSERTS = ('catalog_publish', 'cond_save', 'entity_save', 'cmdb_source', 'slm_create')
 
 # Korean word -> code word, longest match first. '' = says nothing in a code. Organizations add theirs in `code_rule.terms`.
 TERMS = {
@@ -120,9 +139,21 @@ def prefix_of(format):
     return head[:max(head.rfind('_'), head.rfind('-')) + 1]
 
 
+def digits_of(format):
+    """How many digits the serial number of the format has; 0 when it is written in words."""
+    rest = format[len(prefix_of(format)):]
+    return len(rest) if SERIAL.fullmatch(rest) else 0
+
+
+def follows(format, code):
+    prefix, digits = prefix_of(format), digits_of(format)
+    return bool(re.fullmatch(re.escape(prefix) + r'[0-9]{%d}' % digits, code)) if digits else code.startswith(prefix) and len(code) > len(prefix)
+
+
 def valid_rule(target, raw):
     parts = rule_parts(raw)
-    return bool(parts and re.fullmatch(TARGETS[target]['pattern'], parts[1]) and parts[1].startswith(prefix_of(parts[0])))
+    if parts and '#' in parts[0] and not digits_of(parts[0]): return False
+    return bool(parts and re.fullmatch(TARGETS[target]['pattern'], parts[1]) and follows(*parts))
 
 
 def terms_of(raw):
@@ -139,7 +170,9 @@ def terms_of(raw):
 def properties():
     """Entries of metadata.PROPERTIES."""
     rows = {f'code_rule.{key}': dict(label=f"{t['label']} 코드 규칙", category='코드 작명 규칙', type='code_rule', target=key, default=f"{t['format']} | {t['example']}",
-                                     description=f"'형식 | 예시'로 적습니다. 형식의 첫 한글 앞 영문이 접두어입니다. 쓸 수 있는 문자: {ALLOWED[t['pattern']]}.") for key, t in TARGETS.items()}
+                                     description=f"'형식 | 예시'로 적습니다. 형식의 첫 한글 앞 영문이 접두어이고, 접두어 뒤에 #을 자릿수만큼 쓰면 일련번호입니다(CUS-### | CUS-001). 쓸 수 있는 문자: {ALLOWED[t['pattern']]}.") for key, t in TARGETS.items()}
+    rows['code_rule.enforce'] = dict(label='코드 규칙 지키기', category='코드 작명 규칙', type='boolean', default=False,
+                                     description='사용하면 새로 저장하는 코드가 규칙의 접두어와 자릿수를 따라야 합니다. 사용하지 않으면 규칙은 권장입니다. 이미 만든 코드는 그대로 두고, 이미 있는 코드는 언제나 다시 쓸 수 없습니다.')
     rows['code_rule.terms'] = dict(label='코드 추천 용어', category='코드 작명 규칙', type='code_terms', default='',
                                    description="이름으로 코드를 추천할 때 쓰는 우리 조직의 용어입니다. '용어=약어'를 쉼표로 잇습니다(예: 그룹웨어=GW, 전산실=IT). 제품에 들어 있는 용어보다 먼저 씁니다.")
     return rows
@@ -173,7 +206,8 @@ def rule(organization, key):
     from .metadata import prop
     t = TARGETS[key]
     format, example = rule_parts(prop(organization, f'code_rule.{key}'))
-    return dict(target=key, label=t['label'], format=format, example=example, prefix=prefix_of(format), allowed=ALLOWED[t['pattern']], note=t['note'], case=_case(key))
+    digits = digits_of(format)
+    return dict(target=key, label=t['label'], format=f'{prefix_of(format)}숫자 {digits}자리' if digits else format, example=example, prefix=prefix_of(format), digits=digits, enforced=prop(organization, 'code_rule.enforce'), rule=format, allowed=ALLOWED[t['pattern']], note=t['note'], case=_case(key))
 
 
 def words(name, terms):
@@ -203,8 +237,7 @@ def _rows(organization, key):
     if not name: return None, 'code'
     rows = getattr(models, name)._base_manager.all()
     if name in GLOBAL: return rows, 'slug'
-    rows = rows.filter(organization=organization)
-    return (rows.filter(deleted_at__isnull=True) if name == 'Group' else rows), 'code'
+    return rows.filter(organization=organization), 'ci_no' if name == 'ConfigurationItem' else 'code'
 
 
 def exists(organization, key, code):
@@ -219,6 +252,7 @@ def suggest(organization, key, name):
     """A free code for the name that follows the rule, or '' when the name gives nothing to work with."""
     from .metadata import prop
     t, r = TARGETS[key], rule(organization, key)
+    if r['digits']: return _next(organization, key, r)
     terms = {**TERMS, **{w: '' for w in t['label'].split()}, **(terms_of(prop(organization, 'code_rule.terms')) or {})}
     found = words(name, terms) or words(name, {k: v for k, v in terms.items() if v})
     prefix, joiner = r['prefix'], '-' if t['pattern'] == SLUG else '_'
@@ -241,6 +275,14 @@ def suggest(organization, key, name):
     return next((c for c in (build(f'{joiner}{n}') for n in range(2, 100)) if not exists(organization, key, c)), '')
 
 
+def _next(organization, key, r):
+    """The number after the highest one in use; numbers that were skipped stay unused."""
+    rows, field = _rows(organization, key)
+    used = [] if rows is None else [int(code[len(r['prefix']):]) for code in rows.filter(**{f'{field}__startswith': r['prefix']}).values_list(field, flat=True) if follows(r['rule'], code)]
+    number = max(used, default=0) + 1
+    return '' if number >= 10 ** r['digits'] else f"{r['prefix']}{number:0{r['digits']}d}"
+
+
 def check(organization, key, code):
     """state: ok, warn (against the naming rule, can be saved), error (will be refused). `short` fits on the label line."""
     t, r = TARGETS[key], rule(organization, key)
@@ -251,9 +293,34 @@ def check(organization, key, code):
     if key == 'cmdb_source' and code == 'MANUAL': return answer('error', '예약된 코드', 'MANUAL은 직접 입력을 뜻하는 예약어입니다.')
     if exists(organization, key, code):
         return answer('warn', '기존 코드', t['reuse']) if t['reuse'] else answer('error', '이미 있는 코드', '이미 있는 코드입니다. 다른 코드를 입력하십시오.')
-    if r['prefix'] and not code.startswith(r['prefix']):
-        return answer('warn', f"{r['prefix']} 권장", f"작명 규칙은 {r['prefix']}로 시작합니다(예: {r['example']}). 그대로 저장할 수는 있습니다.")
+    if not follows(r['rule'], code):
+        short = f"{r['prefix']}숫자 {r['digits']}자리" if r['digits'] else r['prefix']
+        said = f"작명 규칙은 {short}{'입니다' if r['digits'] else '로 시작합니다'}(예: {r['example']})."
+        return answer('error', f'{short} 필요', f'{said} 규칙에 맞게 입력하십시오.') if r['enforced'] else answer('warn', f'{short} 권장', f'{said} 그대로 저장할 수는 있습니다.')
     return answer('ok', '사용 가능' if t['model'] else '형식 확인', '작명 규칙에 맞는 코드입니다.')
+
+
+# ---- commands
+
+def guard(p, operation, data, target):
+    """Refuses a new code that exists or, where the organization keeps to its rules, one that does not follow them."""
+    if operation not in GUARDED or not isinstance(data, dict): return
+    key = GUARDED[operation] or FLOWS.get(data.get('kind'))
+    code = data.get(FIELD.get(operation, 'code'))
+    if not key or not isinstance(code, str) or not code.strip(): return  # the service says what is missing, or makes one
+    if operation == 'cmdb_ci_create' and data.get('type') != 'SERVICE': return  # other items have the number of their own source
+    code = code.strip().upper() if _case(key) == 'upper' else code.strip()
+    rows, field = _rows(p.organization, key)
+    if target and rows is not None:
+        try: own = rows.filter(id=s.identifier(target)).values_list(field, flat=True).first()
+        except s.BusinessError: own = None
+        if own == code: return
+    if exists(p.organization, key, code):
+        if operation in UPSERTS: return
+        s.fail('DUPLICATE_CODE', f"이미 있는 코드입니다: {TARGETS[key]['label']} {code}. 사용을 멈춘 코드도 다시 쓸 수 없습니다.", 409, dict(kind=TARGETS[key]['label'], code=code))
+    r = rule(p.organization, key)
+    if r['enforced'] and re.fullmatch(TARGETS[key]['pattern'], code) and not follows(r['rule'], code):
+        s.fail('CODE_RULE', f"{TARGETS[key]['label']} 코드는 규칙을 따라야 합니다: {r['format']} (예: {r['example']}).", 422, dict(kind=TARGETS[key]['label'], format=r['format'], example=r['example']))
 
 
 # ---- API

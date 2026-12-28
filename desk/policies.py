@@ -37,7 +37,8 @@ from .policy_rules import FIXED, POLICIES, PROCESS_POLICIES
 
 LABELS = {'DRAFT': '초안', 'REVIEW': '승인 대기', 'APPROVED': '적용 예약', 'APPLIED': '적용', 'PAST': '지난 값',
           'REJECTED': '승인 반려', 'CANCELLED': '취소', 'FAILED': '적용 실패'}
-CONTROLS = {'NOW': '바로 적용', 'REVIEW': '승인 뒤 적용', 'FIXED': '고정 원칙'}
+CONTROLS = {'NOW': '바로 적용', 'REVIEW': '승인 뒤 적용', 'LAUNCH': '시작 전 확정', 'FIXED': '고정 원칙'}
+CHANGEABLE = {'NOW': '언제든 변경', 'REVIEW': '언제든 변경', 'LAUNCH': '첫 건 이후 변경 불가', 'FIXED': '변경 불가(고정 원칙)'}
 OPEN = ('DRAFT', 'REVIEW', 'APPROVED')
 MAX_AHEAD = timedelta(days=366)
 
@@ -108,7 +109,7 @@ def origin(tenant, key):
 
 def followers(organization, key):
     """The customers whose value changes with the common one."""
-    if not tenancy.several(organization.id): return []
+    if not tenancy.several(organization.id) or POLICIES[key].get('shared'): return []
     return [t for t in Tenant.objects.filter(organization=organization, active=True).select_related('organization').order_by('name') if origin(t, key) != '고객사 값']
 
 
@@ -128,8 +129,10 @@ def differences(tenant):
             for key, d in POLICIES.items() if origin(tenant, key) == '고객사 값']
 
 
-def target(actor):
-    """The customer whose values the person is looking at; None: the common ones, for those who handle several customers."""
+def target(actor, key=None):
+    """The customer whose values the person is looking at; None: the common ones, for those who handle several customers.
+    A policy marked `shared` has one value for everybody."""
+    if key and POLICIES[key].get('shared'): return None
     chosen = tenancy.current()
     return Tenant.objects.select_related('organization').get(id=chosen) if chosen else None
 
@@ -139,7 +142,9 @@ def show(key, given):
     out = []
     for name, field in POLICIES[key]['fields'].items():
         raw = given.get(name)
-        text = field['options'].get(raw, raw) if 'options' in field else field.get('none', '정하지 않음') if raw is None else f"{raw}{field.get('unit', '')}"
+        if 'choices' in field: text = ', '.join(label for value, label in field['choices'].items() if value in (raw or ())) or '없음'
+        elif 'text' in field: text = raw or '없음'
+        else: text = field['options'].get(raw, raw) if 'options' in field else field.get('none', '정하지 않음') if raw is None else f"{raw}{field.get('unit', '')}"
         out.append(dict(name=name, label=field['label'], text=str(text), value=raw))
     return out
 
@@ -156,7 +161,13 @@ def checked(key, given):
     out = {}
     for name, field in fields.items():
         raw = given[name]
-        if 'options' in field:
+        if 'choices' in field:  # several of them, kept in the order of the definition
+            if not isinstance(raw, list) or any(not isinstance(x, str) or x not in field['choices'] for x in raw): s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['choices'].values())} 중에서 고르십시오.", 422)
+            raw = [x for x in field['choices'] if x in raw]
+        elif 'text' in field:
+            if not isinstance(raw, str) or len(raw.strip()) > field['text']: s.fail('OUT_OF_RANGE', f"{field['label']}: {field['text']}자 안으로 입력하십시오.", 422)
+            raw = raw.strip()
+        elif 'options' in field:
             if not isinstance(raw, str) or raw not in field['options']: s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['options'].values())} 중에서 고르십시오.", 422)
         elif type(raw) is not int or not field['min'] <= raw <= field['max']:
             s.fail('OUT_OF_RANGE', f"{field['label']}: {field['min']}~{field['max']}{field.get('unit', '')} 사이로 입력하십시오.", 422)
@@ -209,37 +220,44 @@ def listing(actor):
     applied = {row.key: row for row in _rows(owner, status='APPLIED')}
     waiting = {row.key: row for row in _rows(owner, status__in=OPEN)}
     out = []
+    if tenant:  # one value for everybody, whichever customer is chosen
+        shared = [key for key, d in POLICIES.items() if d.get('shared')]
+        applied.update({row.key: row for row in _rows(organization, status='APPLIED', key__in=shared)})
+        waiting.update({row.key: row for row in _rows(organization, status__in=OPEN, key__in=shared)})
     for key, d in POLICIES.items():
         row = applied.get(key)
-        out.append(dict(key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'],
-                        current=text_of(key, _now(owner, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
-                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin=origin(tenant, key)))
+        out.append(dict(key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'], changeable=CHANGEABLE[d['control']], url=f'/console/policies/{key}',
+                        current=text_of(key, _now(organization if d.get('shared') else owner, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
+                        waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin='' if d.get('shared') else origin(tenant, key)))
+    from .launch_checks import policy_rows
+    out.extend(dict(row, control='LAUNCH', control_label=CONTROLS['LAUNCH'], changeable=CHANGEABLE['LAUNCH'], waiting='', origin='') for row in policy_rows(organization))
     for d in FIXED:
         kept = d['kept'](organization) if d.get('kept') else True
-        out.append(dict(key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
+        out.append(dict(key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', changeable=CHANGEABLE['FIXED'], url='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
                         range='', changed_by=None, changed_at=None, waiting='', reason=d['reason'], origin=''))
     return out
 
 
 def _range(definition):
-    return ' · '.join(' / '.join(f['options'].values()) if 'options' in f else f"{f['min']}~{f['max']}{f.get('unit', '')}" for f in definition['fields'].values())
+    return definition.get('range') or ' · '.join(' / '.join(f['options'].values()) if 'options' in f else f"{f['min']}~{f['max']}{f.get('unit', '')}" for f in definition['fields'].values())
 
 
 def detail(actor, key):
     definition = _definition(key)
     from .permissions import allowed
-    organization, tenant = actor.organization, target(actor)
+    organization, tenant = actor.organization, target(actor, key)
     owner = tenant or organization
     current = _now(owner, key)
     rows = list(_rows(owner, key=key))
     waiting = next((r for r in rows if r.status in OPEN), None)
     can_edit = allowed(actor, 'config.manage')
     fields = [dict(name=name, label=f['label'], value=(waiting.values if waiting and waiting.values and waiting.status == 'DRAFT' else current).get(name), minimum=f.get('min'), maximum=f.get('max'), unit=f.get('unit', ''),
-                   options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None) for name, f in definition['fields'].items()]
+                   options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None,
+                   choices=[dict(value=k, label=v) for k, v in f['choices'].items()] if 'choices' in f else None, text=f.get('text'), help=f.get('help', '')) for name, f in definition['fields'].items()]
     fresh = impact(owner, key, _given(waiting)) if waiting else None
     came = origin(tenant, key)
     return dict(key=key, no=definition['no'], area=definition['area'], label=definition['label'], control=definition['control'], control_label=CONTROLS[definition['control']],
-                effect=definition['effect'], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, common(organization, key)) if came else '', customer=tenant.name if tenant else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
+                effect=definition['effect'], changeable=CHANGEABLE[definition['control']], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, common(organization, key)) if came else '', customer=tenant.name if tenant else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
                 waiting=dict(data(waiting), impact=fresh, before=text_of(key, current)) if waiting else None, can_edit=can_edit and (not waiting or waiting.status == 'DRAFT'),
                 can_submit=bool(waiting) and can_edit and waiting.status == 'DRAFT', can_cancel=bool(waiting) and can_edit,
                 can_decide=bool(waiting) and waiting.status == 'REVIEW' and allowed(actor, 'policy.approve') and waiting.created_by_id != actor.id,
@@ -252,13 +270,13 @@ def export(actor, key=None):
     from .privacy_log import _cell
     out = io.StringIO(); writer = csv.writer(out)
     if key is None:
-        writer.writerow(['번호', '업무', '정책', '현재 값', '범위', '관리 방식', '적용 시점', '바꾼 사람', '바꾼 일시'])
-        lines = [(r['no'], r['area'], r['label'], r['current'], r['range'], r['control_label'], r['effect'], r['changed_by'] or '', r['changed_at'] or '') for r in listing(actor)]
+        writer.writerow(['번호', '업무', '정책', '현재 값', '범위', '관리 방식', '변경 가능 여부', '적용 시점', '바꾼 사람', '바꾼 일시'])
+        lines = [(r['no'], r['area'], r['label'], r['current'], r['range'], r['control_label'], r['changeable'], r['effect'], r['changed_by'] or '', r['changed_at'] or '') for r in listing(actor)]
     else:
         _definition(key)
         writer.writerow(['버전', '상태', '값', '사유', '바꾼 사람', '바꾼 일시', '승인자', '승인 일시', '승인 의견', '적용 일시', '끝난 일시'])
         lines = [(r['version'], r['status_label'], r['text'], r['reason'], r['created_by'], r['created_at'], r['decided_by'] or '', r['decided_at'] or '', r['decision_reason'],
-                  r['applied_at'] or '', r['ended_at'] or '') for r in map(data, _rows(target(actor) or actor.organization, key=key))]
+                  r['applied_at'] or '', r['ended_at'] or '') for r in map(data, _rows(target(actor, key) or actor.organization, key=key))]
     for line in lines: writer.writerow([_cell(x) for x in line])
     return ('\ufeff' + out.getvalue()).encode('utf-8')
 
@@ -316,7 +334,7 @@ def draft(actor, given, request_id, key):
     """Writes the draft of a policy: new values, those of an earlier version (`reverts_to`), or the common ones (`follow`)."""
     _definition(key)
     s.check_fields(given, ['values', 'reverts_to', 'follow', 'reason', 'starts_at', 'expected_version'], ['reason'])
-    organization, tenant = actor.organization, target(actor)
+    organization, tenant = actor.organization, target(actor, key)
     owner = tenant or organization
     mine = PolicyValue.objects.filter(organization=organization, tenant=tenant, key=key)
     row = mine.select_for_update().filter(status__in=OPEN).first()
@@ -422,7 +440,7 @@ def imported(actor, key, given, reason, reviewer, request_id):
     """A value that comes with a configuration package is applied at once; the review of the package is its approval."""
     from .permissions import require
     require(actor, 'config.manage')
-    _definition(key)
+    if _definition(key).get('environment'): s.fail('ENVIRONMENT_POLICY', f"{POLICIES[key]['label']}은(는) 환경마다 따로 정하는 정책이라 패키지로 바꿀 수 없습니다.", 422)
     new = checked(key, given)
     last = PolicyValue.objects.filter(organization=actor.organization, tenant__isnull=True, key=key).order_by('-version').values_list('version', flat=True).first() or 0
     reviewed = POLICIES[key]['control'] == 'REVIEW' and reviewer.id != actor.id

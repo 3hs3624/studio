@@ -359,9 +359,8 @@ def run_due(now=None, limit=20):
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     if operation not in ('auto_template', 'auto_action', 'auto_escalation', 'auto_run'): s.fail('INVALID_OPERATION', '지원하지 않는 자동화 작업입니다.')
-    require(actor, 'config.manage'); require_recent(actor)
+    require(actor, 'config.manage')
 
 
 def mutate(actor, operation, data, request_id, target):

@@ -1,4 +1,4 @@
-"""Assigning roles when there are many users (ADR-088) and the password dialog in front of sensitive work (ADR-089)."""
+"""Assigning roles when there are many users (ADR-088) and the identity check in front of sensitive work (ADR-089, ADR-094)."""
 import io
 import json
 import uuid
@@ -188,17 +188,21 @@ class RoleMemberTests(Base):
         self.assertEqual(self.client.get('/console/access?tab=bulk').status_code, 200)
 
 
+POLICY = dict(use='ON', period='10', targets=['ROLES'], skip=[], login_minutes='10', networks='', skip_tasks=[])
+
+
 @override_settings(SECURE_SSL_REDIRECT=False)
 class ReauthDialogTests(Base):
-    def old_login(self):
-        session = self.client.session; session['recent_auth_at'] = 0; session.save()
+    def setUp(self):
+        super().setUp()
+        from .test_policies import in_force
+        in_force(self.org, self.admin, 'common.identity_check', **POLICY)
 
     def confirm(self, password, **data): return self.client.post('/account/reauth', {'current_password': password, **data})
 
     def test_the_same_request_goes_through_after_the_password(self):
-        self.old_login()
-        self.assertEqual(self.client.get('/account/reauth').json(), {'recent': False, 'password': True, 'otp': False, 'minutes': 10})
-        self.assertEqual(self.post('org-role-members', 'AGENT', 403, add_ids=[str(self.employee.id)])['error']['code'], 'REAUTH_REQUIRED')
+        self.assertEqual(self.client.get('/account/reauth').json(), {'recent': False, 'way': 'PASSWORD', 'otp': False, 'minutes': 10, 'provider': '', 'url': ''})
+        self.assertEqual(self.post('org-role-members', 'AGENT', 403, add_ids=[str(self.employee.id)])['error']['code'], 'IDENTITY_CHECK_REQUIRED')
         self.assertEqual(self.confirm('wrong').status_code, 422)
         self.post('org-role-members', 'AGENT', 403, add_ids=[str(self.employee.id)])  # a wrong password opens nothing
         before = self.client.session.session_key
@@ -209,7 +213,6 @@ class ReauthDialogTests(Base):
         self.assertEqual(set(SecurityEvent.objects.filter(person=self.admin, action__startswith='REAUTH').values_list('action', flat=True)), {'REAUTH_FAILED', 'REAUTHENTICATED'})
 
     def test_too_many_failures_lock_the_account(self):
-        self.old_login()
         from .security_policy import policy
         for _ in range(policy(self.org, 'login')['max_failures']): response = self.confirm('wrong')
         self.assertIn('잠갔습니다', response.json()['error']['message'])
@@ -220,7 +223,7 @@ class ReauthDialogTests(Base):
         from . import mfa
         from .security_policy import state
         credential = state(self.admin); secret = mfa.new_secret(); credential.mfa_secret = mfa.encrypt(secret); credential.save()
-        session = self.client.session; session['mfa_verified_for'] = str(self.admin.id); session['recent_auth_at'] = 0; session.save()
+        session = self.client.session; session['mfa_verified_for'] = str(self.admin.id); session.save()
         self.assertTrue(self.client.get('/account/reauth').json()['otp'])
         self.assertIn('MFA', self.confirm('test-only-password', otp='000000').json()['error']['message'])
         self.assertFalse(self.client.get('/account/reauth').json()['recent'])

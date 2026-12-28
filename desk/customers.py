@@ -45,7 +45,7 @@ def people(t):
 def _named(p, given, own=None):
     code = s.text(given, 'code', 30).upper()
     if not CODE.fullmatch(code): s.fail('INVALID_FIELD', '고객사 코드는 영문 대문자로 시작하고 영문, 숫자, -, _로 2~30자입니다.')
-    if Tenant.objects.filter(organization=p.organization, code=code).exclude(id=own.id if own else None).exists(): s.fail('CODE_EXISTS', '이미 쓰고 있는 코드입니다.', 409)
+    if Tenant.objects.filter(organization=p.organization, code=code).exclude(id=own.id if own else None).exists(): s.fail('DUPLICATE_CODE', '이미 쓰고 있는 코드입니다.', 409)
     return code, s.text(given, 'name', 200)
 
 
@@ -58,6 +58,8 @@ def _calendar(p, raw):
 
 def create(p, given, request_id, target):
     s.check_fields(given, FIELDS, ['code', 'name', 'reason'])
+    from .metadata import prop
+    if not prop(p.organization, 'customer.several'): s.fail('SINGLE_CUSTOMER', '한 고객사로 쓰도록 정해 고객사를 추가할 수 없습니다. 첫 건을 등록하기 전이면 시스템 속성 "여러 고객사 사용"에서 바꿀 수 있습니다.', 409)
     code, name = _named(p, given)
     t = Tenant.objects.create(organization=p.organization, code=code, name=name, calendar=_calendar(p, given.get('calendar_id')))
     s.record(p, t, 'CUSTOMER_CREATED', request_id, after=dict(data(t), reason=s.text(given, 'reason', 500)))
@@ -155,7 +157,8 @@ def page(request):
                      calendars=list(BusinessCalendar.objects.filter(organization=p.organization).order_by('name')),
                      staff=lookups.options(p, 'person', stopped=True))
         c['launch_badge'] = badge(p.organization, 'customers')
-        c['divided'] = len(c['customers']) > 1
+        from .metadata import prop
+        c['divided'], c['may_add'] = len(c['customers']) > 1, prop(p.organization, 'customer.several')
     return _render(request, 'customers.html', build)
 
 

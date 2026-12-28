@@ -133,8 +133,9 @@ class IdentitySecurityTests(Fixtures,TestCase):
         self.assertEqual(client.get('/api/v1/me').status_code,403)
         LoginSession.objects.filter(person=self.employee,revoked=False).update(last_seen_at=timezone.now()-timedelta(minutes=6))
         self.assertEqual(other.get('/api/v1/me').status_code,403)
-        session=self.client.session;session['recent_auth_at']=0;session.save()
-        self.assertEqual(self.apply('session',{'idle_minutes':10}).json()['error']['code'],'REAUTH_REQUIRED')
+        from .test_policies import in_force;from .test_role_members import POLICY;in_force(self.org,self.admin,'common.identity_check',**POLICY)
+        self.assertEqual(self.apply('session',{'idle_minutes':10}).json()['error']['code'],'IDENTITY_CHECK_REQUIRED')
+        in_force(self.org,self.admin,'common.identity_check',**{**POLICY,'use':'OFF'})
         self.client.force_login(self.admin.user)
         self.assertEqual(self.post('users',dict(full_name=self.admin.display_name,expires_on=timezone.localdate().isoformat(),expected_version=self.admin.row_version,reason='종료'),self.admin.id).status_code,409)
     def test_mfa_encryption_replay_and_required_policy(self):

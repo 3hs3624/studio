@@ -10,7 +10,6 @@ from django.utils.crypto import salted_hmac
 from .. import services as s, tenancy
 from ..permissions import require,allowed
 from ..access_graph import role_rows
-from ..security_policy import require_recent
 from ..models import (Organization,Person,IntegrationDefinition,IntegrationVersion,IntegrationCredential,IntegrationNetworkPolicy,IntegrationClient,IntegrationJob,IntegrationEvent,IntegrationDataLink,IntegrationDataRevision,EntityDefinition,ProcessDefinition)
 from .transport import seal,unseal,address,request,authentication,TransportError
 from .mapping import rules_validate,apply,path,MISSING,render,parse_xml,MappingError
@@ -134,7 +133,6 @@ def authorize(actor,operation,target):
     if operation=='int_network':require(actor,'security.manage')
     elif operation=='int_invoke':require(actor,'integration.invoke')
     else:require(actor,'integration.manage')
-    require_recent(actor)
 
 def mutate(actor,operation,data,request_id,target):
     reason=s.text(data,'reason',500,False)

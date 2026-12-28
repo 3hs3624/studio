@@ -19,7 +19,7 @@
 ## IdP 등록 절차
 
 1. **API · 데이터 연계 > 허용 호스트**에 IdP 호스트를 등록합니다(예: `login.microsoftonline.com`).
-2. **운영 콘솔 > 시스템 관리 > SSO 연동**에서 새 연동을 만듭니다(권한 `security.manage` + 최근 재인증).
+2. **운영 콘솔 > 시스템 관리 > SSO 연동**에서 새 연동을 만듭니다(권한 `security.manage`).
    - Issuer: discovery 문서의 `issuer`와 정확히 같아야 합니다. Entra ID 예: `https://login.microsoftonline.com/<tenant-id>/v2.0`
    - Client ID / Client secret, Scope(`openid` 필수)
    - 사용자명·이메일·이름 클레임(기본 `preferred_username`, `email`, `name`)

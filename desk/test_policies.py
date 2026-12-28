@@ -81,7 +81,7 @@ class PolicyTests(TestCase):
             with self.subTest(key):
                 given = policies.values(self.org, key)
                 self.assertEqual(set(given), set(d['fields']))
-                filled = {n: f['default'] if 'options' in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
+                filled = {n: f['default'] if 'min' not in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
                 policies.checked(key, filled)
                 self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'customers', 'replay'})
         self.assertEqual(policies.value(self.org, 'request.unanswered', 'survey_days'), 7)

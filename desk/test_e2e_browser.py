@@ -292,7 +292,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_02c_role_assignment_with_search_and_password_dialog(self):
-        """조직·권한 > 역할 (ADR-088): search and add, take back, bulk file; the password dialog keeps what was typed (ADR-089)."""
+        """조직·권한 > 역할 (ADR-088): search and add, take back, bulk file; the identity check keeps what was typed (ADR-089, ADR-094)."""
         from desk.models import Person, RoleGrant
         self.login('orgadmin')
         held = lambda role: set(RoleGrant.objects.filter(role=role).values_list('person__user__username', flat=True))
@@ -307,12 +307,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             dialog.locator('[data-picker-results] input').check()
         expect(dialog.locator('[data-picker-total]')).to_have_text('2')
         dialog.locator('[name=reason]').fill('E2E 시험')
-        # the last password check is too old: the dialog asks, refuses a wrong password and then sends the same request
-        cookie = next(c['value'] for c in self.context.cookies() if c['name'] == 'sessionid')
-        from django.contrib.sessions.backends.db import SessionStore
-        session = SessionStore(cookie); session['recent_auth_at'] = 0; session.save()
+        # with the policy on, the dialog asks, refuses a wrong password and then sends the same request
+        from desk.test_policies import in_force
+        from desk.test_role_members import POLICY
+        admin = Person.objects.get(user__username='orgadmin')
+        in_force(admin.organization, admin, 'common.identity_check', **POLICY)
         dialog.locator('button.primary').click()
         again = self.page.locator('.reauth-dialog')
+        expect(again).to_contain_text('확인한 뒤 10분 동안은 다시 묻지 않습니다')
         again.locator('[name=current_password]').fill('wrong')
         again.locator('button.primary').click()
         expect(again.locator('.form-error')).to_contain_text('현재 비밀번호')
@@ -462,11 +464,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(box).to_be_visible(); expect(asked).to_be_hidden()  # opens by itself
         page.evaluate('window.stayed = true')
         row.locator('[data-launch-confirm]').click()
-        expect(asked).to_contain_text('고객사 구분'); expect(asked).to_contain_text('언제든 추가할 수 있습니다')
+        expect(asked).to_contain_text('고객사 구분'); expect(asked).to_contain_text('운영 중에도 추가할 수 있습니다')
         asked.locator('[data-close]').click()
-        expect(row.locator('.badge')).to_have_text('확인 필요')
+        expect(row.locator('.badge')).to_have_text('확정 필요')
         row.locator('[data-launch-confirm]').click(); asked.locator('[type=submit]').click()
-        expect(asked).to_be_hidden(); expect(row.locator('.badge')).to_have_text('확인함'); expect(row.locator('[data-launch-confirm]')).to_have_count(0)
+        expect(asked).to_be_hidden(); expect(row.locator('.badge')).to_have_text('확정'); expect(row.locator('[data-launch-confirm]')).to_be_hidden(); expect(row.locator('[data-launch-reopen]')).to_be_visible()
         expect(rows).to_have_count(before)
         self.assertTrue(page.evaluate('window.stayed'))  # the page was not loaded again
         box.locator('[data-launch-later-button]').click(); expect(box).to_be_hidden()
@@ -478,7 +480,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             if not link.count(): continue  # this administrator may not change it
             link.click(); page.locator('[data-launch-return] a').click(); expect(box).to_be_visible()
         page.goto(self.url('/console/properties'))
-        expect(page.locator('[data-property="number.digits"] [data-launch-badge]')).to_have_text('운영 전 결정')
+        expect(page.locator('[data-property="number.digits"] [data-launch-badge]')).to_have_text('첫 건 이후 변경 불가')
         page.goto(self.url('/portal/incidents/new'))
         form = page.locator('main form[data-config-form]')
         for name, value in (('title', '첫 장애'), ('description', '메일이 나가지 않음')): form.locator(f'[name={name}]').fill(value)
