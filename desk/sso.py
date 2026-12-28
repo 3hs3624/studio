@@ -284,7 +284,7 @@ def mutate(actor, operation, data, request_id, target):
     s.check_fields(data, FIELDS, [f for f in FIELDS if f != 'client_secret'])
     reason = s.text(data, 'reason', 500)
     if data['protocol'] not in PROTOCOLS:
-        s.fail('PROTOCOL_NOT_SUPPORTED', '지원하는 프로토콜은 OIDC입니다. SAML은 후속 어댑터로 추가합니다.')
+        s.fail('PROTOCOL_NOT_SUPPORTED', 'SSO 프로토콜은 OIDC만 쓸 수 있습니다.')
     for flag in ('active', 'link_by_email', 'auto_provision', 'trust_idp_mfa'):
         if type(data[flag]) is not bool:
             s.fail('INVALID_PROVIDER', '사용 여부 항목을 확인하십시오.')
