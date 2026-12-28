@@ -3,10 +3,10 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count
 from django.shortcuts import render
 from django.http import HttpResponse,JsonResponse
-from . import services as s
+from . import lookups, services as s
 from .views import context
-from .permissions import BUILTIN,require
-from .models import (Person,Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,AuditEvent,PrivacyAccessEvent)
+from .permissions import BUILTIN,allowed,require
+from .models import (Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,AuditEvent,PrivacyAccessEvent)
 from .access_graph import departments_tree,role_rows,effective_groups
 from .menu_access import MENUS,role_menus
 from .organization_management import preview,department
@@ -39,7 +39,7 @@ def group_screen(actor,selected):
         counts=wg.open_counts(value)
         tickets=value.ticket_set.exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED'])
         c.update(selected_group=value,group_role_key=keys[0] if len(keys)==1 else '',group_role_names=[names.get(k,k) for k in keys],members=members,
-            candidates=[p for p in Person.objects.filter(organization=org,active=True,user__is_active=True).select_related('profile','user').order_by('profile__full_name') if p.id not in inside],
+            candidates_url='/api/v1/lookups?token='+lookups.token(actor,'person',not_in_group=str(value.id)),
             linked_departments=links.select_related('department'),selected_departments=set(str(x) for x in links.values_list('department_id',flat=True)),include_children=links.filter(include_children=True).exists(),
             selected_people=set(str(x) for x in inside),open_counts=counts,open_count=sum(n for _,n in counts),
             open_tickets=(tickets if s.manager(actor) else tickets.filter(group_id__in=s.group_ids(actor))).order_by('-created_at')[:30],
@@ -65,20 +65,24 @@ def access(request,tab=None,selected=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'iam.manage')
         tab=tab or request.GET.get('tab','roles')
-        labels=[('roles','역할'),('groups','그룹'),('menus','메뉴·운영콘솔 권한'),('departments','부서 관리'),('history','변경 이력')]
+        labels=[('roles','역할'),('bulk','일괄 배정'),('groups','그룹'),('menus','메뉴·운영콘솔 권한'),('departments','부서 관리'),('history','변경 이력')]
         if tab not in dict(labels):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
         from .identity_views import tabs
         c.update(**tabs('/console/access',tab,labels),org_version=actor.organization.access_version,
-            access_roles=catalog(actor),access_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('user','profile','department').order_by('profile__full_name'),
-            access_groups=Group.objects.filter(organization=actor.organization,active=True).order_by('name'),departments=departments_tree(actor.organization))
+            access_roles=catalog(actor),departments=departments_tree(actor.organization))
         selected=selected or request.GET.get('selected','')
         if tab in ('roles','menus'):
             key=selected or c['access_roles'][0]['key'];row=next((r for r in c['access_roles'] if r['key']==key),None)
             if not row:s.fail('NOT_FOUND','역할을 찾을 수 없습니다.',404)
             c['selected_role']=row
-            direct=set(str(x) for x in (RoleGrant.objects.filter(organization=actor.organization,role=key).values_list('person_id',flat=True) if key in BUILTIN else CustomRoleGrant.objects.filter(organization=actor.organization,role_id=key,active=True).values_list('person_id',flat=True)))
-            scoped=ScopedRoleGrant.objects.filter(organization=actor.organization,role_key=key)
-            c.update(selected_people=direct,selected_departments=set(str(x) for x in scoped.exclude(department=None).values_list('department_id',flat=True)),selected_groups=set(str(x) for x in scoped.exclude(group=None).values_list('group_id',flat=True)),include_children=scoped.filter(include_children=True).exists())
+            if tab=='roles':
+                if key!='EVERYONE':
+                    from . import role_members
+                    if request.GET.get('format')=='xlsx':
+                        response=HttpResponse(role_members.workbook(actor,key,request.GET,request),content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+                        response['Content-Disposition']=f'attachment; filename="role-{key}.xlsx"';return response
+                    c.update(role_members.screen(actor,key,request.GET),can_open_users=allowed(actor,'users.manage'))
+                return render(request,'desk/organization-access.html',c)
             keys,button=role_menus(actor.organization,key)
             from .data_access import SUPPORTED,SCOPES
             from .models import RoleDataPolicy
@@ -89,9 +93,17 @@ def access(request,tab=None,selected=None):
             dep=department(actor,selected) if selected and selected!='new' else None
             c.update(selected_department=dep,new_department=selected=='new')
             if dep:
+                from .identity_views import paged
+                from .role_members import people
                 proxy=SimpleNamespace(id=None,department_id=dep.id,organization=actor.organization,organization_id=actor.organization_id)
-                c.update(department_roles=[r for r in role_rows(proxy) if r['key']!='EVERYONE'],department_groups=list(effective_groups(proxy).values()),department_people=Person.objects.filter(organization=actor.organization,department=dep).select_related('profile','user'))
-        else:c['organization_history']=AuditEvent.objects.filter(organization=actor.organization).filter(action__startswith='ORGANIZATION_').select_related('actor').order_by('-created_at')[:100]
+                c.update(department_roles=[r for r in role_rows(proxy) if r['key']!='EVERYONE'],department_groups=list(effective_groups(proxy).values()),department_people=paged(request,lookups.words(people(actor.organization).filter(department=dep),request.GET.get('people_q'),'profile__full_name','user__username'),'people_page'),people_q=request.GET.get('people_q','')[:150])
+        elif tab=='bulk':
+            from .role_members import MAX_ROWS
+            c['max_rows']=MAX_ROWS
+        else:
+            from .role_members import LABELS,describe
+            c['organization_history']=[dict(at=e.created_at,actor=e.actor.display_name,label=LABELS.get(e.action,e.action),detail=describe(e),reason=e.after_data.get('reason','')) for e in
+                AuditEvent.objects.filter(organization=actor.organization,action__startswith='ORGANIZATION_').select_related('actor__profile').order_by('-created_at')[:100]]
         return render(request,'desk/organization-access.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
 

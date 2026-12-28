@@ -35,7 +35,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
   }));
   form.addEventListener('submit',async event=>{
     event.preventDefault();
-    const error=form.querySelector('.form-error'),button=event.submitter||form.querySelector('button');
+    const error=form.querySelector('.form-error'),button=event.submitter||form.querySelector('button:not([type=button])');
     const payload={};
     try{
       form.querySelectorAll('[data-field]').forEach(el=>{

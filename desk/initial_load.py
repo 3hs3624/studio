@@ -245,12 +245,9 @@ class Loader:
                     current = set(CustomRoleGrant.objects.filter(role=custom, active=True).values_list('person_id', flat=True))
                 wanted = current | {p.id for _, p in entries}
                 if wanted == current: return False
-                scoped = list(ScopedRoleGrant.objects.filter(organization=org, role_key=target))
-                self.call('manage_org_role-targets', {'person_ids': [str(i) for i in wanted],
-                                                      'department_ids': [str(r.department_id) for r in scoped if r.department_id],
-                                                      'group_ids': [str(r.group_id) for r in scoped if r.group_id and r.group.active],
-                                                      'include_children': any(r.include_children for r in scoped if r.department_id),
-                                                      'expected_version': self.org_version(), 'reason': self.reason}, target)
+                missing = [str(i) for i in wanted - current]
+                for start in range(0, len(missing), 500):
+                    self.call('manage_org_role-members', {'add_ids': missing[start:start + 500], 'expected_version': self.org_version(), 'reason': self.reason}, target)
                 return True
             self._group_rows('ROLE_ASSIGNMENTS', entries, apply)
 

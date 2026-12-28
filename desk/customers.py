@@ -10,7 +10,7 @@ import re
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
 
-from . import services as s, tenancy
+from . import lookups, services as s, tenancy
 from .api import command, endpoint, query
 from .models import BusinessCalendar, Person, Tenant, TenantMember
 from .sam_views import _render
@@ -152,7 +152,7 @@ def page(request):
         with tenancy.everything():
             c.update(customers=[dict(data(t), people=[dict(name=x.display_name, role=role, label=ROLES[role]) for x, role in people(t)], differences=differences(t)) for t in _rows(p.organization)],
                      calendars=list(BusinessCalendar.objects.filter(organization=p.organization).order_by('name')),
-                     staff=list(Person.objects.filter(organization=p.organization, active=True).select_related('user', 'profile').order_by('profile__full_name')))
+                     staff=lookups.options(p, 'person', stopped=True))
         c['divided'] = len(c['customers']) > 1
     return _render(request, 'customers.html', build)
 

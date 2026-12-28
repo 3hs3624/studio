@@ -535,9 +535,40 @@ def common_code_items(request, id):
     return command(request, 'code_items', id)
 
 
+@endpoint(['GET'])
+def lookup(request):
+    """Candidates of a search field: ?token=&q=&page= (ADR-090)."""
+    from .lookups import find
+    return find(request.actor,query(request,['token','q','page']))
+
+
+@endpoint(['GET'])
+def role_people(request):
+    """People to give a role to: ?role=&q=&page= (ADR-088)."""
+    from .role_members import find
+    params=query(request,['role','q','page'])
+    return find(request.actor,params.get('role',''),params)
+
+
+@endpoint(['GET'])
+def role_copy_preview(request):
+    from .role_members import copy_preview
+    params=query(request,['source','target','route'])
+    found=copy_preview(request.actor,params.get('source',''),params.get('target',''),params.get('route',''))
+    return dict(count=len(found['add']),total=found['total'],names=found['names'][:20],digest=found['digest'])
+
+
+@endpoint(['POST'])
+def role_bulk_preview(request):
+    from .role_members import bulk_preview
+    data=body(request);s.check_fields(data,['csv'],['csv'])
+    found=bulk_preview(request.actor,data['csv'])
+    return dict(count=found['count'],digest=found['digest'],rows=[{k:r.get(k,'') for k in ('line','username','name','role','status','note')} for r in found['rows']])
+
+
 @endpoint(['POST'])
 def identity_command(request,kind,id=None):
-    commands={'org-department':'org_department','org-department-delete':'org_department-delete','org-role-targets':'org_role-targets','org-group-targets':'org_group-targets','org-menus':'org_menus','users':'user_create' if id is None else 'user_save','roles':'role_save','groups':'group_save',
+    commands={'org-department':'org_department','org-department-delete':'org_department-delete','org-role-targets':'org_role-targets','org-group-targets':'org_group-targets','org-menus':'org_menus','org-role-members':'org_role-members','org-role-scopes':'org_role-scopes','org-person-roles':'org_person-roles','org-role-copy':'org_role-copy','org-role-bulk':'org_role-bulk','users':'user_create' if id is None else 'user_save','roles':'role_save','groups':'group_save',
               'role-delete':'role_delete','role-grant':'role_grant','group-delete':'group_delete','group-active':'group_active','group-members':'group_members','group-triage':'group_triage','group-security':'group_security',
               'user-reset':'user_reset','user-unlock':'user_unlock','user-invite':'user_invite',
               'user-mfa-reset':'user_mfa_reset','user-session':'user_session','user-erase':'user_erase', 'policies':'policy_save','policy-preview':'policy_preview'}

@@ -4,7 +4,7 @@ from django.http import HttpResponse,JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 from .views import context
-from . import services as s, tenancy
+from . import lookups, services as s, tenancy
 from .api import endpoint,error,body
 from .permissions import require,people_with
 from .models import IntegrationDefinition,IntegrationCredential,IntegrationJob,IntegrationNetworkPolicy,IntegrationClient,GroupwareConnector,PipelineConnector
@@ -18,9 +18,9 @@ def chatops_panels(actor):
     return [dict(kind=k,label=v,connector=found.get(k),links=found[k].links.filter(active=True).count() if k in found else 0) for k,v in KIND_LABELS.items()]
 
 def vuln_feed_panel(actor):
-    from .models import VulnFeed,Person
+    from .models import VulnFeed
     return dict(items=VulnFeed.objects.filter(organization=actor.organization).select_related('run_as','owner').order_by('code'),
-                people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile','user').order_by('profile__full_name','user__username')[:500])
+                people=lookups.options(actor,'person'))
 
 @login_required
 def manage(request,id=None):
