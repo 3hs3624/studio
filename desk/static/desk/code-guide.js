@@ -26,6 +26,9 @@ function show(button){
 }
 function helpButton(target){
   const b=el('button','code-guide-help');b.type='button';b.dataset.target=target;b.setAttribute('aria-label',`${rules[target].label} 코드 규칙 보기`);b.setAttribute('aria-expanded','false');
+  // drawn, not typed: a character sits at a different height in every font
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS(svg.namespaceURI,'path');
+  svg.setAttribute('viewBox','0 0 12 12');svg.setAttribute('aria-hidden','true');path.setAttribute('d','M4.3 4.3a1.7 1.7 0 1 1 2.6 1.45c-.6.4-.9.7-.9 1.35M6 9.2v.01');svg.append(path);b.append(svg);
   b.addEventListener('mouseenter',()=>show(b));b.addEventListener('mouseleave',()=>{if(!pinned)hide();});
   b.addEventListener('focus',()=>{if(b.matches(':focus-visible'))show(b);});b.addEventListener('blur',hide);
   b.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();if(pinned&&shownFor===b)hide();else{show(b);pinned=true;}});

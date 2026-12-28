@@ -382,6 +382,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         before = height()
         self.assertEqual(code.get_attribute('placeholder'), '예: APR_SR_DEPT')
         self.assertEqual(code.bounding_box()['y'], name.bounding_box()['y'])  # the (?) does not push the input down
+        text = code.evaluate("i=>{const r=document.createRange();r.selectNodeContents(i.closest('label').firstChild);const b=r.getBoundingClientRect();return b.top+b.height/2}")
+        icon = help_.bounding_box()
+        self.assertLess(abs(icon['y'] + icon['height'] / 2 - text), 3)  # the (?) stands on the middle of the label text
         bubble = page.locator('.code-guide-bubble')
         help_.hover(); bubble.wait_for(); self.assertIn('APR_업무_용도', bubble.inner_text())
         page.mouse.move(5, 5); bubble.wait_for(state='hidden')
