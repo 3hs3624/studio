@@ -1,9 +1,10 @@
 {% extends 'desk/console-base.html' %}
 {% block title %}운영 콘솔 · 통합 ITSM{% endblock %}
-{% load static %}{% block content %}
+{% block content %}
 <div class="page-heading"><div><p class="eyebrow">구성 · 설정 · 시스템 관리</p><h1>운영 콘솔</h1><p class="muted">솔루션의 업무 구성과 시스템 설정을 관리합니다.</p></div></div>
-{% if launch_rows %}<section class="panel launch-panel" id="launch-checks"><div class="section-heading"><h2>운영 시작 전 확인</h2><a class="launch-link" href="/console/launch-checks">전체·이력 보기</a></div><p class="muted">첫 건을 등록하면 바꿀 수 없거나, 이미 등록한 건에는 적용되지 않는 설정입니다. 지금 값이 맞으면 확정하고, 다르면 수정하십시오.</p>{% include 'desk/launch-rows.html' %}</section>{% endif %}
+{% if launch_rows %}<section class="panel launch-panel" id="launch-checks"><div class="launch-line"><p>운영 시작 전에 확인할 설정이 <strong data-launch-left>{{ launch_rows|length }}</strong>개 있습니다.</p><button type="button" class="primary" data-launch-open aria-haspopup="dialog">확인하기</button><a class="launch-link" href="/console/launch-checks">전체·이력 보기</a></div></section>
+<dialog class="record-dialog launch-dialog launch-list" id="launch-list" aria-labelledby="launch-list-title"{% if launch_now %} data-now{% endif %}><div data-launch-view><h2 id="launch-list-title" tabindex="-1" autofocus>운영 시작 전 확인</h2><p class="muted">운영을 시작하기 전에 값이 맞는지 확인하십시오. 건 번호 형식만 첫 건을 등록하면 바꿀 수 없고, 나머지는 언제든 바꿀 수 있습니다.</p><p class="success" role="status" data-launch-done hidden>모두 확인했습니다. 운영을 시작하셔도 됩니다.</p>{% include 'desk/launch-rows.html' with launch_from='list' %}
+<div class="dialog-buttons"><button type="button" class="secondary" data-launch-later-button>나중에 하기</button></div></div>{% include 'desk/launch-confirm.html' with launch_in_list=True %}</dialog>{% endif %}
 <section class="panel plugin-panel console-scope"><h2>현재 관리 범위</h2><p><strong>{{ org.name }}</strong> · <span class="environment-badge {{ console_environment_key }}">{{ console_environment_label }}</span></p><p class="muted">설정 화면에서 초안·게시 버전과 적용 대상을 확인하고 변경하십시오.</p></section>
 <div class="console-card-grid">{% for group in console_groups %}<section class="panel plugin-panel"><h2>{{ group.title }}</h2>{% for link in group.links %}<a class="console-feature-link" href="{{ link.url }}"><strong>{{ link.label }}</strong><span aria-hidden="true">→</span></a>{% endfor %}</section>{% endfor %}</div>
-{% if launch_rows %}<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endif %}
 {% endblock %}

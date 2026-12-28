@@ -1,7 +1,10 @@
-"""운영 시작 전 확인 (ADR-092): settings that are decided for good, or for the records already registered, by the first record.
+"""운영 시작 전 확인 (ADR-092): settings to look at before the first record.
+
+Two kinds, kept apart on every screen: `locks` can never be changed after the first record; the others can be changed at any
+time and only the records already registered keep what they had.
 
 Each item says what it is now, what the first record does to it and where it is changed. An administrator confirms it with
-the value shown; when the value changes afterwards the item is open again. The first record of a kind ends the choice:
+the value shown; when the value changes afterwards the item is open again. The first record of a kind closes the item:
 `starting`, called where every record takes its number, writes down that it happened. An administrator who registers it on
 a screen while items are open is asked once; anyone else registers without being stopped and the administrators are told.
 """
@@ -9,6 +12,7 @@ import uuid
 
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from django.utils import timezone
 
 from . import numbers, services as s, tenancy
 from .request_context import LAUNCH_PROMPT
@@ -29,7 +33,6 @@ def _number_value(org):
 
 
 def _number(org):
-    from django.utils import timezone
     from .metadata import prop
     if not prop(org, 'number.sequential'): return 'INC-7F3A… · 임의 문자'
     return f'INC-{f"{timezone.localdate().year}-" if prop(org, "number.year") else ""}{"1".zfill(prop(org, "number.digits"))} · {_number_value(org)}'
@@ -82,12 +85,15 @@ ITEMS = {
     'number': dict(label='건 번호 형식', url='/console/properties', prefixes=tuple(KINDS), locks=True, value=_number, stored=_number_value, passed=numbers.fixed,
                    why='첫 건을 등록하면 자릿수, 연도, 순번 사용 여부를 바꿀 수 없습니다.', closed='순번으로 등록한 건이 있어 바꿀 수 없습니다.'),
     'customers': dict(label='고객사 구분', url='/console/customers', prefixes=tuple(KINDS), locks=False, value=_customers, stored=_customers, passed=_any('Ticket', 'Problem', 'ChangeRequest', 'Release', 'ChangeWorkOrder'),
-                      why='등록한 건, 자산, 구성항목은 나중에 다른 고객사로 옮길 수 없습니다. 계열사나 고객사별로 나누려면 먼저 등록하십시오.', closed='고객사는 더 등록할 수 있지만 이미 등록한 건은 옮길 수 없습니다.'),
+                      why='운영 중에도 언제든 추가할 수 있습니다. 이미 등록한 건, 자산, 구성항목은 등록할 때의 고객사에 남습니다.'),
     'sla': dict(label='장애 SLA 목표와 업무 달력', url='/console/sla', prefixes=('INC',), locks=False, value=_targets, stored=_targets, passed=_incident,
-                why='장애마다 등록할 때의 목표를 고정합니다. 나중에 바꾼 목표는 그 뒤에 등록한 장애에만 적용됩니다.', closed='바꾼 목표는 앞으로 등록하는 장애에만 적용됩니다.'),
+                why='언제든 바꿀 수 있습니다. 바꾼 목표는 그 뒤에 등록한 장애부터 적용됩니다.'),
     'deadline': dict(label='처리 기한 기준 (적기처리)', url='/console/slm', prefixes=('SR', 'INC'), locks=False, value=_deadlines, stored=_deadlines, passed=_any('Ticket'),
-                     why='건마다 등록할 때의 기준을 고정합니다. 나중에 바꾼 기준은 그 뒤에 등록한 건에만 적용됩니다.', closed='바꾼 기준은 앞으로 등록하는 건에만 적용됩니다.'),
+                     why='언제든 바꿀 수 있습니다. 바꾼 기준은 그 뒤에 등록한 건부터 적용됩니다.'),
 }
+
+
+LABELS = {True: {OPEN: '확정 필요', CONFIRMED: '확정', CLOSED: '잠김'}, False: {OPEN: '확인 필요', CONFIRMED: '확인함', CLOSED: '변경 가능'}}
 
 
 def _applies(org, key):
@@ -106,9 +112,10 @@ def state(org, key):
     stored = item['stored'](org)
     closed = item['passed'](org)
     same = bool(last and last.value == stored)
-    return dict(key=key, label=item['label'], url=item['url'], locks=item['locks'], value=item['value'](org), stored=stored, why=item['closed' if closed else 'why'],
-                state=CLOSED if closed else CONFIRMED if same else OPEN, changed=bool(last and not same and not closed),
-                state_label=('잠김' if item['locks'] else '운영 중') if closed else '확정' if same else '확정 필요',
+    now = CLOSED if closed else CONFIRMED if same else OPEN
+    return dict(key=key, label=item['label'], url=item['url'], locks=item['locks'], value=item['value'](org), stored=stored, why=item['closed'] if closed and item['locks'] else item['why'],
+                state=now, changed=bool(last and not same and not closed),
+                state_label=LABELS[item['locks']][now], tone=now if item['locks'] or now == CONFIRMED else 'FREE',
                 confirmed_by=last.actor.display_name if last and same else None, confirmed_at=last.created_at if last and same else None)
 
 
@@ -122,6 +129,7 @@ def waiting(org): return [row for row in listing(org) if row['state'] == OPEN]
 def badge(org, key):
     """For the page where the setting is changed."""
     with tenancy.everything(): row = state(org, key)
+    if not row['locks']: return dict(row, text='변경 가능', tone='FREE')
     return dict(row, text=row['state_label'] if row['state'] == CLOSED else '운영 전 결정')
 
 
@@ -138,13 +146,13 @@ def starting(org, prefix):
     undecided = [row for row in rows if row['state'] == OPEN]
     person, answer = _asker()
     if undecided and answer == 'ask' and _administrator(person):
-        s.fail('LAUNCH_NOT_CONFIRMED', '\n'.join([f'첫 {KINDS[prefix]}입니다. 등록하면 아래 설정이 지금 값으로 정해집니다.', *(_line(row) for row in undecided)]), 409)
+        s.fail('LAUNCH_NOT_CONFIRMED', '\n'.join([f'첫 {KINDS[prefix]}입니다. 등록하기 전에 아래 설정이 맞는지 확인하십시오.', *(_line(row) for row in undecided)]), 409)
     made = [LaunchCheck(organization=org, item=row['key'], action='STARTED', value=row['stored'], actor=person if person and person.organization_id == org.id else None) for row in rows]
     LaunchCheck.objects.bulk_create(made, ignore_conflicts=True)
     if undecided and not (answer == 'yes' and _administrator(person)): _tell(org, made[0], prefix, undecided, person)
 
 
-def _line(row): return f'· {row["label"]}: {row["value"]}. ' + ('등록한 뒤에는 바꿀 수 없습니다.' if row['locks'] else row['why'].split('. ')[0].rstrip('.') + '.')
+def _line(row): return f'· {row["label"]}: {row["value"]}. ' + ('등록한 뒤에는 바꿀 수 없습니다.' if row['locks'] else row['why'])
 
 
 def _asker():
@@ -164,9 +172,9 @@ def _administrator(person):
 def _tell(org, row, prefix, undecided, person):
     from .models import Notification
     from .permissions import people_with
-    body = '\n'.join([f'{person.display_name if person else "자동 처리"}: 첫 {KINDS[prefix]} 등록. 확정하지 않은 설정이 지금 값으로 정해졌습니다.', *(_line(x) for x in undecided)])
+    body = '\n'.join([f'{person.display_name if person else "자동 처리"}: 첫 {KINDS[prefix]} 등록. 확인하지 않은 설정이 있습니다.', *(_line(x) for x in undecided)])
     for one in people_with(org, 'config.manage'):
-        Notification.objects.create(organization=org, recipient=one, kind='RECORD_NOTICE', subject='[운영 시작] 확정하지 않은 설정이 정해졌습니다', body=body, link=URL,
+        Notification.objects.create(organization=org, recipient=one, kind='RECORD_NOTICE', subject='[운영 시작] 확인하지 않은 설정이 있습니다', body=body, link=URL,
                                     object_key='SYSTEM', object_id=row.id, dispatch_key=uuid.uuid4().hex)
 
 
@@ -191,7 +199,11 @@ def mutate(p, operation, given, request_id, target):
     if row['state'] == OPEN:
         made = LaunchCheck.objects.create(organization=p.organization, item=target, action='CONFIRMED', value=row['stored'], actor=p)
         s.record(p, made, 'LAUNCH_SETTING_CONFIRMED', request_id, after=dict(item=target, value=row['value']))
-    return dict(item=target, state=CONFIRMED), 200
+    with tenancy.everything(): row = state(p.organization, target)
+    return dict(public(row), item=target, confirmed_what=_did(row['locks']), confirmed_shown=timezone.localtime(row['confirmed_at']).strftime('%Y-%m-%d %H:%M')), 200
+
+
+def _did(locks): return '확정' if locks else '확인'
 
 
 def public(row): return {**{k: v for k, v in row.items() if k != 'stored'}, 'value_key': row['stored'], 'confirmed_at': row['confirmed_at'].isoformat() if row['confirmed_at'] else None}
@@ -213,7 +225,7 @@ def page(request):
         c = context(request)
         require(c['actor'])
         c['launch_rows'] = for_page(c)
-        c['launch_history'] = [dict(label=ITEMS[x.item]['label'], what='확정' if x.action == 'CONFIRMED' else '첫 건 등록으로 정해짐', value=x.value, by=x.actor.display_name if x.actor else '자동 처리', at=x.created_at)
+        c['launch_history'] = [dict(label=ITEMS[x.item]['label'], what=_did(ITEMS[x.item]['locks']) if x.action == 'CONFIRMED' else '첫 건 등록으로 정해짐' if ITEMS[x.item]['locks'] else '첫 건 등록', value=x.value, by=x.actor.display_name if x.actor else '자동 처리', at=x.created_at)
                                for x in LaunchCheck.objects.filter(organization=c['org'], item__in=ITEMS).select_related('actor').order_by('-created_at')[:100]]
         return render(request, 'desk/launch-checks.html', c)
     except s.BusinessError as exc:

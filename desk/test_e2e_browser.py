@@ -455,11 +455,28 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         page = self.page
         page.goto(self.url('/'))
         expect(page.locator('[data-launch-waiting]')).to_be_visible()
-        page.goto(self.url('/console'))
-        rows = page.locator('#launch-checks [data-launch]')
-        before = rows.count()
-        with page.expect_navigation(): page.locator('[data-launch=customers] button').click()
-        expect(rows).to_have_count(before - 1)
+        page.locator('[data-launch-waiting] a').click()
+        rows = page.locator('#launch-list [data-launch]')
+        expect(page.locator('#launch-list [data-launch-group]')).to_have_text(['지금 정해야 하는 설정 (첫 건을 등록하면 바꿀 수 없음)', '나중에도 바꿀 수 있는 설정'])
+        before, row, box, asked = rows.count(), page.locator('[data-launch=customers]'), page.locator('#launch-list'), page.locator('#launch-list [data-launch-form]')
+        expect(box).to_be_visible(); expect(asked).to_be_hidden()  # opens by itself
+        page.evaluate('window.stayed = true')
+        row.locator('[data-launch-confirm]').click()
+        expect(asked).to_contain_text('고객사 구분'); expect(asked).to_contain_text('언제든 추가할 수 있습니다')
+        asked.locator('[data-close]').click()
+        expect(row.locator('.badge')).to_have_text('확인 필요')
+        row.locator('[data-launch-confirm]').click(); asked.locator('[type=submit]').click()
+        expect(asked).to_be_hidden(); expect(row.locator('.badge')).to_have_text('확인함'); expect(row.locator('[data-launch-confirm]')).to_have_count(0)
+        expect(rows).to_have_count(before)
+        self.assertTrue(page.evaluate('window.stayed'))  # the page was not loaded again
+        box.locator('[data-launch-later-button]').click(); expect(box).to_be_hidden()
+        expect(page.locator('[data-launch-left]')).to_have_text(str(before - 1))
+        page.reload(); expect(rows).to_have_count(before - 1); expect(box).to_be_hidden()  # once in a login
+        page.locator('[data-launch-open]').click(); expect(box).to_be_visible()
+        for key in ('number', 'sla', 'deadline'):  # to the setting and back to the list
+            link = page.locator(f'[data-launch={key}] a')
+            if not link.count(): continue  # this administrator may not change it
+            link.click(); page.locator('[data-launch-return] a').click(); expect(box).to_be_visible()
         page.goto(self.url('/console/properties'))
         expect(page.locator('[data-property="number.digits"] [data-launch-badge]')).to_have_text('운영 전 결정')
         page.goto(self.url('/portal/incidents/new'))
