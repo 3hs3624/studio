@@ -68,8 +68,8 @@
   }
 
   function load() {
-    const cols = parse('list_columns', []), sections = parse('sections', []), dialogs = data.generated ? parse('dialogs', {}) : {};
-    if (!Array.isArray(cols) || !Array.isArray(sections) || dialogs === null || typeof dialogs !== 'object') { holder.dataset.invalid = '1'; return false; }
+    const cols = parse('list_columns', []), sections = parse('sections', []), layout = parse('layout', {}), dialogs = data.generated ? parse('dialogs', {}) : {};
+    if (!Array.isArray(cols) || !Array.isArray(sections) || dialogs === null || typeof dialogs !== 'object' || layout === null || typeof layout !== 'object' || Array.isArray(layout)) { holder.dataset.invalid = '1'; return false; }
     delete holder.dataset.invalid;
     const models = [];
     if (data.generated) for (const [group] of GROUPS) {
@@ -78,7 +78,7 @@
       if (group === 'create' || group === 'edit') models.push(dialogModel(group, group, dialogs[group]));
       else for (const name of Object.keys(defaults)) models.push(dialogModel(group, name, (dialogs[group] || {})[name]));
     }
-    state = {cols: clone(cols), sections: clone(sections), dialogs: models};
+    state = {cols: clone(cols), sections: clone(sections), dialogs: models, layout: {...data.layout_default, ...layout}};
     opened = new WeakSet(state.sections.length < FOLD_FROM ? state.sections : []);
     return true;
   }
@@ -86,6 +86,7 @@
   function sync() {
     area('list_columns').value = JSON.stringify(state.cols);
     area('sections').value = JSON.stringify(state.sections);
+    area('layout').value = JSON.stringify(Object.fromEntries(Object.entries(state.layout).filter(([k, v]) => v !== data.layout_default[k])));
     if (data.generated) {
       const out = {};
       for (const m of state.dialogs) {
@@ -166,6 +167,29 @@
       data.generated ? btn('기본 컬럼으로', '목록 컬럼을 기본값으로', () => { state.cols = clone(data.default_columns); changed(); }) : null);
   }
 
+  // ---- how the blocks share the width of the screen (ADR-096) ----
+  function renderLayout() {
+    const count = (key, label) => {
+      const select = el('select', {'aria-label': label, 'data-layout': key}, ...Array.from({length: data.max_width}, (_, i) => el('option', {value: i + 1, text: `${i + 1}단`, selected: state.layout[key] === i + 1})));
+      select.addEventListener('change', () => { state.layout[key] = Number(select.value); changed(); });
+      return el('label', {text: label}, select);
+    };
+    const side = el('input', {type: 'checkbox', checked: state.layout.side, 'data-layout': 'side'});
+    side.addEventListener('change', () => { state.layout.side = side.checked; changed(); });
+    return el('section', {class: 'app-editor-block'}, el('h3', {text: '화면 배치'}),
+      el('p', {class: 'muted', text: '넓은 화면에서 쓰는 단 수입니다. 화면이 좁으면 단이 저절로 줄어듭니다.'}),
+      el('div', {class: 'app-editor-layout'}, data.generated ? count('columns', '상세 화면') : null, count('form_columns', '등록·수정 양식'),
+        data.generated ? el('label', {class: 'check'}, side, '짧은 단계 묶음을 나란히 놓기') : null,
+        btn('기본 배치로', '화면 배치를 기본값으로', () => { state.layout = {...data.layout_default}; state.sections.forEach(x => { delete x.width; }); changed(); })));
+  }
+  function widthOf(section) {
+    if (!data.generated) return null;
+    const select = el('select', {class: 'app-editor-width', 'aria-label': '섹션 너비', 'data-section-width': true}, el('option', {value: '', text: '너비 자동'}),
+      ...Array.from({length: data.max_width}, (_, i) => el('option', {value: i + 1, text: `${i + 1}단 너비`, selected: section.width === i + 1})));
+    select.addEventListener('change', () => { if (select.value) section.width = Number(select.value); else delete section.width; changed(); });
+    return select;
+  }
+
   function renderSections() {
     const box = el('div', {class: 'app-editor-sections'});
     const used = usedInSections();
@@ -173,7 +197,7 @@
     state.sections.forEach((section, i) => {
       const title = el('input', {value: section.title, maxlength: 100, 'aria-label': '섹션 제목', required: true});
       title.addEventListener('input', () => { section.title = title.value; sync(); renderPreview(); });
-      const head = el('div', {class: 'app-editor-section-head'}, title,
+      const head = el('div', {class: 'app-editor-section-head'}, title, widthOf(section),
         btn('▲', '섹션 위로', () => { move(state.sections, i, i - 1); changed(); }), btn('▼', '섹션 아래로', () => { move(state.sections, i, i + 1); changed(); }),
         btn('×', '섹션 삭제', () => { state.sections.splice(i, 1); changed(); }));
       const open = opened.has(section);
@@ -309,9 +333,9 @@
     previewBox.replaceChildren(el('h3', {text: '미리보기'}),
       el('p', {class: 'muted', text: '목록'}), el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...state.cols.map(k => el('th', {text: labels[k] || k})))))),
       el('p', {class: 'muted', text: '상세'}),
-      ...state.sections.map(s => el('div', {class: 'app-editor-preview-section'}, el('strong', {text: s.title || '(제목 없음)'}),
+      el('div', {class: 'app-editor-preview-grid', 'data-columns': data.generated ? state.layout.columns : 1}, ...state.sections.map(s => el('div', {class: 'app-editor-preview-section', 'data-width': s.width}, el('strong', {text: s.title || '(제목 없음)'}),
         el('p', {text: s.relationship ? `관계 표 · ${((data.relationships || []).find(r => r.key === s.relationship) || {}).name || s.relationship} (${s.columns.length}개 컬럼)`
-          : s.related ? `관련 표 · ${related[s.related] || s.related}` : (s.attributes.map(k => labels[k] || k).join(' · ') || '속성 없음')}))));
+          : s.related ? `관련 표 · ${related[s.related] || s.related}` : (s.attributes.map(k => labels[k] || k).join(' · ') || '속성 없음')})))));
   }
 
   function renderHistory() {
@@ -321,6 +345,7 @@
       body.append(el('tr', {}, el('td', {text: 'v' + (h.version ?? '')}), el('td', {text: h.at}), el('td', {text: h.actor}), el('td', {text: h.reason}),
         el('td', {}, btn('불러오기', `v${h.version} 불러오기`, () => {
           area('list_columns').value = JSON.stringify(h.list_columns); area('sections').value = JSON.stringify(h.sections);
+          area('layout').value = JSON.stringify(h.layout || {});
           if (data.generated) area('dialogs').value = JSON.stringify(h.dialogs || {});
           if (load()) { sync(); render(); notice.textContent = `v${h.version} 구성을 불러왔습니다. '앱 저장'을 눌러야 적용됩니다.`; }
         }))));
@@ -333,10 +358,10 @@
   function render() {
     if (!state) { holder.replaceChildren(el('p', {class: 'error', text: '고급 JSON 형식이 올바르지 않아 편집기를 열 수 없습니다. JSON을 고친 뒤 다시 시도하십시오.'})); return; }
     renderPreview();
-    holder.replaceChildren(notice, el('div', {class: 'app-editor-grid'}, el('div', {}, renderColumns(), renderSections(), renderDialogs()), el('div', {}, previewBox, renderHistory())));
+    holder.replaceChildren(notice, el('div', {class: 'app-editor-grid'}, el('div', {}, renderColumns(), renderLayout(), renderSections(), renderDialogs()), el('div', {}, previewBox, renderHistory())));
   }
 
-  for (const name of ['list_columns', 'sections', 'dialogs']) {
+  for (const name of ['list_columns', 'sections', 'dialogs', 'layout']) {
     area(name)?.addEventListener('change', () => { if (load()) { sync(); } else state = null; render(); });
   }
   // a field the browser refuses must be visible: a filtered-out section with an empty title would block saving silently

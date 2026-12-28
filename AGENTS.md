@@ -58,6 +58,7 @@ E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
 - 영역별 명세: `docs/assets.md`, `docs/service-requests.md`, `docs/purchasing-inventory.md`, `docs/sla.md` 등 해당 문서
 - 화면·운영 절차가 바뀌면 `docs/manuals/`
 - 수정·입력·확정 화면은 `docs/modal-guidelines.md`를 따른다(`desk/test_modal_guidelines.py`가 검사)
+- 새 화면의 단 배치와 조회 영역은 `docs/screen-rules.md` 7장을 따른다
 - 기술 결정은 `docs/adr/`에 새 번호로 추가
 - 화면 문구에는 앞으로 만들 기능을 안내하지 않는다. 계획은 `docs/roadmap.md`에 적는다(`desk/test_stale_wording.py`가 검사)
 

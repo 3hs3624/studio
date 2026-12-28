@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, clock, contacts, list_view, lookups, people_names, record_history, services as s, tenancy
+from . import app_dialogs, block_layout, clock, contacts, list_view, lookups, people_names, record_history, services as s, tenancy
 from .itsm_flow import api_url as itsm_api_url
 from .templatetags.desk_tags import figure, money
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
@@ -2603,6 +2603,9 @@ def _bulk(person, key, mode, open_only, managed):
     return dict(url=f'/api/v1/itsm/{next(k for k, v in itsm_flow.API.items() if v == key)}/group', most=bulk_assign.MOST, mode=mode or '', open=open_only, groups=work_groups(person.organization))
 
 
+COMMON_CONDITIONS = ('status', 'scope', 'period')  # stand beside the search box; the others open with [상세 조건] (ADR-096)
+
+
 def list_page(person, key, params, mode=None, open_only=False):
     """One list screen per object. `mode` picks the reader's population (own records, work queue ...); `open_only` is
     the status list (OO 현황): the same list limited to records in progress (my_work.FINAL)."""
@@ -2694,6 +2697,7 @@ def list_page(person, key, params, mode=None, open_only=False):
             raw, whole = c.pop('raw'), full[c['key']]
             if raw is not whole: c.update(whole=whole['display_name'], value=c['value'] + (' (사용 안 함)' if whole['display_name'].endswith('(사용 안 함)') else ''))
     for c in controls:
+        c['common'] = c['param'] in COMMON_CONDITIONS or len(controls) <= 2
         c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v), on=v in c['on']) for v in c['values']]
     asked = [('q', q), *((c['param'], c['selected']) for c in controls if c['param'] != 'period' or not (start or end)), ('from', start and start.isoformat()), ('to', end and end.isoformat()),
              ('sort', params.get('sort') if column else ''), ('limit', pages['size'] if pages['size'] != list_view.SIZES[0] else '')]
@@ -2702,6 +2706,7 @@ def list_page(person, key, params, mode=None, open_only=False):
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
     can_create = bool(sc.get('create') and sc['create']['allowed'](person))
     return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, page_query=list_view.link(asked), conditions=list_view.conditions(asked, q, controls, start, end),
+                more_conditions=dated or any(not c['common'] for c in controls), more_in_use=sum(1 for c in controls if not c['common'] and c['on'] and c['selected'] != c['default']) + bool(start or end),
                 dated=dated, start=start, end=end, spans=list_view.spans() if dated else [], total=total, q=q, selected=selected, filters=controls[0]['options'] if controls else [],
                 controls=controls, filter_query=list_view.link(asked)[1:], bulk=_bulk(person, key, mode, open_only, managed) if items else None,
                 **placed(extras['sections'], extras['commands']),
@@ -2727,7 +2732,8 @@ def placed(sections, commands):
     for section in sections:
         rows = section['related']['rows']
         edits = [take(keys) for keys in section.get('edit') or [[] for _ in rows]]
-        out.append(dict(section, add=take(section.get('add', [])), editable=any(edits), lines=[dict(cells=r, commands=e) for r, e in zip(rows, edits)]))
+        out.append(dict(section, full=bool(rows) and len(section['related'].get('columns') or []) > 3, add=take(section.get('add', [])), editable=any(edits), lines=[dict(cells=r, commands=e) for r, e in zip(rows, edits)]))
+    out.sort(key=lambda x: not x['full'])  # wide tables first, then the short ones beside each other (ADR-096)
     return dict(extra_sections=out, extra_commands=commands, loose_commands=[c for k, c in by_key.items() if k not in used])
 
 
@@ -2853,8 +2859,7 @@ def _stage_groups(sections, actions, commands, links):
     items = {k: [] for k, _ in STAGE_GROUPS}
     for s in sections:
         if s.get('side'): continue
-        wide = bool(s.get('related')) and s['related'].get('kind') == 'table' and len(s['related'].get('columns') or []) > 3
-        items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s, wide=wide))
+        items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s))
     if links: items['request'].append(dict(type='links', links=links))
     choices, buttons = {}, {}  # of one stage: the Y/N questions, and the commands that each open a dialog (ADR-093)
     if actions: buttons['work'] = dict(type='commands', actions=True, cmds=[])
@@ -2904,7 +2909,7 @@ def detail_page(person, key, ident, params, mode=None):
         if section.get('relationship'):  # R5 (ADR-058): related table from an object relationship
             from .relation_tables import table as relation_table
             content = relation_table(person, key, obj, section)
-            if content: sections.append(dict(title=section['title'], related=content, key='relation:' + section['title'], side=None))
+            if content: sections.append(dict(title=section['title'], related=content, key='relation:' + section['title'], side=None, width=section.get('width')))
             continue
         if section.get('related'):
             if section['related'] not in tabs: continue
@@ -2913,12 +2918,12 @@ def detail_page(person, key, ident, params, mode=None):
                 content = contacts.shown(person, obj, provider(person, obj, params))
                 content = record_history.present(person, key, obj, section['related'], content)
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
-            if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None))
+            if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None, width=section.get('width')))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
             pairs = [(names.get(k, k), _dash(cell(written, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
             if 'priority' in section['attributes'] and key in ('INCIDENT', 'PROBLEM'): pairs = [(n, v + incident_rules.how_set(key, obj)) if n == names.get('priority') and str(v).startswith('P') else (n, v) for n, v in pairs]
-            if pairs: sections.append(dict(title=section['title'], pairs=pairs, key='attr:' + section['title'], assignment=bool({'group', 'assignee'} & set(section['attributes']))))
+            if pairs: sections.append(dict(title=section['title'], pairs=pairs, key='attr:' + section['title'], assignment=bool({'group', 'assignee'} & set(section['attributes'])), width=section.get('width')))
     actions = []
     spec = sc.get('actions')
     choices = None
@@ -2977,13 +2982,14 @@ def detail_page(person, key, ident, params, mode=None):
     side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
     _place_in_sections(sections, commands)
     buttons = bool(spec and spec.get('buttons'))
-    stage_groups = _stage_groups(sections, [] if buttons else actions, commands, _links(person, sc, data))
+    layout = block_layout.of(app)
+    stage_groups = block_layout.place(_stage_groups(sections, [] if buttons else actions, commands, _links(person, sc, data)), layout)
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
         hidden = hidden_keys(person, key, obj)  # a hidden value is neither shown nor sent back (the command keeps it)
         over = app_dialogs.entry(app, 'edit')
-        edit = dict(sc['edit'], fields=app_dialogs.merge_fields(_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), over),
+        edit = dict(sc['edit'], fields=block_layout.form(app_dialogs.merge_fields(_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), over), min(layout['form_columns'], 2)),
                     url=sc['edit']['url'].format(id=obj.id), title=over.get('title') or sc['edit'].get('title'))
     from .objects import hidden_keys as object_hidden, panel
     from .process_lists import facts, split_panel
@@ -2991,7 +2997,7 @@ def detail_page(person, key, ident, params, mode=None):
     past, panel_asks = split_panel(key, obj, object_panel) if key in SPEC else ([], False)
     if object_panel and past and not (object_panel['fields'] or object_panel['binding'] or object_panel['actions'] or object_panel['transitions']): object_panel = None
     notice = _notice(sc, key, data)
-    return dict(sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
+    return dict(layout=layout, sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
                 heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
                              badge=data.get(head.get('badge')), tone=list_view.tone(key, data.get(head.get('badge'))),
@@ -3043,6 +3049,6 @@ def create_page(person, key):
     from . import stage_fields
     from .stage_actions import SPEC
     asked = stage_fields.inputs(person, key, stage_fields.REGISTER) if key in SPEC else []  # attributes of the 등록 stage (ADR-070)
-    return dict(sc=sc, app=app, create=dict(create, fields=app_dialogs.merge_fields(fill(create['fields']), over) + asked, title=over.get('title') or create.get('title'),
+    return dict(sc=sc, app=app, create=dict(create, fields=block_layout.form(app_dialogs.merge_fields(fill(create['fields']), over) + asked, block_layout.of(app)['form_columns']), title=over.get('title') or create.get('title'),
                                              description=over['note'] if 'note' in over else create.get('description')),
                 extra_forms=[dict(f, fields=fill(f['fields'])) for f in create.get('extra', []) if f['allowed'](person)])

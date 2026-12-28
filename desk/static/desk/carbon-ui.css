@@ -536,3 +536,56 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 .panel-header:has(.search-bar)>h2{white-space:nowrap}.lookup-total{align-self:center;color:#525252;font-size:12px}
 /* small text is read against its ground at 4.5 to 1 or more (G-69) */
 .sidebar .portal-link span,.sidebar nav a>span:not(.nav-count),.sidebar nav .nav-sub-label,.metric-card small,.metric-arrow,.system-number,.quick-links a>span:first-child{color:#525252!important}.sidebar .nav-count,.sidebar [aria-current=page] .nav-count,.notification-link b{color:#161616!important}#dashboard-tasks>.todo-description{font-size:14px}
+
+/* Blocks beside each other (ADR-096). The width of the place decides, not that of the window: a folded menu or side panel gives room back. */
+@media(min-width:1051px){.detail-grid.has-side-tabs:not(.side-collapsed){grid-template-columns:minmax(0,1fr) clamp(320px,26%,400px)}}
+.detail-main,.entry-box,.block-box{min-width:0}.stage-flow{display:grid;gap:12px 16px;align-items:start}
+.detail-main{container:record/inline-size}.entry-box{container:entry/inline-size}
+.stage-flow>.stage-group{min-width:0;margin:0}.stage-flow .stage-group>summary{margin-bottom:8px;padding:2px 2px 4px}
+.stage-flow .stage-grid{align-items:stretch;grid-template-columns:minmax(0,1fr)}.stage-flow .stage-card{padding:12px 16px!important}.stage-flow .stage-card.stage-raw{padding:0!important}
+.stage-flow .stage-raw>.panel{height:100%;padding:12px 16px}.stage-flow .stage-card>h3,.stage-flow .stage-card h2{margin-bottom:6px}
+@container record (min-width:600px){
+  .stage-flow:not([data-columns="1"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stage-flow:not([data-columns="1"]) [data-medium="2"]{grid-column:span 2}
+  .stage-flow:not([data-columns="1"]) .stage-group[data-medium="2"]>.stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container record (min-width:900px){
+  .stage-flow[data-columns="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .stage-flow[data-columns="3"] [data-wide="1"]{grid-column:span 1}.stage-flow[data-columns="3"] [data-wide="2"]{grid-column:span 2}.stage-flow[data-columns="3"] [data-wide="3"]{grid-column:span 3}
+  .stage-flow[data-columns="3"] .stage-group[data-wide="1"]>.stage-grid{grid-template-columns:minmax(0,1fr)}
+  .stage-flow[data-columns="3"] .stage-group[data-wide="2"]>.stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stage-flow[data-columns="3"] .stage-group[data-wide="3"]>.stage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.stage-tools{margin:0 0 4px}.detail-main>.hint-card{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;padding:10px 16px;margin:0 0 8px}.detail-main>.hint-card :is(h2,p){margin:0;font-size:14px;line-height:1.6}
+.stage-raw .sla-card>.eyebrow{display:none}.stage-raw .sla-card .sla-goal{padding:8px 0}.stage-raw .sla-card .sla-goal:last-child{border-bottom:0;padding-bottom:0}.stage-raw .sla-card .sla-goal .section-heading{margin-bottom:6px;padding:0}.stage-raw .sla-card>p{margin:0}
+.stage-raw .sla-card .sla-goal p{margin:6px 0 0}.stage-raw .sla-card .sla-goal p strong{display:inline;margin-left:8px}
+/* Entry forms: short inputs share a row, long texts that follow each other stand side by side */
+.entry-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px;align-items:start}.entry-field{min-width:0}.entry-field:has(>[hidden]:only-child){display:none}
+@container entry (min-width:480px){.entry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.entry-field:is([data-span="4"],[data-span="6"]){grid-column:1/-1}}
+@container entry (min-width:720px){.entry-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.entry-field[data-span="2"]{grid-column:span 2}.entry-field[data-span="3"]{grid-column:span 3}.entry-field[data-span="4"]{grid-column:span 4}}
+/* Short lists of facts and small panels side by side; a wide table keeps the whole width */
+.info-blocks,.block-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 24px;align-items:start}.block-flow{gap:16px;margin-bottom:24px}.block-flow>.panel{margin:0;min-width:0;height:100%}.block-flow>[data-full]{grid-column:1/-1}
+.panel:not(.form-panel):not(.plugin-panel)>.info-blocks{margin:8px 24px 0}.info-blocks>div{min-width:0}.info-blocks h3{margin:12px 0 4px}.info-blocks p{margin:0 0 4px}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:0 24px;align-items:start}.panel:not(.form-panel)>.split{margin:0 24px 16px}.split>div{min-width:0}.split h3{margin:12px 0 8px}
+.block-scroll{max-height:420px;overflow:auto}.block-scroll thead th{position:sticky;top:0;z-index:1}.scroll-list{max-height:320px;overflow:auto;margin:0;padding-left:20px}
+/* The title of a list, its count and its search on one line */
+.list-head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 24px;padding:12px 16px}.list-head>:is(h2,h3){margin:0;padding:0;line-height:40px;white-space:nowrap}.list-head>form.search-bar{flex:1 1 320px;margin:0;max-width:none}.list-head>.stage-buttons{display:flex;flex-wrap:wrap;gap:8px}.list-head>.stage-buttons button{min-height:40px;padding-block:9px;margin:0}
+.more-conditions{position:relative}.more-conditions>summary{display:flex;align-items:center;gap:6px;height:40px;padding:0 12px;border-bottom:1px solid #8d8d8d;background:#f4f4f4;cursor:pointer;white-space:nowrap}.more-conditions>summary b{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:10px;background:#0f62fe;color:#fff;font-size:12px}
+.more-list{position:absolute;right:0;z-index:6;width:min(640px,calc(100vw - 48px));padding:12px 16px;background:#fff;border:1px solid #c6c6c6;box-shadow:0 2px 6px #0003}.more-line{display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center;gap:8px;margin-bottom:8px}.more-line>span:first-child{color:#525252;font-size:12px}form.search-bar.filter .more-line select{width:100%;margin:0}.more-list .list-period{margin:8px 0 0;font-size:12px}
+@media(max-width:767px){.more-conditions{flex:1 1 100%}.more-list{position:static;width:auto;margin-top:4px}.more-line{grid-template-columns:minmax(0,1fr);gap:2px}}
+/* Heads take fewer rows: the number or area stands beside the title */
+.workspace-crumb{margin-bottom:12px}.back{margin-bottom:8px}.page-heading{margin-bottom:16px}main .page-heading h1{font-size:26px;margin:0}
+.page-heading>div:first-child:has(>.eyebrow){display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.page-heading>div:first-child:has(>.eyebrow)>*{margin:0;flex:0 1 100%}.page-heading>div:first-child>h1{order:-2;flex:0 1 auto!important}.page-heading>div:first-child>.eyebrow{order:-1;flex:none!important}.page-heading>div:first-child>.eyebrow:empty{display:none}
+.record-actions{margin:0 0 8px}
+/* The menu of a start center in columns */
+.start-center-menu{columns:220px;column-gap:24px}.start-center-menu .task-group{break-inside:avoid;padding:4px 0 8px}.start-center-menu .task-group a{padding:5px 0}
+@media print{.stage-flow,.stage-flow .stage-grid,.block-flow{display:block}}
+.stage-flow .pairs-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}.stage-flow .stage-card .timeline>li{padding-bottom:8px;margin-bottom:0}
+/* The arrangement setting of the Application Designer and its preview */
+.app-editor-layout{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 24px}.app-editor-layout label{margin:0}.app-editor-layout .check{display:flex;align-items:center;min-height:40px;font-size:14px}.app-editor-layout select{min-width:120px}
+.app-editor-preview-grid{display:grid;gap:8px;grid-template-columns:repeat(var(--columns,3),minmax(0,1fr))}.app-editor-section .app-editor-width{width:auto;margin:8px 0 0}
+.app-editor-preview-grid[data-columns="1"]{--columns:1}.app-editor-preview-grid[data-columns="2"]{--columns:2}.app-editor-preview-grid>[data-width="2"]{grid-column:span 2}.app-editor-preview-grid>[data-width="3"]{grid-column:1/-1}.app-editor-preview-grid[data-columns="1"]>*{grid-column:1/-1!important}
+.access-workspace .list-head{padding-inline:24px}.panel:not(.form-panel):not(.plugin-panel)>.pairs-grid{margin:0 24px}
+/* Status board: the time of the figures at the end of the row, the trend and the newest records beside each other */
+@media(min-width:681px){.status-board .portlet-metrics{grid-template-columns:112px minmax(0,1fr) auto}.status-board .portlet-metrics>.as-of{order:3;margin:0 16px}.status-board .portlet-metrics:has(>.metric-grid)>.metric-grid{margin:0}}
+@media(min-width:1500px){.status-board .start-center-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.status-board :is(.portlet-trend,.portlet-result_set){grid-column:span 1;grid-template-columns:minmax(0,1fr);height:100%;align-content:start}.status-board .portlet-result_set td{height:36px;padding-block:6px}.status-board .portlet-result_set th{height:36px;padding-block:6px}}

@@ -68,30 +68,33 @@ def _layout(obj, columns, sections, related=(), actor=None, extra=((), ())):
         s.fail('INVALID_APP', f'목록 컬럼은 객체의 사용 중인 속성 {MAX_COLUMNS}개 이하로 선택하십시오.')
     if not isinstance(sections, list) or len(sections) > MAX_SECTIONS:
         s.fail('INVALID_APP', f'상세 섹션은 {MAX_SECTIONS}개 이하입니다.')
+    from .block_layout import section_width
     result, used, used_relations = [], set(), set()
     for section in sections:
-        if not isinstance(section, dict) or set(section) - {'title', 'attributes', 'related', 'relationship', 'columns', 'condition'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
+        if not isinstance(section, dict) or set(section) - {'title', 'attributes', 'related', 'relationship', 'columns', 'condition', 'width'}: s.fail('INVALID_APP', '상세 섹션 형식을 확인하십시오.')
         title, items = section.get('title'), section.get('attributes')
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 100: s.fail('INVALID_APP', '섹션 제목은 1~100자입니다.')
+        width = section_width(section)
+        section = {k: v for k, v in section.items() if k != 'width'}
         if 'relationship' in section:  # a related table defined by an object relationship (R5, ADR-058)
             if actor is None or obj.kind != 'SYSTEM': s.fail('INVALID_APP', '관계 표는 생성 화면을 쓰는 시스템 앱에 배치합니다.')
             from .relation_tables import validate as relation_section
-            result.append(relation_section(actor, obj.key, section, used_relations)); used_relations.add(section['relationship']); continue
+            result.append({**relation_section(actor, obj.key, section, used_relations), **width}); used_relations.add(section['relationship']); continue
         if 'related' in section:  # a related table of a generated SYSTEM screen (ADR-017)
             if 'attributes' in section or section['related'] not in related or section['related'] in used:
                 s.fail('INVALID_APP', '관련 표는 이 앱에서 제공하는 항목을 한 번씩만 배치합니다.')
-            used.add(section['related']); result.append(dict(title=title.strip(), related=section['related'])); continue
+            used.add(section['related']); result.append(dict(title=title.strip(), related=section['related'], **width)); continue
         if not isinstance(items, list) or any(k not in keys and k not in extra[1] for k in items) or used & set(items) or len(set(items)) != len(items):
             s.fail('INVALID_APP', '섹션 속성은 객체의 사용 중인 속성이며 한 번씩만 배치합니다.')
         used |= set(items)
-        result.append(dict(title=title.strip(), attributes=items))
+        result.append(dict(title=title.strip(), attributes=items, **width))
     return columns, result
 
 
 def save(actor, code, data, request_id):
     """Create (expected_version 0) or update an application."""
     from .object_security import _roles
-    s.check_fields(data, ['object', 'title', 'description', 'list_columns', 'sections', 'dialogs', 'roles', 'menu', 'active', 'expected_version', 'reason'],
+    s.check_fields(data, ['object', 'title', 'description', 'list_columns', 'sections', 'dialogs', 'layout', 'roles', 'menu', 'active', 'expected_version', 'reason'],
                    ['title', 'expected_version', 'reason'])
     if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_APP', '앱 코드는 영문 대문자로 시작하는 대문자·숫자·밑줄 40자 이내입니다.')
     org = actor.organization
@@ -124,6 +127,11 @@ def save(actor, code, data, request_id):
         from .app_dialogs import validate
         if app.kind != 'SYSTEM' or not generated(app.object.key): s.fail('INVALID_APP', '대화상자 정의는 생성 화면을 쓰는 시스템 앱에만 지정합니다.')
         app.dialogs = validate(app.object.key, data['dialogs'])
+    if 'layout' in data:  # columns of the record and of its entry forms (ADR-096)
+        from .app_runtime import generated
+        from .block_layout import validate as valid_layout
+        if app.kind == 'SYSTEM' and not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 제품이 정한 화면을 쓰므로 배치를 바꿀 수 없습니다.')
+        app.layout = valid_layout(data['layout'])
     if 'roles' in data: app.roles = _roles(actor, data['roles'])
     for flag in ('menu', 'active'):
         if flag in data:
@@ -137,7 +145,7 @@ def save(actor, code, data, request_id):
 
 def data_of(app):
     return dict(code=app.code, title=app.title, description=app.description, object=app.object.key, kind=app.kind, url=app.url or f'/apps/{app.code}',
-                list_columns=app.list_columns, sections=app.sections, dialogs=app.dialogs or {}, roles=app.roles, menu=app.menu, active=app.active, version=app.row_version)
+                list_columns=app.list_columns, sections=app.sections, dialogs=app.dialogs or {}, layout=app.layout or {}, roles=app.roles, menu=app.menu, active=app.active, version=app.row_version)
 
 
 def all_apps(organization):
@@ -264,6 +272,8 @@ def layout(app, values=None, hidden=(), locked=(), person=None):
     from .domains import options as domain_choices
     labels = {a.key: a.label_override or a.label for a in attributes(app)}
     values = values or {}
+    from .block_layout import form, of
+    columns = of(app)['form_columns']
     sections = []
     for section in app.sections:
         items = [dict(key=k, label=labels.get(k, k), type=schema_fields[k].get('type', 'text'), required=bool(schema_fields[k].get('required')),
@@ -272,7 +282,7 @@ def layout(app, values=None, hidden=(), locked=(), person=None):
                       raw=json.dumps(values[k], ensure_ascii=False) if values.get(k) is not None and schema_fields[k].get('type') in ('json', 'entityset') else '',
                       choices=domain_choices(person, schema_fields[k]) if schema_fields[k].get('domain') else None, formula=bool(schema_fields[k].get('formula')))
                  for k in section['attributes'] if k in schema_fields and k not in hidden]
-        if items: sections.append(dict(title=section['title'], items=items))
+        if items: sections.append(dict(title=section['title'], items=form(items, columns)))
     return sections, schema
 
 
