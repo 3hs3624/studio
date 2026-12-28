@@ -14,6 +14,8 @@ E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
 
 이미 같은 버전 Chromium이 설치된 환경은 `PLAYWRIGHT_BROWSERS_PATH`로 위치를 지정할 수 있습니다. CI는 `browser-e2e` 작업에서 같은 명령을 실행합니다.
 
+브라우저는 요청을 동시에 보내므로 시험 DB는 메모리가 아니라 파일(`e2e-test.sqlite3`)에 만듭니다. 메모리 DB는 서버 스레드가 연결 하나를 함께 써서 저장이 이따금 실패했습니다. 중단된 실행이 파일을 남겼으면 `--noinput`을 붙여 새로 만듭니다.
+
 | 번호 | 시나리오 | 확인 내용 |
 |---|---|---|
 | 01 | 로그인 | 틀린 비밀번호 거부, 데모 계정 로그인 |
