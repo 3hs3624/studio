@@ -143,6 +143,26 @@ def save(actor, code, data, request_id):
     return data_of(app), 201 if expected == 0 else 200
 
 
+def only_arranges(organization, code, data):
+    """The save changes nothing but where the blocks of a record stand: columns, order, width. What a form asks for, the columns
+    of an entry form and what is shown stay as they are."""
+    from .block_layout import of
+    app = MetaApp.objects.filter(organization=organization, code=code).select_related('object').first()
+    if not app or not isinstance(data, dict): return False
+    now, stored = data_of(app), app.sections
+    if app.kind == 'SYSTEM':
+        from .app_runtime import columns_of, generated, screen, sections_of
+        if not generated(app.object.key): return False
+        sc = screen(app.object.key)
+        now['list_columns'], stored = columns_of(app, sc), sections_of(app, sc)  # nothing stored: what the product shows
+    layout, sections = data.get('layout', app.layout or {}), data.get('sections', stored)
+    if not isinstance(layout, dict) or not isinstance(sections, list) or not all(isinstance(x, dict) for x in sections): return False
+    if any((data[k] or now[k]) != now[k] if k == 'list_columns' else data[k] != now[k] for k in ('title', 'description', 'object', 'list_columns', 'dialogs', 'roles', 'menu', 'active') if k in data): return False
+    if {**of(app), **layout}.get('form_columns') != of(app)['form_columns']: return False
+    def shown(rows): return sorted(json.dumps({k: v for k, v in x.items() if k != 'width'}, sort_keys=True, ensure_ascii=False, default=str) for x in rows)
+    return shown(sections) == shown(stored)
+
+
 def data_of(app):
     return dict(code=app.code, title=app.title, description=app.description, object=app.object.key, kind=app.kind, url=app.url or f'/apps/{app.code}',
                 list_columns=app.list_columns, sections=app.sections, dialogs=app.dialogs or {}, layout=app.layout or {}, roles=app.roles, menu=app.menu, active=app.active, version=app.row_version)

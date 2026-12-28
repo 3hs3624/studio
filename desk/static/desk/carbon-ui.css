@@ -544,6 +544,7 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 .stage-flow>.stage-group{min-width:0;margin:0}.stage-flow .stage-group>summary{margin-bottom:8px;padding:2px 2px 4px}
 .stage-flow .stage-grid{align-items:stretch;grid-template-columns:minmax(0,1fr)}.stage-flow .stage-card{padding:12px 16px!important}.stage-flow .stage-card.stage-raw{padding:0!important}
 .stage-flow .stage-raw>.panel{height:100%;padding:12px 16px}.stage-flow .stage-card>h3,.stage-flow .stage-card h2{margin-bottom:6px}
+@media(min-width:768px){
 @container record (min-width:600px){
   .stage-flow:not([data-columns="1"]){grid-template-columns:repeat(2,minmax(0,1fr))}
   .stage-flow:not([data-columns="1"]) [data-medium="2"]{grid-column:span 2}
@@ -556,13 +557,16 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
   .stage-flow[data-columns="3"] .stage-group[data-wide="2"]>.stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stage-flow[data-columns="3"] .stage-group[data-wide="3"]>.stage-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+}
 .stage-tools{margin:0 0 4px}.detail-main>.hint-card{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;padding:10px 16px;margin:0 0 8px}.detail-main>.hint-card :is(h2,p){margin:0;font-size:14px;line-height:1.6}
 .stage-raw .sla-card>.eyebrow{display:none}.stage-raw .sla-card .sla-goal{padding:8px 0}.stage-raw .sla-card .sla-goal:last-child{border-bottom:0;padding-bottom:0}.stage-raw .sla-card .sla-goal .section-heading{margin-bottom:6px;padding:0}.stage-raw .sla-card>p{margin:0}
 .stage-raw .sla-card .sla-goal p{margin:6px 0 0}.stage-raw .sla-card .sla-goal p strong{display:inline;margin-left:8px}
 /* Entry forms: short inputs share a row, long texts that follow each other stand side by side */
 .entry-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0 24px;align-items:start}.entry-field{min-width:0}.entry-field:has(>[hidden]:only-child){display:none}
+@media(min-width:768px){
 @container entry (min-width:480px){.entry-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.entry-field:is([data-span="4"],[data-span="6"]){grid-column:1/-1}}
 @container entry (min-width:720px){.entry-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.entry-field[data-span="2"]{grid-column:span 2}.entry-field[data-span="3"]{grid-column:span 3}.entry-field[data-span="4"]{grid-column:span 4}}
+}
 /* Short lists of facts and small panels side by side; a wide table keeps the whole width */
 .info-blocks,.block-flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 24px;align-items:start}.block-flow{gap:16px;margin-bottom:24px}.block-flow>.panel{margin:0;min-width:0;height:100%}.block-flow>[data-full]{grid-column:1/-1}
 .panel:not(.form-panel):not(.plugin-panel)>.info-blocks{margin:8px 24px 0}.info-blocks>div{min-width:0}.info-blocks h3{margin:12px 0 4px}.info-blocks p{margin:0 0 4px}
@@ -589,3 +593,8 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 /* Status board: the time of the figures at the end of the row, the trend and the newest records beside each other */
 @media(min-width:681px){.status-board .portlet-metrics{grid-template-columns:112px minmax(0,1fr) auto}.status-board .portlet-metrics>.as-of{order:3;margin:0 16px}.status-board .portlet-metrics:has(>.metric-grid)>.metric-grid{margin:0}}
 @media(min-width:1500px){.status-board .start-center-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.status-board :is(.portlet-trend,.portlet-result_set){grid-column:span 1;grid-template-columns:minmax(0,1fr);height:100%;align-content:start}.status-board .portlet-result_set td{height:36px;padding-block:6px}.status-board .portlet-result_set th{height:36px;padding-block:6px}}
+
+/* The buttons of a long registration form are always in sight (G-75 of the screen guide) */
+@media(min-width:768px){section#record-new{overflow:clip}#record-new>form>.form-footer{position:sticky;bottom:0;z-index:3;background:#fff;padding:12px 0;margin-bottom:-12px}dialog #record-new>form>.form-footer{position:static}}
+.list-head>form.search-bar>label:has(>input:not([type=checkbox]),>select){display:flex;align-items:center;gap:8px;white-space:nowrap}.list-head>form.search-bar>label>:is(input,select){margin:0;width:auto;flex:1 1 160px}
+@media(min-width:768px){.list-head>form.search-bar>label:has(>input:not([type=checkbox])){flex:0 1 auto;width:auto;min-width:max-content;max-width:none}.list-head>form.search-bar>label>input{min-width:200px}}

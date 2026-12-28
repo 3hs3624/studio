@@ -2,14 +2,14 @@
 
 A record shows its sections as blocks, grouped by stage. The Application Designer stores in MetaApp.layout how many columns a
 record has, whether short groups stand beside each other and how many columns an entry form has; a section may carry its own
-`width` in columns. Without a setting the width comes from what the block shows: a short block takes one column and a long text
-or a wide table takes more. Nothing here decides what a reader may see.
+`width` in columns. Without a setting the width comes from what the block shows: a short block takes one column, a long text
+or a table of more than three columns the whole width. Nothing here decides what a reader may see.
 """
 from . import services as s
 
-DEFAULT = dict(columns=3, side=True, form_columns=3)
+DEFAULT = dict(columns=2, side=True, form_columns=2)  # the starting values of the standard: a record and an entry form in two columns
 MOST = 3
-LONG_TEXT = 160  # characters: from here a text needs two columns to stay readable
+LONG_TEXT = 160  # characters: from here a text takes the whole width
 TRACKS = 6  # an entry form is laid on six tracks, so that two and three inputs share one grid
 
 
@@ -36,8 +36,7 @@ def section_width(section):
 # ---- blocks of a record ----
 
 def _text_width(values):
-    longest = max((len(str(v)) + 60 * str(v).count('\n') for v in values if v is not None), default=0)
-    return 1 if longest < LONG_TEXT else 2 if longest < 4 * LONG_TEXT else 3
+    return MOST if max((len(str(v)) + 60 * str(v).count('\n') for v in values if v is not None), default=0) >= LONG_TEXT else 1
 
 
 def natural(item):
@@ -49,7 +48,7 @@ def natural(item):
     if pairs: return max(_text_width(v for _, v in pairs), 2 if len(pairs) > 8 else 1)
     if related.get('kind') != 'table' or not related.get('rows'): return 1
     columns = len(related.get('columns') or []) + bool(related.get('row_command'))
-    return 1 if columns <= 3 else 2 if columns == 4 else 3
+    return 1 if columns <= 3 else MOST
 
 
 def pack(widths, columns, fixed=()):

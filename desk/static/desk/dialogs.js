@@ -66,7 +66,7 @@ async function close(dialog){ // the person closes it: what was typed is not los
 }
 document.addEventListener('click',event=>{
   const shut=event.target.closest?.('[data-dialog-close]');
-  if(shut){close(shut.closest('dialog'));return;}
+  if(shut?.closest('dialog')){event.preventDefault();close(shut.closest('dialog'));return;} // on a page of its own the link goes to the list
   const open=event.target.closest?.('[data-dialog-open]');
   if(open&&!open.disabled){show(document.getElementById(open.dataset.dialogOpen));return;}
   const link=event.target.closest?.('a[data-dialog-page]');

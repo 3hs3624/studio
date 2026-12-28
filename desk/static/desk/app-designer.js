@@ -174,18 +174,36 @@
       select.addEventListener('change', () => { state.layout[key] = Number(select.value); changed(); });
       return el('label', {text: label}, select);
     };
+    const previous = previousArrangement();
     const side = el('input', {type: 'checkbox', checked: state.layout.side, 'data-layout': 'side'});
     side.addEventListener('change', () => { state.layout.side = side.checked; changed(); });
     return el('section', {class: 'app-editor-block'}, el('h3', {text: '화면 배치'}),
-      el('p', {class: 'muted', text: '넓은 화면에서 쓰는 단 수입니다. 화면이 좁으면 단이 저절로 줄어듭니다.'}),
+      el('p', {class: 'muted', text: '넓은 화면에서 쓰는 단 수입니다. 화면이 좁으면 단이 저절로 줄어듭니다. 저장하기 전에 미리보기에서 확인하십시오.'}),
       el('div', {class: 'app-editor-layout'}, data.generated ? count('columns', '상세 화면') : null, count('form_columns', '등록·수정 양식'),
         data.generated ? el('label', {class: 'check'}, side, '짧은 단계 묶음을 나란히 놓기') : null,
-        btn('기본 배치로', '화면 배치를 기본값으로', () => { state.layout = {...data.layout_default}; state.sections.forEach(x => { delete x.width; }); changed(); })));
+        btn('기본 배치로', '화면 배치를 기본값으로', () => { state.layout = {...data.layout_default}; state.sections.forEach(x => { delete x.width; }); changed(); }),
+        previous ? btn('바로 앞 배치로', '바로 앞에 저장한 화면 배치로', () => { state.layout = previous.layout; state.sections = previous.sections; notice.textContent = '바로 앞 배치를 불러왔습니다. 미리보기를 확인하고 \'앱 저장\'을 눌러야 적용됩니다.'; changed(); }) : null));
+  }
+  // the last saved version whose blocks stood elsewhere: only the arrangement is taken from it, not what a section shows
+  const nameOf = section => section.related || JSON.stringify(section.attributes || []);
+  function previousArrangement() {
+    const arranged = (layout, sections) => JSON.stringify([layout.columns, layout.side, layout.form_columns, sections.map(x => [nameOf(x), x.width || 0])]);
+    const [now, ...before] = data.history;
+    if (data.generated && data.history.length < 20) before.push({layout: {}, sections: data.default_sections});  // before the first save: as the product shows it
+    const of = h => h.sections.length ? h.sections : data.default_sections;
+    if (!now) return null;
+    const current = arranged({...data.layout_default, ...now.layout}, of(now));
+    const found = before.find(h => arranged({...data.layout_default, ...h.layout}, of(h)) !== current);
+    if (!found) return null;
+    const order = of(found), place = section => { const i = order.findIndex(x => nameOf(x) === nameOf(section)); return i < 0 ? order.length : i; };
+    const sections = clone(state.sections).sort((a, b) => place(a) - place(b));
+    for (const section of sections) { const was = order[place(section)]; if (!was) continue; if (was.width) section.width = was.width; else delete section.width; }
+    return {layout: {...data.layout_default, ...found.layout}, sections};
   }
   function widthOf(section) {
     if (!data.generated) return null;
     const select = el('select', {class: 'app-editor-width', 'aria-label': '섹션 너비', 'data-section-width': true}, el('option', {value: '', text: '너비 자동'}),
-      ...Array.from({length: data.max_width}, (_, i) => el('option', {value: i + 1, text: `${i + 1}단 너비`, selected: section.width === i + 1})));
+      ...Array.from({length: data.max_width}, (_, i) => el('option', {value: i + 1, text: i + 1 === data.max_width ? '전체 폭' : `${i + 1}단 너비`, selected: section.width === i + 1})));
     select.addEventListener('change', () => { if (select.value) section.width = Number(select.value); else delete section.width; changed(); });
     return select;
   }
