@@ -1,6 +1,6 @@
 # ITSM 프로세스 사용자·운영 매뉴얼
 
-문서번호 3HS-STU_ES802, 버전 2.9, 2026-12-28. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1y7ZXPaxbkxgDpGZNzmY9Znb5cTq8Y6qv/view) (드라이브 Claude > Studio > 06_매뉴얼).
+문서번호 3HS-STU_ES802, 버전 2.10, 2026-12-28. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1BKeQsi6x3ygeHzTV8tr7eFh7YgtJujLb/view) (드라이브 Claude > Studio > 06_매뉴얼).
 
 | 버전 | 일자 | 변경 내용 |
 | --- | --- | --- |
@@ -916,7 +916,7 @@
 
 카탈로그는 같은 서비스 코드로 다시 게시하면 새 버전이 됩니다. 이미 신청된 건은 신청 당시의 양식과 승인자를 유지합니다.
 
-![콘솔 카탈로그 관리의 서비스 게시 화면](images/itsm/catalog.png)
+![콘솔 카탈로그 관리의 서비스 게시 창](images/itsm/catalog.png)
 
 ### 8.4 SLA 목표 예시
 

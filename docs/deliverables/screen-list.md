@@ -1,4 +1,4 @@
-# 화면 목록 (화면설계서 2.12)
+# 화면 목록 (화면설계서 2.13)
 
 기준: 표준 프로세스 반영본(마이그레이션 0095), 2026-12-28. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
@@ -17,6 +17,8 @@
 | COM-11 | 공통·포털 | 업무 위임(부재·대결 설정) | `/processes#delegation` | 로그인 사용자 | IAM-06 |
 | COM-12 | 공통·포털 | 공지 | `/notices` | 로그인 사용자. 등록은 service.manage | COMMON-08 |
 | COM-13 | 공통·포털 | 코드 작명 안내 | 코드를 직접 입력하는 생성 화면 | 화면마다의 생성 권한 | OPS-02 |
+| COM-14 | 공통·포털 | 등록·수정 모달 | 목록과 상세 화면의 등록·수정 | 화면마다의 등록·수정 권한 | 공통 규칙 |
+| COM-15 | 공통·포털 | 저장 전 확인 창 | 입력한 모달을 닫을 때 | 화면마다의 등록·수정 권한 | 공통 규칙 |
 | SVC-01 | IT서비스 관리 | 서비스 카탈로그 | `/catalog` | 로그인 사용자 | ITSM-01 |
 | SVC-02 | IT서비스 관리 | 서비스 신청 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
 | SVC-03 | IT서비스 관리 | 내 서비스 요청 | `/portal/requests` | 로그인 사용자 | ITSM-02 |
@@ -102,7 +104,7 @@
 | CON-06 | 운영 콘솔: 조직·보안 | 역할 관리 | `/console/roles` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-07-1 | 운영 콘솔: 조직·보안 | 그룹 상세 | `/console/groups/{id}` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
-| CON-07-2 | 운영 콘솔: 조직·보안 | 그룹 추가 | `/console/groups/new` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
+| CON-07-2 | 운영 콘솔: 조직·보안 | 그룹 등록 | `/console/groups/new` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-07-3 | 운영 콘솔: 조직·보안 | 그룹 삭제 | `/console/groups/{id}의 삭제` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
 | CON-08 | 운영 콘솔: 조직·보안 | 보안 정책 | `/console/security` | 콘솔 접근, security.manage | SEC-01 |
 | CON-08-1 | 운영 콘솔: 조직·보안 | 보안 정책 상세 | `/console/security/{category}` | 콘솔 접근, security.manage | SEC-01 |
