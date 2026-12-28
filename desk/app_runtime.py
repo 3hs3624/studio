@@ -103,10 +103,9 @@ def _asset_links(p):
 
 def _asset_choices(p, obj):
     from .asset_views import candidates
-    from .models import Department, Person, Stockroom
-    people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name')
+    from .models import Department, Stockroom
     return {
-        'people': [dict(value=str(x.id), label=x.display_name) for x in people],
+        'people': lookups.options(p, 'person'),
         'departments': [dict(value=str(d.id), label=d.name) for d in Department.objects.filter(organization=p.organization, active=True).order_by('name')],
         'requests': [dict(value=str(t.id), label=f'{t.title} · {t.requested_by.display_name}', extra={'expected_request_version': t.row_version}) for t in candidates(p)],
         'stockrooms': [dict(value=str(r.id), label=r.name) for r in Stockroom.objects.filter(organization=p.organization)],
@@ -1746,8 +1745,7 @@ def _with_standard(key, build):
             sc['sections'] = sections[:-1] + [dict(title='주요 장애', related='major'), dict(title='묶인 장애', related='family')] + sections[-1:]
 
             def leads(p, obj):
-                from .models import Person
-                people = Person.objects.filter(organization=p.organization, active=True, user__is_active=True).order_by('profile__full_name', 'user__username')
+                people = lookups.around(p.organization, obj).order_by('profile__full_name', 'user__username')
                 return {'major_leads': [dict(value=str(x.id), label=x.display_name) for x in people if s.staff(x, obj)]}
 
             def others(p, obj):

@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.db.models import Q
-from . import services as s
+from . import lookups, services as s
 from .views import context
 from .permissions import allowed,require,PERMISSIONS,BUILTIN
 from .identity_management import person,role,group
@@ -38,7 +38,7 @@ def users(request,id=None):
             query=query.filter(id__in=[p.id for p in query if value in {row['key'] for row in role_rows(p)}])
         roles=[dict(code=code,name=code) for code in BUILTIN]+[dict(code=str(r.id),name=r.name) for r in RoleDefinition.objects.filter(organization=actor.organization,active=True)]
         from .access_graph import departments_tree,role_rows,effective_groups
-        c.update(departments=departments_tree(actor.organization),copy_people=Person.objects.filter(organization=actor.organization,active=True).select_related('profile','user'),effective_roles=role_rows(selected) if selected else [],effective_groups=list(effective_groups(selected).values()) if selected else [])
+        c.update(departments=departments_tree(actor.organization),copy_people=lookups.options(actor,'person',stopped=True) if id=='new' else (),effective_roles=role_rows(selected) if selected else [],effective_groups=list(effective_groups(selected).values()) if selected else [])
         c.update(selected_user=selected,new_user=id=='new',people=query.distinct()[:100],groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
         if selected:
             tab=request.GET.get('tab','profile')
@@ -60,7 +60,7 @@ def users(request,id=None):
                 c.update(person_screen(actor,selected),org_version=actor.organization.access_version,can_assign_roles=allowed(actor,'iam.manage'))
             if tab=='handover':
                 from .handover import holds
-                c.update(holds=holds(selected),successors=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).exclude(id=selected.id).select_related('user').order_by('profile__full_name'))
+                c.update(holds=holds(selected),successors=lookups.options(actor,'person',exclude=str(selected.id)))
         else:
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=actor,action='LIST_MASKED',request_id=request.request_id)
         return render(request,'desk/users.html',c)

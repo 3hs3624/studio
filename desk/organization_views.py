@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count
 from django.shortcuts import render
 from django.http import HttpResponse,JsonResponse
-from . import services as s
+from . import lookups, services as s
 from .views import context
 from .permissions import BUILTIN,allowed,require
 from .models import (Person,Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,AuditEvent,PrivacyAccessEvent)
@@ -39,7 +39,7 @@ def group_screen(actor,selected):
         counts=wg.open_counts(value)
         tickets=value.ticket_set.exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED'])
         c.update(selected_group=value,group_role_key=keys[0] if len(keys)==1 else '',group_role_names=[names.get(k,k) for k in keys],members=members,
-            candidates=[p for p in Person.objects.filter(organization=org,active=True,user__is_active=True).select_related('profile','user').order_by('profile__full_name') if p.id not in inside],
+            candidates_url='/api/v1/lookups?token='+lookups.token(actor,'person',not_in_group=str(value.id)),
             linked_departments=links.select_related('department'),selected_departments=set(str(x) for x in links.values_list('department_id',flat=True)),include_children=links.filter(include_children=True).exists(),
             selected_people=set(str(x) for x in inside),open_counts=counts,open_count=sum(n for _,n in counts),
             open_tickets=(tickets if s.manager(actor) else tickets.filter(group_id__in=s.group_ids(actor))).order_by('-created_at')[:30],

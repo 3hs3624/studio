@@ -489,7 +489,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('[data-generated-app=ASSET]')).to_have_count(1)
         self.page.click('details[data-action=ISSUE] summary')
         dialog = self.page.locator('details[data-action=ISSUE] form')
-        dialog.locator('[name=person_id]').select_option(index=1)
+        self.pick(dialog, 'person_id')
         dialog.locator('[name=location]').fill('본사 3층')
         dialog.locator('[name=reason]').fill('E2E 지급')
         self.submit('details[data-action=ISSUE] form')
@@ -619,8 +619,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         beta = self.page.locator('[data-customer=BETA]')
         beta.locator('summary', has_text='소속과 담당').click()
         people = beta.locator('form[data-url$="/people"]')
-        manager = people.locator('[data-field=person_id] option', has_text='(manager)').get_attribute('value')
-        people.locator('[data-field=person_id]').select_option(manager)
+        self.pick(people, 'person_id', 'manager')
         people.locator('[data-field=reason]').fill('담당 지정')
         with self.page.expect_navigation(): people.locator('button[type=submit]').click()
         self.assertEqual(self.page.locator('.tenant-picker').count(), 0)  # the administrator handles the own customer only

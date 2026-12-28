@@ -900,9 +900,8 @@ def task_fields(actor,run,node,task,editing=False):
         if not shown:continue
         item={**field,'read_only':readonly or conditional_read_only,'required':key in node.get('required_fields',[]) or conditional_required,'value':given.get(key,'')}
         if field['type']=='person':
-            people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile')
-            item['options']=[dict(id=str(p.id),name=p.display_name+' · '+p.user.username) for p in people if not field.get('group_id') or field['group_id'] in effective_groups(p)]
-            item['display_value']=next((p['name'] for p in item['options'] if p['id']==item['value']),'—')
+            from .lookups import person_field
+            item.update(person_field(actor,item['value'],**({'group':str(field['group_id'])} if field.get('group_id') else {})))
         if field['type'] in ('json','entityset'):item['display_json']=json.dumps(item['value'],ensure_ascii=False) if item['value']!='' else ''
         result.append(item)
     return result

@@ -2,9 +2,9 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 from .views import context
-from . import services as s,procurement as p
+from . import lookups,services as s,procurement as p
 from .models import (Supplier,Contract,Stockroom,StockItem,PurchaseRequisition,PurchaseOrder,StockBalance,
-                     StockMovement,StockAsset,Person,RoleGrant,Asset)
+                     StockMovement,StockAsset,RoleGrant,Asset)
 
 def render_page(request,template,build):
     try:
@@ -20,7 +20,7 @@ def inventory(request):
         c['balances_all']=list(balances)
         c['balance_versions']={str(b.item_id)+':'+str(b.stockroom_id):b.row_version for b in c['balances_all']}
         c.update(stockrooms=Stockroom.objects.filter(organization=c['org']),
-                 people=Person.objects.filter(organization=c['org'],active=True,user__is_active=True))
+                 people=lookups.options(actor,'person'))
         if c['is_stock_manager']:
             from .catalog import request_query
             from .permissions import people_with
