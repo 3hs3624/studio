@@ -55,7 +55,7 @@ class IdentitySecurityTests(Fixtures,TestCase):
         client=Client();self.assertTrue(client.login(username='new-user',password=value['password']))
         self.assertEqual(client.get('/api/v1/me').json()['error']['code'],'PASSWORD_CHANGE_REQUIRED')
         response=client.post('/account/security',dict(action='password',current_password=value['password'],new_password='Better-Secret-9102!',confirm_password='Better-Secret-9102!'))
-        self.assertEqual(response.status_code,200);self.assertEqual(client.get('/api/v1/me').status_code,200)
+        self.assertRedirects(response,'/',fetch_redirect_response=False);self.assertEqual(client.get('/api/v1/me').status_code,200)
         self.assertEqual(PasswordHistory.objects.filter(person=member).count(),2)
     def test_invitation_does_not_store_token_and_is_one_use(self):
         result=self.post('users',dict(username='invited',full_name='초대 사용자',invite=True,reason='초대'))
@@ -181,7 +181,7 @@ class IdentitySecurityTests(Fixtures,TestCase):
         self.assertEqual(self.apply('password',{'enforce_existing':True,'min_length':12}).status_code,200)
         self.assertEqual(self.client.get('/api/v1/me').json()['error']['code'],'PASSWORD_CHANGE_REQUIRED')
         response=self.client.post('/account/security',dict(action='password',current_password='test-only-password',new_password='Strong-New-Password-1930!',confirm_password='Strong-New-Password-1930!'))
-        self.assertEqual(response.status_code,200)
+        self.assertRedirects(response,'/',fetch_redirect_response=False)
         self.assertEqual(self.client.get('/api/v1/me').status_code,200)
         self.employee.active=False;self.employee.save(update_fields=['active'])
         UserProfile.objects.filter(person=self.employee).update(email='remove@example.com')
