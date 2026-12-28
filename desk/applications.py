@@ -115,7 +115,7 @@ def save(actor, code, data, request_id):
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections))
     elif app.kind == 'SYSTEM' and ('list_columns' in data or 'sections' in data):
         from .app_runtime import generated, related_keys, screen_fields
-        if not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 아직 생성 화면으로 전환되지 않았습니다.')
+        if not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 제품이 정한 화면을 쓰므로 목록 열과 섹션을 바꿀 수 없습니다.')
         # empty lists restore the default presentation of the generated screen
         app.list_columns, app.sections = _layout(app.object, data.get('list_columns', app.list_columns), data.get('sections', app.sections),
                                                  related_keys(app.object.key), actor=actor, extra=screen_fields(app.object.key))
