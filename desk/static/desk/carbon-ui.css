@@ -461,6 +461,7 @@ label:not(.check):has(>input[type=checkbox]:first-child),label:not(.check):has(>
 .record-dialog .form-row{gap:0 24px}.record-dialog .form-row:not(:has(.lookup))>label:nth-child(odd):last-child{grid-column:1/-1}
 .record-dialog label:not([hidden],.check):has(>input[type=checkbox]){display:flex;align-items:center;gap:0 8px;margin:14px 0}.record-dialog label>input[type=checkbox]{order:-1;margin:0}
 .record-dialog label:not([hidden],.check):has(>input[type=checkbox])+label:has(>input[type=checkbox]){margin-top:0}.record-dialog .form-row>label:has(>input[type=checkbox]){min-height:40px;margin:0}.record-dialog .form-footer{border-top:0}
+.record-dialog .checks{display:flex;flex-wrap:wrap;gap:12px 24px;margin:14px 0}.record-dialog .checks label:has(>input[type=checkbox]):not([hidden]){display:flex;align-items:center;gap:0 8px;margin:0}
 .record-dialog :is(.table-wrap,table)+p,.record-dialog p+:is(.table-wrap,table){margin-top:12px}
 .record-dialog.answered form>:not(.dialog-result,.dialog-secret,.dialog-buttons),.record-dialog.answered .dialog-buttons>:not([data-dialog-close]),.record-dialog.answered>p{display:none}
 .dialog-secret{margin:16px 0 0;padding:16px;background:#edf5ff}.dialog-secret :is(strong,code){display:block}.dialog-secret code{margin-top:8px;font-size:14px;user-select:all;overflow-wrap:anywhere}
@@ -469,4 +470,4 @@ td :is(button,.button):is(.primary,.secondary):not(dialog *){min-width:0;min-hei
 table:has(.row-actions,td>[data-dialog-open]) :is(td,th){word-break:keep-all}
 .record-dialog button.danger{background:#da1e28;border-color:#da1e28}.record-dialog button.danger:hover{background:#b81921}
 .dialog-target{margin:0 0 12px;font-size:14px;overflow-wrap:anywhere}
-@media(max-width:767px){.record-dialog:not(.confirm-dialog){width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;box-shadow:none}}
+@media(max-width:767px){.record-dialog:not(.confirm-dialog){width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;box-shadow:none}.record-dialog .dialog-buttons{flex-wrap:wrap}}
