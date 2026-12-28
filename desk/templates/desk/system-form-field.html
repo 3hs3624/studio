@@ -10,5 +10,5 @@
 {% elif f.type == 'datetime' %}<input type="datetime-local" name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %} {% if f.null_empty %}data-null-empty{% endif %}>
 {% elif f.type == 'date' %}<input type="date" name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'number' %}<input type="number" min="0" step="0.01" name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
-{% else %}<input name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" maxlength="200" {% if f.required %}required{% endif %} {% if f.readonly %}readonly{% endif %}>{% endif %}
+{% else %}<input {% if f.code_target %}data-code-target="{{ f.code_target }}" {% endif %}name="{{ f.key }}" data-field="{{ f.key }}" value="{{ f.value|default_if_none:'' }}" maxlength="200" {% if f.required %}required{% endif %} {% if f.readonly %}readonly{% endif %}>{% endif %}
 {% if f.help %}<small class="muted">{{ f.help }}</small>{% endif %}</label>{% endif %}

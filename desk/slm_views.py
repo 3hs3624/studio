@@ -68,7 +68,7 @@ def kpis(request):
 def _forms(pool):
     chosen = lambda names: [dict(value=k, label=v) for k, v in names.items()]
     out = [dict(key='kpidef', label='KPI 등록', title='KPI Pool · 지표 등록', url='/api/v1/slm/kpis', constants=json.dumps({'measure': 'MANUAL'}),
-                inputs=[dict(key='code', label='코드 (영문 대문자·숫자)', type='text', required=True), dict(key='name', label='지표명', type='text', required=True),
+                inputs=[dict(key='code', label='코드', type='text', code_target='sla_kpi', required=True), dict(key='name', label='지표명', type='text', required=True),
                         dict(key='unit', label='단위 (%, 점, 건, 시간 …)', type='text', required=True, value='%'),
                         dict(key='direction', label='방향', type='select', no_blank=True, required=True, options=chosen(slm.DIRECTION_LABELS)),
                         dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=chosen(slm.PERIOD_LABELS)),

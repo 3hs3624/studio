@@ -42,7 +42,8 @@ def domains(request, code=None):
 @login_required
 def system_properties(request):
     def build(c, p):
-        c.update(properties=metadata.properties(p.organization), deployment=metadata.deployment_settings())
+        rows = metadata.properties(p.organization)
+        c.update(properties=[r for r in rows if not r['type'].startswith('code_')], code_rules=[r for r in rows if r['type'].startswith('code_')], deployment=metadata.deployment_settings())
     return _render(request, 'system-properties.html', build)
 
 

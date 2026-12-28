@@ -298,6 +298,32 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(table.locator('.row-remove')).to_have_count(1)
         self.assert_clean()
 
+    def test_codes_are_explained_proposed_and_checked_without_extra_lines(self):
+        """Naming guide (ADR-090): example in the input, rule in the (?) box, proposal from the name, check on the label line."""
+        self.login('orgadmin'); page = self.page
+        page.goto(self.url('/console/approval-lines/new'))
+        code, name, help_, note = (page.locator(x) for x in ('#process-create [name=code]', '#process-create [name=name]', '#process-create .code-guide-help', '#process-create .code-guide-note'))
+        help_.wait_for()
+        height = lambda: page.locator('#process-create').bounding_box()['height']
+        before = height()
+        self.assertEqual(code.get_attribute('placeholder'), '예: APR_SR_DEPT')
+        self.assertEqual(code.bounding_box()['y'], name.bounding_box()['y'])  # the (?) does not push the input down
+        bubble = page.locator('.code-guide-bubble')
+        help_.hover(); bubble.wait_for(); self.assertIn('APR_업무_용도', bubble.inner_text())
+        page.mouse.move(5, 5); bubble.wait_for(state='hidden')
+        help_.click(); page.mouse.move(5, 5); self.assertTrue(bubble.is_visible())
+        page.keyboard.press('Escape'); bubble.wait_for(state='hidden')
+        name.fill('서비스 요청 부서장 결재선')
+        page.wait_for_function("document.querySelector('#process-create [name=code]').value==='APR_SR_DEPT_HEAD'")
+        page.locator('.code-guide-note[data-state=ok]').wait_for()
+        code.fill('sr_dept'); self.assertEqual(code.input_value(), 'SR_DEPT')
+        page.locator('.code-guide-note[data-state=warn]').wait_for()
+        name.fill('다른 이름'); page.wait_for_timeout(900)
+        self.assertEqual(code.input_value(), 'SR_DEPT')  # what the person typed stays
+        code.fill('1A'); page.locator('.code-guide-note[data-state=error]').wait_for()
+        self.assertEqual(height(), before)
+        self.assertEqual(self.problems, [])
+
     def test_side_tabs_stay_in_place_and_scroll_inside(self):
         incident_id = self.create_incident()
         self.login('manager')

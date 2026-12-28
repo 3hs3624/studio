@@ -347,7 +347,7 @@ def _contract():
         commands=[
             dict(key='renew', label='계약 갱신', url='/api/v1/procurement/contracts/{id}/renew', when=lambda p, d: procurement.buyer(p) and d.get('state') != 'RENEWED',
                  note='계약 기록은 바꾸지 않고 후속 계약을 새로 만들어 연결합니다. 연결된 자산(폐기 제외)은 후속 계약으로 이어집니다.',
-                 fields=[dict(key='code', label='새 계약 코드', type='text', required=True), dict(key='ends_on', label='새 종료일', type='date', required=True),
+                 fields=[dict(key='code', label='새 계약 코드', type='text', code_target='contract', required=True), dict(key='ends_on', label='새 종료일', type='date', required=True),
                          dict(key='amount', label='금액 한도', type='text', required=True), dict(key='reason', label='사유', type='textarea', required=True)]),
             dict(key='link', label='자산 연결', url='/api/v1/procurement/asset-contracts', when=lambda p, d: 'ASSET_MANAGER' in s.roles(p),
                  hidden={'contract_id': '{id}'}, choices=asset_choices,
@@ -355,13 +355,13 @@ def _contract():
         ],
         create=dict(allowed=procurement.buyer, url='/api/v1/procurement/contracts', title='계약 등록', eyebrow='SUPPLIERS & CONTRACTS', button='계약 등록',
                     link='+ 계약 등록', description='공급업체를 먼저 등록한 뒤 계약을 등록합니다.', choices=suppliers,
-                    fields=[dict(key='code', label='계약 코드', type='text', required=True), dict(key='name', label='계약 이름', type='text', required=True),
+                    fields=[dict(key='code', label='계약 코드', type='text', code_target='contract', required=True), dict(key='name', label='계약 이름', type='text', required=True),
                             dict(key='supplier_id', label='계약 공급업체', type='select', choices='suppliers', required=True),
                             dict(key='starts_on', label='시작일', type='date', required=True), dict(key='ends_on', label='종료일', type='date', required=True),
                             dict(key='currency', label='계약 통화', type='select', options=currencies, required=True),
                             dict(key='amount', label='계약 금액 한도', type='number', required=True), dict(key='notes', label='계약 메모', type='textarea')],
                     extra=[dict(allowed=procurement.buyer, title='공급업체 등록', url='/api/v1/procurement/suppliers', button='공급업체 등록',
-                                fields=[dict(key='code', label='공급업체 코드', type='text', required=True), dict(key='name', label='공급업체 이름', type='text', required=True),
+                                fields=[dict(key='code', label='공급업체 코드', type='text', code_target='supplier', required=True), dict(key='name', label='공급업체 이름', type='text', required=True),
                                         dict(key='contact', label='업무 연락처', type='text')])]),
     )
 
@@ -2142,7 +2142,7 @@ def _sla_contract():
         ],
         create=dict(allowed=lambda p: slm.can_manage(p), url='/api/v1/slm/contracts', title='SLA 계약 등록', eyebrow='SERVICE LEVEL', button='계약 저장', link='+ SLA 계약 등록',
                     description='1차 계약을 작성 중 상태로 만든 뒤 서비스 카탈로그와 KPI를 등록하고 적용합니다.',
-                    fields=[dict(key='code', label='계약 코드 (영문 대문자·숫자, 차수 간 공통)', type='text', required=True), *fields]),
+                    fields=[dict(key='code', label='계약 코드', type='text', code_target='sla_contract', required=True), *fields]),
     )
 
 
@@ -2335,7 +2335,7 @@ def _intake_panel(p, out):
     commands = list(out['commands']) + [dict(key='intake', label='채널 등록', title='접수 채널 등록', url='/api/v1/intake-channels', result=True,
         note='등록하면 토큰이 한 번만 표시됩니다. 안전한 곳에 보관하십시오.', inputs=[
         dict(key='kind', label='종류', type='select', no_blank=True, required=True, options=[dict(value='EMAIL', label='메일 접수'), dict(value='EVENT', label='이벤트 수신')]),
-        dict(key='code', label='코드 (영문 대문자)', type='text', required=True), dict(key='name', label='이름', type='text', required=True),
+        dict(key='code', label='코드', type='text', code_target='intake_channel', required=True), dict(key='name', label='이름', type='text', required=True),
         dict(key='run_as_id', label='실행 계정 (모르는 보낸 사람·이벤트의 요청자)', type='select', options=people, required=True),
         dict(key='impact', label='메일 장애 영향도', type='select', options=levels, number=True, no_blank=True, value='2'),
         dict(key='urgency', label='메일 장애 긴급도', type='select', options=levels, number=True, no_blank=True, value='2'),

@@ -94,6 +94,8 @@ PROPERTIES = {
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
                                       description='true이면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 false로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),
 }
+from .code_rules import properties as _code_rules, terms_of, valid_rule  # noqa: E402
+PROPERTIES.update(_code_rules())
 
 DEPLOYMENT_SETTINGS = [  # read-only, set by environment variables at deployment (never secrets)
     ('STUDIO_ENVIRONMENT', '실행 환경'), ('AUTH_MODE', '인증 방식'), ('TIME_ZONE', '시간대'), ('LANGUAGE_CODE', '언어'),
@@ -107,6 +109,8 @@ def _parse(definition, raw):
         return value if definition['minimum'] <= value <= definition['maximum'] else None
     if definition['type'] == 'boolean':
         return {'true': True, 'false': False}.get(str(raw).lower())
+    if definition['type'] == 'code_rule': return raw if isinstance(raw, str) and valid_rule(definition['target'], raw) else None
+    if definition['type'] == 'code_terms' and (not isinstance(raw, str) or terms_of(raw) is None): return None
     return raw if isinstance(raw, str) and len(raw) <= 500 else None
 
 
@@ -490,7 +494,7 @@ def mutate(actor, operation, data, request_id, target):
             return {'key': target, 'value': definition['default'], 'customized': False, 'version': row.row_version if row else 0}, 200
         raw = data['value']
         if isinstance(raw, bool) or not isinstance(raw, (str, int)) or _parse(definition, raw) is None:
-            limits = f" ({definition['minimum']}~{definition['maximum']})" if definition['type'] == 'integer' else ''
+            limits = f" ({definition['minimum']}~{definition['maximum']})" if definition['type'] == 'integer' else {'code_rule': " ('형식 | 예시'로 적고, 예시는 형식의 접두어로 시작하며 쓸 수 있는 문자만 씁니다)", 'code_terms': " ('용어=약어'를 쉼표로 이어 적습니다)"}.get(definition['type'], '')
             s.fail('INVALID_PROPERTY', f"{definition['label']} 값을 확인하십시오{limits}.")
         value = _parse(definition, raw)
         row = row or SystemProperty(organization=org, key=target, row_version=0, updated_by=actor)
