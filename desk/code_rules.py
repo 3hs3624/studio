@@ -4,6 +4,7 @@ A rule is advice, one system property per target (`code_rule.<target>`): "format
 format is the prefix. What a code may contain is not configurable: the pattern here repeats what the service of the
 target accepts, and that service stays the one that decides on saving.
 """
+import json
 import re
 import unicodedata
 
@@ -144,12 +145,35 @@ def properties():
     return rows
 
 
+def _split(raw):
+    format, example = rule_parts(raw)
+    prefix = prefix_of(format)
+    return dict(prefix=prefix, rest=format[len(prefix):], example=example)
+
+
+def _case(target):
+    pattern = TARGETS[target]['pattern']
+    return 'lower' if pattern in (LOWER, SLUG) else '' if pattern == FREE else 'upper'
+
+
+def settings_rows(rows):
+    """The rules among metadata.properties() for the settings screen, prefix, format and example apart, by the name of the target."""
+    found = []
+    for r in rows:
+        if r['type'] != 'code_rule': continue
+        key = r['key'].partition('.')[2]
+        t = TARGETS[key]
+        found.append(dict(r, target=t['label'], **_split(r['value']), data=json.dumps(dict(
+            target=t['label'], now=_split(r['value']), default=_split(r['default']), customized=r['customized'], allowed=ALLOWED[t['pattern']],
+            pattern=t['pattern'], case=_case(key), joiner='-' if t['pattern'] == SLUG else '_'), ensure_ascii=False)))
+    return sorted(found, key=lambda r: r['target'])
+
+
 def rule(organization, key):
     from .metadata import prop
     t = TARGETS[key]
     format, example = rule_parts(prop(organization, f'code_rule.{key}'))
-    case = 'lower' if t['pattern'] in (LOWER, SLUG) else '' if t['pattern'] == FREE else 'upper'
-    return dict(target=key, label=t['label'], format=format, example=example, prefix=prefix_of(format), allowed=ALLOWED[t['pattern']], note=t['note'], case=case)
+    return dict(target=key, label=t['label'], format=format, example=example, prefix=prefix_of(format), allowed=ALLOWED[t['pattern']], note=t['note'], case=_case(key))
 
 
 def words(name, terms):

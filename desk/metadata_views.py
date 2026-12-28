@@ -1,4 +1,6 @@
 """Console pages for the metadata catalog: Database Configuration objects, Domains and System Properties (ADR-011)."""
+import json
+
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.contrib.auth.decorators import login_required
@@ -6,7 +8,7 @@ from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import downloads, services as s, metadata
+from . import code_rules, downloads, services as s, metadata
 from .views import context
 
 
@@ -39,11 +41,19 @@ def domains(request, code=None):
     return _render(request, 'domains.html', build)
 
 
+def _property_row(r):
+    shown = lambda v: ('사용' if v else '사용 안 함') if r['type'] == 'boolean' else v
+    raw = lambda v: str(v).lower() if r['type'] == 'boolean' else str(v)
+    data = {k: r[k] for k in ('label', 'type', 'minimum', 'maximum', 'description', 'customized')}
+    return dict(r, shown=shown(r['value']), default_shown=shown(r['default']), data=json.dumps(dict(data, now=raw(r['value']), default=raw(r['default'])), ensure_ascii=False))
+
+
 @login_required
 def system_properties(request):
     def build(c, p):
         rows = metadata.properties(p.organization)
-        c.update(properties=[r for r in rows if not r['type'].startswith('code_')], code_rules=[r for r in rows if r['type'].startswith('code_')], deployment=metadata.deployment_settings())
+        c.update(properties=[_property_row(r) for r in rows if not r['type'].startswith('code_')], code_rules=code_rules.settings_rows(rows),
+                 code_terms=next(r for r in rows if r['type'] == 'code_terms'), deployment=metadata.deployment_settings())
     return _render(request, 'system-properties.html', build)
 
 

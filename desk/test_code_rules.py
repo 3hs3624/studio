@@ -1,4 +1,5 @@
 """Naming guide of codes (ADR-091)."""
+import json
 import re
 from pathlib import Path
 
@@ -69,6 +70,20 @@ class CodeRuleTests(NoCodeHelpers, Fixtures, TestCase):
         self.ok(self.post(self.admin, terms, dict(value='그룹웨어=GW, 부서장=HEAD', expected_version=0, reason='용어')))
         self.assertEqual(code_rules.suggest(self.org, 'approval_line', '그룹웨어 부서장'), 'APPR_GW_HEAD')
         self.assertEqual(code_rules.suggest(self.other_org, 'approval_line', '부서장'), 'APR_DEPT_HEAD')
+
+    def test_settings_screen_shows_prefix_format_and_example_apart(self):
+        rows = lambda: {r['key']: r for r in code_rules.settings_rows(metadata.properties(self.org))}
+        self.assertEqual(set(rows()), {f'code_rule.{k}' for k in code_rules.TARGETS})
+        for key, r in rows().items():
+            with self.subTest(key): self.assertEqual(f"{r['prefix']}{r['rest']} | {r['example']}", r['value'])
+        self.ok(self.post(self.admin, '/api/v1/system-properties/code_rule.approval_line', dict(value='AP_업무 | AP_SR', expected_version=0, reason='회사 표준')))
+        r = rows()['code_rule.approval_line']
+        self.assertEqual((r['prefix'], r['rest'], r['example'], r['customized']), ('AP_', '업무', 'AP_SR', True))
+        self.assertEqual(json.loads(r['data'])['default']['prefix'], 'APR_')
+        self.client.force_login(self.admin.user)
+        page = self.client.get('/console/properties').content.decode()
+        self.assertEqual(page.count('data-rule-edit="'), len(code_rules.TARGETS))
+        self.assertIn('data-custom="1"', page)
 
     def test_api_answers_only_those_who_may_create(self):
         self.client.force_login(self.employee.user)

@@ -401,6 +401,55 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(height(), before)
         self.assertEqual(self.problems, [])
 
+    def test_naming_rule_is_edited_in_a_dialog(self):
+        self.login('orgadmin')
+        page, dialog = self.page, self.page.locator('#code-rule-edit')
+        page.goto(self.url('/console/properties'))
+        page.locator('#code-rules summary').click()
+        page.locator('#code-rule-search').fill('결재선')
+        row = page.locator('[data-code-rule]:visible')
+        expect(row).to_have_count(1)
+        row.locator('button').click()
+        dialog.locator('[name=rest]').fill('SR_용도')  # fixed letters belong to the prefix
+        dialog.locator('[name=reason]').fill('회사 표준')
+        dialog.locator('[type=submit]').click()
+        self.assertFalse(dialog.locator('[name=rest]').evaluate('i=>i.validity.valid'))
+        dialog.locator('[name=rest]').fill('업무_용도')
+        dialog.locator('[name=prefix]').fill('ap')
+        dialog.locator('[name=prefix]').press('Tab')
+        expect(dialog.locator('[name=example]')).to_have_value('AP_SR_DEPT')
+        with page.expect_navigation(): dialog.locator('[type=submit]').click()
+        expect(page.locator('#code-rules')).to_have_attribute('open', '')  # the list stays open
+        page.locator('#code-rule-changed').check()
+        expect(row).to_have_count(1); expect(row).to_contain_text('AP_'); expect(row).to_contain_text('조직 설정')
+        row.locator('button').click()
+        dialog.locator('[name=reason]').fill('되돌림')
+        with page.expect_navigation(): dialog.locator('[data-reset]').click()
+        expect(page.locator('[data-custom="1"]')).to_have_count(0)
+        self.assertEqual(self.problems, [])
+
+    def test_system_property_is_one_line_and_edited_in_a_dialog(self):
+        self.login('orgadmin')
+        page, dialog = self.page, self.page.locator('#property-edit')
+        page.goto(self.url('/console/properties'))
+        row = lambda key: page.locator(f'[data-property="{key}"]')
+        row('package.approval_required').locator('.code-guide-help').wait_for()
+        for line in page.locator('[data-property]').all(): self.assertLess(line.bounding_box()['height'], 64)
+        row('package.approval_required').locator('.code-guide-help').hover()
+        expect(page.locator('.code-guide-bubble')).to_contain_text('package.approval_required')
+        for key, field, choose, shown in [('package.approval_required', 'boolean', lambda i: i.select_option('false'), '사용 안 함'), ('change.max_approvers', 'integer', lambda i: i.fill('3'), '3'),
+                                          ('change.cab_group', 'text', lambda i: i.fill('CAB_IT'), 'CAB_IT')]:
+            row(key).locator('button.secondary').click()
+            choose(dialog.locator(f'[name={field}]'))
+            dialog.locator('[name=reason]').fill('조직 기준')
+            with page.expect_navigation(): dialog.locator('[type=submit]').click()
+            expect(row(key).locator('td').nth(2)).to_have_text(shown); expect(row(key)).to_contain_text('조직 설정')
+        row('change.max_approvers').locator('button.secondary').click()
+        dialog.locator('[name=reason]').fill('되돌림')
+        with page.expect_navigation(): dialog.locator('[data-reset]').click()
+        expect(row('change.max_approvers').locator('td').nth(2)).to_have_text('5')
+        self.assertEqual(self.problems, [])
+
     def test_side_tabs_stay_in_place_and_scroll_inside(self):
         incident_id = self.create_incident()
         self.login('manager')
