@@ -144,6 +144,7 @@ AssignmentRule.group=배정 그룹;Ticket.group=담당 그룹;Problem.group=담�
 StartCenter.priority=표시 우선순위;SoftwareRule.priority=적용 순서;DiscoverySource.priority=신뢰 순위;SLAPolicy.priority=적용 우선순위;IdempotencyRecord.key=중복 요청 방지 키;ExternalIdentity.provider=외부 인증 제공자;
 SecurityPolicy.configuration=정책 값;
 BusinessCalendar.holiday_names=휴일 이름;
+MetaApp.layout=화면 배치;
 '''
 
 # 'value=label'; 'Model.field:value=label' wins over the plain value.

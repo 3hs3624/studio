@@ -177,6 +177,7 @@ contracts = [
     ['desk_decisiontable.rows', 'label, active, when, then', '위에서부터 처음 맞는 행', '최대 200행. 용도마다 결과 형식이 다르다(ADR-036)', 'desk/decision_tables.py'],
     ['desk_escalation.definition', 'condition, points[]', '실행 지점 1~10개', '지점마다 액션 최대 10개와 템플릿 1개', 'desk/automation.py'],
     ['desk_metaapp.list_columns, sections', '속성 키 목록, 섹션과 관련 표', '목록 열 12개, 섹션 50개', '볼 수 없는 값은 배치해도 표시하지 않는다(ADR-068)', 'desk/applications.py'],
+    ['desk_metaapp.layout, sections[].width', 'columns, side, form_columns, width', '단 수 1~3, 처음 값 2. 섹션 너비 1~3', '기본값과 다른 것만 저장한다. 비어 있으면 제품의 기본 배치다(ADR-096)', 'desk/block_layout.py'],
     ['desk_metaapp.dialogs', '대화상자별 이름, 순서, 도움말, 필수, 숨김', '제품이 정한 필수 입력은 뺄 수 없다', '제공값과 다른 설정만 저장한다(ADR-055)', 'desk/app_dialogs.py'],
     ['desk_startcenter.portlets', 'INBOX, RESULT_SET, KPI, METRICS, LINKS, NOTICE, MENU, REPORT, SLA_LIVE', '최대 12개. 폭 1/3, 1/2, 전체', '저장과 조회 때 권한을 확인한다(ADR-040, 060)', 'desk/start_centers.py'],
     ['desk_menulayout.groups', '그룹과 메뉴 순서', '영역마다 그룹 20개, 그룹마다 메뉴 30개', '비어 있으면 제품 기본 배치를 쓴다(ADR-062)', 'desk/menu_layout.py'],
