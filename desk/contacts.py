@@ -8,7 +8,9 @@ form that sends a hidden contact back unchanged gets the original again (`restor
 import re
 from functools import wraps
 
-PHONE = re.compile(r'(?<![\d-])(\+82[- .]?\d{1,2}|0\d{1,2})([- .]?)(\d{3,4})([- .]?)(\d{4})(?![\d-])')
+# The id of a record comes first: some digits of an id look like a telephone number, and a changed id opens nothing.
+ID = r'(?<![0-9A-Za-z])(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32,64})(?![0-9A-Za-z])'
+PHONE = re.compile(ID + r'|(?<![\d-])(\+82[- .]?\d{1,2}|0\d{1,2})([- .]?)(\d{3,4})([- .]?)(\d{4})(?![\d-])')
 MAIL = re.compile(r'(?<![\w.+-])([\w.+-])([\w.+-]*)@([\w-]+(?:\.[\w-]+)+)')
 HIDDEN = re.compile(r'\*{3,4}')
 
@@ -19,6 +21,7 @@ def _models():
 
 
 def _phone(found):
+    if found.group(1) is None: return found.group(0)  # an id
     a, gap, middle, second, last = found.groups()
     if not gap and not second and len(a + middle + last) < 10: return found.group(0)  # some other number
     return f'{a}{gap}****{second}{last}'
