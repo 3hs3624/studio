@@ -37,12 +37,12 @@ const confirmAgain=()=>asking||=(async()=>{
     return !!need&&(need.recent||await dialog(need));
   }catch{return false;}finally{asking=null;}
 })();
-// The first record of a kind settles some settings for good (ADR-092). The server refuses it once for an administrator who
+// Some settings should be looked at before the first record of a kind (ADR-092). The server refuses it once for an administrator who
 // has not confirmed them; the dialog shows which ones, and 등록 sends the same request again.
 const settle=message=>new Promise(resolve=>{
   const [first,...lines]=message.split('\n'),cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),go=node('button',{type:'button',className:'primary',textContent:'이대로 등록'});
   const box=node('dialog',{className:'record-dialog launch-dialog'},node('h2',{id:'launch-title',textContent:'운영 시작 전 확인'}),node('p',{textContent:first}),node('ul',{},...lines.map(line=>node('li',{textContent:line.replace(/^· /,'')}))),
-    node('p',{},node('a',{className:'launch-link',href:'/console/launch-checks',textContent:'설정을 확인하고 바꾸기'})),node('div',{className:'dialog-buttons'},cancel,go));
+    node('p',{},node('a',{className:'launch-link',href:'/console?launch=open',target:'_blank',rel:'noopener',textContent:'설정 확인하기 (새 탭)'})),node('div',{className:'dialog-buttons'},cancel,go));
   box.setAttribute('aria-labelledby','launch-title');
   let done=false;
   cancel.addEventListener('click',()=>box.close());go.addEventListener('click',()=>{done=true;box.close();});

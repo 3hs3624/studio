@@ -1,4 +1,4 @@
-# 화면 목록 (화면설계서 2.11)
+# 화면 목록 (화면설계서 2.12)
 
 기준: 표준 프로세스 반영본(마이그레이션 0095), 2026-12-28. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
@@ -90,6 +90,7 @@
 | APP-02 | 보고서·업무 앱 | 업무 앱 레코드 목록 | `/apps/{code}` | 앱 권한 | FORM-04, DATA-02 |
 | APP-03 | 보고서·업무 앱 | 업무 앱 레코드 등록 | `/apps/{code}/new` | 앱 권한 | FORM-04, DATA-02 |
 | CON-01 | 운영 콘솔: 조직·보안 | 콘솔 홈 | `/console` | 콘솔 접근 | COMMON-01 |
+| CON-01-1 | 운영 콘솔: 조직·보안 | 운영 시작 전 확인 창 | `/console?launch=open` | 콘솔 접근, config.manage | OPS-09 |
 | CON-02 | 운영 콘솔: 조직·보안 | 사용자 관리 | `/console/users` | 콘솔 접근, users.manage | IAM-01, IAM-02 |
 | CON-03 | 운영 콘솔: 조직·보안 | 사용자 상세 | `/console/users/{id}` | 콘솔 접근, users.manage | IAM-01, SEC-05 |
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |
