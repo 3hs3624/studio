@@ -3862,6 +3862,19 @@ class NumberCounter(Base):
         constraints = [models.UniqueConstraint(fields=['prefix', 'year'], name='number_counter_once')]
 
 
+class LaunchCheck(Base):
+    """운영 시작 전 확인 (ADR-092): an administrator confirmed a setting with this value, or the first record decided it."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    item = models.CharField(max_length=20)
+    action = models.CharField(max_length=10)
+    value = models.TextField(blank=True, default='')
+    actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # empty: automatic work
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(action__in=['CONFIRMED', 'STARTED']), name='launch_check_action'),
+                       models.UniqueConstraint(fields=['organization', 'item'], condition=Q(action='STARTED'), name='launch_check_started_once')]
+        indexes = [models.Index(fields=['organization', 'item', '-created_at'], name='launch_check_latest')]
+
+
 APPROVAL_ROUND_STATES = ('OPEN', 'APPROVED', 'REJECTED', 'CANCELLED')
 APPROVAL_SEAT_STATES = ('WAITING', 'ASKED', 'APPROVED', 'REJECTED', 'TOLD', 'DROPPED')
 

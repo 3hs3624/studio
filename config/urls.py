@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import customers, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
+from desk import customers, launch_checks, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -102,6 +102,9 @@ urlpatterns = [
     path('api/v1/setting-changes/<uuid:id>/decision',api.setting_change_action,{'action':'decide'}),
     path('api/v1/setting-changes/<uuid:id>/cancel',api.setting_change_action,{'action':'cancel'}),
     path('api/v1/setting-changes/<uuid:id>/revert',api.setting_change_action,{'action':'revert'}),
+    path('api/v1/launch-checks',api.launch_checks),
+    path('api/v1/launch-checks/<str:key>',api.launch_check),
+    path('console/launch-checks',launch_checks.page),
     path('console/setting-changes',metadata_views.setting_changes),
     path('console/setting-changes/<uuid:id>',metadata_views.setting_change),
     path('console/policies',metadata_views.policies),

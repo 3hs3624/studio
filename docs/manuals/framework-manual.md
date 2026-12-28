@@ -4047,6 +4047,53 @@ SSO는 샌드박스 IdP(Dex)로 검증했고 실제 고객 IdP 연동은 **실�
 - 번호는 등록과 같은 트랜잭션에서 순번 행을 잠그고 붙인다. 취소한 건의 번호도 다시 쓰지 않는다(`desk/numbers.py`, ADR-079).
 - 이미 등록된 건의 번호는 바뀌지 않는다.
 
+### 14.9 운영 시작 전 확인
+
+**1. 한 줄 설명**
+
+첫 건을 등록하면 바꿀 수 없거나 등록한 건에 적용되지 않는 설정을 관리자가 미리 확정하는 기능이다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| 확인 항목 | 건 번호 형식, 고객사 구분, 장애 SLA 목표와 업무 달력, 처리 기한 기준 | 건 번호 형식 |
+| 확정 | 관리자가 지금 값을 맞다고 남긴 기록 | 순번 6자리, 연도 넣음 |
+| 첫 건 기록 | 첫 건이 등록되어 값이 정해진 기록 | 첫 장애 등록 |
+
+**3. 화면과 동작**
+
+운영 콘솔 홈 맨 위와 `/console/launch-checks`에 있다. 권한은 `config.manage`다.
+
+- **이대로 확정**: 지금 값을 확정한다. 그 뒤에 값이 바뀌면 다시 확정해야 한다.
+- **수정**: 그 설정의 화면으로 간다.
+- **이대로 등록**(첫 건 등록 창): 확정하지 않은 관리자가 첫 건을 등록할 때 한 번 나온다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 화면을 연 뒤 값이 바뀌었을 때(`SETTING_CHANGED`) | 보지 않은 값을 확정하기 때문 | 새로 고쳐 값을 다시 본다 |
+| 이미 건이 있을 때(`ALREADY_STARTED`) | 정할 때가 지났기 때문 | 이력에서 정해진 값을 확인한다 |
+
+**5. 설정 옵션**
+
+없음.
+
+**6. 적용 범위**
+
+서비스 요청, 장애, 문제, 변경, 릴리스, 작업지시의 첫 등록에 적용한다. 화면, API, 메일 접수, 이관으로 만든 건을 모두 센다.
+
+**7. 제외 범위**
+
+등록을 막지 않는다. 관리자가 아닌 사람이나 자동 접수에는 묻지 않고 관리자에게 알린다. 코드처럼 항목 하나를 만들 때 정하는 값은 다루지 않는다.
+
+**상세 내용**
+
+- `numbers.new()`가 번호를 붙이기 전에 `launch_checks.starting()`을 부른다(ADR-092). 첫 건이 기록된 뒤에는 조회 한 번만 더한다.
+- 항목을 더하려면 `launch_checks.ITEMS`에 값, 지나간 때, 이유, 화면 주소를 등록한다.
+- 화면의 요청 함수(`app.js`)가 머리글 `X-Launch-Prompt: ask`를 보낸다. 머리글이 없는 연계 요청에는 묻지 않는다.
+
 ## 15. 알림
 
 **1. 한 줄 설명**
@@ -5843,6 +5890,7 @@ python3 deploy/local_split/control.py verify
 | `sso` | 콘솔 · SSO 연동 | /console/sso | `security.manage` |
 | `objects` | 콘솔 · 데이터베이스 구성 | /console/objects, /console/domains, /console/apps, /console/packages | `config.manage` |
 | `properties` | 콘솔 · 시스템 속성 | /console/properties | `config.manage` |
+| `launch-checks` | 콘솔 · 운영 시작 전 확인 | /console/launch-checks | `config.manage` |
 | `retention` | 콘솔 · 데이터 보관·파기 | /console/retention | `retention.manage` |
 | `policies` | 콘솔 · 정책 설정 | /console/policies | `config.manage` |
 | `start-centers` | 콘솔 · 시작 센터 | /console/start-centers | `config.manage` |
@@ -5899,6 +5947,7 @@ python3 deploy/local_split/control.py verify
 |---|---|---|
 | 데이터베이스 구성 | `/console/objects` | `/api/v1/metadata/objects`, `/api/v1/metadata/apply`, `/api/v1/object-config/<객체>/{attribute,screen,workflow,workflow-switch,signature,restriction,list,relationship,import}` |
 | 도메인, 시스템 속성 | `/console/domains`, `/console/properties` | `/api/v1/metadata/domains`, `/api/v1/system-properties` |
+| 운영 시작 전 확인 | `/console/launch-checks` | `/api/v1/launch-checks` |
 | 애플리케이션 디자이너 | `/console/apps` | `/api/v1/metadata/apps/<코드>` |
 | 화면, 워크플로우, 결재선 | `/console/screens`, `/console/workflows`, `/console/approval-lines` | `/api/v1/processes/<동작>` |
 | 조건식 | `/console/conditions` | `/api/v1/conditions/{save,evaluate}` |

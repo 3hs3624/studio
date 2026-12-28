@@ -47,7 +47,7 @@
 | `number.year` | true | 연도를 넣고 해마다 1번부터 시작 |
 | `number.digits` | 6 | 4~8자리 |
 
-약자는 SR(서비스 요청), INC(장애), PRB(문제), CHG(변경), REL(릴리스), WO(작업지시), KB(지식), SLA(SLA 계약), SLE(SLA 평가), DOC(문서), FB(의견), CNT(재고 실사)입니다. 2026-12-26 전에 등록한 건은 예전 번호를 그대로 씁니다. 업무 건(SR, INC, PRB, CHG, REL, WO)을 순번으로 하나라도 등록하면 세 속성을 바꿀 수 없습니다(`NUMBER_FIXED`). 취소한 건의 번호도 다시 쓰지 않습니다.
+약자는 SR(서비스 요청), INC(장애), PRB(문제), CHG(변경), REL(릴리스), WO(작업지시), KB(지식), SLA(SLA 계약), SLE(SLA 평가), DOC(문서), FB(의견), CNT(재고 실사)입니다. 2026-12-26 전에 등록한 건은 예전 번호를 그대로 씁니다. 업무 건(SR, INC, PRB, CHG, REL, WO)을 순번으로 하나라도 등록하면 세 속성을 바꿀 수 없습니다(`NUMBER_FIXED`). 첫 건 전에 확정하는 화면은 [운영 시작 전 확인](launch-checks.md)에 있습니다. 취소한 건의 번호도 다시 쓰지 않습니다.
 
 ## API
 

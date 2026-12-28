@@ -355,6 +355,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('meta_'):
         from .metadata import authorize
         authorize(p,operation,target);return
+    if operation.startswith('launch_'):
+        from .launch_checks import authorize
+        authorize(p,operation,target);return
     if operation.startswith('cus_'):
         from .customers import authorize
         authorize(p,operation,target);return
@@ -714,6 +717,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('meta_'):
         from .metadata import mutate as metadata_mutate
         return metadata_mutate(p,op,data,request_id,target)
+    if op.startswith('launch_'):
+        from .launch_checks import mutate as launch_mutate
+        return launch_mutate(p,op,data,request_id,target)
     if op.startswith('cus_'):
         from .customers import mutate as customer_mutate
         return customer_mutate(p,op,data,request_id,target)

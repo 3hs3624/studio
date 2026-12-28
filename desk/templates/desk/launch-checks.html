@@ -1,0 +1,5 @@
+{% extends base_template %}{% load static %}{% block content %}
+<div class="page-heading"><div><h1>운영 시작 전 확인</h1><p class="muted">첫 건을 등록하면 바꿀 수 없거나, 이미 등록한 건에는 적용되지 않는 설정입니다. 확정한 뒤 값을 바꾸면 다시 확정해야 합니다. 확정하지 않아도 등록은 막지 않습니다.</p></div></div>
+<section class="panel"><h2>설정</h2>{% include 'desk/launch-rows.html' %}</section>
+<section class="panel"><h2>이력</h2><div class="table-wrap"><table id="launch-history"><thead><tr><th>일시</th><th>설정</th><th>내용</th><th>값</th><th>처리한 사람</th></tr></thead><tbody>{% for h in launch_history %}<tr><td>{{ h.at|date:"Y-m-d H:i" }}</td><td>{{ h.label }}</td><td>{{ h.what }}</td><td>{{ h.value }}</td><td>{{ h.by }}</td></tr>{% empty %}<tr><td colspan="5">아직 이력이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

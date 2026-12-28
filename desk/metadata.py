@@ -88,7 +88,7 @@ PROPERTIES = {
     'report.max_rows': dict(label='보고서 최대 행 수', category='보고서', type='integer', default=2000, minimum=10, maximum=2000,
                             description='보고서 실행 결과로 보관하는 최대 행 수.'),
     'number.sequential': dict(label='건 번호를 순번으로', category='건 번호', type='boolean', default=True,
-                              description='사용하면 새 건의 번호를 INC-2026-000123처럼 약자와 순번으로 만들고, 사용하지 않으면 임의 문자로 만듭니다. 이미 있는 건의 번호는 바뀌지 않습니다. 순번으로 건을 등록한 뒤에는 건 번호 설정을 바꿀 수 없습니다. 패키지로 옮겨지지 않습니다.'),
+                              description='사용하면 새 건의 번호를 INC-2026-000123처럼 약자와 순번으로 만들고, 사용하지 않으면 임의 문자로 만듭니다. 이미 있는 건의 번호는 바뀌지 않습니다. 패키지로 옮겨지지 않습니다.'),
     'number.year': dict(label='건 번호에 연도 넣기', category='건 번호', type='boolean', default=True, description='순번 앞에 연도를 넣고 해마다 1번부터 시작합니다. 순번을 사용할 때만 적용됩니다.'),
     'number.digits': dict(label='건 번호의 순번 자릿수', category='건 번호', type='integer', default=6, minimum=4, maximum=8, description='순번을 0으로 채우는 자릿수입니다. 순번을 사용할 때만 적용됩니다.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
@@ -125,11 +125,16 @@ def prop(organization, key):
 
 def properties(organization):
     stored = {row.key: row for row in SystemProperty.objects.filter(organization=organization).select_related('updated_by')}
+    from . import numbers
+    from .launch_checks import badge
+    number = badge(organization, 'number')
     rows = []
     for key, d in PROPERTIES.items():
         row = stored.get(key)
+        launch = number if key in numbers.PROPERTIES else None  # decided before the first record (ADR-092)
         rows.append(dict(key=key, label=d['label'], category=d['category'], type=d['type'], default=d['default'],
                          minimum=d.get('minimum'), maximum=d.get('maximum'), description=d['description'],
+                         locked=bool(launch and launch['state'] == 'CLOSED'), launch=launch and dict(state=launch['state'], text=launch['text'], why=launch['why']),
                          value=prop(organization, key), customized=bool(row and row.value != ''), version=row.row_version if row else 0,
                          updated_by=row.updated_by.display_name if row else None, updated_at=row.updated_at.isoformat() if row else None))
     return sorted(rows, key=lambda r: (r['category'], r['key']))

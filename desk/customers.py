@@ -146,6 +146,7 @@ def assignment(request, id): return command(request, 'cus_assign', id)
 
 @login_required
 def page(request):
+    from .launch_checks import badge
     from .policies import differences
     def build(c, p):
         require(p)
@@ -153,6 +154,7 @@ def page(request):
             c.update(customers=[dict(data(t), people=[dict(name=x.display_name, role=role, label=ROLES[role]) for x, role in people(t)], differences=differences(t)) for t in _rows(p.organization)],
                      calendars=list(BusinessCalendar.objects.filter(organization=p.organization).order_by('name')),
                      staff=lookups.options(p, 'person', stopped=True))
+        c['launch_badge'] = badge(p.organization, 'customers')
         c['divided'] = len(c['customers']) > 1
     return _render(request, 'customers.html', build)
 

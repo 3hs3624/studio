@@ -441,3 +441,8 @@ select.lookup-value{position:absolute!important;width:1px!important;height:1px!i
 /* Marks beside text stand on the middle of the text. */
 label:not(.check):has(>input[type=checkbox]:first-child),label:not(.check):has(>input[type=radio]:first-child){display:flex;align-items:center}label:not(.check)>input[type=checkbox]:first-child,label:not(.check)>input[type=radio]:first-child{margin-block:0}
 :is(h1,h2,h3)>.badge,li>.badge{position:relative;top:-.125em}h2>.badge{top:-.2em}.sidebar-bottom .live-dot{position:relative;top:-1px}
+
+/* Settings decided before the first record (ADR-092) */
+.badge.launch-OPEN{background:#fff1c7;color:#684e00}.badge.launch-CONFIRMED{background:#defbe6;color:#0e6027}.badge.launch-CLOSED{background:#e0e0e0;color:#393939}
+.launch-panel{border-left:3px solid #f1c21b}.launch-link,[data-launch-waiting] a{color:#0f62fe;text-decoration:underline}.launch-table td{vertical-align:middle}.launch-table td:nth-child(1),.launch-table td:nth-child(2){white-space:nowrap}
+.launch-actions{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:0}.launch-actions :is(button,.button){margin:0;white-space:nowrap}.launch-dialog ul{margin:0 0 16px;padding-left:20px}.launch-dialog li{margin:4px 0}
