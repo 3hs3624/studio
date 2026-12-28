@@ -299,7 +299,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_codes_are_explained_proposed_and_checked_without_extra_lines(self):
-        """Naming guide (ADR-090): example in the input, rule in the (?) box, proposal from the name, check on the label line."""
+        """Naming guide (ADR-091): example in the input, rule in the (?) box, proposal from the name, check on the label line."""
         self.login('orgadmin'); page = self.page
         page.goto(self.url('/console/approval-lines/new'))
         code, name, help_, note = (page.locator(x) for x in ('#process-create [name=code]', '#process-create [name=name]', '#process-create .code-guide-help', '#process-create .code-guide-note'))
@@ -314,7 +314,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         help_.click(); page.mouse.move(5, 5); self.assertTrue(bubble.is_visible())
         page.keyboard.press('Escape'); bubble.wait_for(state='hidden')
         name.fill('서비스 요청 부서장 결재선')
-        page.wait_for_function("document.querySelector('#process-create [name=code]').value==='APR_SR_DEPT_HEAD'")
+        expect(code).to_have_value('APR_SR_DEPT_HEAD')
         page.locator('.code-guide-note[data-state=ok]').wait_for()
         code.fill('sr_dept'); self.assertEqual(code.input_value(), 'SR_DEPT')
         page.locator('.code-guide-note[data-state=warn]').wait_for()

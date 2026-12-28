@@ -1,4 +1,4 @@
-"""Naming rules for the codes operators type themselves (ADR-090).
+"""Naming rules for the codes operators type themselves (ADR-091).
 
 A rule is advice, one system property per target (`code_rule.<target>`): "format | example". The ASCII start of the
 format is the prefix. What a code may contain is not configurable: the pattern here repeats what the service of the

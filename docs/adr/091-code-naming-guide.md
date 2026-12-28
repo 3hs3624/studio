@@ -1,4 +1,4 @@
-# ADR-090 코드 작명 안내
+# ADR-091 코드 작명 안내
 
 - 상태: 채택 (2026-12-28, 운영자 승인)
 - 관련: [ADR-011](011-metadata-catalog-engine.md), [ADR-015](015-configuration-packages.md)

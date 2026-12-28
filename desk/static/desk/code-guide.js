@@ -1,4 +1,4 @@
-// Naming guide of the codes people type themselves (ADR-090). input[data-code-target=TARGET]: example as the placeholder,
+// Naming guide of the codes people type themselves (ADR-091). input[data-code-target=TARGET]: example as the placeholder,
 // a (?) beside the label that shows the rule on hover, focus or click, a code proposed from the name field next to it,
 // and a check while typing. th[data-code-help=TARGET]: the (?) for a column of such inputs.
 // Nothing here adds a line under the input: the result stands on the label line, the full text in the (?) box.
