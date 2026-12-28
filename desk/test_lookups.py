@@ -7,7 +7,7 @@ from django.test import Client, TestCase
 from django.utils import timezone
 
 from . import lookups, services as s
-from .access_graph import effective_groups
+from .access_graph import effective_groups, role_rows
 from .models import ChangeCI, ChangeRequest, ConfigurationItem, Delegation, Department, Group, GroupDepartment, Membership, Organization, Person, RoleDefinition, CustomRoleGrant, RoleGrant, ScopedRoleGrant, Ticket
 from .permissions import people_with
 
@@ -112,3 +112,31 @@ class LookupTests(TestCase):
         near = {p for p in lookups.around(self.org, ticket) if s.staff(p, ticket)}
         self.assertEqual(near, {p for p in Person.objects.filter(organization=self.org) if s.staff(p, ticket)})
         self.assertEqual(near, {self.people[i] for i in (0, 2, 3, 11)})
+
+    def test_the_user_list_is_paged_and_its_filters_match_each_person(self):
+        admin = self.people[1]; RoleGrant.objects.create(organization=self.org, person=admin, role='ORG_ADMIN')
+        client = Client(); client.force_login(admin.user)
+        shown = lambda **q: client.get('/console/users', q).context['user_page']
+        self.assertEqual((shown().paginator.count, len(shown()), len(shown(user_page=7))), (320, 50, 20))
+        page = client.get('/console/users', {'q': '운영팀', 'user_page': 2})
+        self.assertContains(page, '160명'); self.assertContains(page, 'user_page=3')
+        self.assertContains(page, 'q=%EC%9A%B4%EC%98%81%ED%8C%80&amp;user_page=1')
+        group = Group.objects.create(organization=self.org, code='CHG', name='변경')
+        Membership.objects.create(organization=self.org, group=group, person=self.people[6])
+        GroupDepartment.objects.create(organization=self.org, group=group, department=self.dep)
+        ScopedRoleGrant.objects.create(organization=self.org, role_key='CHANGE_MANAGER', group=group)
+        everyone = list(Person.objects.filter(organization=self.org))
+        in_group = {p for p in everyone if str(group.id) in effective_groups(p)}
+        client.force_login(admin.user)  # a change of access ends the session
+        self.assertEqual(shown(group=str(group.id)).paginator.count, len(in_group))
+        self.assertEqual(set(shown(role='CHANGE_MANAGER').paginator.object_list), {p for p in everyone if 'CHANGE_MANAGER' in {r['key'] for r in role_rows(p)}})
+        self.assertEqual(shown(role='EVERYONE').paginator.count, 320)
+        self.assertContains(client.get('/console/users', {'role': 'CHANGE_MANAGER'}), 'value="CHANGE_MANAGER" selected')
+
+    def test_department_people_are_searched_and_paged(self):
+        admin = self.people[1]; RoleGrant.objects.create(organization=self.org, person=admin, role='ORG_ADMIN')
+        client = Client(); client.force_login(admin.user)
+        found = lambda **q: client.get('/console/access', {'tab': 'departments', 'selected': str(self.dep.id), **q})
+        page = found(people_page=2)
+        self.assertContains(page, '소속 사용자 160명'); self.assertEqual(len(page.context['department_people']), 50); self.assertContains(page, 'people_page=3')
+        self.assertEqual([p.display_name for p in found(people_q='look319').context['department_people']], ['직원319'])

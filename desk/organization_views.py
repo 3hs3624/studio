@@ -6,7 +6,7 @@ from django.http import HttpResponse,JsonResponse
 from . import lookups, services as s
 from .views import context
 from .permissions import BUILTIN,allowed,require
-from .models import (Person,Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,AuditEvent,PrivacyAccessEvent)
+from .models import (Department,Group,Membership,GroupDepartment,RoleDefinition,RoleGrant,CustomRoleGrant,ScopedRoleGrant,RoleMenuPolicy,AuditEvent,PrivacyAccessEvent)
 from .access_graph import departments_tree,role_rows,effective_groups
 from .menu_access import MENUS,role_menus
 from .organization_management import preview,department
@@ -93,8 +93,10 @@ def access(request,tab=None,selected=None):
             dep=department(actor,selected) if selected and selected!='new' else None
             c.update(selected_department=dep,new_department=selected=='new')
             if dep:
+                from .identity_views import paged
+                from .role_members import people
                 proxy=SimpleNamespace(id=None,department_id=dep.id,organization=actor.organization,organization_id=actor.organization_id)
-                c.update(department_roles=[r for r in role_rows(proxy) if r['key']!='EVERYONE'],department_groups=list(effective_groups(proxy).values()),department_people=Person.objects.filter(organization=actor.organization,department=dep).select_related('profile','user'))
+                c.update(department_roles=[r for r in role_rows(proxy) if r['key']!='EVERYONE'],department_groups=list(effective_groups(proxy).values()),department_people=paged(request,lookups.words(people(actor.organization).filter(department=dep),request.GET.get('people_q'),'profile__full_name','user__username'),'people_page'),people_q=request.GET.get('people_q','')[:150])
         elif tab=='bulk':
             from .role_members import MAX_ROWS
             c['max_rows']=MAX_ROWS

@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
-from django.db.models import Q
 from . import lookups, services as s
 from .views import context
 from .permissions import allowed,require,PERMISSIONS,BUILTIN
@@ -16,30 +15,38 @@ def tabs(base,selected,values):
     return dict(active_tab=selected,tabs=[dict(key=key,label=label,url=base+'?tab='+key) for key,label in values])
 
 
+def paged(request,rows,name,size=50):
+    """One page of a list for desk/pages.html, which keeps the other conditions of the address."""
+    from django.core.paginator import Paginator
+    page=Paginator(rows,size).get_page(request.GET.get(name))
+    rest=request.GET.copy();rest.pop(name,None)
+    page.name,page.rest=name,rest.urlencode()
+    return page
+
+
 @login_required
 def users(request,id=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'users.manage')
         selected=person(actor,id) if id and id!='new' else None
-        query=Person.objects.filter(organization=actor.organization).select_related('user','profile').order_by('profile__full_name')
+        query=Person.objects.filter(organization=actor.organization).select_related('user','profile','department').order_by('profile__full_name','user__username','id')
         text=request.GET.get('q','')[:150]
-        if text:query=query.filter(Q(user__username__icontains=text)|Q(profile__full_name__icontains=text))
+        if text:query=lookups.words(query,text,'profile__full_name','user__username','department__name')
         status=request.GET.get('status','')
         if status in ('active','inactive'):query=query.filter(active=status=='active')
         if request.GET.get('department'):query=query.filter(department_id=s.identifier(request.GET['department']))
         if request.GET.get('group'):
-            from .access_graph import effective_groups
-            group_id=str(s.identifier(request.GET['group']))
-            query=query.filter(id__in=[p.id for p in query if group_id in effective_groups(p)])
+            query=query.filter(lookups.members(actor.organization,s.identifier(request.GET['group'])))
         if request.GET.get('role'):
             value=request.GET['role']
-            from .access_graph import role_rows
+            from .role_members import Holders,role_names
             if value not in BUILTIN:s.identifier(value)
-            query=query.filter(id__in=[p.id for p in query if value in {row['key'] for row in role_rows(p)}])
+            if value not in role_names(actor.organization):query=query.none()
+            elif value!='EVERYONE':query=query.filter(id__in=Holders(actor.organization,value).people().order_by().values('id'))
         roles=[dict(code=code,name=code) for code in BUILTIN]+[dict(code=str(r.id),name=r.name) for r in RoleDefinition.objects.filter(organization=actor.organization,active=True)]
         from .access_graph import departments_tree,role_rows,effective_groups
         c.update(departments=departments_tree(actor.organization),copy_people=lookups.options(actor,'person',stopped=True) if id=='new' else (),effective_roles=role_rows(selected) if selected else [],effective_groups=list(effective_groups(selected).values()) if selected else [])
-        c.update(selected_user=selected,new_user=id=='new',people=query.distinct()[:100],groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
+        c.update(selected_user=selected,new_user=id=='new',user_page=paged(request,query,'user_page'),chosen={k:request.GET.get(k,'') for k in ('department','group','role')},groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
         if selected:
             tab=request.GET.get('tab','profile')
             if tab not in ('profile','roles','security','handover','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
