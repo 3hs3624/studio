@@ -20,7 +20,6 @@ they were, or publishes the previous version again where versions are never edit
 The rows are found by comparing the settings tables of the command before and after it, whichever way it writes them.
 """
 import json
-import time
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
@@ -47,7 +46,7 @@ OPS = {
     'obj_attribute': ('화면·양식', '추가 속성', ['ObjectAttribute']), 'obj_screen': ('화면·양식', '화면 연결', ['ObjectScreen']),
     'meta_app': ('화면·양식', '애플리케이션 화면', ['MetaApp']), 'meta_attribute': ('화면·양식', '속성 표시', ['MetaAttribute']), 'meta_object': ('화면·양식', '객체 표시', ['MetaObject']),
     'code_group': ('코드·분류', '공통코드 그룹', ['CommonCodeGroup', 'CommonCodeItem']), 'code_items': ('코드·분류', '공통코드 값', ['CommonCodeGroup', 'CommonCodeItem']),
-    'meta_domain': ('코드·분류', '도메인', ['MetaDomain', 'MetaDomainValue']), 'meta_synonym': ('코드·분류', '세부 상태', ['MetaDomainValue', 'MetaDomain']),
+    'meta_domain': ('코드·분류', '도메인', ['MetaDomain', 'MetaDomainValue']), 'meta_property': ('코드·분류', '코드 규칙', ['SystemProperty']), 'meta_synonym': ('코드·분류', '세부 상태', ['MetaDomainValue', 'MetaDomain']),
     'meta_transition': ('코드·분류', '상태 전이', ['MetaStatusTransition']), 'rule_priority': ('코드·분류', '우선순위 표', ['PriorityRule']),
     'vrt_save': ('코드·분류', '유형별 처리 방식', ['ProcessVariant']), 'obj_relation': ('코드·분류', '객체 관계', ['ObjectRelationship']),
     'cmdb_type_attr_create': ('코드·분류', '구성항목 속성', ['CiTypeAttribute']), 'cmdb_type_attr_update': ('코드·분류', '구성항목 속성', ['CiTypeAttribute']),
@@ -297,6 +296,9 @@ def _text(value):
 
 def _row_name(row):
     model = _model(row['model'])
+    if row['model'] == 'SystemProperty':
+        with tenancy.everything(): key = (row['after'] or {}).get('key') or (row['before'] or {}).get('key') or model.objects.filter(id=row['id']).values_list('key', flat=True).first()
+        return metadata.PROPERTIES.get(key, {}).get('label', key or '')
     values = row['after'] if row['before'] is None else row['before'] if row['after'] is None else None
     if values is None: return _priority_name(row) or _named(model, row['id'])
     if row['model'] == 'ProcessVersion': return f"새 버전 {values['version']}"
@@ -407,9 +409,9 @@ def _tell(change, people, what, skip=None):
 
 # ---------------------------------------------------------------- commands
 
-def held(p, operation):
+def held(p, operation, target=None):
     """This command waits for an approval instead of writing."""
-    if operation not in OPS: return False
+    if operation not in OPS or operation == 'meta_property' and not str(target).startswith('code_rule.'): return False
     from .policies import on
     return on(p.organization, KEY)
 
@@ -504,10 +506,9 @@ def cancel(p, given, request_id, target):
 
 
 def _may(p, change):
-    try:
-        s.authorize_command(p, change.operation, None if change.operation.startswith('manage_') else change.target or None)
-        return True
-    except s.BusinessError as refused: return refused.code == 'REAUTH_REQUIRED'  # only the password is asked again
+    try: s.authorize_command(p, change.operation, None if change.operation.startswith('manage_') else change.target or None)
+    except s.BusinessError: return False
+    return True
 
 
 def revert(p, given, request_id, target):
@@ -537,7 +538,6 @@ def _as_asked(change):
     p = change.created_by
     if not p.active or not p.user.is_active or expired(p): s.fail('REQUESTER_INACTIVE', '설정을 바꾼 사람의 계정이 사용 중이 아닙니다. 다른 사람이 다시 요청하십시오.', 409)
     if change.tenant_id and not tenancy.handles(p, change.tenant_id): s.fail('REQUESTER_INACTIVE', '설정을 바꾼 사람이 더 이상 이 고객사를 담당하지 않습니다. 다른 사람이 다시 요청하십시오.', 409)
-    p._recent_auth = time.time()  # entered the password when asking; an approval or a start time follows later
     with tenancy.acting(p, change.tenant_id) if change.tenant_id else tenancy.everything():
         s.authorize_command(p, change.operation, None if change.reverts_to_id and change.operation.startswith('manage_') else change.target or None)
         yield p

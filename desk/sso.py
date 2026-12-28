@@ -45,6 +45,8 @@ MESSAGES = {
     'DOMAIN_NOT_ALLOWED': '허용되지 않은 이메일 도메인입니다.',
     'NOT_LINKED': '연결된 계정이 없습니다. 관리자에게 계정 연결을 요청하십시오.',
     'ACCOUNT_UNAVAILABLE': '사용할 수 없는 계정입니다. 관리자에게 문의하십시오.',
+    'OTHER_ACCOUNT': '지금 로그인한 계정과 다른 계정입니다. 같은 계정으로 다시 로그인하십시오.',
+    'NOT_AGAIN': '통합 로그인 제공자가 다시 로그인한 시각을 알려 주지 않아 확인할 수 없습니다. 내 계정 보안에서 MFA를 등록하면 인증번호로 확인할 수 있습니다.',
     'MFA_REQUIRED': '관리 권한 계정은 IdP의 다중 인증(MFA)을 거쳐야 합니다.',
 }
 
@@ -101,13 +103,14 @@ def signing_key(provider, config, kid):
 
 
 class OIDCAdapter:
-    def authorization_url(self, request, provider):
+    def authorization_url(self, request, provider, again=False):
+        """`again`: the person is signed in and has to enter the account once more (C-47)."""
         config = discovery(provider)
         state, nonce, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         request.session['sso_pending'] = {'provider': str(provider.id), 'state': state, 'nonce': nonce,
-                                          'verifier': verifier, 'at': time.time()}
-        query = urlencode({'response_type': 'code', 'client_id': provider.client_id, 'redirect_uri': redirect_uri(request, provider),
+                                          'verifier': verifier, 'at': time.time(), **({'again': True} if again else {})}
+        query = urlencode({**({'prompt': 'login', 'max_age': 0} if again else {}), 'response_type': 'code', 'client_id': provider.client_id, 'redirect_uri': redirect_uri(request, provider),
                            'scope': provider.scopes, 'state': state, 'nonce': nonce,
                            'code_challenge': challenge, 'code_challenge_method': 'S256'})
         return config['authorization_endpoint'] + ('&' if '?' in config['authorization_endpoint'] else '?') + query
@@ -163,9 +166,9 @@ def provider_by_slug(slug):
     return provider
 
 
-def start(request, slug):
+def start(request, slug, again=False):
     provider = provider_by_slug(slug)
-    return PROTOCOLS[provider.protocol].authorization_url(request, provider)
+    return PROTOCOLS[provider.protocol].authorization_url(request, provider, again)
 
 
 def consume_state(request, provider):
@@ -264,13 +267,23 @@ def complete(request, slug):
     return person, idp_mfa
 
 
+def complete_again(request, slug, person):
+    """본인 확인 (C-47): the provider says that the person of this session has just signed in there again. The time of that login
+    has to be in the answer; a provider that leaves it out cannot tell it from the login of this morning."""
+    provider = provider_by_slug(slug)
+    pending = consume_state(request, provider)
+    claims = PROTOCOLS[provider.protocol].claims(request, provider, pending)
+    if not pending.get('again') or not ExternalIdentity.objects.filter(provider=provider, person=person, subject=str(claims['sub'])[:255]).exists():
+        raise SSOError('OTHER_ACCOUNT')
+    at = claims.get('auth_time')
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or at < pending['at'] - 60: raise SSOError('NOT_AGAIN')
+
+
 # ---- console commands (sso_*) ----
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     require(actor, 'security.manage')
-    require_recent(actor)
 
 
 FIELDS = ['slug', 'name', 'protocol', 'active', 'issuer', 'client_id', 'client_secret', 'scopes', 'username_claim',

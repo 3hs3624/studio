@@ -285,9 +285,7 @@ def drain(limit=100):
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     require(actor, 'integration.manage')
-    require_recent(actor)
 
 
 def channel_for(actor, target):

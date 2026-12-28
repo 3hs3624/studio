@@ -1,41 +1,47 @@
 'use strict';
 // A settings change that needs an approval answers 202 and has written nothing yet (ADR-085): every form that saves a
 // setting goes on to the page where the change is checked and sent to the approvers.
-// Sensitive work asks for the password again when the last time is too long ago (ADR-089). The request is refused by the
-// server; the dialog confirms the password and the same request is sent once more, so nothing typed is lost.
+// Sensitive work asks who is at the keyboard when the security policy says so (C-47, ADR-094). The request is refused by the
+// server; the dialog makes the check and the same request is sent once more, so nothing typed is lost.
 {const plain=window.fetch;
 let asking=null;
 const node=(tag,values={},...children)=>{const el=Object.assign(document.createElement(tag),values);el.append(...children);return el;};
 const dialog=need=>new Promise(resolve=>{
   const error=node('div',{className:'form-error error',hidden:true});error.setAttribute('role','alert');
   const password=node('input',{type:'password',name:'current_password',autocomplete:'current-password',required:true}),otp=node('input',{name:'otp',autocomplete:'one-time-code',required:true});
-  const cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),submit=node('button',{className:'primary',textContent:'확인'});
-  const form=node('form',{},error,node('p',{className:'muted',textContent:need.password?`민감한 작업입니다. 비밀번호를 다시 확인하면 입력한 내용 그대로 이어서 처리합니다. 확인한 뒤 ${need.minutes}분 동안은 다시 묻지 않습니다.`:'민감한 작업입니다. 이 계정은 비밀번호가 없는 외부 인증 계정이므로, 로그아웃한 뒤 다시 로그인하고 작업하십시오.'}));
-  if(need.password)form.append(node('label',{},'현재 비밀번호',password));
-  if(need.password&&need.otp)form.append(node('label',{},'MFA 인증번호 또는 복구 코드',otp));
-  form.append(need.password?node('div',{className:'dialog-buttons'},cancel,submit):node('div',{className:'dialog-buttons'},cancel));
-  const box=node('dialog',{className:'record-dialog reauth-dialog'},node('h2',{id:'reauth-title',textContent:'민감 작업 재인증'}),form);
+  const cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),submit=node('button',{className:'primary',textContent:need.way==='SSO'?`${need.provider}(으)로 다시 로그인`:'확인'});
+  const after=need.minutes?`확인한 뒤 ${need.minutes}분 동안은 다시 묻지 않습니다.`:'이 작업을 할 때마다 확인합니다.';
+  const say={PASSWORD:'비밀번호를 다시 입력하십시오. ',OTP:'MFA 인증번호를 입력하십시오. ',SSO:'새 창에서 다시 로그인하면 하던 작업을 이어서 합니다. '}[need.way];
+  const form=node('form',{},error,node('p',{className:'muted',textContent:say?say+after:'이 계정은 비밀번호와 MFA가 없어 본인 확인을 할 수 없습니다. 내 계정 보안에서 MFA를 등록하십시오.'}));
+  if(need.way==='PASSWORD')form.append(node('label',{},'현재 비밀번호',password));
+  if(need.otp)form.append(node('label',{},'MFA 인증번호 또는 복구 코드',otp));
+  form.append(node('div',{className:'dialog-buttons'},cancel,...(say?[submit]:[])));
+  const box=node('dialog',{className:'record-dialog reauth-dialog'},node('h2',{id:'reauth-title',textContent:'본인 확인'}),form);
   box.setAttribute('aria-labelledby','reauth-title');
-  let done=false;
+  let done=false,watch;
   cancel.addEventListener('click',()=>box.close());
-  box.addEventListener('close',()=>{box.remove();resolve(done);});
+  box.addEventListener('close',()=>{clearInterval(watch);box.remove();resolve(done);});
   form.addEventListener('submit',async event=>{
-    event.preventDefault();event.stopPropagation();submit.disabled=true;error.hidden=true;
+    event.preventDefault();event.stopPropagation();error.hidden=true;
+    if(need.way==='SSO'){ // the window belongs to the provider, so the page asks the server whether the login is there
+      if(!open(need.url,'_blank','popup,width=560,height=720')&&!watch){error.textContent='새 창을 열지 못했습니다. 브라우저의 팝업 차단을 풀고 다시 누르십시오.';error.hidden=false;}
+      watch||=setInterval(async()=>{if((await ask())?.recent){done=true;box.close();}},2000);
+      return;
+    }
+    submit.disabled=true;
     const token=document.querySelector('[name=csrfmiddlewaretoken]')?.value||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1]||'';
     try{
       const response=await plain('/account/reauth',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':token},body:new URLSearchParams(new FormData(form))});
       const result=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(result.error?.message||'재인증하지 못했습니다. 다시 로그인하십시오.');
+      if(!response.ok)throw new Error(result.error?.message||'확인하지 못했습니다. 다시 로그인하십시오.');
       done=true;box.close();
-    }catch(reason){error.textContent=reason.message;error.hidden=false;submit.disabled=false;form.reset();password.focus();}
+    }catch(reason){error.textContent=reason.message;error.hidden=false;submit.disabled=false;form.reset();(form.querySelector('input')||submit).focus();}
   });
   document.body.append(box);box.showModal();
 });
+const ask=async()=>{try{const response=await plain('/account/reauth',{credentials:'same-origin'});return response.ok?await response.json():null;}catch{return null;}};
 const confirmAgain=()=>asking||=(async()=>{
-  try{
-    const response=await plain('/account/reauth',{credentials:'same-origin'}),need=response.ok?await response.json():null;
-    return !!need&&(need.recent||await dialog(need));
-  }catch{return false;}finally{asking=null;}
+  try{const need=await ask();return !!need&&await dialog(need);}finally{asking=null;}
 })();
 // Some settings should be looked at before the first record of a kind (ADR-092). The server refuses it once for an administrator who
 // has not confirmed them; the dialog shows which ones, and 등록 sends the same request again.
@@ -61,20 +67,14 @@ window.fetch=async(...given)=>{
   }
   if(response.status===403){
     const refused=await response.clone().json().catch(()=>({}));
-    if(refused.error?.code==='REAUTH_REQUIRED'&&await confirmAgain())response=await plain(...args);
+    if(refused.error?.code==='IDENTITY_CHECK_REQUIRED'&&await confirmAgain())response=await plain(...args);
   }
   if(response.status!==202)return response;
   const held=await response.clone().json().catch(()=>({}));
   if(!held.setting_change)return response;
   location.assign(held.url);
   return new Promise(()=>{});
-};
-// a link to a page that needs it: a[data-reauth]
-document.addEventListener('click',async event=>{
-  const link=event.target.closest?.('a[data-reauth]');
-  if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;
-  event.preventDefault();if(await confirmAgain())location.assign(link.href);
-});}
+};}
 // select[data-filter-by=name]: offers only the options whose [data-groups] contain the value chosen in the select `name`
 // of the same form (people of the chosen group); a choice that no longer fits is cleared.
 document.querySelectorAll('select[data-filter-by]').forEach(select=>{

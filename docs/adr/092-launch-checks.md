@@ -1,5 +1,7 @@
 # ADR-092 운영 시작 전 확인
 
+> 2026-12-28 [ADR-094](094-settings-locks-codes-identity.md)가 항목을 여덟 가지로 늘리고, 운영 환경에서는 잠기는 설정을 확정해야 첫 건을 등록할 수 있게 바꿨습니다.
+
 - 상태: 채택 (2026-12-28, 운영자 승인)
 - 관련: [ADR-080 건 번호의 기본 형식](080-record-number-default.md), [ADR-081 고객사](081-customer-on-every-record.md), [ADR-091 코드 작명 안내](091-code-naming-guide.md)
 - 명세: [운영 시작 전 확인](../launch-checks.md)

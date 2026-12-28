@@ -164,3 +164,24 @@ class SSOTests(Fixtures, TestCase):
         self.assertEqual(post({**base, 'slug': 'x2', 'allowed_domains': ['example.com']}, actor=self.employee).status_code, 403)
         self.client.force_login(self.admin.user)
         page = self.client.get('/console/sso/' + str(provider.id)); self.assertContains(page, 'https://itsm.example.com/sso/entra/callback')
+
+    def test_the_identity_check_is_a_new_login_of_the_same_account(self):
+        """C-47, ADR-094"""
+        self.login_via_sso()
+        asked = self.client.get('/account/reauth').json()
+        self.assertEqual((asked['way'], asked['url'], asked['provider']), ('SSO', '/sso/corp/recheck', '사내 계정'))
+
+        def again(**claims):
+            self.claims = claims
+            with patch('desk.sso.http_request', side_effect=self.fake_http):
+                query = parse_qs(urlsplit(self.client.get('/sso/corp/recheck')['Location']).query)
+                self.assertEqual((query['prompt'], query['max_age']), (['login'], ['0']))
+                self.nonce = query['nonce'][0]
+                return self.client.get('/sso/corp/callback', {'code': 'abc', 'state': query['state'][0]})
+        for refused in ({}, {'auth_time': int(time.time()) - 3600}, {'auth_time': int(time.time()), 'sub': 'someone-else'}):
+            again(**refused)
+            self.assertNotIn('identity_checked_at', self.client.session, refused)
+        self.assertEqual(SecurityEvent.objects.filter(action='REAUTH_FAILED', person=self.employee).count(), 3)
+        self.assertContains(again(auth_time=int(time.time())), '본인 확인')
+        self.assertIn('identity_checked_at', self.client.session)
+        self.assertEqual(self.logged_in(), str(self.employee.user_id))

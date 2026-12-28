@@ -1,4 +1,4 @@
-{% load static %}<form data-launch-form{% if launch_in_list %} hidden{% endif %}>{% csrf_token %}<h2 id="launch-confirm-title" data-launch-name></h2><p>지금 값이 맞습니까?</p>
-<dl><dt>지금 값</dt><dd data-launch-value></dd><dt>나중에 바꾸려면</dt><dd data-launch-later></dd></dl><div class="form-error error" role="alert" hidden></div>
+{% load static %}<form data-launch-form{% if launch_in_list %} hidden{% endif %}>{% csrf_token %}<h2 id="launch-confirm-title" data-launch-name></h2><p data-launch-question></p>
+<dl><dt>지금 값</dt><dd data-launch-value></dd><dt>나중에 바꾸려면</dt><dd data-launch-later></dd></dl><label data-launch-reason hidden>푸는 사유<input name="reason" maxlength="500"></label><div class="form-error error" role="alert" hidden></div>
 <div class="dialog-buttons"><button type="button" class="secondary" data-close>취소</button><button class="primary" type="submit"></button></div></form>
 <script src="{% static 'desk/launch-checks.js' %}" defer></script>

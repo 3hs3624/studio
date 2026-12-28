@@ -11,13 +11,13 @@ from django.utils import timezone
 from .models import Person, Organization, LoginSession
 from .security import SESSION_KEY, binding, evidence
 from .security_policy import state, policy, change_password, password_due, management_actor
-from . import mfa
+from . import identity_check, mfa
 
 
 def refresh(request,person):
     person.refresh_from_db()
     request.session[SESSION_KEY]=binding(person)
-    request.session['recent_auth_at']=timezone.now().timestamp()
+    identity_check.remember(request)
     LoginSession.objects.filter(person=person).exclude(session_key=request.session.session_key).update(revoked=True)
     LoginSession.objects.get_or_create(session_key=request.session.session_key,defaults=dict(organization=person.organization,person=person))
 
@@ -28,40 +28,45 @@ def chat_links(person):
 
 
 def confirmed(request,person):
-    """The password was given again: a new session key, and sensitive work is open for the time the policy sets."""
+    """It is the same person: a new session key, and sensitive work is open for the time the policy sets."""
     previous=LoginSession.objects.filter(session_key=request.session.session_key).first()
     if previous:previous.revoked=True;previous.save(update_fields=['revoked'])
     request.session.cycle_key()
     LoginSession.objects.create(organization=person.organization,person=person,session_key=request.session.session_key,started_at=previous.started_at if previous else timezone.now())
-    request.session['recent_auth_at']=timezone.now().timestamp()
+    identity_check.remember(request)
 
 
 @login_required
 def reauth(request):
-    """The dialog in front of sensitive work (ADR-089). GET: what has to be entered. POST: checks it with the same limits as
-    the account page. It only opens the time window; the command itself is still checked by require_recent."""
+    """The dialog in front of sensitive work (ADR-089, ADR-094). GET: what has to be entered, and whether the check has been
+    made meanwhile (in the window of the identity provider). POST: checks it with the same limits as the account page. It
+    only notes the check; whether a command needs one is decided by identity_check.before."""
     from .auth_backend import register_failure
     person=Person.objects.select_related('user','organization').get(user=request.user)
-    minutes=policy(person.organization,'session')['reauth_minutes']
+    chosen=identity_check.policy(person.organization);minutes=0 if chosen['period']=='ALWAYS' else int(chosen['period'])
     def answer(status=200,**data):
         response=JsonResponse(data,status=status);response['Cache-Control']='no-store, private';return response
     def refuse(message,status=422,**extra):return answer(status,error=dict(code='REAUTH_FAILED',message=message,**extra))
+    credential=state(person);way=identity_check.way(request,person,credential)
     if request.method=='GET':
-        return answer(recent=timezone.now().timestamp()-request.session.get('recent_auth_at',0)<=minutes*60,password=person.user.has_usable_password(),otp=bool(state(person).mfa_secret),minutes=minutes)
+        provider=identity_check.provider_of(person) if way=='SSO' else None
+        return answer(recent=identity_check.fresh(request.session,chosen),way=way,otp=bool(credential.mfa_secret) and way!='SSO',minutes=minutes,
+                      provider=provider.name if provider else '',url=f'/sso/{provider.slug}/recheck' if provider else '')
     if request.method!='POST':return refuse('허용되지 않은 메서드입니다.',405)
+    if way not in ('PASSWORD','OTP'):return refuse('이 계정은 이 창에서 확인할 수 없습니다.',409)
     with transaction.atomic():
         Organization.objects.select_for_update().get(pk=person.organization_id)
         credential=state(person)
         if credential.locked_until and credential.locked_until>timezone.now():return refuse('인증 실패가 많아 계정이 잠겨 있습니다. 잠금이 풀린 뒤 다시 시도하십시오.',423)
-        wrong='현재 비밀번호를 확인하십시오.' if not person.user.check_password(request.POST.get('current_password','')) else \
+        wrong='현재 비밀번호를 확인하십시오.' if way=='PASSWORD' and not person.user.check_password(request.POST.get('current_password','')) else \
               'MFA 인증번호 또는 복구 코드를 확인하십시오.' if credential.mfa_secret and not mfa.verify_state(credential,request.POST.get('otp','')) else ''
         if wrong:
-            register_failure(person,request);evidence('REAUTH_FAILED',person,request)
+            register_failure(person,request);evidence('REAUTH_FAILED',person,request,detail=identity_check.WAYS[way])
             credential=state(person)
             if credential.locked_until and credential.locked_until>timezone.now():wrong='인증 실패가 많아 계정을 잠갔습니다. 잠금이 풀린 뒤 다시 시도하십시오.'
             return refuse(wrong)
         credential.failed_count=0;credential.first_failed_at=None;credential.save()
-        confirmed(request,person);evidence('REAUTHENTICATED',person,request)
+        confirmed(request,person);evidence('REAUTHENTICATED',person,request,detail=identity_check.WAYS[way])
     return answer(minutes=minutes)
 
 
@@ -96,7 +101,7 @@ def account_security(request):
                         refresh(request,person);notice='비밀번호를 변경하고 다른 세션을 회수했습니다.'
                         evidence('PASSWORD_CHANGED',person,request)
                     elif action=='reauth':
-                        confirmed(request,person);notice='재인증을 완료했습니다.'
+                        confirmed(request,person);notice='본인 확인을 마쳤습니다.';evidence('REAUTHENTICATED',person,request,detail=identity_check.WAYS['PASSWORD'])
                     elif action=='mfa_enroll':
                         pending=request.session.get('pending_mfa_seed')
                         if not pending or credential.mfa_secret:raise ValidationError('MFA 등록 상태를 확인하십시오.')
@@ -141,7 +146,7 @@ def account_security(request):
     response=render(request,'desk/account-security.html',dict(actor=person,org=person.organization,
         error=error,notice=notice,recovery_codes=codes,chat_code=chat_code,chat_links=chat_links(person),mfa_enabled=bool(credential.mfa_secret),mail_on=not person.profile.mail_off,mfa_secret=secret,
         provisioning_uri='otpauth://totp/IT-Operations:'+person.user.username+'?'+urlencode(dict(secret=secret,issuer='IT-Operations')) if secret else '',
-        password_due=password_due(person),password_policy=policy(person.organization,'password')))
+        identity_check=identity_check.policy(person.organization)['use']=='ON' and identity_check.way(request,person,credential)=='PASSWORD',password_due=password_due(person),password_policy=policy(person.organization,'password')))
     response['Cache-Control']='no-store, private'
     return response
 

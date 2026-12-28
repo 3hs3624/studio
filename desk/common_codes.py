@@ -63,7 +63,7 @@ def mutate(actor, operation, payload, request_id, target):
         elif payload['expected_version'] != 0:
             s.fail('VERSION_CONFLICT', '새 코드 그룹의 버전은 0이어야 합니다.', 409)
         elif CommonCodeGroup.objects.filter(organization=actor.organization, code=code).exists():
-            s.fail('CODE_EXISTS', '이미 존재하는 코드 그룹입니다.', 409)
+            s.fail('DUPLICATE_CODE', '이미 존재하는 코드 그룹입니다.', 409)
         before = data(value) if value else {}
         if not value:
             value = CommonCodeGroup(organization=actor.organization, code=code, row_version=0)

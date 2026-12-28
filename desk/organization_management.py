@@ -8,7 +8,6 @@ from .models import (Organization,Person,Department,Group,Membership,GroupDepart
 from .permissions import require,effective,BUILTIN
 from .access_graph import role_rows,effective_groups,role_capabilities
 from .menu_access import MENUS,PROTECTED,mapped_capabilities
-from .security_policy import require_recent
 
 
 def sysadmin(actor):return RoleGrant.objects.filter(person=actor,role='ORG_ADMIN').exists()
@@ -74,7 +73,7 @@ def source_allocations(actor,kind,id):
 
 
 def preview(actor,kind,id):
-    require(actor,'users.manage');require(actor,'iam.manage');require_recent(actor)
+    require(actor,'users.manage');require(actor,'iam.manage')
     values=source_allocations(actor,kind,id)
     token=signing.dumps({'kind':kind,'id':str(id),'org':str(actor.organization_id),'actor':str(actor.id),'values':values},salt='allocation-copy',compress=True)
     return {**values,'token':token}
@@ -117,7 +116,7 @@ def apply_new_user(actor,member,data):
 
 
 def mutate(actor,operation,data,request_id,target):
-    require(actor,'iam.manage');require_recent(actor)
+    require(actor,'iam.manage')
     org=Organization.objects.get(pk=actor.organization_id)
     if type(data.get('expected_version')) is not int or data['expected_version']!=org.access_version:s.fail('VERSION_CONFLICT','조직 설정이 변경되었습니다. 새로고침하십시오.',409)
     reason=s.text(data,'reason',500)
@@ -173,6 +172,8 @@ def mutate(actor,operation,data,request_id,target):
             RoleGrant.objects.filter(organization=org,role=key).exclude(person__in=members).delete()
             for member in members:RoleGrant.objects.get_or_create(organization=org,role=key,person=member)
         current=set(ScopedRoleGrant.objects.filter(organization=org,role_key=key,group__isnull=False).values_list('group_id',flat=True))
+        from .access_graph import grouped_roles
+        if not grouped_roles(org.id) and ({g.id for g in groups}-current or {d.id for d in deps}-set(ScopedRoleGrant.objects.filter(organization=org,role_key=key,department__isnull=False).values_list('department_id',flat=True))):s.fail('ROLE_SCOPE_PERSON','정책 "그룹·부서 단위 역할 부여"가 "사용자만"이어서 그룹이나 부서에 역할을 줄 수 없습니다.',409)
         for value in groups:  # a group belongs to one role (ADR-069)
             if value.id not in current and ScopedRoleGrant.objects.filter(organization=org,group=value).exists():s.fail('GROUP_HAS_ROLE',f'"{value.name}" 그룹은 이미 다른 역할에 속합니다. 그룹 화면에서 역할을 바꾸십시오.',409)
         from .work_groups import has_open_work

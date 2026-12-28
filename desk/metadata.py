@@ -21,7 +21,7 @@ from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from . import services as s
 from .access_cache import read_cached
-from .models import (MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
+from .models import (Tenant, MetaObject, MetaAttribute, MetaRelationship, MetaDomain, MetaDomainValue, MetaCatalogState,
                      SystemProperty, ObjectAttribute, ObjectRelationship, EntityDefinition, EntitySchemaVersion,
                      CommonCodeGroup, STATUSES, REQUEST_STATUSES, ASSET_STATUSES, PROBLEM_STATUSES, CHANGE_STATUSES,
                      RELEASE_STATUSES, WORK_ORDER_STATUSES, KNOWLEDGE_STATUSES, SLA_CONTRACT_STATUSES, SLA_EVALUATION_STATUSES, FEEDBACK_STATUSES)
@@ -91,11 +91,16 @@ PROPERTIES = {
                               description='사용하면 새 건의 번호를 INC-2026-000123처럼 약자와 순번으로 만들고, 사용하지 않으면 임의 문자로 만듭니다. 이미 있는 건의 번호는 바뀌지 않습니다. 패키지로 옮겨지지 않습니다.'),
     'number.year': dict(label='건 번호에 연도 넣기', category='건 번호', type='boolean', default=True, description='순번 앞에 연도를 넣고 해마다 1번부터 시작합니다. 순번을 사용할 때만 적용됩니다.'),
     'number.digits': dict(label='건 번호의 순번 자릿수', category='건 번호', type='integer', default=6, minimum=4, maximum=8, description='순번을 0으로 채우는 자릿수입니다. 순번을 사용할 때만 적용됩니다.'),
+    'customer.several': dict(label='여러 고객사 사용', category='고객사', type='boolean', default=True,
+                             description='사용하면 고객사마다 건과 설정을 나누고, 운영 중에도 고객사를 추가할 수 있습니다. 사용하지 않으면 한 고객사로만 씁니다. 첫 건을 등록하면 바꿀 수 없습니다. 패키지로 옮겨지지 않습니다.'),
+    'role.minimums': dict(label='역할별 최소 인원', category='권한', type='role_minimums', default='ORG_ADMIN=2, POLICY_APPROVER=2, INTAKE=2, CHANGE_MANAGER=2, PROBLEM_MANAGER=2, KNOWLEDGE_REVIEWER=2, RELEASE_MANAGER=1, SERVICE_MANAGER=1, SERVICE_OWNER=1, CONFIGURATION_MANAGER=1, ASSET_MANAGER=1',
+                          description='운영을 시작하기 전에 확인하는 인원입니다. 역할=인원을 쉼표로 잇습니다. 그룹이나 부서로 받은 사람도 실제 사람 수로 셉니다. 여기에 없는 역할은 확인하지 않습니다.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
                                       description='사용하면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 사용 안 함으로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),
 }
 from .code_rules import properties as _code_rules, terms_of, valid_rule  # noqa: E402
 PROPERTIES.update(_code_rules())
+LAUNCH = {'number.sequential': 'number', 'number.year': 'number', 'number.digits': 'number', 'customer.several': 'customers'}  # locked by the first record -> item of launch_checks
 
 DEPLOYMENT_SETTINGS = [  # read-only, set by environment variables at deployment (never secrets)
     ('STUDIO_ENVIRONMENT', '실행 환경'), ('AUTH_MODE', '인증 방식'), ('TIME_ZONE', '시간대'), ('LANGUAGE_CODE', '언어'),
@@ -111,6 +116,9 @@ def _parse(definition, raw):
         return {'true': True, 'false': False}.get(str(raw).lower())
     if definition['type'] == 'code_rule': return raw if isinstance(raw, str) and valid_rule(definition['target'], raw) else None
     if definition['type'] == 'code_terms' and (not isinstance(raw, str) or terms_of(raw) is None): return None
+    if definition['type'] == 'role_minimums':
+        from .launch_checks import minimums
+        if not isinstance(raw, str) or minimums(raw) is None: return None
     return raw if isinstance(raw, str) and len(raw) <= 500 else None
 
 
@@ -125,13 +133,12 @@ def prop(organization, key):
 
 def properties(organization):
     stored = {row.key: row for row in SystemProperty.objects.filter(organization=organization).select_related('updated_by')}
-    from . import numbers
     from .launch_checks import badge
-    number = badge(organization, 'number')
+    launches = {item: badge(organization, item) for item in dict.fromkeys(LAUNCH.values())}
     rows = []
     for key, d in PROPERTIES.items():
         row = stored.get(key)
-        launch = number if key in numbers.PROPERTIES else None  # decided before the first record (ADR-092)
+        launch = launches.get(LAUNCH.get(key))  # decided before the first record (ADR-092)
         rows.append(dict(key=key, label=d['label'], category=d['category'], type=d['type'], default=d['default'],
                          minimum=d.get('minimum'), maximum=d.get('maximum'), description=d['description'],
                          locked=bool(launch and launch['state'] == 'CLOSED'), launch=launch and dict(state=launch['state'], text=launch['text'], why=launch['why']),
@@ -412,8 +419,7 @@ def get_domain(organization, code):
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
-    require(actor, 'config.manage'); require_recent(actor)
+    require(actor, 'config.manage')
     if operation == 'meta_object': get_object(actor.organization, target)
     elif operation == 'meta_attribute':
         key, _, attr = (target or '').partition(':')
@@ -488,8 +494,11 @@ def mutate(actor, operation, data, request_id, target):
         definition = PROPERTIES[target]
         row = SystemProperty.objects.select_for_update().filter(organization=org, key=target).first()
         _version(row, data)
-        from . import numbers
-        if target in numbers.PROPERTIES and numbers.fixed(org): s.fail('NUMBER_FIXED', '순번으로 등록한 건이 있어 건 번호 설정을 바꿀 수 없습니다.', 409)
+        if target in LAUNCH:
+            from .launch_checks import refuse_locked
+            refuse_locked(org, LAUNCH[target])
+        if target == 'customer.several' and str(data['value']).lower() == 'false' and Tenant.objects.filter(organization=org).count() > 1:
+            s.fail('SEVERAL_CUSTOMERS', '고객사가 둘 이상 있어 한 고객사로 바꿀 수 없습니다.', 409)
         reason = s.text(data, 'reason', 500)
         before = {'value': prop(org, target), 'customized': bool(row and row.value != '')}
         if data['value'] is None:  # reset to the registered default; the row stays so the version keeps increasing

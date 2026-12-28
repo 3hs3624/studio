@@ -86,8 +86,6 @@ def visible_tickets(actor):
 
 def authorize(actor,operation,target):
     require_manager(actor)
-    from .security_policy import require_recent
-    if operation in ('kpi_policy','kpi_adjust'):require_recent(actor)
     if operation=='kpi_adjust':
         ticket=visible_tickets(actor).filter(id=s.identifier(target)).first()
         if not ticket:s.fail('NOT_FOUND','요청을 찾을 수 없습니다.',404)

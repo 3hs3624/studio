@@ -823,16 +823,15 @@ def write_from_workflow(actor, run, attribute, value):
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     if operation in ('obj_attribute', 'obj_relation', 'obj_import') and is_custom(target):
         s.fail('UNSUPPORTED_FOR_CUSTOM', '사용자 객체의 속성·관계·가져오기는 엔티티 관리에서 정의합니다.', 409)
     if operation in ('obj_attribute', 'obj_screen', 'obj_signature', 'obj_restriction', 'obj_list', 'obj_relation'):
-        require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
+        require(actor, 'config.manage'); spec(target, actor.organization)
     elif operation == 'obj_import':
         # Bulk change: configuration permission, then every row still goes through the object's write permission.
-        require(actor, 'config.manage'); require_recent(actor); spec(target, actor.organization)
+        require(actor, 'config.manage'); spec(target, actor.organization)
     elif operation in ('obj_workflow', 'obj_adopt'):
-        require(actor, 'workflow.manage'); require_recent(actor); spec(target, actor.organization)
+        require(actor, 'workflow.manage'); spec(target, actor.organization)
     elif operation in ('obj_values', 'obj_start', 'obj_action', 'obj_transition'):
         from .object_security import require_signature
         key, ident = parse_target(target)

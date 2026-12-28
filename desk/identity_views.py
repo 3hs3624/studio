@@ -7,7 +7,7 @@ from .views import context
 from .permissions import allowed,require,PERMISSIONS,BUILTIN
 from .identity_management import person,role,group
 from .privacy import mask
-from .security_policy import FIELDS,LABELS,policy,state,require_recent
+from .security_policy import FIELDS,LABELS,policy,state
 from .models import (Person,Group,RoleGrant,RoleDefinition,CustomRoleGrant,Membership,PrivacyAccessEvent,AuditEvent,LoginSession,SecurityPolicy,SecurityEvent,UserProfile,Department)
 
 
@@ -51,7 +51,6 @@ def users(request,id=None):
             tab=request.GET.get('tab','profile')
             if tab not in ('profile','roles','security','handover','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
             reveal=request.GET.get('reveal')=='1'
-            if reveal:require_recent(actor)
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=selected,
                 action='VIEW_REVEALED' if reveal else 'VIEW_MASKED',request_id=request.request_id)
             profile=selected.profile

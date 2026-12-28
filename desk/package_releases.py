@@ -287,9 +287,8 @@ OPS = {'pkg_release_create': create, 'pkg_release_submit': submit, 'pkg_release_
 
 def authorize(actor, operation, target):
     from .permissions import require
-    from .security_policy import require_recent
     if operation not in OPS: s.fail('INVALID_OPERATION', '지원하지 않는 패키지 작업입니다.')
-    require(actor, 'workflow.review' if operation == 'pkg_release_decide' else 'config.manage'); require_recent(actor)
+    require(actor, 'workflow.review' if operation == 'pkg_release_decide' else 'config.manage')
     if target: get(actor, target)
 
 

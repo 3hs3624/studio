@@ -12,10 +12,12 @@
 // input[type=checkbox][data-list=name] -> list of the checked values,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key]
 // [data-show-for="field:VALUE"] a label shown only while that select of the form has the value (or one of VALUE1,VALUE2),
+// [data-value-list=key] a group of checkboxes -> payload.values[key], the list of the checked values; data-type=string keeps an empty text,
 // (or payload[data-bag][key]: `fields` carries the attributes a workflow stage asks for, ADR-070).
 (()=>{'use strict';
 const typed=(el)=>{
   const raw=el.value,type=el.dataset.type;
+  if(type==='string')return raw;
   if(raw==='')return null;
   if(['integer','number'].includes(type))return Number(raw);
   if(type==='boolean')return raw==='true';
@@ -60,6 +62,7 @@ document.querySelectorAll('form[data-config-form]').forEach(form=>{
       form.querySelectorAll('[data-list]').forEach(el=>{const name=el.dataset.list;payload[name]=payload[name]||[];if(el.checked)payload[name].push(el.value);});
       const inputs=form.querySelectorAll('[data-value]');
       inputs.forEach(el=>{const bag=el.dataset.bag||'values';payload[bag]=payload[bag]||{};payload[bag][el.dataset.value]=typed(el);});
+      form.querySelectorAll('[data-value-list]').forEach(el=>{payload.values=payload.values||{};payload.values[el.dataset.valueList]=Array.from(el.querySelectorAll('input:checked'),x=>x.value);});
     }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}
     if(form.dataset.urlTemplate){
       const param=form.querySelector('[data-url-param]');

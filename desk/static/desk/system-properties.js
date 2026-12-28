@@ -51,8 +51,9 @@ const cased=text=>rule.case==='upper'?text.toUpperCase():rule.case==='lower'?tex
 function compose(){
   const p=prefix.value,format=p+rest.value.trim(),code=example.value.trim();
   prefix.setCustomValidity(/^[A-Za-z0-9_-]*$/.test(p)?'':'접두어는 영문, 숫자, 밑줄(_), 하이픈(-)으로 적으십시오.');
-  rest.setCustomValidity(rest.value.includes('|')?'| 문자는 쓸 수 없습니다.':prefixOf(format)===p?'':'고정으로 붙는 영문은 접두어 칸에 적고, 형식은 한글로 시작하십시오.');
-  example.setCustomValidity(!new RegExp(`^(?:${rule.pattern})$`,'u').test(code)?`쓸 수 있는 문자: ${rule.allowed}`:code.startsWith(p)?'':`예시는 접두어 ${p}로 시작해야 합니다.`);
+  const serial=/^#{2,8}$/.test(rest.value.trim())?rest.value.trim().length:0;
+  rest.setCustomValidity(rest.value.includes('|')?'| 문자는 쓸 수 없습니다.':rest.value.includes('#')&&!serial?'일련번호는 #만 2~8개 적으십시오.':prefixOf(format)===p?'':'고정으로 붙는 영문은 접두어 칸에 적고, 형식은 한글로 시작하십시오.');
+  example.setCustomValidity(!new RegExp(`^(?:${rule.pattern})$`,'u').test(code)?`쓸 수 있는 문자: ${rule.allowed}`:!code.startsWith(p)?`예시는 접두어 ${p}로 시작해야 합니다.`:serial&&!new RegExp(`^[0-9]{${serial}}$`).test(code.slice(p.length))?`예시는 접두어 뒤에 숫자 ${serial}자리여야 합니다.`:'');
   value.value=`${format} | ${code}`;preview.textContent=format;
 }
 function finish(){ // a prefix ends with its separator, and the example follows a new prefix

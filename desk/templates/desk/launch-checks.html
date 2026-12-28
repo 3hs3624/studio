@@ -1,6 +1,6 @@
 {% extends base_template %}{% block content %}
-<div class="page-heading"><div><h1>운영 시작 전 확인</h1><p class="muted">운영을 시작하기 전에 값이 맞는지 확인하는 설정입니다. 건 번호 형식만 첫 건을 등록하면 바꿀 수 없고, 나머지는 언제든 바꿀 수 있습니다. 확인하지 않아도 등록은 막지 않습니다.</p></div></div>
+<div class="page-heading"><div><h1>운영 시작 전 확인</h1><p class="muted">운영을 시작하기 전에 값이 맞는지 확인하는 설정입니다. 건 번호 형식과 고객사 구분은 첫 건을 등록하면 바꿀 수 없고, 나머지는 언제든 바꿀 수 있습니다. {% if launch_production %}이 환경은 운영 환경이므로 건 번호 형식과 고객사 구분을 확정하기 전에는 건을 등록할 수 없습니다.{% else %}운영 환경에서는 건 번호 형식과 고객사 구분을 확정해야 건을 등록할 수 있습니다. 이 환경은 운영 환경이 아니어서 막지 않습니다.{% endif %}</p></div></div>
 <section class="panel"><h2>설정</h2>{% include 'desk/launch-rows.html' %}</section>
 <dialog class="record-dialog launch-dialog" id="launch-confirm" aria-labelledby="launch-confirm-title">{% include 'desk/launch-confirm.html' %}</dialog>
-<section class="panel"><h2>이력</h2><div class="table-wrap"><table id="launch-history"><thead><tr><th>일시</th><th>설정</th><th>내용</th><th>값</th><th>처리한 사람</th></tr></thead><tbody>{% for h in launch_history %}<tr><td>{{ h.at|date:"Y-m-d H:i" }}</td><td>{{ h.label }}</td><td>{{ h.what }}</td><td>{{ h.value }}</td><td>{{ h.by }}</td></tr>{% empty %}<tr data-empty><td colspan="5">아직 이력이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><h2>이력</h2><div class="table-wrap"><table id="launch-history"><thead><tr><th>일시</th><th>설정</th><th>내용</th><th>값</th><th>사유</th><th>처리한 사람</th></tr></thead><tbody>{% for h in launch_history %}<tr><td>{{ h.at|date:"Y-m-d H:i" }}</td><td>{{ h.label }}</td><td>{{ h.what }}</td><td>{{ h.value }}</td><td>{{ h.reason }}</td><td>{{ h.by }}</td></tr>{% empty %}<tr data-empty><td colspan="6">아직 이력이 없습니다.</td></tr>{% endfor %}</tbody></table></div></section>
 {% endblock %}

@@ -11,11 +11,11 @@ from .models import (Organization, Person, Group, Membership, RoleGrant, Asset, 
                      OutboxEvent, IdempotencyRecord, ROLES)
 
 class BusinessError(Exception):
-    def __init__(self, code, message, status=422):
-        self.code, self.message, self.status = code, message, status
+    def __init__(self, code, message, status=422, details=None):
+        self.code, self.message, self.status, self.details = code, message, status, details  # details: what a program needs to act on it
 
-def fail(code='INVALID_INPUT', message='입력값을 확인하십시오.', status=422):
-    raise BusinessError(code, message, status)
+def fail(code='INVALID_INPUT', message='입력값을 확인하십시오.', status=422, details=None):
+    raise BusinessError(code, message, status, details)
 
 def actor_for(user):
     if not user.is_authenticated:
@@ -593,10 +593,14 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 if c.visibility == 'INTERNAL' and not staff(p,c.ticket):
                     fail('FORBIDDEN','현재 댓글 접근 권한이 없습니다.',403)
             return result, previous.response_code
+        from . import identity_check
+        from .code_rules import guard as code_guard
+        code_guard(p,operation,data,target)  # new codes (C-45, ADR-094)
+        checked=identity_check.before(p,operation,target)  # who is at the keyboard (C-47, ADR-094)
         from .stage_fields import CREATES, created as stage_created, save as save_fields
         from .setting_changes import held, request as ask_approval
         def run():
-            if held(p,operation):  # a settings change that another person approves first (ADR-085)
+            if held(p,operation,target):  # a settings change that another person approves first (ADR-085)
                 return ask_approval(p,operation,data,request_id,target,subtarget)
             if stage_fields is not None and target:
                 save_fields(p,operation,data,target,stage_fields,request_id)
@@ -618,6 +622,7 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         from .privacy import cache_value
         IdempotencyRecord.objects.create(organization=p.organization,actor=p,operation=op_key,key=key,
                                          request_hash=digest,response_code=status,response_body=cache_value(result,p))
+        if checked:identity_check.used(p)
         return result,status
 
 def mutate(p, op, data, request_id, target, subtarget):

@@ -8,7 +8,6 @@ from django.utils import timezone
 from . import services as s
 from .models import (Person,Department,Group,ProcessDefinition,ProcessVersion,ProcessReview,ProcessRetirement,ProcessRun,ProcessTask,ProcessVote,ProcessEvent,ProcessArrival,ProcessBinding,ProcessAssignment)
 from .permissions import require,allowed,BUILTIN
-from .security_policy import require_recent
 from .access_graph import role_rows,effective_groups,chain
 
 KINDS={'START','TASK','APPROVAL','CONDITION','PARALLEL','JOIN','WAIT','SUBPROCESS','ACTION','END','TRANSFER','API','STAGE'}
@@ -609,7 +608,7 @@ def authorize(actor,operation,target):
         require(actor,'workflow.use')
         if operation!='flow_start':run_for(actor,target)
     else:
-        require(actor,'workflow.review' if operation=='flow_review' else 'workflow.manage');require_recent(actor)
+        require(actor,'workflow.review' if operation=='flow_review' else 'workflow.manage')
         if operation in ('flow_tick','flow_reassign','flow_retry_children','flow_resolve_outputs'):run_for(actor,target)
 
 

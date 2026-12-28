@@ -51,11 +51,14 @@ def direct_grants(organization, key):
 class Holders:
     """The people who hold one role and the way each of them got it."""
 
-    def __init__(self, organization, key):
+    def __init__(self, organization, key, every=False):
+        """`every`: also what is given to groups and departments while the policy lets only people hold roles (C-46)."""
+        from .access_graph import grouped_roles
         from .work_groups import serving
         self.organization, self.key = organization, key
         self.departments = {d.id: d for d in Department.objects.filter(organization=organization)}
         grants = list(ScopedRoleGrant.objects.filter(organization=organization, role_key=key).select_related('department', 'group'))
+        self.grouped = every or grouped_roles(organization.id)
         self.by_department = {g.department_id: g.include_children for g in grants if g.department_id}
         self.groups = {g.group_id: g.group for g in grants if g.group_id and g.group.deleted_at is None and serving(g.group)}
         self.group_departments = {}
@@ -79,6 +82,7 @@ class Holders:
 
     def _route(self, route, group=None):
         if route == 'direct': return Q(id__in=direct_grants(self.organization, self.key).values('person_id'))
+        if route in ('department', 'group') and not group and not self.grouped: return Q(pk__in=[])
         if route == 'department': return Q(department_id__in=self.reached(self.by_department))
         groups = [group] if group else list(self.groups)
         found = Q(id__in=Membership.objects.filter(organization=self.organization, group_id__in=groups).values('person_id'))
@@ -106,6 +110,7 @@ class Holders:
         return [dict(person=p, direct=p.id in dates, since=dates.get(p.id), paths=self._paths(p, p.id in dates, inside.get(p.id, ()))) for p in persons]
 
     def _paths(self, person, direct, member_of):
+        if not self.grouped: return ['직접 배정'] if direct else []
         def through(granted):
             return ['부서 ' + d.name + (' (하위 포함)' if i else '') for i, d in enumerate(chain) if d.id in granted and (not i or granted[d.id])]
         chain = self.chain(person.department_id)
@@ -133,7 +138,7 @@ def screen(actor, key, params):
     scoped = {g.id for g in Group.objects.filter(organization=org, active=True, scopedrolegrant__role_key=key)}
     names = role_names(org)
     return dict(
-        may_change=may_change, scopable=key != 'ORG_ADMIN', holder_page=page, holder_rows=holders.rows(page.object_list), holder_q=text, holder_route=route, routes=ROUTES.items(),
+        may_change=may_change, scopable=key != 'ORG_ADMIN', role_grouped=holders.grouped, holder_page=page, holder_rows=holders.rows(page.object_list), holder_q=text, holder_route=route, routes=ROUTES.items(),
         counts=[('전체', holders.people().count())] + [(label, holders.people(r).count()) for r, label in ROUTES.items()],
         role_groups=[dict(id=g.id, name=g.name, active=g.active, people=holders.in_group(g.id), removable=g.id in scoped) for g in sorted(holders.groups.values(), key=lambda g: g.name)],
         role_departments=[dict(id=ident, name=holders.departments[ident].name, children=children, people=holders.in_department(ident)) for ident, children in
@@ -277,12 +282,13 @@ def run(actor, action, data, request_id, target, reason):
 
 def _scopes(actor, key, data, base, names, picked):
     """Departments and groups of a role, added and removed one by one."""
-    from .access_graph import role_capabilities
+    from .access_graph import grouped_roles, role_capabilities
     from .organization_management import delegation, role_object, selected
     from .work_groups import UNGROUPABLE, has_open_work
     org = actor.organization
     s.check_fields(data, [*base, 'add_group_ids', 'remove_group_ids', 'add_department_ids', 'remove_department_ids', 'include_children'], base)
     delegation(actor, key)
+    if (data.get('add_group_ids') or data.get('add_department_ids')) and not grouped_roles(org.id): s.fail('ROLE_SCOPE_PERSON', '정책 "그룹·부서 단위 역할 부여"가 "사용자만"이어서 그룹이나 부서에 역할을 줄 수 없습니다.', 409)
     if key in UNGROUPABLE: s.fail('PROTECTED_ADMIN', '시스템 관리자는 사용자에게 직접 배정하십시오.')
     if 'include_children' in data and type(data['include_children']) is not bool: s.fail('INVALID_INPUT', '하위 부서 포함 여부를 확인하십시오.')
     grants, role = ScopedRoleGrant.objects.filter(organization=org, role_key=key), role_object(actor, key)

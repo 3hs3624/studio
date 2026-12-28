@@ -51,8 +51,6 @@ def job(request,id):
     require(request.actor,'integration.manage');value=IntegrationJob.objects.filter(organization=request.actor.organization,id=id).first()
     if not value:s.fail('NOT_FOUND','실행 이력을 찾을 수 없습니다.',404)
     # Result data can contain business information: require recent authentication.
-    from .security_policy import require_recent
-    require_recent(request.actor)
     return {'id':str(value.id),'status':value.status,'http_status':value.http_status,'error_code':value.error_code,'attempts':value.attempts,'mapped':unseal(value.mapped_cipher) if value.mapped_cipher else None,'events':[{'action':e.action,'at':e.created_at.isoformat(),'details':e.details} for e in value.integrationevent_set.order_by('created_at')]}
 
 # Machine endpoint: exclusively client-key/HMAC authentication, never cookie auth.

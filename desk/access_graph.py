@@ -28,6 +28,14 @@ def effective_groups(person):
     return values
 
 
+@cached('grouped_roles')
+def grouped_roles(organization_id):
+    """Roles count when they are given to groups and departments (C-46). Asked only where such a role was found."""
+    from .models import PolicyValue
+    values=PolicyValue._base_manager.filter(organization_id=organization_id,tenant__isnull=True,key='common.role_scope',status='APPLIED').values_list('values',flat=True).first()
+    return (values or {}).get('scope')!='PERSON'
+
+
 @cached('role_rows')
 def role_rows(person):
     from .permissions import BUILTIN
@@ -45,11 +53,11 @@ def role_rows(person):
     for grant in CustomRoleGrant.objects.filter(person_id=person.id,organization_id=person.organization_id,active=True,role__active=True).select_related('role'):add(str(grant.role_id),'직접 배정')
     for index,dep in enumerate(chain(person)):
         for grant in ScopedRoleGrant.objects.filter(organization_id=person.organization_id,department=dep):
-            if index and not grant.include_children:continue
+            if index and not grant.include_children or not grouped_roles(person.organization_id):continue
             add(grant.role_key,'부서 '+dep.name+(' (하위 포함)' if index else ''))
     for entry in effective_groups(person).values():
         for grant in ScopedRoleGrant.objects.filter(organization_id=person.organization_id,group=entry['group']):
-            add(grant.role_key,'그룹 '+entry['group'].name+' ← '+', '.join(entry['paths']))
+            if grouped_roles(person.organization_id):add(grant.role_key,'그룹 '+entry['group'].name+' ← '+', '.join(entry['paths']))
     return list(values.values())
 
 

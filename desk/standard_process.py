@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.15.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.16.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -156,8 +156,12 @@ def workflow(key):
                 nodes=[*nodes, dict(key='end', label='끝', type='END')])
 
 
+# codes of the master data (C-45, ADR-094): kept to, not only recommended
+CODE_RULES = {'customer': 'CUS-### | CUS-001', 'service_ci': 'SVC-### | SVC-001', 'catalog': 'REQ-### | REQ-001', 'group': 'GRP_### | GRP_001'}
+
 # values of the operating policies (ADR-071, ADR-072): installed as policy versions, changed afterwards in 정책 설정
 POLICY_VALUES = {
+    'common.role_scope': dict(scope='GROUP'),
     'record.return': dict(notice_days=7, cancel_days=14),
     'approval.deadline': dict(days=2, cab_days=3, remind_days=1, return_late='ON'),
     'record.hold': dict(max_days=10, ask_days=3, ask_times=3),
@@ -252,15 +256,16 @@ def components():
         out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
                                           list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))
     out += [('policy', key, '', dict(values=given)) for key, given in POLICY_VALUES.items()]
+    out += [('property', f'code_rule.{key}', '', dict(value=value)) for key, value in [*CODE_RULES.items(), ('enforce', 'true')]]
     out += [('menu_layout', area, '', dict(groups=menu_groups(area))) for area in MENUS]
     return [dict(kind=kind, key=key, object_key=obj, data=data) for kind, key, obj, data in out]
 
 
 def manifest():
     return dict(format='studio-package', version=1, package_code=CODE, package_version=VERSION, name='ITSM 표준 프로세스',
-                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일). 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
+                description='서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일), 기준 정보의 코드 규칙. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. '
                             '설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. '
-                            '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다.',
+                            '대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다. 설치한 뒤 새로 만드는 코드는 코드 규칙을 따라야 저장됩니다.',
                 components=components())
 
 

@@ -54,7 +54,7 @@ API
 | `GET/POST /api/v1/objects/<코드>/<id>/values` | 확장 값 조회·저장 `{values,expected_version}` (`expected_version`=확장 행 버전, 최초 0) |
 | `POST /api/v1/objects/<코드>/<id>/workflow` | 연결 워크플로우 수동 시작 |
 
-모든 POST는 `Idempotency-Key`가 필요하며 설정 변경은 최근 재인증이 필요합니다.
+모든 POST는 `Idempotency-Key`가 필요하며 본인 확인 정책(ADR-094)의 대상 작업이면 먼저 본인 확인이 필요합니다.
 
 ## 2. 조건식 (Conditional Expression Manager · 조건부 화면)
 
@@ -140,7 +140,7 @@ API
 
 ## 4. 통제·화면·연계 (4단계: Signature Options · Data Restrictions · 상태 변경 액션 · 목록/대화상자 · 관계 · 인바운드 · 검색 색인)
 
-설계 결정은 [ADR-005](adr/005-no-code-controls-and-inbound.md). 모든 설정은 `/console/objects/<객체>` 아래 섹션에서 하며 `config.manage` 권한과 최근 재인증이 필요합니다. 저장 API는 `POST /api/v1/object-config/<객체>/<signature|restriction|relationship|list|import>`이고, 모든 저장은 `expected_version`(신규 0)과 `reason`을 받아 감사 기록을 남깁니다.
+설계 결정은 [ADR-005](adr/005-no-code-controls-and-inbound.md). 모든 설정은 `/console/objects/<객체>` 아래 섹션에서 하며 `config.manage` 권한이 필요합니다. 저장 API는 `POST /api/v1/object-config/<객체>/<signature|restriction|relationship|list|import>`이고, 모든 저장은 `expected_version`(신규 0)과 `reason`을 받아 감사 기록을 남깁니다.
 
 ### 상태 변경 액션 (업무 명령 어댑터)
 
