@@ -1,14 +1,60 @@
 'use strict';
 // A settings change that needs an approval answers 202 and has written nothing yet (ADR-085): every form that saves a
 // setting goes on to the page where the change is checked and sent to the approvers.
-{const plain=window.fetch;window.fetch=async(...args)=>{
-  const response=await plain(...args);
+// Sensitive work asks for the password again when the last time is too long ago (ADR-089). The request is refused by the
+// server; the dialog confirms the password and the same request is sent once more, so nothing typed is lost.
+{const plain=window.fetch;
+let asking=null;
+const node=(tag,values={},...children)=>{const el=Object.assign(document.createElement(tag),values);el.append(...children);return el;};
+const dialog=need=>new Promise(resolve=>{
+  const error=node('div',{className:'form-error error',hidden:true});error.setAttribute('role','alert');
+  const password=node('input',{type:'password',name:'current_password',autocomplete:'current-password',required:true}),otp=node('input',{name:'otp',autocomplete:'one-time-code',required:true});
+  const cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),submit=node('button',{className:'primary',textContent:'확인'});
+  const form=node('form',{},error,node('p',{className:'muted',textContent:need.password?`민감한 작업입니다. 비밀번호를 다시 확인하면 입력한 내용 그대로 이어서 처리합니다. 확인한 뒤 ${need.minutes}분 동안은 다시 묻지 않습니다.`:'민감한 작업입니다. 이 계정은 비밀번호가 없는 외부 인증 계정이므로, 로그아웃한 뒤 다시 로그인하고 작업하십시오.'}));
+  if(need.password)form.append(node('label',{},'현재 비밀번호',password));
+  if(need.password&&need.otp)form.append(node('label',{},'MFA 인증번호 또는 복구 코드',otp));
+  form.append(need.password?node('div',{className:'dialog-buttons'},cancel,submit):node('div',{className:'dialog-buttons'},cancel));
+  const box=node('dialog',{className:'record-dialog reauth-dialog'},node('h2',{id:'reauth-title',textContent:'민감 작업 재인증'}),form);
+  box.setAttribute('aria-labelledby','reauth-title');
+  let done=false;
+  cancel.addEventListener('click',()=>box.close());
+  box.addEventListener('close',()=>{box.remove();resolve(done);});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();event.stopPropagation();submit.disabled=true;error.hidden=true;
+    const token=document.querySelector('[name=csrfmiddlewaretoken]')?.value||document.cookie.match(/(?:^|; )csrftoken=([^;]+)/)?.[1]||'';
+    try{
+      const response=await plain('/account/reauth',{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':token},body:new URLSearchParams(new FormData(form))});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(result.error?.message||'재인증하지 못했습니다. 다시 로그인하십시오.');
+      done=true;box.close();
+    }catch(reason){error.textContent=reason.message;error.hidden=false;submit.disabled=false;form.reset();password.focus();}
+  });
+  document.body.append(box);box.showModal();
+});
+const confirmAgain=()=>asking||=(async()=>{
+  try{
+    const response=await plain('/account/reauth',{credentials:'same-origin'}),need=response.ok?await response.json():null;
+    return !!need&&(need.recent||await dialog(need));
+  }catch{return false;}finally{asking=null;}
+})();
+window.fetch=async(...args)=>{
+  let response=await plain(...args);
+  if(response.status===403){
+    const refused=await response.clone().json().catch(()=>({}));
+    if(refused.error?.code==='REAUTH_REQUIRED'&&await confirmAgain())response=await plain(...args);
+  }
   if(response.status!==202)return response;
   const held=await response.clone().json().catch(()=>({}));
   if(!held.setting_change)return response;
   location.assign(held.url);
   return new Promise(()=>{});
-};}
+};
+// a link to a page that needs it: a[data-reauth]
+document.addEventListener('click',async event=>{
+  const link=event.target.closest?.('a[data-reauth]');
+  if(!link||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  event.preventDefault();if(await confirmAgain())location.assign(link.href);
+});}
 // select[data-filter-by=name]: offers only the options whose [data-groups] contain the value chosen in the select `name`
 // of the same form (people of the chosen group); a choice that no longer fits is cleared.
 document.querySelectorAll('select[data-filter-by]').forEach(select=>{
@@ -50,7 +96,7 @@ document.querySelectorAll('.api-form').forEach(form => {
     } else if (kind?.startsWith('org-')) {
       payload.reason=inputs.get('reason');
       if(kind==='org-department'){for(const key of ['code','name','description','parent_id'])payload[key]=inputs.get(key);payload.active=inputs.has('active');}
-      if(['org-role-targets','org-group-targets'].includes(kind)){for(const key of ['person_ids','department_ids','group_ids'])if(kind==='org-role-targets'||key!=='group_ids')payload[key]=inputs.getAll(key);payload.include_children=inputs.has('include_children');}
+      if(kind==='org-group-targets'){payload.department_ids=inputs.getAll('department_ids');payload.include_children=inputs.has('include_children');}
       if(kind==='org-menus'){payload.menu_keys=inputs.getAll('menu_keys');payload.console_button=inputs.has('console_button');payload.data_scopes={};form.querySelectorAll('[data-scope-menu]').forEach(input=>{payload.data_scopes[input.dataset.scopeMenu]??={};payload.data_scopes[input.dataset.scopeMenu][input.dataset.scopeAction]=input.value;});}
     } else if (kind === 'security-policy') {
       payload.configuration={};form.querySelectorAll('[data-policy-field]').forEach(input=>{payload.configuration[input.dataset.policyField]=input.dataset.policyType==='boolean'?input.checked:input.dataset.policyType==='integer'?Number(input.value):input.value;});

@@ -3812,6 +3812,7 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 - **비밀번호 초기화·변경 강제**, **잠금 해제**, **MFA 초기화**, **세션 회수**: 계정 문제를 푼다.
 - **사전 검증·영향 확인**, **정책 적용**(보안 관리): 영향받는 사람 수를 확인한 뒤 정책을 바꾼다.
 - **비밀번호 변경**, **MFA 등록 / 해제**, **재인증**(내 계정 보안): 사용자가 직접 한다.
+- **재인증 창**: 민감한 작업을 저장할 때 마지막 비밀번호 확인이 유효 시간을 넘었으면 그 화면에서 비밀번호(MFA를 등록했으면 인증번호도)를 묻고, 확인되면 입력한 내용 그대로 저장한다([ADR-089](../adr/089-reauth-dialog.md)). SSO 전용 계정은 다시 로그인한다.
 
 **4. 제한**
 
@@ -5891,7 +5892,7 @@ python3 deploy/local_split/control.py verify
 | 서비스 카탈로그, SLA, 적기처리 | `/console/catalog`, `/console/sla`, `/console/slm` | `/api/v1/catalog/versions`, `/api/v1/sla/*`, `/api/v1/timeliness/*` |
 | 연계, 발행, 외부 시스템 | `/console/integrations`, `/console/publish-channels`, `/console/external-systems` | `/api/v1/integrations/*`, `/api/v1/publish-channels`, `/api/v1/external-systems` |
 | 알림 채널, SSO, 연계 운영 | `/console/notification-channels`, `/console/sso`, `/console/integration-health` | `/api/v1/notification-channels/*`, `/api/v1/sso-providers`, `/api/v1/integration-health` |
-| 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/copy` |
+| 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/*` |
 | 정책 설정, 보관·파기, 고객사 | `/console/policies`, `/console/retention`, `/console/customers` | `/api/v1/policies`, `/api/v1/retention`, `/api/v1/customers` |
 | 설정 변경 승인 | `/console/setting-changes` | `/api/v1/setting-changes` |
 | 예약 작업, 인사 연동 | `/console/scheduler`, `/console/hr` | `/api/v1/scheduled-jobs`, `/api/v1/hr/sync` |

@@ -5,7 +5,7 @@ from django.shortcuts import render
 from django.db.models import Q
 from . import services as s
 from .views import context
-from .permissions import require,PERMISSIONS,BUILTIN
+from .permissions import allowed,require,PERMISSIONS,BUILTIN
 from .identity_management import person,role,group
 from .privacy import mask
 from .security_policy import FIELDS,LABELS,policy,state,require_recent
@@ -48,13 +48,16 @@ def users(request,id=None):
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=selected,
                 action='VIEW_REVEALED' if reveal else 'VIEW_MASKED',request_id=request.request_id)
             profile=selected.profile
-            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','조직·역할'),('security','인증·보안'),('handover','인계'),('sessions','세션'),('history','변경 이력')]),
+            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','보유 역할'),('security','인증·보안'),('handover','인계'),('sessions','세션'),('history','변경 이력')]),
                 reveal=reveal,profile=profile,masked_email=mask(profile.email),masked_phone=mask(profile.phone),masked_employee=mask(profile.employee_id),
                 credential=state(selected),user_sessions=LoginSession.objects.filter(person=selected).order_by('-started_at')[:30],
                 assigned_roles=RoleGrant.objects.filter(person=selected),custom_roles=CustomRoleGrant.objects.filter(person=selected,active=True).select_related('role'),
                 user_groups=Membership.objects.filter(person=selected).select_related('group'),
                 user_changes=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:50],
                 privacy_events=PrivacyAccessEvent.objects.filter(subject=selected,organization=actor.organization).select_related('actor').order_by('-created_at')[:30])
+            if tab=='roles':
+                from .role_members import person_screen
+                c.update(person_screen(actor,selected),org_version=actor.organization.access_version,can_assign_roles=allowed(actor,'iam.manage'))
             if tab=='handover':
                 from .handover import holds
                 c.update(holds=holds(selected),successors=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).exclude(id=selected.id).select_related('user').order_by('profile__full_name'))
@@ -76,9 +79,11 @@ def roles(request,id=None):
         catalog+=list(RoleDefinition.objects.filter(organization=actor.organization).order_by('code'))
         permissions=[dict(key=key,label=value[0],scope=value[1],checked=bool(selected and key in selected.permissions)) for key,value in PERMISSIONS.items()]
         c.update(role_list=catalog,selected_role=selected,new_role=id=='new',permissions=permissions,system_role=system,
-            people=Person.objects.filter(organization=actor.organization,active=True).select_related('profile').order_by('profile__full_name'))
+            )
         if selected:
-            c['assignments']=RoleGrant.objects.filter(organization=actor.organization,role=id).select_related('person') if system else CustomRoleGrant.objects.filter(role=selected).select_related('person')
+            if id!='EVERYONE':
+                from .role_members import Holders
+                c['holder_count']=Holders(actor.organization,str(selected.id)).people().count()
             c['role_changes']=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:30] if not system else []
         return render(request,'desk/roles.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
