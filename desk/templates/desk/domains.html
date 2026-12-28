@@ -9,7 +9,7 @@
 <p class="muted">숫자(NUMERIC) 도메인은 허용 값 목록 <code>values</code>와 범위 <code>ranges</code>(min, max, step)를 가집니다. 테이블(TABLE) 도메인은 대상 객체 <code>object</code>의 레코드 값 <code>value_attribute</code>만 허용하고, <code>condition</code>으로 좁히며, <code>crossover</code>(source → target)로 선택한 레코드의 값을 다른 속성에 복사합니다(교차 도메인). 속성 옵션 <code>{"domain": "코드"}</code>로 연결합니다.</p>
 <p class="muted">예: <code>{"object": "ASSET", "value_attribute": "asset_no", "label_attribute": "name", "condition": {"field": "status", "op": "eq", "value": "IN_USE"}, "crossover": [{"source": "name", "target": "asset_name"}]}</code></p>
 <form data-config-form data-url-template="/api/v1/metadata/domains/{id}" data-reload="1" data-domain-form>{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
-<div class="form-row"><label>코드 <small>영문 대문자·숫자·_</small><input data-url-param pattern="[A-Z][A-Z0-9_]{1,39}" maxlength="40" required value="{{ editing.code|default:'' }}" {% if editing %}readonly{% endif %} placeholder="DISK_SIZE"></label>
+<div class="form-row"><label>코드<input data-code-target="domain" data-url-param pattern="[A-Z][A-Z0-9_]{1,39}" maxlength="40" required value="{{ editing.code|default:'' }}" {% if editing %}readonly{% endif %}></label>
 <label>이름<input data-field="name" maxlength="200" required value="{{ editing.name|default:'' }}"></label>
 <label>유형<select data-field="type"><option value="NUMERIC" {% if editing.type == 'NUMERIC' %}selected{% endif %}>NUMERIC · 숫자 값·범위</option><option value="TABLE" {% if editing.type == 'TABLE' %}selected{% endif %}>TABLE · 객체 레코드(교차 복사)</option></select></label></div>
 <label>정의 (JSON)<textarea data-json="definition" rows="6" required>{{ definition_json }}</textarea></label>

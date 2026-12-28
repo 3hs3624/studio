@@ -2,7 +2,7 @@
 <section class="panel form-panel"><p><a href="/console/groups">← 그룹 목록</a></p><h2>그룹 추가</h2><p class="muted">그룹 이름과 역할을 정하면 바로 쓸 수 있습니다. 그룹에 넣은 담당자는 이 역할을 자동으로 받습니다.</p>
 <form data-config-form data-url="/api/v1/management/groups" data-redirect="/console/groups/" data-redirect-field="id">{% csrf_token %}<div class="form-error error" role="alert" hidden></div><input type="hidden" data-field="expected_version" data-number value="0"><input type="checkbox" data-field="active" checked hidden>
 <div class="form-row"><label>그룹 이름 *<input name="name" data-field="name" maxlength="200" required></label><label>역할 *<select name="role_key" data-field="role_key" required><option value="">선택</option>{% for role in group_roles %}<option value="{{ role.key }}">{{ role.name }}</option>{% endfor %}</select></label></div>
-<div class="form-row"><label>코드 · 비우면 자동<input name="code" data-field="code" maxlength="40" placeholder="예: NETWORK_TEAM"></label><label>설명<input name="description" data-field="description" maxlength="500"></label></div>
+<div class="form-row"><label>코드 · 비우면 자동<input data-code-target="group" name="code" data-field="code" maxlength="40"></label><label>설명<input name="description" data-field="description" maxlength="500"></label></div>
 <label>추가 사유 *<input name="reason" data-field="reason" maxlength="500" required></label><button class="primary">그룹 추가</button></form></section>
 {% elif selected_group %}
 <p><a href="/console/groups">← 그룹 목록</a></p>

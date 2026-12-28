@@ -6,5 +6,10 @@
 <label>값<input data-field="value" data-null-empty value="{% if p.customized %}{{ p.value }}{% endif %}" placeholder="기본값 {{ p.default }}" maxlength="500" aria-label="{{ p.label }} 값"></label>
 <label>사유<input data-field="reason" required maxlength="500" aria-label="{{ p.label }} 변경 사유"></label><input type="hidden" data-field="expected_version" data-number value="{{ p.version }}">
 <button class="secondary" type="submit">저장</button></form></td></tr>{% endfor %}</tbody></table></div></section>
+<section class="panel"><details class="code-rules" id="code-rules"><summary>코드 작명 규칙 ({{ code_rules|length }})</summary><p class="muted">코드를 직접 입력하는 생성 화면의 예시, 물음표 안내, 이름으로 코드 추천에 쓰는 규칙입니다. <code>형식 | 예시</code>로 적으며 형식의 첫 한글 앞 영문이 접두어입니다. 추천 용어는 <code>용어=약어</code>를 쉼표로 잇습니다. 비우고 저장하면 기본값으로 돌아갑니다. 이미 만든 코드는 바뀌지 않습니다.</p>
+<div class="code-rule-row code-rule-head" aria-hidden="true"><span>대상</span><span>규칙</span><span>변경 사유</span><span></span></div>
+{% for p in code_rules %}<form data-config-form data-url="/api/v1/system-properties/{{ p.key }}" data-reload="1" class="code-rule-row" title="{{ p.description }}">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<strong>{{ p.label }}</strong><input data-field="value" data-null-empty value="{% if p.customized %}{{ p.value }}{% endif %}" placeholder="{{ p.default|default:'예: 그룹웨어=GW, 전산실=IT' }}" maxlength="500" aria-label="{{ p.label }} 값">
+<input data-field="reason" required maxlength="500" aria-label="{{ p.label }} 변경 사유"><input type="hidden" data-field="expected_version" data-number value="{{ p.version }}"><button class="secondary" type="submit">저장</button></form>{% endfor %}</details></section>
 <section class="panel"><h2>배포 설정 (읽기 전용)</h2><p class="muted">환경변수로 정하는 값입니다. 비밀값은 표시하지 않으며 변경은 배포 절차(<code>docs/development.md</code>)를 따릅니다.</p><div class="table-wrap"><table><thead><tr><th>설정</th><th>이름</th><th>값</th></tr></thead><tbody>{% for d in deployment %}<tr><td><code>{{ d.key }}</code></td><td>{{ d.label }}</td><td>{{ d.value }}</td></tr>{% endfor %}</tbody></table></div></section>
 <script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

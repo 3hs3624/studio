@@ -755,6 +755,17 @@ def system_properties(request):
     from . import metadata
     return {'properties': metadata.properties(_config_reader(request)), 'deployment': metadata.deployment_settings()}
 
+@endpoint(['GET'])
+def code_rules(request):
+    from . import code_rules as rules
+    return rules.listing(request.actor,query(request,['targets']).get('targets',''))
+
+@endpoint(['GET'])
+def code_rule(request,key):
+    from . import code_rules as rules
+    q=query(request,['name','code'])
+    return rules.look(request.actor,key,q.get('name',''),q.get('code',''))
+
 @endpoint(['POST'])
 def system_property(request,key):
     return command(request,'meta_property',key)
