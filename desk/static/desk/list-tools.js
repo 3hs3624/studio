@@ -22,6 +22,12 @@ form.querySelectorAll('select[data-several]').forEach(select=>{
   box.addEventListener('keydown',event=>{if(event.key==='Escape'&&box.open){box.open=false;head.focus();event.stopPropagation();}});
   document.addEventListener('click',event=>{if(!box.contains(event.target))box.open=false;});
 });
+const more=form.querySelector('.more-conditions');
+if(more){
+  more.addEventListener('keydown',event=>{if(event.key==='Escape'&&more.open){more.open=false;more.querySelector('summary').focus();}});
+  document.addEventListener('click',event=>{if(!more.contains(event.target))more.open=false;});
+  form.addEventListener('invalid',()=>{more.open=true;},true);
+}
 // Empty conditions stay out of the address.
 form.addEventListener('submit',()=>form.querySelectorAll('input[name],select[name]').forEach(el=>{if(!el.value||el.name==='limit'&&el.value==='25')el.disabled=true;}));
 window.addEventListener('pageshow',()=>form.querySelectorAll('[name]:disabled').forEach(el=>{el.disabled=false;}));

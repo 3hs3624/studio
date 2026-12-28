@@ -601,7 +601,7 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
         from .stage_fields import CREATES, created as stage_created, save as save_fields
         from .setting_changes import held, request as ask_approval
         def run():
-            if held(p,operation,target):  # a settings change that another person approves first (ADR-085)
+            if held(p,operation,target,data):  # a settings change that another person approves first (ADR-085)
                 return ask_approval(p,operation,data,request_id,target,subtarget)
             if stage_fields is not None and target:
                 save_fields(p,operation,data,target,stage_fields,request_id)

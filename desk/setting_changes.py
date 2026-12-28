@@ -409,11 +409,15 @@ def _tell(change, people, what, skip=None):
 
 # ---------------------------------------------------------------- commands
 
-def held(p, operation, target=None):
+def held(p, operation, target=None, payload=None):
     """This command waits for an approval instead of writing."""
     if operation not in OPS or operation == 'meta_property' and not str(target).startswith('code_rule.'): return False
     from .policies import on
-    return on(p.organization, KEY)
+    if not on(p.organization, KEY): return False
+    if operation == 'meta_app':  # where the blocks of a record stand is easily put back and applies at once (ADR-096)
+        from .applications import only_arranges
+        return not only_arranges(p.organization, target, payload)
+    return True
 
 
 def needs_approval(change): return change.operation not in REVIEWED or bool(change.reverts_to_id)

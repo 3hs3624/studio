@@ -135,3 +135,10 @@ def json_attr(value):
     """JSON for an HTML attribute value (autoescaped by the template)."""
     import json
     return json.dumps(value, ensure_ascii=False)
+
+
+@register.filter
+def none_text(value):
+    """An empty block says only "없음" (G-72). A text that also tells what to do is kept."""
+    text = str(value or '')
+    return '없음' if text.endswith('없습니다.') and text.count('.') == 1 else text

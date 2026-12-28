@@ -37,6 +37,10 @@ else:
         raise ImproperlyConfigured('Production requires DB_ENGINE=postgresql.')
     DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ.get('SQLITE_PATH',BASE_DIR / 'db.sqlite3'),
                              'OPTIONS': {'timeout': 15}}}
+    if os.environ.get('E2E') == '1':
+        # A browser sends requests at the same time. The threads of the test server share the one connection of an in-memory
+        # database and spoil each other's queries; with a file every thread has its own.
+        DATABASES['default']['TEST'] = {'NAME': BASE_DIR / 'e2e-test.sqlite3'}
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},

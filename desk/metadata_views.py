@@ -146,6 +146,7 @@ def app_designer(request, code=None):
             dialogs, stale = app_dialogs.effective(app, app.object.key), app_dialogs.stale(app, app.object.key)
         editor = None
         if app and (app.kind == 'CUSTOM' or generated):  # R1 (ADR-056): visual editor data
+            from . import block_layout
             from .models import AuditEvent
             from .applications import MAX_COLUMNS, MAX_SECTIONS
             from .relation_tables import relationship_options
@@ -157,8 +158,8 @@ def app_designer(request, code=None):
                 after = e.after_data or {}
                 history.append(dict(version=after.get('version'), at=timezone.localtime(e.created_at).strftime('%Y-%m-%d %H:%M'), actor=e.actor.display_name,
                                     reason=after.get('reason') or '', list_columns=after.get('list_columns') or [], sections=after.get('sections') or [],
-                                    dialogs=after.get('dialogs') or {}))
-            editor = dict(kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
+                                    dialogs=after.get('dialogs') or {}, layout=after.get('layout') or {}))
+            editor = dict(layout_default=block_layout.DEFAULT, max_width=block_layout.MOST, kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
                           attributes=[dict(key=a.key, label=names.get(a.key) or a.label_override or a.label) for a in applications.attributes(app)],
                           list_fields=[dict(key=k, label=v) for k, v in list_only.items()], detail_fields=[dict(key=k, label=v) for k, v in detail_only.items()],
                           related=[dict(key=k, title=v[0]) for k, v in tabs.items()],
@@ -166,7 +167,7 @@ def app_designer(request, code=None):
                           default_sections=list(app_runtime.screen(app.object.key)['sections']) if generated else [],
                           dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None, history=history,
                           relationships=relationship_options(p.organization, app.object.key) if generated else [])
-        c.update(editor=editor, apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles),
+        c.update(editor=editor, apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles), layout=dump(app.layout or {}),
                                                    dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,
                  dialogs=dialogs, stale_dialogs=stale,
                  dialog_forms=[(g, label, dialogs[g]) for g, label in (('create', '등록 양식'), ('edit', '수정 양식')) if dialogs and dialogs.get(g)],
