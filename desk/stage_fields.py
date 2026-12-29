@@ -70,7 +70,11 @@ def stage_code(key, status):
 
 
 def of(key, obj):
-    return rules(obj, key).get(stage_code(key, obj.status), {})
+    from .service_desk import STAGES, complete, stage_index
+    found, at = rules(obj, key).get(stage_code(key, obj.status), {}), stage_index(key, obj.status)
+    if at is not None and complete(key, obj.status) and STAGES[key][at][2][0] != obj.status:  # the stage is over: what it asked for is read-only
+        return {k: 'READ' if v in ('REQUIRED', 'INPUT') else v for k, v in found.items()}
+    return found
 
 
 def hidden(key, obj): return {k for k, v in of(key, obj).items() if v == 'HIDDEN'}

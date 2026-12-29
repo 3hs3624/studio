@@ -22,7 +22,8 @@ from .models import (AssetHistory, AssignmentRule, CatalogItem, ChangeHistory, D
                      RequestPriority, StatusHistory, Ticket, WorkAssignment, FEEDBACK_STATUSES)
 
 # Process stages (ADR-064). A stage is what people see ("진행 중" or "완료"); the statuses behind it are what the business
-# rules use. The first stage is complete as soon as the record exists, the last one completes with the stage before it.
+# rules use. 등록 is complete as soon as the record exists, the last stage completes with the stage before it. A release, an article,
+# an asset and a service level contract have no 등록: registering them opens their first stage of work (ADR-098).
 # RESOLVED is the former "waiting for confirmation" status of incidents: nothing enters it any more. A problem is in it while
 # its solution is observed (재발 관찰, ADR-070).
 STAGES = {
@@ -34,21 +35,23 @@ STAGES = {
                 ('CLOSE', '종료', ['CLOSED', 'CLOSING'])],
     'CHANGE': [('REGISTER', '등록', []), ('RECEIVE', '접수', ['DRAFT']), ('PLAN', '변경계획', ['ASSESSMENT']), ('APPROVE', '변경 승인', ['APPROVAL']),
                ('PROCESS', '처리', ['SCHEDULED', 'IMPLEMENTING']), ('POST_APPROVE', '사후 결재', ['POST_APPROVAL']), ('REVIEW', '사후검토', ['REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
-    'RELEASE': [('REGISTER', '등록', []), ('PLAN', '계획', ['PLANNING']), ('BUILD', '빌드', ['BUILD']), ('TEST', '시험', ['TESTING']), ('APPROVE', '배포 승인', ['DEPLOY_APPROVAL']),
+    'RELEASE': [('PLAN', '계획', ['PLANNING']), ('BUILD', '빌드', ['BUILD']), ('TEST', '시험', ['TESTING']), ('APPROVE', '배포 승인', ['DEPLOY_APPROVAL']),
                 ('DEPLOY', '배포', ['DEPLOYMENT']), ('REVIEW', '배포 검토', ['DEPLOY_REVIEW']), ('CLOSE', '종료', ['CLOSED'])],
-    'KNOWLEDGE': [('REGISTER', '등록', []), ('WRITE', '작성', ['DRAFT']), ('REVIEW', '검토', ['REVIEW']), ('PUBLISH', '공개', ['PUBLISHED']), ('RETIRE', '폐기', ['RETIRED'])],
-    'ASSET': [('REGISTER', '등록', []), ('RECEIVE', '입고', ['UNVERIFIED']), ('STOCK', '재고', ['STOCK']), ('USE', '사용', ['IN_USE']), ('REPAIR', '수리', ['IN_REPAIR']),
+    'KNOWLEDGE': [('WRITE', '작성', ['DRAFT']), ('REVIEW', '검토', ['REVIEW']), ('PUBLISH', '공개', ['PUBLISHED']), ('RETIRE', '폐기', ['RETIRED'])],
+    'ASSET': [('RECEIVE', '입고', ['UNVERIFIED']), ('STOCK', '재고', ['STOCK']), ('USE', '사용', ['IN_USE']), ('REPAIR', '수리', ['IN_REPAIR']),
               ('RETURN', '반납', ['RETURNED']), ('DISPOSE', '폐기', ['RETIRED'])],
     'CI': [('REGISTER', '등록', []), ('OPERATE', '운영', ['ACTIVE', 'INACTIVE']), ('RETIRE', '폐기', ['RETIRED'])],
-    'SLA_CONTRACT': [('REGISTER', '등록', []), ('WRITE', '계약 작성', ['DRAFT']), ('APPLY', '계약 적용', ['APPLYING']), ('OPERATE', '운영', ['ACTIVE']), ('CLOSE', '종료', ['CLOSED'])],
-    'SLA_EVALUATION': [('REGISTER', '등록', []), ('COLLECT', '실적 수집', ['COLLECT']), ('RESULT_APPROVAL', '실적 승인', ['RESULT_APPROVAL']), ('EVALUATE', '평가 작성', ['EVALUATE']),
-                       ('FINALIZE', '평가 확정', ['FINALIZE']), ('REPORT', '보고·개선', ['REPORT']), ('CLOSE', '종료', ['CLOSED'])],
+    'SLA_CONTRACT': [('WRITE', '계약 작성', ['DRAFT']), ('APPLY', '계약 적용', ['APPLYING', 'ACTIVE', 'CLOSED'])],
+    'SLA_EVALUATION': [('COLLECT', '실적 수집', ['COLLECT']), ('RESULT_APPROVAL', '실적 승인', ['RESULT_APPROVAL']), ('EVALUATE', '평가 작성', ['EVALUATE']),
+                       ('FINALIZE', '평가 확정', ['FINALIZE']), ('REPORT', '보고·개선', ['REPORT', 'CLOSED'])],
 }
 # stages a setting of the workflow switches on: process -> status -> setting (shown on a record that went through them)
 SWITCHED = {'RELEASE': RELEASE_SWITCHES, 'KNOWLEDGE': {'REVIEW': 'kb_review'}, 'ASSET': {'IN_REPAIR': 'repair', 'RETURNED': 'return_check'}, 'SLA_CONTRACT': {'APPLYING': 'apply_approval'}}
 RETIRED = {'INCIDENT': {'RESOLVED'}, 'PROBLEM': {'CLOSING'}}  # statuses without a node in the workflow: no record enters it any more, or a policy opens it
 WAIT_LABEL = '보류'
 STOPPED = {'REJECTED', 'CANCELLED', 'TRANSFERRED'}
+STOPS_AT_START = ('ASSET', 'SLA_CONTRACT')  # cancelled before the first stage is over (입고 취소, 작성 취소)
+FINISHED = {'CLOSED', 'RETIRED'}  # every stage up to the present one is complete; an applied contract too
 
 
 def _label(key, status):
@@ -68,6 +71,21 @@ def _label(key, status):
 def stage_index(key, status):
     """Position of the stage a status belongs to, or None (rejected, cancelled, transferred)."""
     return next((i for i, (_, _, statuses) in enumerate(STAGES[key]) if status in statuses), None)
+
+
+def codes(key):
+    """Codes that carry rules of a workflow, in order: 등록 (the form that creates a record) and the stages."""
+    return list(dict.fromkeys(['REGISTER', *(code for code, _, _ in STAGES[key])]))
+
+
+def complete(key, status): return status in FINISHED or (key, status) == ('SLA_CONTRACT', 'ACTIVE')
+
+
+def place(key, status):
+    """The stage a record stands in, also when it was sent back to its requester or stopped."""
+    at = stage_index(key, status)
+    if at is not None: return at
+    return len(STAGES[key]) - 1 if status in STOPPED and key not in STOPS_AT_START else 0
 
 
 def stage_names(organization, key):
@@ -91,11 +109,11 @@ def steps(key, status, approval=True, names=None, mark='', post=False, without=(
     at, out = stage_index(key, status), []
     sent_back = status == 'RETURNED' and key != 'ASSET'  # a returned asset waits in a stage of its own
     for i, (code, label, behind) in enumerate(STAGES[key]):
-        if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post or set(behind) & set(without): continue
-        state = 'current' if i == 0 and sent_back else 'done' if i == 0 or at is not None and (i < at or status in ('CLOSED', 'RETIRED')) else 'current' if i == at else 'todo'
+        if code == 'APPROVE' and not approval or code == 'POST_APPROVE' and not post or behind and set(behind) <= set(without): continue
+        state = 'current' if i == 0 and sent_back else 'done' if code == 'REGISTER' or at is not None and (i < at or complete(key, status)) else 'current' if i == at else 'todo'
         out.append(dict(code=code, label=(names or {}).get(code, label), state=state))
         if state == 'current' and (mark or status == 'PENDING' or sent_back): out[-1]['hold'] = mark or (WAIT_LABEL if status == 'PENDING' else '반려됨')
-    if status in STOPPED: out[-1].update(state='stopped', hold=_label(key, status))
+    if status in STOPPED: out[0 if key in STOPS_AT_START else -1].update(state='stopped', hold=_label(key, status))
     return out
 
 
@@ -154,6 +172,7 @@ def stage_people(key, obj, out, line):
         if i is not None: entered[STAGES[key][i][0]] = (actor, at)
         last = i
     done = {**left, 'REGISTER': line[0][1:]}
+    if last is not None and complete(key, line[-1][0]): done[STAGES[key][last][0]] = line[-1][1:]
     if 'CLOSE' in entered: done['CLOSE'] = line[-1][1:] if line[-1][0] == 'CLOSED' else entered['CLOSE']
     stopped = line[-1] if obj.status in STOPPED else None
     for step in out:

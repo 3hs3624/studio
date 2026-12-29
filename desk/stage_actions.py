@@ -277,6 +277,8 @@ def _profile(organization, key, version):
     names: stage code -> name; renamed: only the changed ones; buttons: action -> label; periods by their key."""
     from .service_desk import STAGES
     names = {code: label for code, label, _ in STAGES[key]}
+    registers = 'REGISTER' in names  # without that stage the 등록 node stands for the form only and has no name of its own
+    names.setdefault('REGISTER', STAGES[key][0][1])
     stage_of = {statuses[0]: code for code, _, statuses in STAGES[key] if statuses}
     settings = {st: standard_settings(key, st) for st in SETTINGS[key]}
     renamed = {}
@@ -284,7 +286,7 @@ def _profile(organization, key, version):
         nodes = version.graph['nodes']
         if any('settings' in n for n in nodes):  # versions published before stages could be configured keep the standard
             for n in nodes:
-                code = 'REGISTER' if n['type'] == 'START' else stage_of.get(n.get('status'))
+                code = ('REGISTER' if registers else None) if n['type'] == 'START' else stage_of.get(n.get('status'))
                 if code and n['label'] != names[code]: renamed[code] = n['label']
                 at = REGISTER if n['type'] == 'START' else n.get('status')
                 if n.get('settings') and at in settings: settings[at].update(n['settings'])
@@ -450,13 +452,13 @@ def leaving(key, obj, old):
     and rejecting do not; service requests run by an executable workflow follow that workflow."""
     if key not in SPEC or not old or old == obj.status: return
     from .itsm_flow import workflow_managed
-    from .service_desk import stage_index
+    from .service_desk import complete, stage_index
     from .process_marks import moved
     moved(key, obj, old)
     here, there = stage_index(key, old), stage_index(key, obj.status)
     from . import stage_fields
     if old == 'RETURNED' and there is not None: stage_fields.check(key, obj, stage_fields.REGISTER)
-    observing = key == 'PROBLEM' and obj.status == 'RESOLVED'  # 재발 관찰 stays in the stage, but its questions are answered now
+    observing = key == 'PROBLEM' and obj.status == 'RESOLVED' or complete(key, obj.status)  # 재발 관찰, an applied contract and a reported evaluation stay in the stage, but its questions are answered now
     if key == 'PROBLEM' and old == 'RESOLVED' or _free.get(): return
     if here is None or there is None or there <= here and not observing or workflow_managed(key, obj): return
     stage_fields.check(key, obj, stage_fields.stage_code(key, old))

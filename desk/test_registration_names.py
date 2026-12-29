@@ -1,4 +1,4 @@
-"""Every process starts at 등록 and goes on to 접수 (ADR-097). A screen, menu entry or button that creates a record is
+"""Incidents, requests, problems and changes start at 등록 and go on (ADR-097, ADR-098). A screen, menu entry or button that creates a record is
 therefore named after 등록 (or 작성), never after 접수; and a list screen carries the name its menu entry has."""
 import re
 
@@ -14,9 +14,19 @@ WRONG = re.compile(r'(?:장애|문제|변경|요청|릴리스)\s?접수(?:하기
 
 
 class RegistrationNameTests(SimpleTestCase):
-    def test_every_process_starts_with_registration(self):
-        for kind, stages in service_desk.STAGES.items():
-            self.assertEqual(stages[0][0], 'REGISTER', kind)
+    def test_first_stage_of_every_process(self):
+        self.assertEqual({key: stages[0][1] for key, stages in service_desk.STAGES.items()}, {
+            'INCIDENT': '등록', 'SERVICE_REQUEST': '등록', 'PROBLEM': '등록', 'CHANGE': '등록', 'CI': '등록', 'RELEASE': '계획',
+            'KNOWLEDGE': '작성', 'ASSET': '입고', 'SLA_CONTRACT': '계약 작성', 'SLA_EVALUATION': '실적 수집'})
+
+    def test_a_first_stage_of_work_is_open_and_an_applied_contract_complete(self):
+        states = lambda key, status: [(x['label'], x['state']) for x in service_desk.steps(key, status)]
+        self.assertEqual(states('RELEASE', 'PLANNING')[:2], [('계획', 'current'), ('빌드', 'todo')])
+        self.assertEqual(states('SLA_CONTRACT', 'ACTIVE'), [('계약 작성', 'done'), ('계약 적용', 'done')])
+        self.assertEqual(states('SLA_CONTRACT', 'CANCELLED')[0], ('계약 작성', 'stopped'))
+        self.assertEqual({x for _, x in states('SLA_EVALUATION', 'CLOSED')}, {'done'})
+        # a workflow that leaves the apply stage out still shows that the contract applies
+        self.assertEqual(len(service_desk.steps('SLA_CONTRACT', 'ACTIVE', without={'APPLYING'})), 2)
 
     def test_no_registration_is_called_receiving(self):
         found = []

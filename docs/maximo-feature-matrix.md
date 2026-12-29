@@ -264,3 +264,5 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 건 화면과 등록 양식의 단 나누기, 목록 조회의 [상세 조건], 애플리케이션 디자이너의 화면 배치 설정을 **구현**했습니다(2026-12-28, [ADR-096](adr/096-block-layout.md)).
 
 건을 만드는 화면, 메뉴, 단추의 이름을 모든 업무에서 "등록"으로 맞추고 목록 화면의 제목을 메뉴 이름과 같게 했습니다(2026-12-29, [ADR-097](adr/097-registration-names.md)). 마이그레이션 0099, 시험 `desk/test_registration_names.py`.
+
+업무별 첫 단계를 표준에 맞추고 현황 카드와 목록 조건을 단계별로 **구현**했습니다(2026-12-29, [ADR-098](adr/098-stages-of-the-standard.md)). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_menu_layout.py`.
