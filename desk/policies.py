@@ -154,8 +154,9 @@ def text_of(key, given): return '공통 값을 따름' if not given else ' · '.
 
 # ---------------------------------------------------------------- checks and impact
 
-def checked(key, given):
-    """The complete, valid set of values; a value outside its range is refused."""
+def checked(key, given, exception=None):
+    """The complete, valid set of values; a value outside its range is refused, unless an approved 표준 예외 says exactly these."""
+    if exception and given == exception.policy_values: return dict(given)
     fields = POLICIES[key]['fields']
     if not isinstance(given, dict) or set(given) != set(fields): s.fail('INVALID_FIELD', '정책 값의 항목을 모두 입력하십시오.')
     out = {}
@@ -170,11 +171,89 @@ def checked(key, given):
         elif 'options' in field:
             if not isinstance(raw, str) or raw not in field['options']: s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['options'].values())} 중에서 고르십시오.", 422)
         elif type(raw) is not int or not field['min'] <= raw <= field['max']:
-            s.fail('OUT_OF_RANGE', f"{field['label']}: {field['min']}~{field['max']}{field.get('unit', '')} 사이로 입력하십시오.", 422)
+            s.fail('OUT_OF_RANGE', f"{field['label']}: {field['min']}~{field['max']}{field.get('unit', '')} 사이로 입력하십시오.", 422, dict(standard=POLICIES[key]['no'], exception_allowed=type(raw) is int))
         out[name] = raw
     problem = POLICIES[key].get('check', lambda v: None)(out)
     if problem: s.fail('OUT_OF_RANGE', problem, 422)
     return out
+
+
+# ---------------------------------------------------------------- the standard and its exceptions (ADR-101)
+
+MOST = 100000  # the largest number an exception can give a policy
+
+
+def outside(key, given):
+    """Values an exception can be asked for: complete, of the right kind, and at least one number beyond its range."""
+    fields, beyond, near = _definition(key)['fields'], [], {}
+    if not isinstance(given, dict) or set(given) != set(fields): s.fail('INVALID_FIELD', '정책 값의 항목을 모두 입력하십시오.')
+    for name, field in fields.items():
+        raw = given[name]
+        near[name] = raw
+        if 'min' not in field or type(raw) is not int or field['min'] <= raw <= field['max']: continue
+        if not 0 <= raw <= MOST: s.fail('OUT_OF_RANGE', f"{field['label']}: 예외로도 0~{MOST}{field.get('unit', '')} 사이만 쓸 수 있습니다.", 422)
+        beyond.append(name)
+        near[name] = field['max'] if raw > field['max'] else field['min']
+    checked(key, near)  # everything else has to be valid
+    if not beyond: s.fail('NOT_EXCEPTION', '고를 수 있는 값입니다. 표준 예외로 신청하지 말고 정책 설정에서 바꾸십시오.', 422)
+    return dict(given)
+
+
+def held(organization, tenant, key): return _now(tenant or organization, key)
+
+
+def standard_installed(organization):
+    from .models import InstalledPackage
+    from .standard_process import CODE
+    return InstalledPackage.objects.filter(organization=organization, code=CODE).exists()
+
+
+def standard(key):
+    """The values the standard process starts with."""
+    from .standard_process import POLICY_VALUES, SETTINGS
+    definition = POLICIES[key]
+    stages = {name: value for stage in SETTINGS.get(definition.get('process'), {}).values() for name, value in stage.items()}
+    return {name: POLICY_VALUES.get(key, {}).get(name, stages.get(name, field['default'])) for name, field in definition['fields'].items()}
+
+
+def inside(organization, key, before):
+    """Where the way back from an exception leads: the standard, or the earlier value when no standard is installed."""
+    if standard_installed(organization): return standard(key)
+    try: return checked(key, before)
+    except s.BusinessError: return {name: field['default'] for name, field in POLICIES[key]['fields'].items()}
+
+
+def exceptional(actor, exception, new, reason, request_id, linked=True):
+    """Puts the values of an approved exception in force, or takes them back; the approval of the exception was the approval."""
+    key, tenant = exception.policy_key, exception.tenant
+    mine = PolicyValue.objects.filter(organization=exception.organization, tenant=tenant, key=key)
+    waiting = mine.filter(status__in=OPEN).first()
+    if waiting: s.fail('POLICY_WAITING', f'정책 설정에 {LABELS[waiting.status]} 중인 값이 있습니다. 끝나거나 취소한 뒤에 하십시오.', 409)
+    owner, last = tenant or exception.organization, mine.order_by('-version').values_list('version', flat=True).first() or 0
+    row = PolicyValue(organization=exception.organization, tenant=tenant, key=key, version=last + 1, values=new, reason=reason[:500], created_by=actor, status='REVIEW', exception=exception if linked else None)
+    with tenancy.everything():
+        row.impact = impact(owner, key, new)
+        _apply(actor, row, request_id)
+    return row
+
+
+def _exception(row):
+    from .standard_exceptions import allows
+    return allows(row.organization, row.tenant_id, row.key, row.values) if row.values else None
+
+
+def _not_expired(organization, tenant, key, new):
+    """Past the end date of its exception a value only changes back to the standard."""
+    from .standard_exceptions import expired_for, refuse_expired
+    found = expired_for(organization, tenant.id if tenant else None, key)
+    if found and _now(tenant or organization, key) == found.policy_values and (new or None) != inside(organization, key, found.before_values): refuse_expired(found)
+
+
+def compared(organization, key, current, exception=None):
+    """(label, note) of the column 표준과의 차이; empty without an installed standard and for what every installation chooses."""
+    if exception and exception.policy_values == current: return '표준 예외', f'{exception.number} · {exception.expires_on.isoformat()}까지'
+    if POLICIES[key].get('environment') or not standard_installed(organization): return '', ''
+    return ('표준값', '') if current == standard(key) else ('표준값과 다름', f'표준값: {text_of(key, standard(key))}')
 
 
 def impact(owner, key, given, now=None):
@@ -219,21 +298,26 @@ def listing(actor):
     owner = tenant or organization
     applied = {row.key: row for row in _rows(owner, status='APPLIED')}
     waiting = {row.key: row for row in _rows(owner, status__in=OPEN)}
+    from .standard_exceptions import by_policy
+    exceptions = {**by_policy(organization), **by_policy(organization, tenant.id)} if tenant else by_policy(organization)
     out = []
     if tenant:  # one value for everybody, whichever customer is chosen
         shared = [key for key, d in POLICIES.items() if d.get('shared')]
         applied.update({row.key: row for row in _rows(organization, status='APPLIED', key__in=shared)})
         waiting.update({row.key: row for row in _rows(organization, status__in=OPEN, key__in=shared)})
     for key, d in POLICIES.items():
-        row = applied.get(key)
-        out.append(dict(key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'], changeable=CHANGEABLE[d['control']], url=f'/console/policies/{key}',
-                        current=text_of(key, _now(organization if d.get('shared') else owner, key)), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
+        row, now = applied.get(key), _now(organization if d.get('shared') else owner, key)
+        found = exceptions.get(key)
+        mark, note = compared(organization, key, now, found)
+        out.append(dict(standard=mark, standard_note=note, exception_url=f'/console/standard-exceptions/{found.id}' if mark == '표준 예외' else '', key=key, no=d['no'], area=d['area'], label=d['label'], control=d['control'], control_label=CONTROLS[d['control']], effect=d['effect'], changeable=CHANGEABLE[d['control']], url=f'/console/policies/{key}',
+                        current=text_of(key, now), range=_range(d), changed_by=_name(row.created_by) if row else None, changed_at=_iso(row.applied_at) if row else None,
                         waiting=LABELS[waiting[key].status] if key in waiting else '', reason='', origin='' if d.get('shared') else origin(tenant, key)))
     from .launch_checks import policy_rows
-    out.extend(dict(row, control='LAUNCH', control_label=CONTROLS['LAUNCH'], changeable=CHANGEABLE['LAUNCH'], waiting='', origin='') for row in policy_rows(organization))
+    out.extend(dict(row, standard='', standard_note='', exception_url='', control='LAUNCH', control_label=CONTROLS['LAUNCH'], changeable=CHANGEABLE['LAUNCH'], waiting='', origin='') for row in policy_rows(organization))
+    has_standard = standard_installed(organization)
     for d in FIXED:
         kept = d['kept'](organization) if d.get('kept') else True
-        out.append(dict(key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', changeable=CHANGEABLE['FIXED'], url='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
+        out.append(dict(standard='' if d.get('kept') is None or not has_standard else '표준값' if kept else '표준값과 다름', standard_note='', exception_url='', key='', no=d['no'], area=d['area'], label=d['label'], control='FIXED', control_label=CONTROLS['FIXED'], effect='', changeable=CHANGEABLE['FIXED'], url='', current='지킴' if kept else '워크플로우 설정에서 다르게 정함',
                         range='', changed_by=None, changed_at=None, waiting='', reason=d['reason'], origin=''))
     return out
 
@@ -256,7 +340,12 @@ def detail(actor, key):
                    choices=[dict(value=k, label=v) for k, v in f['choices'].items()] if 'choices' in f else None, text=f.get('text'), help=f.get('help', '')) for name, f in definition['fields'].items()]
     fresh = impact(owner, key, _given(waiting)) if waiting else None
     came = origin(tenant, key)
-    return dict(key=key, no=definition['no'], area=definition['area'], label=definition['label'], control=definition['control'], control_label=CONTROLS[definition['control']],
+    from .standard_exceptions import by_policy, may_ask
+    found = by_policy(organization, tenant.id if tenant else None).get(key)
+    mark, mark_note = compared(organization, key, current, found)
+    waiting_free = bool(waiting) and waiting.status == 'DRAFT' and bool(_exception(waiting))
+    return dict(standard=mark, standard_note=mark_note, exception=dict(number=found.number, expires_on=found.expires_on.isoformat(), url=f'/console/standard-exceptions/{found.id}', in_force=found.policy_values == current, text=text_of(key, found.policy_values)) if found else None,
+                can_ask=may_ask(actor) and any('min' in f for f in definition['fields'].values()) and not found, approved_exception=waiting_free, key=key, no=definition['no'], area=definition['area'], label=definition['label'], control=definition['control'], control_label=CONTROLS[definition['control']],
                 effect=definition['effect'], changeable=CHANGEABLE[definition['control']], note=definition['note'], range=_range(definition), current=show(key, current), origin=came, common=text_of(key, common(organization, key)) if came else '', customer=tenant.name if tenant else '', can_follow=came == '고객사 값', fields=fields, history=[data(r) for r in rows if r.status not in OPEN],
                 waiting=dict(data(waiting), impact=fresh, before=text_of(key, current)) if waiting else None, can_edit=can_edit and (not waiting or waiting.status == 'DRAFT'),
                 can_submit=bool(waiting) and can_edit and waiting.status == 'DRAFT', can_cancel=bool(waiting) and can_edit,
@@ -270,8 +359,8 @@ def export(actor, key=None):
     from .privacy_log import _cell
     out = io.StringIO(); writer = csv.writer(out)
     if key is None:
-        writer.writerow(['번호', '업무', '정책', '현재 값', '범위', '관리 방식', '변경 가능 여부', '적용 시점', '바꾼 사람', '바꾼 일시'])
-        lines = [(r['no'], r['area'], r['label'], r['current'], r['range'], r['control_label'], r['changeable'], r['effect'], r['changed_by'] or '', r['changed_at'] or '') for r in listing(actor)]
+        writer.writerow(['번호', '업무', '정책', '현재 값', '범위', '관리 방식', '변경 가능 여부', '적용 시점', '표준과의 차이', '바꾼 사람', '바꾼 일시'])
+        lines = [(r['no'], r['area'], r['label'], r['current'], r['range'], r['control_label'], r['changeable'], r['effect'], ' · '.join(x for x in (r['standard'], r['standard_note']) if x), r['changed_by'] or '', r['changed_at'] or '') for r in listing(actor)]
     else:
         _definition(key)
         writer.writerow(['버전', '상태', '값', '사유', '바꾼 사람', '바꾼 일시', '승인자', '승인 일시', '승인 의견', '적용 일시', '끝난 일시'])
@@ -317,7 +406,7 @@ def _given(row):
 
 def _checked(row):
     """Follows the common value when it has none of its own; anything else is checked against the ranges again."""
-    if row.values: return checked(row.key, row.values)
+    if row.values: return checked(row.key, row.values, _exception(row))
     if not row.tenant_id: s.fail('NO_COMMON', '공통 값 자신은 따를 값이 없습니다. 값을 직접 정하십시오.', 409)
     return {}
 
@@ -347,7 +436,15 @@ def draft(actor, given, request_id, key):
         if not earlier: s.fail('NOT_FOUND', '되돌릴 버전을 찾을 수 없습니다.', 404)
     follow = given.get('follow') is True or bool(earlier) and not earlier.values
     if follow and origin(tenant, key) != '고객사 값': s.fail('NOTHING_CHANGED' if tenant else 'NO_COMMON', '이 정책에 고객사 값이 없습니다.', 409)
-    new = {} if follow else checked(key, earlier.values if earlier else given.get('values'))
+    from .standard_exceptions import allows
+    wanted = earlier.values if earlier else given.get('values')
+    try: new = {} if follow else checked(key, wanted, allows(organization, tenant.id if tenant else None, key, wanted))
+    except s.BusinessError as refused:
+        if not (refused.details or {}).get('exception_allowed'): raise
+        import json
+        from urllib.parse import urlencode
+        raise s.BusinessError(refused.code, refused.message, refused.status, dict(refused.details, exception_url='/console/standard-exceptions?' + urlencode(dict(new=1, policy=key, values=json.dumps(wanted))))) from None
+    _not_expired(organization, tenant, key, new)
     if new and new == _now(owner, key) and (not tenant or origin(tenant, key) == '고객사 값'): s.fail('NOTHING_CHANGED', '현재 값과 같습니다.', 409)
     from .change_control import moment
     starts = moment(given.get('starts_at'), 'starts_at')
@@ -377,7 +474,8 @@ def submit(actor, given, request_id, target):
     if (row.impact['new'] or row.impact['kept']) and given.get('confirmed') is not True:
         s.fail('IMPACT_NOT_CONFIRMED', '영향을 받는 건이 있습니다. 영향을 확인했다는 표시를 한 뒤 진행하십시오.', 409)
     if row.starts_at and row.starts_at <= timezone.now(): row.starts_at = None
-    row.created_by = actor
+    row.created_by, row.exception = actor, _exception(row)
+    if row.exception: return _settle(actor, row, request_id)  # approved as an exception: not approved twice
     if POLICIES[row.key]['control'] == 'NOW': return _settle(actor, row, request_id)
     people = approvers(actor.organization, actor.id)
     if not people: s.fail('NO_APPROVER', '정책 값을 승인할 다른 사람이 없습니다. 역할 "정책 승인자"를 먼저 지정하십시오.', 409)
@@ -441,10 +539,17 @@ def imported(actor, key, given, reason, reviewer, request_id):
     from .permissions import require
     require(actor, 'config.manage')
     if _definition(key).get('environment'): s.fail('ENVIRONMENT_POLICY', f"{POLICIES[key]['label']}은(는) 환경마다 따로 정하는 정책이라 패키지로 바꿀 수 없습니다.", 422)
-    new = checked(key, given)
+    from .standard_exceptions import allows, expired_for, refuse_expired
+    exception = allows(actor.organization, None, key, given) if isinstance(given, dict) else None
+    try: new = checked(key, given, exception)
+    except s.BusinessError as refused:
+        if not (refused.details or {}).get('exception_allowed'): raise
+        late = expired_for(actor.organization, None, key)
+        if late and late.policy_values == given: refuse_expired(late)
+        raise s.BusinessError('EXCEPTION_REQUIRED', f'{POLICIES[key]["no"]} {refused.message} 이관 파일에 승인된 표준 예외가 없습니다.', 422, refused.details) from None
     last = PolicyValue.objects.filter(organization=actor.organization, tenant__isnull=True, key=key).order_by('-version').values_list('version', flat=True).first() or 0
     reviewed = POLICIES[key]['control'] == 'REVIEW' and reviewer.id != actor.id
-    row = PolicyValue(organization=actor.organization, key=key, version=last + 1, values=new, reason=reason, created_by=actor, status='REVIEW',
+    row = PolicyValue(organization=actor.organization, key=key, version=last + 1, values=new, reason=reason, created_by=actor, status='REVIEW', exception=exception,
                       decided_by=reviewer if reviewed else None, decided_at=timezone.now() if reviewed else None)
     row.impact = impact(actor.organization, key, new)
     _apply(actor, row, request_id, quiet=True)

@@ -120,9 +120,10 @@ def _carry_out(p, change, request_id):
 def _run(p, change, request_id):
     """Carries the change out and returns the rows it wrote."""
     from .access_cache import clear
+    from .standard_checks import watch
     names = OPS[change.operation][2]
     before = _snapshot(p.organization, names)
-    _carry_out(p, change, request_id)
+    with watch(p.organization, 'SAVE', change.operation): _carry_out(p, change, request_id)
     clear()
     return _changed(before, _snapshot(p.organization, names))
 

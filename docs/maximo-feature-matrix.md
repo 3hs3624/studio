@@ -268,3 +268,5 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 업무별 첫 단계를 표준에 맞추고 현황 카드와 목록 조건을 단계별로 **구현**했습니다(2026-12-29, [ADR-098](adr/098-stages-of-the-standard.md)). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_menu_layout.py`.
 
 다른 업무로 잇는 단추를 "장애로 전환", "문제 만들기", "변경 만들기"로, 접수 단계의 "작업그룹 변경"을 "담당자 이관"으로 바꿨습니다(2026-12-29, [ADR-099](adr/099-names-of-the-follow-up-buttons.md)). 동작과 데이터는 그대로이고 마이그레이션 없음, 시험 `desk/test_registration_names.py`.
+
+표준에서 벗어나는 개발과 설정의 신청, 단계별 승인, 기간과 연장, 긴급 먼저 적용, 근거 문서, 환경 사이의 이관과 표준과 다른 곳의 자동 비교를 **구현**했습니다(2026-12-29, [ADR-101](adr/101-standard-exceptions.md), [명세](standard-exceptions.md)). 마이그레이션 0100, 표준 패키지 1.17.0, 시험 `desk/test_standard_exceptions.py`.

@@ -68,6 +68,14 @@ def _record(p, key, base, step=None):
     return row
 
 
+def _exception(p, step=None):
+    def row(obj):
+        from . import standard_exceptions as exceptions
+        return dict(type='표준 예외', number=obj.number, title=obj.title, url=f'/standard-exceptions/{obj.id}', status=obj.status, status_label=step or ('기한 초과' if exceptions.overdue(obj) else exceptions.LABELS[obj.status]), owner=obj.responsible.display_name,
+                    created_at=obj.created_at, due=due_of(obj))
+    return row
+
+
 DUE = {'Ticket': 'sla_instance__resolution_due_at', 'ChangeRequest': 'planned_end', 'ChangeWorkOrder': 'planned_end', 'Release': 'planned_end', 'ProcessTask': 'due_at'}
 
 
@@ -112,6 +120,8 @@ def todo(p, scope=''):
         parts.append((steps.tasks(p), steps.task_row))
         from .change_work import failed_cis, failed_row
         parts.append((failed_cis(p).select_related('owner_group'), failed_row))
+        from . import standard_exceptions as exceptions
+        parts.append((exceptions.tasks(p), _exception(p)))
     return parts
 
 
@@ -140,6 +150,8 @@ def approvals(p):
         from . import slm, slm_evaluation
         parts.append((slm.waiting(p), _record(p, 'SLA_CONTRACT', '/slm/contracts', '계약 적용')))
         parts.append((slm_evaluation.waiting(p), _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
+    from . import standard_exceptions as exceptions
+    parts.append((exceptions.waiting(p), _exception(p, '승인 대기')))
     return parts
 
 

@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES, codes
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.16.1'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.17.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -201,7 +201,24 @@ POLICY_VALUES = {
     'asset.holder_return': dict(use='ON'),
     'settings.approval': dict(use='ON'),
     'asset.lost': dict(use='ON', days=30),
+    'exception.approval': dict(days=3, urgent='ON', submit_days=1),
+    'exception.period': dict(setting_months=6, develop_months=12, notice_days=30, after='KEEP', review_from=2),
+    'exception.check': dict(when=['SAVE', 'PACKAGE'], targets=['POLICY', 'FLOW', 'LINE', 'SCREEN', 'CODE']),
 }
+
+# approval lines of 표준 예외 (C-50, ADR-101): code -> (name, kind, grade, roles that decide one after another)
+STEP = {'STANDARD_MANAGER': '표준 관리자', 'POLICY_APPROVER': '정책 승인자', 'SERVICE_OWNER': '서비스 책임자'}
+EXCEPTION_LINES = {
+    'STD_EXC_DEV_NORMAL': ('표준 예외 · 개발 · 일반', 'DEV', 'NORMAL', ['STANDARD_MANAGER']),
+    'STD_EXC_DEV_MAJOR': ('표준 예외 · 개발 · 중요', 'DEV', 'MAJOR', ['STANDARD_MANAGER', 'SERVICE_OWNER']),
+    'STD_EXC_SET_NORMAL': ('표준 예외 · 설정 · 일반', 'SET', 'NORMAL', ['STANDARD_MANAGER', 'POLICY_APPROVER']),
+    'STD_EXC_SET_MAJOR': ('표준 예외 · 설정 · 중요', 'SET', 'MAJOR', ['STANDARD_MANAGER', 'POLICY_APPROVER', 'SERVICE_OWNER']),
+}
+
+
+def approval_line(kind, grade, roles):
+    return dict(stages=[dict(key=role.lower(), label=STEP[role], mode='ANY', kind='APPROVE', refuse='RETURN', selector=dict(kind='ROLE', ids=[role], include_children=False)) for role in roles],
+                use=dict(object='STD_EXCEPTION', status='REVIEW', order=100, when=dict(kind=[kind], grade=[grade])))
 
 
 # menu entries per area: group -> [entry or (entry, label)] (menu_layout.ITEMS)
@@ -252,6 +269,7 @@ def components():
             for code, (label, unit, direction, _, formula) in STANDARD.items()]
     out += [('priority_matrix', key, key, dict(matrix=MATRIX)) for key in ('INCIDENT', 'SERVICE_REQUEST')]
     out += [('process', CODES[key], key, dict(kind='WORKFLOW', name=NAMES[key], active=True, graph=workflow(key))) for key in FIELDS]
+    out += [('process', code, '', dict(kind='APPROVAL', name=name, active=True, graph=approval_line(kind, grade, roles))) for code, (name, kind, grade, roles) in EXCEPTION_LINES.items()]
     for key, (title, name, owners, own) in COLUMNS.items():
         out.append(('app', key, key, dict(object=key, title=title, description='', roles=[], menu=True, active=True, sections=[],
                                           list_columns=['number', 'stage', 'progress', name, *own, *owners, 'registrar', 'created_at'])))

@@ -34,7 +34,7 @@ OWN = {
     'PurchaseRequisition': ['source_request', 'requester'], 'EntityRecord': ['junction_left', 'created_by'], 'ProcessRun': ['ticket', 'object', 'root_run', 'started_by'], 'RecordCorrection': ['object'],
     'RetentionHold': ['object'], 'DestructionBatch': [], 'CIBaseline': [], 'Entitlement': ['contract'], 'ReportRun': ['actor'],
 }
-SETTING = ['PolicyValue', 'PriorityRule', 'SLAPolicy', 'TimelinessPolicy', 'CabMember', 'ChangeFreeze', 'CatalogItem', 'ServiceNotice', 'IntakeChannel', 'DiscoverySource', 'SettingChange']
+SETTING = ['PolicyValue', 'PriorityRule', 'SLAPolicy', 'TimelinessPolicy', 'CabMember', 'ChangeFreeze', 'CatalogItem', 'ServiceNotice', 'IntakeChannel', 'DiscoverySource', 'SettingChange', 'StandardException']
 THROUGH = {
     **dict.fromkeys(['Incident', 'TicketResource', 'Comment', 'StatusHistory', 'SLAInstance', 'ServiceRequest', 'RequestApproval', 'TimelinessTarget', 'IncidentBroadcast', 'SecurityIncident', 'MajorIncident', 'RequestPriority',
                      'RequestSurvey', 'ProxyRegistration', 'RecommendationFeedback', 'RecordDuplicate', 'ReworkCause', 'IntakeMessage'], 'ticket'),
@@ -45,7 +45,7 @@ THROUGH = {
     'ContractRenewal': 'contract', 'WorkOrderPredecessor': 'work_order', 'PipelineRun': 'work_order', 'KnowledgeAudience': 'article', 'KnowledgeRating': 'article', 'KnowledgeLink': 'article',
     'SlaServiceNode': 'contract', 'SlaContractKpi': 'contract', 'SlaKpiResult': 'contract_kpi', 'SlaEvaluation': 'contract', 'SlaReport': 'evaluation', 'SlaImprovement': 'evaluation',
     'GroupwareApproval': ('ticket', 'change'), 'ReconciliationConflict': ('ci', 'source'), 'VulnFinding': ('ci', 'asset'), 'StockMovement': ('request', 'asset'),  # the first one that is filled in
-    'DocumentVersion': 'document', 'DocumentLink': 'document', 'DestructionItem': 'batch', 'CatalogVersion': 'item', 'CatalogAudience': 'catalog_version',
+    'DocumentVersion': 'document', 'DocumentLink': 'document', 'DestructionItem': 'batch', 'ExceptionLog': 'exception', 'ExceptionDocument': 'exception', 'CatalogVersion': 'item', 'CatalogAudience': 'catalog_version',
 }
 REACHED = ['ChangeHistory', 'WorkAssignment', 'RecordReturn', 'RecordHold', 'RecordDecision', 'ApprovalRound', 'ApprovalSeat', 'RecordStatusDetail', 'ObjectExtension', 'ObjectAttributeIndex', 'EscalationLog', 'PublishMessage', 'ProcessLink', 'IntegrationJob', 'IntegrationEvent', 'AuditEvent', 'OutboxEvent', 'Notification', 'NotificationDelivery']
 
