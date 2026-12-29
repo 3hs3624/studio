@@ -84,6 +84,8 @@ def context(request):
     from . import environments
     c['console_environment_key'] = environments.current()
     c['console_environment_label'] = environments.shown(p)  # empty: this person is not told (ADR-102)
+    from .account_switch import choices as switch_choices
+    c['account_switch'] = switch_choices(request,p)
     c['entity_base'] = '/console/entities'
     if c['console_mode']:
         s.require_console(p)
@@ -113,8 +115,6 @@ def start_center_page(request,c,area):
 def home(request):
     c=context(request)
     from .notices import current,data
-    from .account_switch import choices
-    c['account_switch']=choices(request,c['actor'])
     from .environments import ask
     if not ask(c) and s.has_permission(c['actor'],'config.manage'):
         from .launch_checks import show_list
