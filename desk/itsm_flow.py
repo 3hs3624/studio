@@ -396,7 +396,7 @@ def transfer(p, key, data, request_id, target):
     rule = route(p.organization, key, to) if isinstance(to, str) else None  # operator settings (ADR-030)
     if not rule or not rule[0]: s.fail('INVALID_TRANSFER', f'{LABELS[key]}에서 지원하지 않거나 사용하지 않는 이관입니다.')
     if src.status not in rule[1]: s.fail('INVALID_STATE', '이 상태에서는 이관할 수 없습니다(워크플로우의 단계별 액션 설정).', 409)
-    from .stage_actions import confirm, require
+    from .stage_actions import confirm, label_of, require
     from .decision_tables import transfer_allowed
     allowed, message = transfer_allowed(p.organization, key, src, to)  # TRANSFER decision table (ADR-036)
     if not allowed: s.fail('TRANSFER_DENIED', message, 409)
@@ -422,7 +422,7 @@ def transfer(p, key, data, request_id, target):
         name, was = ('장애', '요청은') if to == 'INCIDENT' else ('서비스 요청', '장애는')
         if key == 'SERVICE_REQUEST':
             from .change_work import cancel_open_work
-            cancel_open_work(p, src, request_id, '장애 이관')
+            cancel_open_work(p, src, request_id, '장애로 전환')
         else:
             from .models import IncidentParent
             from .sla import transition
@@ -430,11 +430,11 @@ def transfer(p, key, data, request_id, target):
             IncidentParent.objects.filter(Q(child=src) | Q(parent=src)).delete()
         s.history(p, src, old, note(p, src, f'{name} {new.number}(으)로 이관. {reason}'))
         from .process_marks import tell
-        tell(key, src, [src.requested_by], f'{name} 이관' if to == 'INCIDENT' else '서비스 요청으로 전환', f'{name} {new.number}(으)로 옮겨 처리합니다. {was} 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
+        tell(key, src, [src.requested_by], label_of(key, to), f'{name} {new.number}(으)로 옮겨 처리합니다. {was} 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
     s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
     if key in ('INCIDENT', 'SERVICE_REQUEST'):
         Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
-                               body=note(p, src, f'{LABELS[to]} 이관: {new.number}. {reason}'))
+                               body=note(p, src, f'{label_of(key, to)}: {new.number}. {reason}'))
     return dict(id=str(src.id), object=key, version=src.row_version, transfer=link_data(link)), 201
 
 
@@ -582,6 +582,7 @@ def screen_commands(key):
     """Generated-screen commands: take, group assignment / reassignment and the transfers of this process."""
     api = {v: k for k, v in API.items()}[key]
     base = f'/api/v1/itsm/{api}/{{id}}'
+    from .stage_actions import label_of
 
     def choices(p, obj):
         from .work_groups import work_groups
@@ -593,7 +594,7 @@ def screen_commands(key):
         dict(key='itsm_take', label='담당 접수', title='내가 담당하기', url=f'{base}/assign', version=True,
              when=lambda p, d: d.get('itsm_can_take'), note='작업그룹 큐에 있는 건을 내 담당으로 접수합니다.',
              constants=lambda p, d: {'group_id': d['group']['id'], 'assignee_id': str(p.id)}, fields=[]),
-        dict(key='itsm_dispatch', label='작업그룹 변경', title='작업그룹 변경', dialog=True, url=f'{base}/assign', version=True, choices=choices,
+        dict(key='itsm_dispatch', label='담당자 이관', title='담당자 이관', dialog=True, url=f'{base}/assign', version=True, choices=choices,
              when=lambda p, d: d.get('itsm_can_dispatch'), note='다른 작업그룹이 처리할 건이면 그 그룹의 접수 대기로 보냅니다. 받은 그룹이 [접수]를 눌러 담당자를 정합니다.',
              fields=[dict(key='itsm_queue', label='작업그룹', type='select', choices='itsm_queues', required=True, extra_only=True),
                      dict(reason, label='사유 · 이미 담당자가 지정된 건이면 필수', required=False)]),
@@ -622,14 +623,14 @@ def screen_commands(key):
                        dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
         else:
             fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
-        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else '실패한 배포의 장애 만들기' if key == 'RELEASE' else f'{LABELS[to]} 이관'
-        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label='장애 만들기' if key in ('CHANGE', 'RELEASE') else name, title=name, url=f'{base}/transfer', version=True,
+        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else '실패한 배포의 장애 만들기' if key == 'RELEASE' else label_of(key, to)
+        commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label=label_of(key, to), title=name, url=f'{base}/transfer', version=True,
                              choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
                              note='장애가 이 요청을 이어받습니다. 요청은 이관으로 종료되고 요청자에게 알림이 갑니다.' if key == 'SERVICE_REQUEST' and to == 'INCIDENT'
                              else '변경 내용과 결과 설명, 대상 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다. 재작업은 새 변경으로 진행하십시오.' if key == 'CHANGE'
                              else '결과 설명과 포함 변경의 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다.' if key == 'RELEASE'
                              else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
-                             constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='이관 사유 (필수)')]))
+                             constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='전환 사유 (필수)' if (key, to) in ENDING_TRANSFERS else '사유 (필수)')]))
     from .record_rules import commands as record_commands
     return commands + record_commands(key, base)
 
@@ -641,7 +642,7 @@ def _priorities(p, key):
 
 def screen_data(p, key, obj, d):
     """Flags the generated screens read (added to the business serializer output)."""
-    waiting = receiving(key, obj)  # in the receiving stage [접수] and [작업그룹 변경] take the place of these two
+    waiting = receiving(key, obj)  # in the receiving stage [접수] and the 담당자 이관 of the queue take the place of these two
     d['itsm_can_assign'] = not waiting and can_assign(p, key, obj)
     d['itsm_can_take'] = not waiting and can_take(p, key, obj)
     d['itsm_can_dispatch'] = can_dispatch(p, key, obj)

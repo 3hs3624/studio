@@ -2,7 +2,7 @@
 
 - 상태: 채택 (2026-12-22)
 - 관련: [ADR-018 ITSM 업무 처리](018-itsm-work-handling.md), [ADR-019 변경 유형·작업지시](019-change-types-work-orders-ci-updates.md), [ADR-020 지식·장애 전파](020-knowledge-and-incident-broadcast.md), [ADR-030 ITSM 규칙 테이블](030-itsm-rule-tables.md)
-- 보완: 단계 명칭·완료 버튼·기간 설정과 단계 구성은 [ADR-064](064-process-stages.md)
+- 보완: 단계 명칭·완료 버튼·기간 설정과 단계 구성은 [ADR-064](064-process-stages.md), 단추 이름은 [ADR-099](099-names-of-the-follow-up-buttons.md)
 
 ## 배경
 

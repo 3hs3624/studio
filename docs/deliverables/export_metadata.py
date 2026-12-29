@@ -32,7 +32,7 @@ from desk.permissions import BUILTIN, PERMISSIONS
 from desk.process_engine import KINDS
 from desk.work_groups import MODES as ASSIGN_MODES, MODE_HELP
 from desk.scheduler import JOBS
-from desk.stage_actions import LABELS as ACTIONS, SPEC
+from desk.stage_actions import SPEC, label_of
 from desk.statemachine import TRANSITIONS
 from desk.templatetags import desk_tags as tags
 from desk.timeliness import BASES
@@ -132,7 +132,7 @@ for m in apps.get_app_config('desk').get_models():
 for key, item in TRANSITIONS.items():
     for action, (sources, target, label) in item.items(): add('상태 전이', OBJECTS[key]['label'], key, action, label, f"{', '.join(sources)} → {target}", 'desk/statemachine.py')
 for key, actions in SPEC.items():
-    for action in actions: add('단계별 액션', OBJECTS[key]['label'], key, action, ACTIONS[action], '', 'desk/stage_actions.py')
+    for action in actions: add('단계별 액션', OBJECTS[key]['label'], key, action, label_of(key, action), '', 'desk/stage_actions.py')
 for key, label in ASSIGN_MODES.items(): add('단계별 액션', '접수 배정 방식', 'MODES', key, label, MODE_HELP[key], 'desk/work_groups.py')
 for key, item in OBJECTS.items(): add('업무 객체', '시스템 객체', 'OBJECTS', key, item['label'], item['model'].__name__, 'desk/objects.py')
 for key, label in PACKAGES.items(): add('업무 객체', '업무 패키지', 'PACKAGES', key, label, '', 'desk/metadata.py')
