@@ -1,6 +1,6 @@
 from django.urls import path
 from django.contrib.auth.views import LogoutView
-from desk import customers, launch_checks, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, search_views, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
+from desk import account_switch, customers, launch_checks, retention_views, slm_views, notices, start_center_views, external_system_views, publishing_views, scheduler_views, decision_table_views, ops_health, integration_health_views, itsm_rules_views, document_views, document_api, metadata_views, sso_views, integration_views, timeliness_views, process_views, organization_views, delivery_views, identity_views, account_views, api, views, asset_views, inventory_api, purchasing_views, change_api, cmdb_views, cmdb_api, sam_views, sam_api, menu_views, itsm_api, knowledge_api, recommend_api, search_views, chatops_api, vuln_feed_api, slm_api, service_desk_api, intake_api, change_calendar
 
 handler404 = 'desk.api.not_found'
 handler500 = 'desk.api.server_error'
@@ -178,7 +178,7 @@ urlpatterns = [
     path('api/v1/management/<str:kind>', api.identity_command),
     path('api/v1/management/<str:kind>/<str:id>', api.identity_command),
     path('account/security', account_views.account_security),
-    path('account/reauth', account_views.reauth),
+    path('account/reauth', account_views.reauth),path('account/switch', account_switch.switch),
     path('login/mfa/', account_views.mfa_login),
     path('activate/<str:uid>/', account_views.activate_account),
     path('console', views.console_home),

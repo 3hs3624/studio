@@ -526,7 +526,7 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 @media print{
   @page{size:A4;margin:16mm 12mm 18mm;@bottom-right{content:counter(page) "/" counter(pages);font-size:9pt}}
   body{background:#fff}.print-head{display:block;margin:0 0 4mm;text-align:right;font-size:9pt}
-  .workspace-crumb,footer,button,a.primary,a.secondary,.back,.skip,dialog,.search-bar,.list-pages,.record-actions,.navigation-backdrop,.security-notice,.stage-tools,.side-rail{display:none!important}
+  .workspace-crumb,footer,button,a.primary,a.secondary,.back,.skip,dialog,.search-bar,.list-pages,.record-actions,.navigation-backdrop,.security-notice,.account-switch,.stage-tools,.side-rail{display:none!important}
   main{padding:0!important}.panel{break-inside:avoid;box-shadow:none;border:0}.table-wrap,.list-scroll{max-height:none;overflow:visible}thead{display:table-header-group}tr{break-inside:avoid}.cell-text{white-space:normal;max-width:none}
 }
 .as-of{margin:0 16px 8px;color:#525252;font-size:12px}figcaption .as-of{margin:0 auto 0 0}
@@ -600,3 +600,4 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 @media(min-width:768px){.list-head>form.search-bar>label:has(>input:not([type=checkbox])){flex:0 1 auto;width:auto;min-width:max-content;max-width:none}.list-head>form.search-bar>label>input{min-width:200px}.list-head>form.search-bar>label:has(>select){flex:0 1 auto;min-width:max-content;max-width:none}.list-head>form.search-bar>label>select{max-width:240px}}
 /* a number or a date in a list stays on one line */
 td.nowrap{white-space:nowrap}
+.account-switch{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 16px;padding:12px 16px;background:#edf5ff;border-left:3px solid #0f62fe}.account-switch form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}.account-switch label{margin:0;font-weight:600}.account-switch :is(select,.lookup){width:320px;max-width:100%;margin:0}.account-switch :is(select,input,button){height:40px;min-height:40px;margin:0!important}.account-switch .lookup-input{margin:0}.account-switch p{margin:0}

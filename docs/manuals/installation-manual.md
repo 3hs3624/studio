@@ -1216,7 +1216,7 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | `ALLOWED_HOSTS` | 접속을 허용하는 이름 | 쉼표로 여러 개. `*`는 쓰지 않음 |
 | `CSRF_TRUSTED_ORIGINS` | 허용하는 전체 주소 | `https://`부터 적음 |
 | `STUDIO_BASE_URL` | 알림 링크와 SSO에 쓰는 주소 | 없으면 메일의 링크가 맞지 않음 |
-| `STUDIO_ENVIRONMENT` | 환경 표시 | `development`, `staging`, `production` |
+| `STUDIO_ENVIRONMENT` | 환경 표시 | `development`, `staging`, `production`. 운영은 반드시 `production`. 앞의 두 값에서는 `temp-admin`이 통합 홈에서 다른 계정으로 전환할 수 있음 |
 | `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | DB 접속 | 운영은 `DB_ENGINE=postgresql` |
 | `DATABASE_URL` | DB 접속을 한 줄로 지정 | TLS 연결만 허용. 있으면 `DB_` 값보다 먼저 씀 |
 | `DB_SSLMODE`, `DB_SSLROOTCERT` | 다른 서버의 DB를 확인하는 방법 | `verify-full` 권장 |
