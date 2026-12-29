@@ -1620,7 +1620,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_27_the_test_administrator_goes_on_as_another_account(self):
-        """ADR-100: chosen on the home, pressed, on to the next account and back; nobody else has it."""
+        """ADR-100: chosen in the top bar of any screen, pressed, on to the next account and back; nobody else has it."""
         from django.contrib.auth import get_user_model
         from .models import Person, RoleGrant
         organization = Person.objects.get(user__username='employee').organization
@@ -1635,13 +1635,20 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         launch = self.page.locator('dialog[open]')
         if launch.count(): self.page.keyboard.press('Escape')
         bar = self.page.locator('#account-switch')
+        self.assert_account_switch_fits('home')
+        self.page.goto(self.url('/console/users'))  # every screen has it, the console too
+        self.assert_account_switch_fits('console')
         for username in ('agent', 'employee', 'manager'):
             if username == 'manager':  # more than 20 accounts: the same list as a search box
                 for n in range(20): Person.objects.create(user=get_user_model().objects.create_user(username=f'more{n}'), organization=organization, display_name=f'추가 {n}')
                 self.page.goto(self.url('/'))
                 expect(bar.locator('.lookup')).to_be_visible()
+                self.assert_account_switch_fits('search')
             self.choose_account(username)
             expect(bar.locator('p[role=status]')).to_contain_text(f'지금 계정: {username}')
+            if username == 'agent':
+                self.assert_account_switch_fits('switched')
+                self.page.goto(self.url('/portal/incidents/new'))
         if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], 'account-switch.png'))
         with self.page.expect_navigation(): bar.get_by_role('button', name='temp-admin으로 돌아가기').click()
         expect(bar.locator('p[role=status]')).to_have_text('지금 계정: temp-admin')
@@ -1649,12 +1656,35 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('main')).to_be_visible()
         self.assert_clean()
 
+    def assert_account_switch_fits(self, name):
+        """In the top bar while there is room, on top of the page below that; nothing overlaps and one line keeps one middle."""
+        for width in (1920, 1600, 1440, 1280, 1024, 390):
+            self.page.set_viewport_size({'width': width, 'height': 800})
+            self.page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            seen = self.page.evaluate('''() => {
+                const at = e => e.getBoundingClientRect(), box = document.getElementById('account-switch'), top = !!box.closest('.topbar');
+                const parts = [...box.querySelectorAll('select:not(.lookup-value),.lookup input,button.primary,button.secondary')].filter(e => e.offsetWidth);
+                const start = Math.max(...[...document.querySelectorAll('.header-start > *')].map(e => at(e).right)), end = at(document.querySelector('.account')).left;
+                return {top, over: document.documentElement.scrollWidth > innerWidth, apart: !top || (at(box).left >= start && at(box).right <= end),
+                    gaps: [at(box).left - start, end - at(box).right], middles: parts.map(e => Math.round(at(e).top + at(e).height / 2)), size: parts.map(e => getComputedStyle(e).fontSize)};
+            }''')
+            if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], f'switch-{name}-{width}.png')); print(name, width, seen)
+            self.assertTrue(seen['apart'] and not seen['over'], (name, width, seen))
+            if width >= 1280: self.assertTrue(seen['top'], (name, width, seen))
+            if width == 390: self.assertFalse(seen['top'], (name, width, seen))
+            if seen['top']: self.assertEqual(len(set(seen['middles'])), 1, (name, width, seen)); self.assertEqual(set(seen['size']), {'13px'})
+        self.page.set_viewport_size({'width': 1280, 'height': 720})
+
     def choose_account(self, username):
         """The list is a plain one, or a search box when there are more than 20 accounts."""
         bar = self.page.locator('#account-switch')
         box = bar.locator('.lookup input')
         if box.count():
-            box.fill(username); bar.locator('[role=option]', has_text=f'{username} ·').first.click()
+            before = box.bounding_box(); box.fill(username)
+            expect(bar.locator('[role=option]').first).to_be_visible()
+            self.assertEqual(box.bounding_box(), before)  # the list hangs under the box and pushes nothing
+            if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], 'switch-open.png'))
+            bar.locator('[role=option]', has_text=f'{username} ·').first.click()
         else:
             bar.locator('select').select_option(label=next(x for x in bar.locator('option').all_text_contents() if x.startswith(f'{username} ·')))
         with self.page.expect_navigation(): bar.get_by_role('button', name='계정 전환').click()

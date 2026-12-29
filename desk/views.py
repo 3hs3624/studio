@@ -84,6 +84,8 @@ def context(request):
     c['console_environment_key'] = settings.STUDIO_ENVIRONMENT
     c['console_environment_label'] = {'development':'개발 환경','staging':'검증 환경',
         'production':'운영 환경','unspecified':'환경 미지정'}[settings.STUDIO_ENVIRONMENT]
+    from .account_switch import choices as switch_choices
+    c['account_switch'] = switch_choices(request,p)
     c['entity_base'] = '/console/entities'
     if c['console_mode']:
         s.require_console(p)
@@ -113,8 +115,6 @@ def start_center_page(request,c,area):
 def home(request):
     c=context(request)
     from .notices import current,data
-    from .account_switch import choices
-    c['account_switch']=choices(request,c['actor'])
     if s.has_permission(c['actor'],'config.manage'):
         from .launch_checks import show_list
         rows=show_list(request,c);c['launch_waiting'],c['launch_locks']=len(rows),any(row['locks'] for row in rows)

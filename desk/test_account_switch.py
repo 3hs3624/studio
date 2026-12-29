@@ -34,7 +34,7 @@ class AccountSwitchTests(Fixtures, TestCase):
             self.assertRedirects(self.go(person), '/')
             self.assertEqual(self.current(), person.user.username)
             page = self.client.get('/').content.decode()
-            self.assertIn('id="account-switch"', page); self.assertIn('temp-admin으로 돌아가기', page)
+            self.assertIn('id="account-switch"', page); self.assertIn('aria-label="temp-admin으로 돌아가기"', page)
         self.assertEqual(self.client.get('/console').status_code, 403)  # the rights are those of the account
         self.assertRedirects(self.go(self.tester), '/')
         self.assertEqual(self.current(), 'temp-admin')

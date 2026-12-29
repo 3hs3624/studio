@@ -92,7 +92,7 @@ MFA 비밀은 Fernet으로 암호화하고 복구 코드는 해시로 저장하�
 
 ## 통합테스트 계정 전환
 
-`temp-admin`으로 로그인하면 통합 홈 맨 위에 "통합테스트 계정" 드롭다운이 보입니다. 계정을 고르고 [계정 전환]을 누르면 비밀번호 없이 그 계정이 됩니다. 권한은 `account.switch`(시스템 관리자 역할)이고 `STUDIO_ENVIRONMENT`가 `development`나 `staging`일 때만 동작합니다. 전환은 접속 기록에 로그인한 계정과 함께 남습니다. 조건과 이유는 [ADR-100](adr/100-test-account-switch.md)에 있습니다.
+`temp-admin`으로 로그인하면 모든 화면의 맨 위 줄 가운데에 "통합테스트 계정" 드롭다운이 보입니다. 계정을 고르고 [계정 전환]을 누르면 비밀번호 없이 그 계정이 됩니다. 권한은 `account.switch`(시스템 관리자 역할)이고 `STUDIO_ENVIRONMENT`가 `development`나 `staging`일 때만 동작합니다. 전환은 접속 기록에 로그인한 계정과 함께 남습니다. 조건과 이유는 [ADR-100](adr/100-test-account-switch.md)에 있습니다.
 
 ## 한계와 후속 운영
 
