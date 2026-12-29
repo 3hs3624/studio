@@ -1580,7 +1580,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         import json
         from django.db import transaction
         from django.test import Client
-        wrong, pressed, answers, seen = [], 0, [], set()
+        wrong, pressed, answers, seen, kinds = [], 0, [], set(), set()
 
         def answer(route):
             request = route.request
@@ -1601,10 +1601,17 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             for start in ('/', '/console'):
                 self.page.goto(self.url(start))
                 links |= {x.split('#')[0] for x in self.page.eval_on_selector_all('a[href^="/"]', 'e=>e.map(x=>x.getAttribute("href"))')}
-            for path in sorted(x for x in links if not x.startswith(('/logout', '/static', '/api', '/sso/')) and '?' not in x and not UUID_PATH.search(x)):
-                if self.page.goto(self.url(path)).status >= 400: continue
+            plain = lambda x: not x.startswith(('/logout', '/static', '/api', '/sso/')) and 'format=' not in x and '/download' not in x
+            queue = sorted(x for x in links if plain(x) and '?' not in x and not UUID_PATH.search(x))
+            for path in queue:  # grows: one page of every kind that a menu leads to (a record, a tab, a new entry)
+                reply = self.page.goto(self.url(path))
+                if reply.status >= 400: continue
+                if path in links:
+                    for x in self.page.eval_on_selector_all('#main a[href^="/"]', 'e=>e.map(x=>x.getAttribute("href").split("#")[0])'):
+                        kind = re.sub(r'=[^&]*', '=', re.sub(r'(?<=/)([0-9a-f-]{36}|[A-Z][A-Z0-9_]+)(?=[/?]|$)', '*', x)) if 'tab=' not in x else re.sub(r'[0-9a-f-]{36}', '*', x)
+                        if plain(x) and x not in links and (user, kind) not in kinds: kinds.add((user, kind)); queue.append(x)
                 forms = self.page.eval_on_selector_all('#main form', """f=>f.map((x,i)=>({i,box:x.closest('dialog')?.id||'',get:x.method==='get'&&!x.matches('.api-form,[data-config-form]')&&!x.dataset.url,
-                    name:[x.id,x.dataset.kind,x.dataset.url||x.dataset.urlTemplate].join('|').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g,'*')}))""")
+                    name:[x.id,x.dataset.kind,x.dataset.url||x.dataset.urlTemplate].join('|').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g,'*').replace(/\\/[A-Z][A-Z0-9_]+(?=\\/|$)/g,'/*')}))""")
                 for item in forms:
                     if item['get'] or item['name'] in seen: continue
                     page = self.new_page(self.context)  # the last press may still be on its way to another page
