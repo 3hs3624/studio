@@ -52,6 +52,16 @@ pip install -r requirements-e2e.txt && python -m playwright install chromium
 E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
 ```
 
+### 점검 기준 (지침 → 구축 → 점검)
+
+완료 여부는 프로세스 기준표의 "제품 점검 기준" 시트(Q 번호)로 판단한다. 기준표는 저장소 밖(드라이브)에 두며 내용을 이 저장소에 옮겨 적지 않는다. 가장 최신본을 본다.
+
+1. 만들기 전에 해당하는 Q 번호의 지침과 통과 기준을 읽는다.
+2. 새로 만들거나 바꾼 저장·확정·단계 버튼은 브라우저에서 실제로 누르고, 저장한 건이 목록과 상세에 보이는지 확인한다. 필수값을 비운 경우와 권한이 없는 계정도 확인한다.
+3. 서버 테스트만 통과한 항목은 "통과"가 아니라 "일부 확인"으로 적는다. 누른 과정은 E2E 테스트로 남긴다.
+4. PR 본문에 확인한 Q 번호와 확인하지 못한 항목을 적는다.
+5. 새로 찾은 결함은 원인, 앞선 점검이 놓친 까닭, 고친 PR을 기준표의 결함 이력에 더한다. 기준표를 열 수 없으면 같은 내용을 PR 본문에 적는다.
+
 ## 4. 변경 시 함께 갱신할 문서
 
 - 기능 범위·상태: `docs/maximo-feature-matrix.md`, `docs/first-slice/implementation-status.md`, `docs/roadmap.md`
