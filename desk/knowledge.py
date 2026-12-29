@@ -20,7 +20,7 @@ from .models import (Department, Group, GroupDepartment, IncidentBroadcast, Know
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
 KIND_LABELS = {'HOWTO': '사용 방법', 'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
-STATUS_LABELS = {'DRAFT': '초안', 'REVIEW': '검토 중', 'PUBLISHED': '게시', 'RETIRED': '폐기'}
+STATUS_LABELS = {'DRAFT': '작성', 'REVIEW': '검토', 'PUBLISHED': '공개', 'RETIRED': '폐기'}
 
 
 def _cc():
@@ -118,7 +118,7 @@ def data_(p, a): return data(p, a, True)
 def update(p, data, request_id, target):
     s.check_fields(data, [*FIELDS, 'expected_version'], ['expected_version'])
     a = get(p, target, True); s.version(a, data)
-    if not (writer(p) and a.status == 'DRAFT'): s.fail('INVALID_STATE', '초안 상태에서만 수정할 수 있습니다. 게시된 지식은 [개정]으로 초안으로 돌립니다.', 409)
+    if not (writer(p) and a.status == 'DRAFT'): s.fail('INVALID_STATE', '작성 단계에서만 수정할 수 있습니다. 공개된 지식은 [개정]으로 작성 단계로 돌립니다.', 409)
     before = {k: getattr(a, k) for k in rules.CONTENT}
     _fields(a, data, False)
     rules.set_groups(p, a, data.get('group_ids'))
@@ -265,7 +265,7 @@ def link(p, data, request_id, target):
     require(p, key, obj, 'KB_SEARCH')
     if not writer(p): s.fail('FORBIDDEN', '지식을 연결할 권한이 없습니다.', 403)
     a = query(p).filter(id=s.identifier(data['article_id']), status='PUBLISHED').first()
-    if not a: s.fail('NOT_FOUND', '게시된 지식을 찾을 수 없습니다.', 404)
+    if not a: s.fail('NOT_FOUND', '공개된 지식을 찾을 수 없습니다.', 404)
     confirm(p, key, obj, 'KB_SEARCH', request_id)
     row, created = KnowledgeLink.objects.get_or_create(organization=p.organization, object_key=key, object_id=obj.id, article=a, defaults={'actor': p})
     if created:

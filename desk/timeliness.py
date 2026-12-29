@@ -13,7 +13,7 @@ from .tenancy import current,of,own
 from .business_time import add_business_microseconds
 from .sla import calendar_data,require_manager
 
-BASES={'RECEIPT':'접수 시각 + SLA 처리 시간','STAGE':'접수 단계 시작 + SLA 처리 시간 · 승인에 걸린 시간 제외','AGREED_START':'합의한 처리 시작 시각 + SLA 처리 시간','REQUESTED_DUE':'고객 요청 완료 기한','AGREED_DUE':'고객 합의 완료 기한'}
+BASES={'RECEIPT':'등록 시각 + SLA 처리 시간','STAGE':'접수 단계 시작 + SLA 처리 시간 · 승인에 걸린 시간 제외','AGREED_START':'합의한 처리 시작 시각 + SLA 처리 시간','REQUESTED_DUE':'고객 요청 완료 기한','AGREED_DUE':'고객 합의 완료 기한'}
 DEFAULT={'version':0,'name':'고객 정책 미설정 · 기본 24시간','basis':'RECEIPT','target_minutes':1440,'calendar':None,'reopen_rule':'FINAL_COMPLETION'}
 
 def policy_snapshot(policy):return dict(version=policy.version,name=policy.name,basis=policy.basis,target_minutes=policy.target_minutes,calendar=calendar_data(policy.calendar) if policy.calendar_id else None,reopen_rule='FINAL_COMPLETION')
@@ -114,7 +114,7 @@ def mutate(actor,operation,data,request_id,target):
             if field not in data:continue
             moment=parse_datetime(data[field]) if isinstance(data[field],str) and data[field] else None
             if data[field] and (not moment or timezone.is_naive(moment)):s.fail('INVALID_DATE','시간대가 포함된 합의 시각·기한을 입력하십시오.')
-            if moment and moment<value.received_at:s.fail('INVALID_DATE','접수 시각보다 이전인 합의 시각·기한은 허용되지 않습니다.')
+            if moment and moment<value.received_at:s.fail('INVALID_DATE','등록 시각보다 이전인 합의 시각·기한은 허용되지 않습니다.')
             setattr(value,field,moment)
         value.due_at=deadline(value);value.row_version+=1;value.save();reason=s.text(data,'reason',500)
         after={field:getattr(value,field).isoformat() if getattr(value,field) else None for field in before}

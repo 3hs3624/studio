@@ -18,10 +18,10 @@ from django.utils import timezone
 from . import services as s
 from .models import Group, KnowledgeArticle, KnowledgeAudience, KnowledgeRating, Membership, ObjectExtension, Organization
 
-REVIEW = {'OFF': '사용 안 함 · 관리자가 바로 게시', 'ASK': '전체 공개는 필수, 나머지는 작성자가 선택', 'ALWAYS': '모두 필수'}
-REVISION = {'DRAFT': '게시를 내리고 초안으로 돌림', 'COPY': '이전 판을 계속 보여 주고 개정본을 따로 작성'}
+REVIEW = {'OFF': '사용 안 함 · 관리자가 바로 공개', 'ASK': '전체 공개는 필수, 나머지는 작성자가 선택', 'ALWAYS': '모두 필수'}
+REVISION = {'DRAFT': '공개를 내리고 작성 단계로 돌림', 'COPY': '이전 판을 계속 보여 주고 개정본을 따로 작성'}
 SYMPTOM = {'OPTIONAL': '선택', 'REQUIRED': '작성을 마칠 때 필수'}
-AUDIENCES = {'INTERNAL': '내부용 · 담당자만', 'GROUP': '지정한 작업그룹만', 'PUBLIC': '전체 공개 · 게시 후 포털 검색'}
+AUDIENCES = {'INTERNAL': '내부용 · 담당자만', 'GROUP': '지정한 작업그룹만', 'PUBLIC': '전체 공개 · 공개 후 포털 검색'}
 MAX_GROUPS = 10
 CONTENT = ('kind', 'title', 'symptom', 'cause', 'resolution', 'keywords', 'category', 'audience')
 VERSION = (*CONTENT, 'edited_by_id', 'published_by_id', 'published_at', 'revision', 'confirmed_at')
@@ -213,7 +213,7 @@ def rate(p, data, request_id, target):
     from .knowledge import data as article_data, get
     s.check_fields(data, ['helpful'], ['helpful'])
     a = get(p, target, True)
-    if not can_rate(p, a): s.fail('RATING_NOT_ALLOWED', '게시된 다른 사람의 지식만 평가할 수 있습니다(평가를 사용하는 조직).', 409)
+    if not can_rate(p, a): s.fail('RATING_NOT_ALLOWED', '공개된 다른 사람의 지식만 평가할 수 있습니다(평가를 사용하는 조직).', 409)
     helpful = {'Y': True, 'N': False}.get(data['helpful'], data['helpful']) if isinstance(data['helpful'], (str, bool)) else None
     if type(helpful) is not bool: s.fail('INVALID_FIELD', '도움이 되었는지 고르십시오.')
     KnowledgeRating.objects.update_or_create(article=a, person=p, defaults=dict(organization=p.organization, helpful=helpful))
