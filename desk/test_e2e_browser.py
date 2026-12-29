@@ -1499,3 +1499,43 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url(address))
         expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPLIED')
         self.assert_clean()
+
+    def test_25_the_test_administrator_goes_on_as_another_account(self):
+        """ADR-100: chosen on the home, pressed, on to the next account and back; nobody else has it."""
+        from django.contrib.auth import get_user_model
+        from .models import Person, RoleGrant
+        organization = Person.objects.get(user__username='employee').organization
+        user = get_user_model().objects.create_user(username='temp-admin', password=DEMO_PASSWORD)
+        tester = Person.objects.create(user=user, organization=organization, display_name='조직 관리자')
+        RoleGrant.objects.create(organization=organization, person=tester, role='ORG_ADMIN')
+        self.login('orgadmin')
+        self.page.goto(self.url('/'))
+        expect(self.page.locator('#account-switch')).to_have_count(0)
+        self.login('temp-admin')
+        self.page.goto(self.url('/'))
+        launch = self.page.locator('dialog[open]')
+        if launch.count(): self.page.keyboard.press('Escape')
+        bar = self.page.locator('#account-switch')
+        for username in ('agent', 'employee', 'manager'):
+            if username == 'manager':  # more than 20 accounts: the same list as a search box
+                for n in range(20): Person.objects.create(user=get_user_model().objects.create_user(username=f'more{n}'), organization=organization, display_name=f'추가 {n}')
+                self.page.goto(self.url('/'))
+                expect(bar.locator('.lookup')).to_be_visible()
+            self.choose_account(username)
+            expect(bar.locator('p[role=status]')).to_contain_text(f'지금 계정: {username}')
+        if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], 'account-switch.png'))
+        with self.page.expect_navigation(): bar.get_by_role('button', name='temp-admin으로 돌아가기').click()
+        expect(bar.locator('p[role=status]')).to_have_text('지금 계정: temp-admin')
+        self.page.goto(self.url('/console'))
+        expect(self.page.locator('main')).to_be_visible()
+        self.assert_clean()
+
+    def choose_account(self, username):
+        """The list is a plain one, or a search box when there are more than 20 accounts."""
+        bar = self.page.locator('#account-switch')
+        box = bar.locator('.lookup input')
+        if box.count():
+            box.fill(username); bar.locator('[role=option]', has_text=f'{username} ·').first.click()
+        else:
+            bar.locator('select').select_option(label=next(x for x in bar.locator('option').all_text_contents() if x.startswith(f'{username} ·')))
+        with self.page.expect_navigation(): bar.get_by_role('button', name='계정 전환').click()

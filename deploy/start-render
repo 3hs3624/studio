@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# This service is the preview, not production: the screens say so and the test accounts can be switched (ADR-100).
+export STUDIO_ENVIRONMENT="${STUDIO_ENVIRONMENT:-staging}"
 port="${PORT:-10000}"
 case "$port" in
     ''|*[!0-9]*) echo 'PORT must be numeric.' >&2; exit 1 ;;

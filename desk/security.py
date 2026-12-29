@@ -25,6 +25,7 @@ EVENTS = {
     'SESSION_REVOKED': '세션 종료', 'SESSION_EXPIRED': '세션 만료', 'PASSWORD_CHANGED': '비밀번호 변경', 'INVITATION_ACCEPTED': '초대 수락',
     'MFA_CHALLENGE': 'MFA 확인 요청', 'MFA_FAILED': 'MFA 실패', 'MFA_ENROLLED': 'MFA 등록', 'MFA_DISABLED': 'MFA 해제', 'CHAT_UNLINKED': '메신저 연결 해제',
     'REAUTHENTICATED': '본인 확인', 'REAUTH_FAILED': '본인 확인 실패', 'IDENTITY_CHECK_SKIPPED': '본인 확인 생략',
+    'ACCOUNT_SWITCHED': '통합테스트 계정 전환',
     'SSO_LOGIN': '통합 로그인', 'SSO_FAILED': '통합 로그인 실패', 'SSO_DENIED': '통합 로그인 거부', 'SSO_LINKED': '통합 로그인 계정 연결', 'SSO_NOT_LINKED': '통합 로그인 계정 없음',
     'SSO_PROVISIONED': '통합 로그인 계정 생성', 'SSO_MFA_REQUIRED': '통합 로그인 MFA 요구',
 }
@@ -51,7 +52,8 @@ def login_event(sender,request,user,**kwargs):
             sessions=LoginSession.objects.filter(person=person,revoked=False).exclude(session_key=request.session.session_key).order_by('-started_at','-id')
             ids=list(sessions.values_list('id',flat=True))[max(0,policy(person.organization,'session')['max_sessions']-1):]
             LoginSession.objects.filter(id__in=ids).update(revoked=True)
-    evidence('LOGIN_SUCCESS',person,request)
+    switched=getattr(request,'account_switch','')  # ADR-100: not a login of this person
+    evidence('ACCOUNT_SWITCHED' if switched else 'LOGIN_SUCCESS',person,request,detail=switched[:200])
 
 @receiver(user_logged_out, dispatch_uid='desk.logout_event')
 def logout_event(sender,request,user,**kwargs):
