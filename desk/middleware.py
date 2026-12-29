@@ -50,7 +50,8 @@ class SessionBindingMiddleware:
             person=Person.objects.filter(user=request.user).select_related('organization','user').first()
             expected=binding(person) if person else ''
             valid=person and person.active and person.user.is_active and person.organization.active
-            if not valid or not constant_time_compare(request.session.get(SESSION_KEY,''),expected):
+            from .account_switch import broken
+            if not valid or not constant_time_compare(request.session.get(SESSION_KEY,''),expected) or broken(request):
                 evidence('SESSION_REVOKED',person,request)
                 logout(request)
                 if request.path.startswith('/api/'):
@@ -92,7 +93,8 @@ class SecurityPolicyMiddleware:
                 if not allowed_ip(person,request):
                     from django.http import HttpResponse
                     return HttpResponse('허용되지 않은 관리 접속 경로입니다.',status=403)
-                allowed=request.path in ('/account/security','/logout/','/login/mfa/') or request.path.startswith('/static/')
+                # A switched test session was let in by the login of the test administrator (ADR-100).
+                allowed='account_switch' in request.session or request.path in ('/account/security','/logout/','/login/mfa/') or request.path.startswith('/static/')
                 if not allowed:
                     credential=state(person)
                     required=(credential.mfa_secret or (management_actor(person) and policy(person.organization,'access')['admin_mfa_required'])) and request.session.get('mfa_verified_for')!=str(person.id)

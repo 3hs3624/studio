@@ -274,6 +274,10 @@ def verify():
         run(compose('ap', 'exec', '-T', 'web', 'python', '-'), stdin=source)
 
 
+def prepare_test_accounts():
+    run(compose('ap', 'exec', '-T', 'web', 'python', 'manage.py', 'setup_test_accounts'))
+
+
 def backup():
     folder = ROOT / 'backups'
     folder.mkdir(mode=0o700, exist_ok=True)
@@ -370,6 +374,7 @@ def main():
     for action in ('db-up', 'status', 'stop', 'restart',
                    'certificate', 'check-config', 'verify', 'backup', 'upgrade', 'connection'):
         commands.add_parser(action)
+    commands.add_parser('test-accounts', help='accounts, roles and groups of the integration test (development and staging)')
     commands.add_parser('restore', help='replace the database with a backup').add_argument('file')
     args = parser.parse_args()
     before = {'configure': configure, 'configure-db': configure_db, 'configure-ap': configure_ap, 'access': change_access}
@@ -378,7 +383,7 @@ def main():
         return
     parts = installed()
     needed = {'db-up': 'db', 'connection': 'db', 'backup': 'db', 'restore': 'db', 'upgrade': 'db',
-              'ap-up': 'ap', 'certificate': 'ap', 'verify': 'ap'}.get(args.action)
+              'ap-up': 'ap', 'test-accounts': 'ap', 'certificate': 'ap', 'verify': 'ap'}.get(args.action)
     if not parts:
         raise SystemExit('Run configure first; existing volumes require their original configuration.')
     if needed and needed not in parts:
@@ -410,7 +415,7 @@ def main():
     elif args.action == 'restore':
         restore(args)
     else:
-        {'certificate': export_certificate, 'verify': verify, 'backup': backup, 'upgrade': upgrade,
+        {'certificate': export_certificate, 'verify': verify, 'backup': backup, 'upgrade': upgrade, 'test-accounts': prepare_test_accounts,
          'connection': write_connection}[args.action]()
 
 

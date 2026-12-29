@@ -21,7 +21,7 @@ IN_PAGE = {
     'access-role-bulk': RECORD, 'report-detail': RECORD, 'record-command-form': '댓글 탭과 모달이 함께 쓰는 조각',
     'codes': INPLACE, 'decision-table-detail': INPLACE, 'itsm-rules': INPLACE, 'organization-access': INPLACE, 'plugins': INPLACE,
     'publish-channel-detail': INPLACE, 'roles': INPLACE, 'security-policies': INPLACE, 'stock-count-detail': INPLACE, 'notifications': INPLACE,
-    'account-security': ACCOUNT, 'activate-account': ACCOUNT, 'mfa-login': ACCOUNT, 'login': ACCOUNT, 'base': ACCOUNT, 'users': '사용자 등록 화면',
+    'account-switch': ACCOUNT, 'account-security': ACCOUNT, 'activate-account': ACCOUNT, 'mfa-login': ACCOUNT, 'login': ACCOUNT, 'base': ACCOUNT, 'users': '사용자 등록 화면',
     'setting-change': PERSON, 'launch-confirm': '확인 목록과 전체 보기가 모달 안에서 함께 쓰는 조각',
 }
 

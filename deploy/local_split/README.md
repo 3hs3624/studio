@@ -122,6 +122,14 @@ python3 deploy/local_split/control.py verify
 - AP서버 주소가 바뀌면 DB서버의 `.env.db`에서 `AP_ADDRESSES`를 고치고(여러 개는 쉼표) `db-up`을 실행합니다.
 - DB 인증서는 10년짜리 자체 인증서입니다. DB서버 이름을 바꾸면 `.env.db`의 `DB_SERVER`와 `DB_BIND`를 고치고 `db-up`을 실행한 뒤, AP서버 `.env.ap`의 `DB_HOST`를 고치고 `ap-up`을 실행합니다.
 
+## 통합테스트 준비
+
+개발·검증 환경에서 시험용 계정, 역할, 그룹을 한 번에 만듭니다. 없는 것만 더하고, 새 계정은 비밀번호 없이 통합 홈의 계정 전환으로 들어갑니다([ADR-100](../../docs/adr/100-test-account-switch.md)).
+
+```bash
+python3 deploy/local_split/control.py test-accounts
+```
+
 ## 운영 설정
 
 새로 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙이면 운영 콘솔에 "운영 환경"으로 표시됩니다. 검증 서버는 `staging`, 기본값은 `development`입니다. 이미 설치했다면 `.env.ap`에 `STUDIO_ENVIRONMENT=production`을 적고 `ap-up`을 실행합니다.
