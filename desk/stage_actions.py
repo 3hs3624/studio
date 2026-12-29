@@ -43,7 +43,7 @@ from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
 from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
-LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관', 'SERVICE_REQUEST': '서비스 요청으로 전환',
+LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애로 전환', 'CHANGE': '변경 만들기', 'PROBLEM': '문제 만들기', 'SERVICE_REQUEST': '서비스 요청으로 전환',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM', 'SERVICE_REQUEST')
 CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
@@ -147,6 +147,12 @@ PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), '
          'apply_approval': ('계약 적용 단계 · 작성자가 아닌 서비스 관리자가 적용', USED), 'monthly_evaluation': ('월 평가', SLM_SWITCH), 'evidence': ('수기 실적의 증빙', SLM_EVIDENCE),
          'scoring': ('점수 계산 · 구간표가 있는 지표는 구간표를 따름', SLM_SCORING), 'improvement': ('개선 조치', SLM_IMPROVE)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
+
+
+def label_of(key, action):
+    """Button name of an action on a record of process `key` (ADR-099). A request becomes an incident (장애로 전환) and ends;
+    a failed change or release stays and gets a new incident (장애 만들기)."""
+    return '장애 만들기' if action == 'INCIDENT' and key in ('CHANGE', 'RELEASE') else LABELS[action]
 
 
 def options_of(key, name):
@@ -341,9 +347,9 @@ def require(p, key, obj, action):
     """Stage and role check of a command."""
     found = rule(key, obj, action)
     if not found:
-        s.fail('INVALID_STATE', f'현재 단계에서는 "{LABELS[action]}"을(를) 할 수 없습니다(워크플로우의 단계별 액션 설정).', 409)
+        s.fail('INVALID_STATE', f'현재 단계에서는 "{label_of(key, action)}"을(를) 할 수 없습니다(워크플로우의 단계별 액션 설정).', 409)
     if not permitted(p, key, obj, action):
-        s.fail('FORBIDDEN', f'{LABELS[action]}: ' + '·'.join(ROLES[r] for r in found['roles']) + '만 할 수 있습니다.', 403)
+        s.fail('FORBIDDEN', f'{label_of(key, action)}: ' + '·'.join(ROLES[r] for r in found['roles']) + '만 할 수 있습니다.', 403)
 
 
 # ---- Y/N decision on a record ----
@@ -385,7 +391,7 @@ def check_answer(key, obj, action, value):
     found = rule(key, obj, action)
     if not found['ask']: s.fail('INVALID_FIELD', '여부를 묻지 않는 액션입니다.')
     if value: return
-    if found['required']: s.fail('ACTION_REQUIRED', f'이 단계에서 "{LABELS[action]}"은(는) 필수입니다.', 409)
+    if found['required']: s.fail('ACTION_REQUIRED', f'이 단계에서 "{label_of(key, action)}"은(는) 필수입니다.', 409)
     if action == 'BROADCAST' and done(key, obj, action):
         s.fail('BROADCAST_SENT', '이미 전파한 장애입니다. N으로 바꿀 수 없습니다. 정정 내용을 다시 전파하십시오.', 409)
     if action == 'WORK_ORDER' and obj.work_orders.filter(status__in=['OPEN', 'IN_PROGRESS']).exists():
@@ -394,7 +400,7 @@ def check_answer(key, obj, action, value):
 
 def require_not_no(key, obj, action):
     if _answer(rule(key, obj, action), decisions(key, obj).get(action)) == 'N':
-        s.fail('DECISION_IS_NO', f'"{LABELS[action]}" 여부가 N입니다. Y로 바꾼 뒤 실행하십시오.', 409)
+        s.fail('DECISION_IS_NO', f'"{label_of(key, action)}" 여부가 N입니다. Y로 바꾼 뒤 실행하십시오.', 409)
 
 
 def confirm(p, key, obj, action, request_id):
@@ -443,7 +449,7 @@ def requirements(key, obj, old):
     if here is None: return ''
     # a change can be completed from either status of its processing stage, so what one of them requires holds for the stage
     left = STAGES[key][here][2] if key == 'CHANGE' else [old]
-    missing = [LABELS[a] for a in SPEC[key] if any((rule(key, obj, a, st) or {}).get('required') for st in left) and not done(key, obj, a)]
+    missing = [label_of(key, a) for a in SPEC[key] if any((rule(key, obj, a, st) or {}).get('required') for st in left) and not done(key, obj, a)]
     return '다음 단계로 가기 전에 필요한 업무가 있습니다: ' + ', '.join(missing) if missing else ''
 
 
@@ -480,7 +486,7 @@ def designer(key, organization=None):
     fields = [dict(key=a.key, label=a.label, calculated='formula' in a.options) for a in attributes(organization, key)] if organization else []
     return dict(settings=settings, fields=fields, field_rules=[dict(id=k, name=v) for k, v in RULES.items()], unnamed=[st for st in statuses(key) if st not in main], statuses=[dict(id=st, name=_label(key, st)) for st in statuses(key)], roles=[dict(id=k, name=v) for k, v in ROLES.items()],
                 modes=[dict(id=k, name=v) for k, v in MODES.items()],
-                actions=[dict(key=a, label=LABELS[a], possible=possible, requirable=a != 'ASSIGN', always=RECEIVING.get(key, []) if a == 'ASSIGN' else [], standard=standard(a),
+                actions=[dict(key=a, label=label_of(key, a), possible=possible, requirable=a != 'ASSIGN', always=RECEIVING.get(key, []) if a == 'ASSIGN' else [], standard=standard(a),
                               types=[dict(id=t['value'], name=t['name']) for t in DEFAULTS['CHANGE']] if a == 'WORK_ORDER' and key == 'CHANGE' else [])
                          for a, (possible, _) in SPEC[key].items()])
 
@@ -496,7 +502,7 @@ def validate_node(key, status, raw):
             s.fail('INVALID_STAGE_ACTION', f'{status} 단계에서 지원하지 않는 액션입니다: {LABELS.get(action, action)}')
         if not isinstance(value, dict): s.fail('INVALID_STAGE_ACTION', '단계별 액션 설정을 확인하십시오.')
         s.check_fields(value, ['ask', 'default', 'required', 'roles', 'types'], ['ask', 'default', 'required', 'roles'])
-        name, roles, types = LABELS[action], value['roles'], value.get('types') or {}
+        name, roles, types = label_of(key, action), value['roles'], value.get('types') or {}
         if type(value['ask']) is not bool or type(value['required']) is not bool or value['default'] not in ANSWERS:
             s.fail('INVALID_STAGE_ACTION', f'{name}: 여부 선택·기본값·필수 설정을 확인하십시오.')
         if not isinstance(roles, list) or not roles or any(not isinstance(r, str) or r not in ROLES for r in roles) or len(set(roles)) != len(roles):
@@ -625,4 +631,4 @@ def overview(organization):
     PROCESS = {**TICKETS, **RECORDS}
     found = {d.code: d for d in ProcessDefinition.objects.filter(organization=organization, code__in=CODES.values()).select_related('published')}
     return [dict(process=k, label=f'{PROCESS[k]} 표준 워크플로우', definition=found.get(code), applied=workflow(organization, k),
-                 actions=' · '.join(LABELS[a] for a in SPEC[k])) for k, code in CODES.items()]
+                 actions=' · '.join(label_of(k, a) for a in SPEC[k])) for k, code in CODES.items()]

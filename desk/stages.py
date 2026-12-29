@@ -44,10 +44,10 @@ def seeds():
     from .object_actions import INPUT_LABELS, STATUS_ACTIONS
     labels = {**INPUT_LABELS, 'assignee_id': '담당자'}
     from .service_desk import STAGES
-    from .stage_actions import LABELS, SPEC
+    from .stage_actions import SPEC, label_of
     stages = {key: [dict(code=code, label=label, statuses=list(statuses), position=i * 10, final=i == len(rows) - 1)
                     for i, (code, label, statuses) in enumerate(rows)] for key, rows in STAGES.items() if key not in UNDRIVEN}
-    actions = {key: [dict(key=a, label=LABELS[a], target=a if a in ROUTES.get(key, []) else '', statuses=possible, defaults=default, position=i * 10)
+    actions = {key: [dict(key=a, label=label_of(key, a), target=a if a in ROUTES.get(key, []) else '', statuses=possible, defaults=default, position=i * 10)
                      for i, (a, (possible, default)) in enumerate(rows.items())] for key, rows in SPEC.items() if key not in UNDRIVEN}
     inputs = {key: {a: [dict(key=n, label=labels.get(n, n), required=n in required) for n in accepted]
                     for a, (_, _, accepted, required) in rows.items()} for key, rows in STATUS_ACTIONS.items()}
