@@ -209,9 +209,11 @@ function answer(form,out,result){
   if(secret){const box=node('div',{className:'dialog-secret'},node('strong',{textContent:'지금 한 번만 보입니다. 복사해 안전한 곳에 보관하십시오.'}),node('code',{textContent:secret}));out.before(box);}
   for(const close of dialog.querySelectorAll('.dialog-buttons [data-dialog-close]')){close.textContent='닫기';close.focus();}
 }
+// what was saved is no longer unsaved input: leaving for the new page must not ask about it
+const saved=form=>document.dispatchEvent(new CustomEvent('configuration-saved',{detail:form}));
 async function done(form,{message,link,button,result}={}){
   const what=about(result),text=message||form.dataset.done||(what?`${object(what)} `:'')+spoken(button),dialog=form.closest('dialog');
-  release(form);document.dispatchEvent(new CustomEvent('configuration-saved',{detail:form}));
+  release(form);saved(form);
   const wait=held;held=null;
   if(dialog?.open){delete dialog.dataset.stale;dialog.close();}
   if(!wait){await refresh(text,link);return;}
@@ -221,7 +223,7 @@ async function done(form,{message,link,button,result}={}){
 }
 document.addEventListener('configuration-saved',event=>{const box=event.detail.closest('dialog');if(box)box.dataset.sent='1';});
 // a page of its own that was opened over a list ([data-stay]): the list stays, with a link to the new entry
-const go=(form,url,button,result)=>{const to=new URL(url,location.origin);if('stay' in form.dataset&&form.closest('dialog'))done(form,{button,result,link:{url,text:'등록한 내용 열기',fresh:true}});else if(!held&&(to.pathname!==location.pathname||to.search!==location.search))location.assign(url);else done(form,{button,result});};
+const go=(form,url,button,result)=>{const to=new URL(url,location.origin);if('stay' in form.dataset&&form.closest('dialog'))done(form,{button,result,link:{url,text:'등록한 내용 열기',fresh:true}});else if(!held&&(to.pathname!==location.pathname||to.search!==location.search)){saved(form);location.assign(url);}else done(form,{button,result});};
 
 document.addEventListener('DOMContentLoaded',()=>{ // after the deferred scripts
   let place=null;try{place=JSON.parse(sessionStorage.getItem(KEEP));sessionStorage.removeItem(KEEP);}catch(e){}

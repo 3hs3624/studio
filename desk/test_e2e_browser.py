@@ -446,6 +446,28 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(height(), before)
         self.assertEqual(self.problems, [])
 
+    def test_a_saved_new_definition_opens_without_asking_to_leave(self):
+        """What was just saved is not unsaved input: no browser question on the way to the new page, no button left waiting."""
+        self.login('orgadmin'); page = self.page
+        asked = []
+        page.on('dialog', lambda d: (asked.append(d.type), d.dismiss()))  # the person stays, as in the reported case
+        for path, code in (('approval-lines', 'APR_E2E_REQ'), ('workflows', 'WF_E2E_REQ'), ('screens', 'SCR_E2E_REQ')):
+            with self.subTest(path):
+                page.goto(self.url(f'/console/{path}/new'))
+                page.locator('#process-create [name=code]').click(); page.keyboard.type(code)
+                page.locator('#process-create [name=name]').click(); page.keyboard.type('요청결재')
+                page.click('#process-create button[type=submit]')
+                expect(page.locator('#process-editor, #screen-designer, [data-designer-quick]').first).to_be_attached()
+                self.assertRegex(page.url, rf'/console/{path}/[0-9a-f-]{{36}}$')
+                self.assertEqual(asked, [])
+        # input that was not saved still asks
+        page.goto(self.url('/console/approval-lines/new'))
+        page.locator('#process-create [name=code]').click(); page.keyboard.type('APR_LEFT')
+        page.evaluate("setTimeout(()=>location.assign('/console/'))"); page.wait_for_timeout(500)
+        self.assertEqual(asked, ['beforeunload'])
+        self.assertTrue(page.url.endswith('/console/approval-lines/new'))
+        self.assert_clean()
+
     def test_naming_rule_is_edited_in_a_dialog(self):
         self.login('orgadmin')
         page, dialog = self.page, self.page.locator('#code-rule-edit')
