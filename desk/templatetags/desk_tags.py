@@ -143,3 +143,8 @@ def none_text(value):
     """An empty block says "없음" (G-39, G-72); what a text tells to do next stays behind it."""
     text = str(value or '')
     return re.sub(r'^[^.]*없습니다\.(?=\s|$)', lambda m: '없음' if m.end() == len(text) else '없음.', text)
+
+@register.inclusion_tag('desk/workflow-diagram.html')
+def workflow_diagram(model):
+    """Workflow drawn as cards (ADR-103); the page also loads desk/workflow-diagram.js."""
+    return {'model':model}

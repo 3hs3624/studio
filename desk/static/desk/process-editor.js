@@ -82,6 +82,7 @@ function serializeStage(row){
 }
 function chooseNode(row,scroll=false){
  activeNode=row;for(const other of nodeBody.children){other.hidden=other!==row;other.classList.toggle('selected-node',other===row);}refreshNodePicker();
+ for(const card of form.querySelectorAll('[data-process-canvas] [data-node]'))card.classList.toggle('selected',card.dataset.node===row.querySelector('[data-p=key]').value);
  if(scroll)row.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function refreshNodePicker(){
@@ -212,28 +213,32 @@ window.buildProcessGraph=()=>{
  const graph={catalog_only:form.elements.catalog_only.checked,close_on_complete:form.elements.close_on_complete.checked,ticket_assignee_field:form.elements.ticket_assignee_field.value,start:form.elements.start_node.value,fields:fields(),nodes,positions:Object.fromEntries(Object.entries(positions).filter(([key])=>nodes.some(n=>n.key===key)))};if(draft.object_key)graph.object_key=draft.object_key;if(draft.stage_only)graph.stage_only=true;if(draft.staged)graph.staged=true;if(form.elements.common_screen.value)graph.screen_version_id=form.elements.common_screen.value;return graph;
 };
 if(kind==='SCREEN')window.screenEditorBridge={read:()=>window.buildProcessGraph(),apply:screen=>{fieldBody.replaceChildren();for(const f of screen.fields)addField(f);form.elements.screen_columns.value=String(screen.columns);screenLayout=screen.layout;for(const row of fieldBody.children)row.querySelector('[data-p=readonly]').checked=screen.read_only.includes(row.querySelector('[data-p=key]').value);form.dispatchEvent(new Event('input',{bubbles:true}));}};
-const EDGES={next:'다음',true:'참',false:'거짓',reject:'반려',timeout:'기한 초과',branch:'병렬'};
-// First layout of a workflow that moves stages: one band for every stage, the steps of a stage side by side.
-function stageLanes(graph){
- const nodes=new Map(graph.nodes.map(n=>[n.key,n])),lane=new Map(),pending=[[graph.start,flow.stages[0].id]];
- while(pending.length){const [key,from]=pending.shift(),node=nodes.get(key);if(!node||lane.has(key))continue;const stage=node.stage||from;lane.set(key,stage);for(const target of [node.next,node.true,node.false,...(node.branches||[]),node.reject,node.timeout])if(target)pending.push([target,stage]);}
- for(const node of graph.nodes)if(!lane.has(node.key))lane.set(node.key,node.stage||flow.stages[0].id);
- const at=new Map(),rows=[];let y=0;
- for(const stage of [...flow.stages,...flow.endings.filter(e=>!flow.stages.some(s=>s.id===e.id))]){
-  const keys=[...lane].filter(([,id])=>id===stage.id).map(([key])=>key);if(!keys.length)continue;
-  const height=34+Math.ceil(keys.length/4)*110;keys.forEach((key,index)=>at.set(key,{x:24+(index%4)*290,y:y+34+Math.floor(index/4)*110}));rows.push({name:stage.name,y,height});y+=height;
- }
- return {at,rows,lane};
+const diagram=window.workflowDiagram,KINDS={TASK:'업무',APPROVAL:'결재',SUBPROCESS:'하위 프로세스',TRANSFER:'프로세스 이관',WAIT:'대기'};
+const laneOf=graph=>diagram.stagesOf(graph.nodes,graph.nodes.flatMap(diagram.edgesOf),graph.start,flow.stages[0].id);
+// Who has the step, as the designer names it
+function whoOf(node){
+ if(node.version_id)return node.type==='APPROVAL'?'결재선':'';const pick=node.selector;if(!pick)return '';
+ if(pick.kind==='STARTER')return '신청자';
+ const names=pick.kind==='FIELD_USER'?fields().filter(f=>pick.ids?.includes(f.key)).map(f=>f.label):(targets[pick.kind]||[]).filter(o=>pick.ids?.includes(o.id)).map(o=>o.name??o.label);
+ return names.slice(0,2).join(', ')+(names.length>2?' 외 '+(names.length-2):'');
 }
+const lasts=minutes=>minutes%1440===0?minutes/1440+'일':minutes%60===0?minutes/60+'시간':minutes+'분';
+function cardOf(node){
+ const who=whoOf(node),people=['TASK','APPROVAL'].includes(node.type),status=node.type==='STAGE'?stageDesigner?.statuses.find(o=>o.id===node.status):null;
+ return {key:node.key,label:node.label||'이름 없는 단계',type:node.type,stage:node.stage,note:'식별자: '+node.key,sub:[KINDS[node.type]||TYPES[node.type]||node.type,who||(status?.name??status?.label)].filter(Boolean).join(' · '),
+  badge:people&&!who?{text:'담당 없음',tone:'bad'}:people&&node.timeout_minutes?{text:'기한 '+lasts(node.timeout_minutes),tone:'info'}:null};
+}
+const canvas=form.querySelector('[data-process-canvas]'),resize=canvas&&diagram.zoom(form.querySelector('.diagram-tools'),canvas.parentElement,canvas);
 function draw(){try{
- const graph=window.buildProcessGraph(),svg=form.querySelector('[data-process-canvas]');svg.replaceChildren();const ns='http://www.w3.org/2000/svg',make=name=>document.createElementNS(ns,name);const lanes=flow?stageLanes(graph):null,computed=new Map(graph.nodes.map((node,index)=>[node.key,positions[node.key]||lanes?.at.get(node.key)||{x:40+(index%3)*330,y:40+Math.floor(index/3)*160}]));let height=300,width=1100;
- for(const point of computed.values()){height=Math.max(height,point.y+180);width=Math.max(width,point.x+300);}svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('width',width);svg.setAttribute('height',height);
- if(lanes&&!Object.keys(positions).length)for(const lane of lanes.rows){const band=make('rect'),name=make('text');for(const [key,value] of Object.entries({x:0,y:lane.y,width,height:lane.height,class:'process-lane'}))band.setAttribute(key,value);name.setAttribute('x',12);name.setAttribute('y',lane.y+20);name.setAttribute('class','process-lane-name');name.textContent=lane.name;svg.append(band,name);}
- for(const node of graph.nodes){const source=computed.get(node.key),edges=['next','true','false','reject','timeout'].filter(k=>node[k]).map(k=>[node[k],k]).concat((node.branches||[]).map(key=>[key,'branch']));for(const [key,label_] of edges){const target=computed.get(key);if(!target)continue;const line=make('path');const level=flow&&Math.abs(source.y-target.y)<66,beside=level&&source.x<target.x&&target.x-source.x<400,far=flow&&!level&&(target.y<source.y||target.y-source.y>190),bend=50+Math.abs(target.y-source.y)*.12;line.setAttribute('d',far?`M${source.x+240},${source.y+33} C${source.x+240+bend},${source.y+33} ${target.x+240+bend},${target.y+33} ${target.x+240},${target.y+33}`:level&&!beside?`M${source.x+120},${source.y} C${source.x+120},${source.y-34} ${target.x+120},${target.y-34} ${target.x+120},${target.y}`:beside?`M${source.x+240},${source.y+33} L${target.x},${target.y+33}`:`M${source.x+120},${source.y+66} C${source.x+120},${source.y+110} ${target.x+120},${target.y-40} ${target.x+120},${target.y}`);line.setAttribute('class','process-edge');svg.append(line);const text=make('text');text.setAttribute('x',beside?source.x+246:far?source.x+250:source.x+125);text.setAttribute('y',beside?source.y+27:far?source.y+54:source.y+90);text.textContent=EDGES[label_];svg.append(text);}}
- for(const node of graph.nodes){const point=computed.get(node.key),g=make('g'),rect=make('rect'),text=make('text'),caption=make('text');g.setAttribute('transform',`translate(${point.x},${point.y})`);g.setAttribute('tabindex','0');g.setAttribute('role','button');g.setAttribute('aria-label',node.label+' 노드 배치');rect.setAttribute('width','240');rect.setAttribute('height','66');rect.setAttribute('class','process-graph-node');text.setAttribute('x','12');text.setAttribute('y','25');text.textContent=node.label;caption.setAttribute('x','12');caption.setAttribute('y','49');caption.textContent=node.key+' · '+(TYPES[node.type]||node.type)+(node.stage?' · '+stageName(node.stage):'');g.append(rect,text,caption);svg.append(g);let drag=null;
- g.addEventListener('pointerdown',event=>{drag={x:event.clientX,y:event.clientY,point:{...computed.get(node.key)}};g.setPointerCapture(event.pointerId);});g.addEventListener('pointermove',event=>{if(!drag)return;const scale=svg.viewBox.baseVal.width/svg.getBoundingClientRect().width;const location={x:Math.max(0,Math.min(4000,Math.round(drag.point.x+(event.clientX-drag.x)*scale))),y:Math.max(0,Math.min(4000,Math.round(drag.point.y+(event.clientY-drag.y)*scale)))};positions[node.key]=location;g.setAttribute('transform',`translate(${location.x},${location.y})`);});g.addEventListener('click',()=>{const row=[...nodeBody.children].find(r=>r.querySelector('[data-p=key]').value===node.key);if(row)chooseNode(row,true);});g.addEventListener('pointerup',event=>{const moved=drag&&(Math.abs(event.clientX-drag.x)>3||Math.abs(event.clientY-drag.y)>3);drag=null;if(moved){form.dispatchEvent(new Event('input',{bubbles:true}));draw();}else{const row=[...nodeBody.children].find(r=>r.querySelector('[data-p=key]').value===node.key);if(row)chooseNode(row,true);}});g.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();const row=[...nodeBody.children].find(r=>r.querySelector('[data-p=key]').value===node.key);if(row)chooseNode(row,true);return;}const offset={ArrowLeft:[-20,0],ArrowRight:[20,0],ArrowUp:[0,-20],ArrowDown:[0,20]}[event.key];if(offset){event.preventDefault();positions[node.key]={x:Math.max(0,Math.min(4000,point.x+offset[0])),y:Math.max(0,Math.min(4000,point.y+offset[1]))};draw();}});
- }
+ const graph=window.buildProcessGraph(),change=()=>{form.dispatchEvent(new Event('input',{bubbles:true}));draw();};
+ const chosen=activeNode?.querySelector('[data-p=key]').value;
+ diagram.draw(canvas,{start:graph.start,nodes:graph.nodes.map(cardOf),edges:graph.nodes.flatMap(diagram.edgesOf),lanes:flow?[...flow.stages,...flow.endings.filter(e=>!flow.stages.some(s=>s.id===e.id))]:[]},{
+  positions:graph.positions,selected:chosen,
+  onSelect:key=>{const row=[...nodeBody.children].find(r=>r.querySelector('[data-p=key]').value===key);if(row)chooseNode(row,true);},
+  onMove:to=>{for(const key of Object.keys(positions))delete positions[key];Object.assign(positions,to);change();}});
+ form.querySelector('[data-diagram-auto]').disabled=!Object.keys(graph.positions).length;resize();
  }catch(reason){const box=form.querySelector('.form-error');box.textContent=reason.message;box.hidden=false;}}
+form.querySelector('[data-diagram-auto]')?.addEventListener('click',()=>{for(const key of Object.keys(positions))delete positions[key];form.dispatchEvent(new Event('input',{bubbles:true}));draw();});
 if(fieldBody){for(const field of Array.isArray(draft.fields)?draft.fields:[])addField(field);form.querySelector('[data-process-add-field]').addEventListener('click',()=>{addField();const details=fieldBody.closest('details');if(details)details.open=true;fieldBody.lastElementChild.querySelector('input').focus();form.dispatchEvent(new Event('input',{bubbles:true}));});}
 if(nodeBody){for(const node of (kind==='APPROVAL'?(Array.isArray(draft.stages)?draft.stages:[]):(Array.isArray(draft.nodes)?draft.nodes:[])))addNode(node);if(lineUses)linePoint(draft.use?.when);form.querySelector('[data-process-add-node]').addEventListener('click',()=>{if(flow)insertAfter([{label:'새 업무',type:'TASK',mode:'ANY',selector:defaultPeople()}]);else addNode();if(lineUses)lineOptions(nodeBody.lastElementChild);if(kind==='WORKFLOW'){chooseNode(nodeBody.lastElementChild,true);draw();}form.dispatchEvent(new Event('input',{bubbles:true}));});}
 // New steps go right after the selected one, in its stage, so the flow stays connected.
@@ -245,7 +250,7 @@ function insertAfter(nodes){
  if(part(from,'type').value==='END'){const end=part(from,'key').value,before=all.find(r=>part(r,'next').value===end&&!['END','CONDITION','PARALLEL'].includes(part(r,'type').value));from=before||all.find(r=>part(r,'type').value==='START');}
  if(part(from,'type').value==='PARALLEL')from=named(part(from,'join').value)||from;
  if(part(from,'type').value==='CONDITION')edge='true';
- const following=part(from,edge).value,stage=part(from,'type').value==='START'?flow.stages[0].id:stageLanes(window.buildProcessGraph()).lane.get(part(from,'key').value);
+ const following=part(from,edge).value,stage=part(from,'type').value==='START'?flow.stages[0].id:laneOf(window.buildProcessGraph()).get(part(from,'key').value);
  const keys=nodes.map(fresh),resolve=value=>typeof value==='number'?keys[value]:value===null?following:value;
  nodes.forEach((node,index)=>{const made={next:following,...node,key:keys[index],stage};for(const edge of ['next','true','false','join'])if(edge in made)made[edge]=resolve(made[edge]);if(made.branches)made.branches=made.branches.map(resolve);addNode(made);});
  refreshConnections();part(from,edge).value=keys[0];
@@ -256,5 +261,5 @@ if(kind==='WORKFLOW'){
  const keys=el('datalist');keys.id='process-field-keys';form.append(keys);const refreshKeys=()=>keys.replaceChildren(...fields().map(f=>{const item=el('option',f.label);item.value=f.key;return item;}));refreshKeys();fieldBody.addEventListener('input',refreshKeys);form.addEventListener('focusin',event=>{if(event.target.dataset?.p==='conditionField')refreshKeys();});
  if(flow){const add=form.querySelector('[data-process-add-field]'),pick=select([{id:'',name:'업무 속성을 데이터 항목으로 추가'},...flow.fields.map(f=>({id:f.key,name:f.label}))],'');pick.setAttribute('aria-label','업무 속성 추가');pick.addEventListener('change',()=>{const field=flow.fields.find(f=>f.key===pick.value);if(field&&!fields().some(f=>f.key===field.key)){addField({...field,required:false});fieldBody.closest('details').open=true;form.dispatchEvent(new Event('input',{bubbles:true}));}pick.value='';});const tools=el('div');tools.className='process-node-tools';add.replaceWith(tools);tools.append(pick,add);}
 }
-if(kind==='WORKFLOW'){const host=form.querySelector('[data-flow-canvas-host]'),map=form.querySelector('[data-flow-map]');if(host&&map)host.append(map);const initial=[...nodeBody.children].find(r=>r.querySelector('[data-p=type]').value===(stageDesigner?'STAGE':'TASK'))||nodeBody.firstElementChild;if(initial)chooseNode(initial);form.elements.common_screen.value=draft.screen_version_id||'';form.elements.common_screen.addEventListener('change',()=>{const screen=screens.find(v=>v.id===form.elements.common_screen.value);if(screen){const previous=fields();fieldBody.replaceChildren();for(const field of screen.graph.fields)addField(field);for(const field of previous)if(!screen.graph.fields.some(v=>v.key===field.key))addField(field);}for(const row of nodeBody.children)fieldRules(row,serializeNode(row));});form.querySelector('[data-process-preview]').addEventListener('click',draw);draw();}
+if(kind==='WORKFLOW'){const host=form.querySelector('[data-flow-canvas-host]'),map=form.querySelector('[data-flow-map]');if(host&&map)host.append(map);const initial=[...nodeBody.children].find(r=>r.querySelector('[data-p=type]').value===(stageDesigner?'STAGE':'TASK'))||nodeBody.firstElementChild;if(initial)chooseNode(initial);form.elements.common_screen.value=draft.screen_version_id||'';form.elements.common_screen.addEventListener('change',()=>{const screen=screens.find(v=>v.id===form.elements.common_screen.value);if(screen){const previous=fields();fieldBody.replaceChildren();for(const field of screen.graph.fields)addField(field);for(const field of previous)if(!screen.graph.fields.some(v=>v.key===field.key))addField(field);}for(const row of nodeBody.children)fieldRules(row,serializeNode(row));});draw();}
 })();
