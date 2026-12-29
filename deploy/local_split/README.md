@@ -132,7 +132,7 @@ python3 deploy/local_split/control.py test-accounts
 
 ## 운영 설정
 
-새로 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙이면 운영 콘솔에 "운영 환경"으로 표시됩니다. 검증 서버는 `staging`, 기본값은 `development`입니다. 이미 설치했다면 `.env.ap`에 `STUDIO_ENVIRONMENT=production`을 적고 `ap-up`을 실행합니다.
+개발·검증·운영 환경은 새로 설치한 뒤 `temp-admin`으로 처음 로그인하면 뜨는 "운영 환경 선택" 창에서 고릅니다. 나중에 바꾸려면 운영 콘솔 > 시스템 관리 > 운영 환경 선택을 씁니다([ADR-102](../../docs/adr/102-environment-choice.md)). `configure`나 `configure-ap`의 `--environment`(development, staging, production)는 그 창에서 미리 골라 둘 값입니다. 화면에서 고른 뒤에는 `.env.ap`의 `STUDIO_ENVIRONMENT`를 고쳐도 바뀌지 않습니다.
 
 아래 이름은 `deploy/local_split/.env.ap`에 한 줄씩 적고 `ap-up`을 실행하면 반영됩니다. `$`나 `#`이 들어간 값은 작은따옴표로 감쌉니다. 서버의 다른 환경변수는 읽지 않습니다.
 

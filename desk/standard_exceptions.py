@@ -110,8 +110,8 @@ def tasks(p):
 # ---------------------------------------------------------------- reading
 
 def environment():
-    from django.conf import settings
-    return settings.STUDIO_ENVIRONMENT
+    from .environments import current
+    return current()
 
 
 def _here(row): return not row.environments or environment() in row.environments

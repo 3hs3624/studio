@@ -48,7 +48,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         if not account_switch.enabled():
             if options['start']: return
-            raise CommandError('개발·검증 환경(STUDIO_ENVIRONMENT=development, staging)에서만 쓸 수 있습니다. 바꾼 것이 없습니다.')
+            raise CommandError('개발·검증 환경에서만, 운영 환경에서 건을 등록한 적이 없을 때만 쓸 수 있습니다(운영 콘솔의 [운영 환경 선택]). 바꾼 것이 없습니다.')
         self.admin = Person.objects.filter(user__username=account_switch.ADMIN, rolegrant__role='ORG_ADMIN', active=True).select_related('organization').first()
         if not self.admin:
             if options['start']: return

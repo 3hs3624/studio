@@ -3948,7 +3948,7 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 - **사전 검증·영향 확인**, **정책 적용**(보안 관리): 영향받는 사람 수를 확인한 뒤 정책을 바꾼다.
 - **비밀번호 변경**, **MFA 등록 / 해제**(내 계정 보안): 사용자가 직접 한다.
 - **본인 확인 창**: 정책 `common.identity_check`(처음 값 사용 안 함)가 정한 작업을 저장할 때 뜬다. 확인 방법은 로그인한 방식을 따르고(비밀번호와 MFA, SSO이면 새 창에서 다시 로그인), 확인되면 입력한 내용 그대로 저장한다([ADR-094](../adr/094-settings-locks-codes-identity.md)).
-- **계정 전환**(통합 홈 맨 위): 통합테스트에서 비밀번호 없이 다른 계정이 된다. `temp-admin`으로 로그인했고 권한 `account.switch`가 있으며 `STUDIO_ENVIRONMENT`가 `development`나 `staging`일 때만 보이고 동작한다. 전환은 접속 기록에 남는다([ADR-100](../adr/100-test-account-switch.md)).
+- **계정 전환**(통합 홈 맨 위): 통합테스트에서 비밀번호 없이 다른 계정이 된다. `temp-admin`으로 로그인했고 권한 `account.switch`가 있으며 개발 환경이나 검증 환경일 때만 보이고 동작한다. 운영 환경에서 건을 등록한 설치본은 환경을 바꿔도 열리지 않는다. 전환은 접속 기록에 남는다([ADR-100](../adr/100-test-account-switch.md)).
 
 **4. 제한**
 
@@ -5275,7 +5275,7 @@ DEBUG=1 python manage.py test --verbosity 2
 | `SECRET_KEY` | 서명과 인증값 암호화의 바탕. 바꾸면 안 된다 |
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `STUDIO_BASE_URL` | 서비스 주소 |
 | `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST` 또는 `DATABASE_URL` | 데이터베이스 |
-| `STUDIO_ENVIRONMENT` | 화면 위의 환경 표시. `development`와 `staging`에서만 통합테스트 계정 전환을 쓴다 |
+| `STUDIO_ENVIRONMENT` | 환경의 처음 값. 운영 콘솔의 운영 환경 선택에서 고르면 고른 값이 앞선다(코드는 `environments.current()`로 읽는다, [ADR-102](../adr/102-environment-choice.md)). `development`와 `staging`에서만 통합테스트 계정 전환을 쓴다 |
 | `AUTH_MODE`, `SSO_BREAK_GLASS_USERS` | 인증 방식 |
 | `EMAIL_*`, `DEFAULT_FROM_EMAIL` | 메일 발송 |
 | `METRICS_TOKEN` | 지표 주소의 토큰. 비우면 지표가 꺼진다 |
@@ -6079,6 +6079,7 @@ python3 deploy/local_split/control.py verify
 | `sso` | 콘솔 · SSO 연동 | /console/sso | `security.manage` |
 | `objects` | 콘솔 · 데이터베이스 구성 | /console/objects, /console/domains, /console/apps, /console/packages | `config.manage` |
 | `properties` | 콘솔 · 시스템 속성 | /console/properties | `config.manage` |
+| `environment` | 콘솔 · 운영 환경 선택 | /console/environment | `security.manage`, 시스템 관리자 역할만 |
 | `launch-checks` | 콘솔 · 운영 시작 전 확인 | /console/launch-checks | `config.manage` |
 | `retention` | 콘솔 · 데이터 보관·파기 | /console/retention | `retention.manage` |
 | `policies` | 콘솔 · 정책 설정 | /console/policies | `config.manage` |
@@ -6137,6 +6138,7 @@ python3 deploy/local_split/control.py verify
 |---|---|---|
 | 데이터베이스 구성 | `/console/objects` | `/api/v1/metadata/objects`, `/api/v1/metadata/apply`, `/api/v1/object-config/<객체>/{attribute,screen,workflow,workflow-switch,signature,restriction,list,relationship,import}` |
 | 도메인, 시스템 속성 | `/console/domains`, `/console/properties` | `/api/v1/metadata/domains`, `/api/v1/system-properties` |
+| 운영 환경 선택 | `/console/environment` | `/api/v1/environment` |
 | 운영 시작 전 확인 | `/console/launch-checks` | `/api/v1/launch-checks` |
 | 애플리케이션 디자이너 | `/console/apps` | `/api/v1/metadata/apps/<코드>` |
 | 화면, 워크플로우, 결재선 | `/console/screens`, `/console/workflows`, `/console/approval-lines` | `/api/v1/processes/<동작>` |

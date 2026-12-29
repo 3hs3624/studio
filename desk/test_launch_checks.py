@@ -2,11 +2,15 @@
 from django.utils import timezone
 
 from . import launch_checks as launch, numbers
-from .models import AuditEvent, BusinessCalendar, LaunchCheck, Notification, Person, SystemProperty, Ticket
+from .models import AuditEvent, BusinessCalendar, EnvironmentChoice, LaunchCheck, Notification, Person, SystemProperty, Ticket
 from .test_incident_problem_standard import Base
 
 
 class LaunchCheckTests(Base):
+    def setUp(self):
+        super().setUp()
+        EnvironmentChoice.objects.create()  # the environment is chosen before this list opens (ADR-102)
+
     def rows(self): return {row['key']: row for row in launch.listing(self.org)}
 
     def confirm(self, key, person=None, value=None):

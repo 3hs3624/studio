@@ -81,9 +81,9 @@ def context(request):
     c['console_mode'] = console_path
     c['base_template'] = 'desk/console-base.html' if c['console_mode'] else 'desk/base.html'
     c['console_groups'] = console_navigation(request.path,c) if c['can_console'] else []
-    c['console_environment_key'] = settings.STUDIO_ENVIRONMENT
-    c['console_environment_label'] = {'development':'개발 환경','staging':'검증 환경',
-        'production':'운영 환경','unspecified':'환경 미지정'}[settings.STUDIO_ENVIRONMENT]
+    from . import environments
+    c['console_environment_key'] = environments.current()
+    c['console_environment_label'] = environments.shown(p)  # empty: this person is not told (ADR-102)
     c['entity_base'] = '/console/entities'
     if c['console_mode']:
         s.require_console(p)
@@ -115,7 +115,8 @@ def home(request):
     from .notices import current,data
     from .account_switch import choices
     c['account_switch']=choices(request,c['actor'])
-    if s.has_permission(c['actor'],'config.manage'):
+    from .environments import ask
+    if not ask(c) and s.has_permission(c['actor'],'config.manage'):
         from .launch_checks import show_list
         rows=show_list(request,c);c['launch_waiting'],c['launch_locks']=len(rows),any(row['locks'] for row in rows)
     c['service_notices']=[dict(data(x),starts=x.starts_at,ends=x.ends_at) for x in current(c['org']).select_related('created_by')[:5]]
@@ -445,8 +446,8 @@ def console_home(request):
         c = context(request)
         if not c['can_console']:
             s.fail('FORBIDDEN', '운영 콘솔 접근 권한이 없습니다.', 403)
-        from . import launch_checks
-        if s.has_permission(c['actor'], 'config.manage'):
+        from . import environments, launch_checks
+        if not environments.ask(c) and s.has_permission(c['actor'], 'config.manage'):
             launch_checks.show_list(request, c)
         return render(request, 'desk/console-home.html', c)
     except s.BusinessError as exc:

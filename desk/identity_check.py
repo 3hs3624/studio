@@ -19,7 +19,7 @@ TASKS = {'ROLES': '권한과 역할 변경', 'POLICY': '정책 값 승인', 'GO_
 SKIPS = {'LOGIN': '방금 로그인함', 'NETWORK': '허용한 네트워크', 'TASK': '지정한 작업'}
 PERIODS = {'ALWAYS': '매번', '5': '5분 유지', '10': '10분 유지', '30': '30분 유지'}
 OPERATIONS = {'pol_decide': 'POLICY', 'stc_decide': 'POLICY', 'ret_confirm': 'DESTROY', 'itsm_correction': 'CORRECTION', 'pkg_release_decide': 'PACKAGE', 'pkg_review': 'PACKAGE',
-              'pkg_std_review': 'PACKAGE', 'launch_confirm': 'GO_LIVE', 'launch_reopen': 'GO_LIVE', 'sso_provider': 'ROLES', 'cus_assign': 'ROLES'}
+              'pkg_std_review': 'PACKAGE', 'launch_confirm': 'GO_LIVE', 'launch_reopen': 'GO_LIVE', 'env_choose': 'GO_LIVE', 'sso_provider': 'ROLES', 'cus_assign': 'ROLES'}
 WAYS = {'PASSWORD': '비밀번호', 'OTP': '추가 인증', 'SSO': '통합 로그인', 'NONE': '없음'}
 READS = ('manage_policy_preview',)
 AT, ONCE = 'identity_checked_at', 'identity_once'  # session: when the last check succeeded, and that it has not been used yet
