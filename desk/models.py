@@ -7,7 +7,7 @@ from django.utils import timezone
 from . import tenancy
 
 ROLES = ['SERVICE_MANAGER', 'AGENT', 'ORG_ADMIN', 'RESOURCE_READER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'STOCK_MANAGER', 'DEVELOPER', 'SOLUTION_OPERATOR', 'CHANGE_MANAGER', 'CONFIGURATION_MANAGER', 'LICENSE_MANAGER', 'INTAKE', 'POLICY_APPROVER',
-         'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER', 'SERVICE_OWNER', 'RESULT_ENTRY']
+         'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER', 'SERVICE_OWNER', 'RESULT_ENTRY', 'STANDARD_MANAGER']
 ASSET_STATUSES = ['UNVERIFIED','STOCK','IN_USE','IN_REPAIR','RETURNED','RETIRED','CANCELLED']
 STATUSES = ['TRANSFERRED', 'RETURNED', 'NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED', 'CANCELLED']
 REQUEST_STATUSES = ['TRANSFERRED','RETURNED','PENDING_APPROVAL','APPROVED','IN_PROGRESS','PENDING','FULFILLED','CLOSED','REJECTED','CANCELLED']
@@ -381,7 +381,7 @@ class Notification(Base):
                 Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)|
                 Q(kind__in=['INCIDENT_BROADCAST','WORK_ASSIGNED','RECORD_NOTICE'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=False,object_id__isnull=False)|
                 # problems and changes are not tickets: object_key and object_id name the record
-                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET','POLICY','SYSTEM'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
+                Q(kind__in=['WORK_ASSIGNED','RECORD_NOTICE'],object_key__in=['PROBLEM','CHANGE','RELEASE','WORK_ORDER','KNOWLEDGE','SLA_CONTRACT','SLA_EVALUATION','ASSET','POLICY','SYSTEM','STD_EXCEPTION'],alert__isnull=True,event__isnull=True,template__isnull=True,ticket__isnull=True,object_id__isnull=False)),name='notification_source'),
             models.UniqueConstraint(fields=['recipient','dispatch_key'],condition=Q(kind__in=['CONTRACT_EXPIRY','REPORT_READY','SLM_ALERT']),name='notification_dispatch_once')]
         indexes = [models.Index(fields=['recipient','-created_at','-id'])]
 
@@ -3719,6 +3719,7 @@ class PolicyValue(Base):
     applied_at = models.DateTimeField(null=True)
     ended_at = models.DateTimeField(null=True)
     error = models.CharField(max_length=300, blank=True, default='')
+    exception = models.ForeignKey('StandardException', null=True, on_delete=models.PROTECT, related_name='applied_values')  # what allows a value outside the range (ADR-101)
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['organization', 'key', 'version'], condition=Q(tenant__isnull=True), name='policy_value_version'),
@@ -3955,3 +3956,90 @@ class SettingChange(Base):
                        models.CheckConstraint(condition=~Q(status__in=['REVIEW', 'APPLIED']) | Q(decided_by__isnull=True) | ~Q(decided_by=F('created_by')), name='setting_change_other_person')]
         indexes = [models.Index(fields=['organization', 'status', '-created_at'], name='setting_change_list'),
                    models.Index(fields=['starts_at'], condition=Q(status='APPROVED'), name='setting_change_due')]
+
+
+EXCEPTION_STATUSES = ['DRAFT', 'REVIEW', 'APPROVED', 'APPLIED', 'EXTENDING', 'EXPIRED', 'CLOSED']
+EXCEPTION_RESULTS = ['', 'RETURNED', 'REVISED', 'CANCELLED']
+
+
+class StandardException(Base):
+    """An approved deviation from the process standard, for a limited scope and time (표준 예외, ADR-101).
+
+    DRAFT written; REVIEW asked for; APPROVED may be built or set; APPLIED in use; EXTENDING in use, a later end date is asked for;
+    EXPIRED past its end date; CLOSED returned to the standard, taken over by it, or cancelled. What happened is in ExceptionLog."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: every customer
+    number = models.CharField(max_length=40, unique=True)
+    kind = models.CharField(max_length=3)
+    grade = models.CharField(max_length=6)
+    status = models.CharField(max_length=10, default='DRAFT')
+    standards = models.JSONField(default=list)  # numbers of the standard it leaves
+    standard_text = models.TextField()
+    applied_text = models.TextField()
+    reason = models.TextField()
+    alternatives = models.TextField()
+    risk = models.TextField()
+    scope = models.CharField(max_length=500)
+    environments = models.JSONField(default=list)
+    starts_on = models.DateField()
+    expires_on = models.DateField()
+    urgent = models.BooleanField(default=False)
+    change = models.ForeignKey(ChangeRequest, null=True, on_delete=models.PROTECT, related_name='+')
+    references = models.CharField(max_length=200, blank=True, default='')
+    test_result = models.CharField(max_length=500, blank=True, default='')
+    policy_key = models.CharField(max_length=60, blank=True, default='')
+    policy_values = models.JSONField(null=True)
+    before_values = models.JSONField(null=True)
+    covers = models.JSONField(default=list)  # deviations found by the automatic comparison
+    extensions = models.PositiveSmallIntegerField(default=0)
+    extension = models.JSONField(null=True)  # the later end date that is asked for
+    created_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    responsible = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    submitted_at = models.DateTimeField(null=True)
+    first_applied_at = models.DateTimeField(null=True)  # urgent: used before the approval
+    applied_at = models.DateTimeField(null=True)
+    closed_on = models.DateField(null=True)
+    result = models.CharField(max_length=10, blank=True, default='')
+    result_note = models.CharField(max_length=500, blank=True, default='')
+    origin = models.JSONField(null=True)  # brought by a configuration package: where it was approved and by whom
+    row_version = models.PositiveIntegerField(default=1)
+
+    @property
+    def title(self): return f"{', '.join(self.standards)} · {' '.join(self.applied_text.split())}"[:150]
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(status__in=EXCEPTION_STATUSES), name='std_exception_status'),
+                       models.CheckConstraint(condition=Q(kind__in=['DEV', 'SET']), name='std_exception_kind'),
+                       models.CheckConstraint(condition=Q(grade__in=['NORMAL', 'MAJOR']), name='std_exception_grade'),
+                       models.CheckConstraint(condition=Q(result__in=EXCEPTION_RESULTS), name='std_exception_result'),
+                       models.CheckConstraint(condition=Q(expires_on__gte=F('starts_on')), name='std_exception_dates')]
+        indexes = [models.Index(fields=['organization', 'status', 'expires_on'], name='std_exception_due'),
+                   models.Index(fields=['organization', 'policy_key'], name='std_exception_policy')]
+
+
+class ExceptionLog(Base):
+    """What was done to a standard exception, append-only."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    exception = models.ForeignKey(StandardException, on_delete=models.PROTECT, related_name='logs')
+    action = models.CharField(max_length=20)
+    actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # empty: done by the scheduled job
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    note = models.TextField(blank=True, default='')
+    class Meta:
+        indexes = [models.Index(fields=['exception', 'created_at'], name='exception_log_order')]
+
+
+class ExceptionDocument(Base):
+    """A document that says why the standard was left: which one, its version and where in it."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    exception = models.ForeignKey(StandardException, on_delete=models.PROTECT, related_name='documents')
+    kind = models.CharField(max_length=20)
+    name = models.CharField(max_length=200)
+    version = models.CharField(max_length=40, blank=True, default='')
+    place = models.CharField(max_length=200)
+    address = models.CharField(max_length=500)
+    written_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    checked_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
+    checked_at = models.DateTimeField(null=True)
+    row_version = models.PositiveIntegerField(default=1)

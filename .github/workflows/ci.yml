@@ -72,6 +72,7 @@ jobs:
       - run: python manage.py migrate
   browser-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
       DEBUG: '1'
       E2E: '1'

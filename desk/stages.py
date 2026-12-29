@@ -608,7 +608,8 @@ def record_roles(organization, key):
 def record_role_ids(organization, key):
     """Accepted role ids; key None = an approval line, checked again by the workflow that uses it."""
     if key is None: return set(RECORD_ROLES) | set(PERSON_LABELS)
-    return {r['id'] for r in record_roles(organization, key)} if key else set()
+    from .objects import EXTRA_RECORDS
+    return {r['id'] for r in record_roles(organization, key)} if key and key not in EXTRA_RECORDS else set()
 
 
 def record_people(run, role):

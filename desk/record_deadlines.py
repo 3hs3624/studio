@@ -110,6 +110,7 @@ def _remind(key, obj, asked, waiting, days, every, now, what):
     if due and now >= due:
         above = {x.id: x for person in waiting for x in heads(person, person.id)}
         above.update({x.id: x for x in people_with(org, 'change.manage' if key in ('CHANGE', 'RELEASE') else 'service.manage')})
+        if key == 'STD_EXCEPTION': above = {x.id: x for x in (obj.created_by, *people_with(org, 'standard.review'))}
         names = ', '.join(x.display_name for x in waiting)
         sent += _once(key, obj, list(above.values()), '결재 기한 초과', f'결재 기한 {_day(due)}이(가) 지났습니다. 승인자: {names}\n자동으로 승인되지 않습니다. 승인자에게 확인하십시오.', 'late', asked.isoformat())
     return sent
@@ -125,6 +126,7 @@ def approvals(now=None):
         if obj.status != row.status or not seats: return 0
         asked, name = seats[0].asked_at, POINTS[row.object_key, row.status][0]
         given = values(_Asked(obj, asked), 'approval.deadline')
+        if row.object_key == 'STD_EXCEPTION': given['days'] = values(obj, 'exception.approval')['days']
         return _remind(row.object_key, obj, asked, [x.person for x in seats], given['cab_days'] if seats[0].source == 'CAB' else given['days'], given['remind_days'], now, f'{name}({seats[0].label})')
 
     def request(a):

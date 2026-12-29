@@ -83,9 +83,9 @@ document.addEventListener('submit',async event=>{
       const url=form.dataset.url+(remove?`?${new URLSearchParams({expected_version:payload.expected_version})}`:'');
       const response=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},...(remove?{}:{body:serialized})});
       const result=response.status===204?{}:await response.json();
-      if(!response.ok)throw new Error(desk.words(form,result.error?.message||'처리에 실패했습니다.'));
+      if(!response.ok)throw Object.assign(new Error(desk.words(form,result.error?.message||'처리에 실패했습니다.')),{details:result.error?.details});
       if(form.dataset.result&&(!('once' in form.dataset)||result.token)){button.disabled=false;desk.answer(form,document.querySelector(form.dataset.result),result);}
       else if(form.dataset.redirect)desk.go(form,form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''),button,result);else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
       else desk.done(form,{button,result});
-    }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
+    }catch(reason){desk.refused(error,reason.message,reason.details);button.disabled=false;}
 });})();

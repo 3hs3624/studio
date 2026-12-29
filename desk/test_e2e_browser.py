@@ -1594,28 +1594,201 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('#setting-change')).to_have_attribute('data-status', 'APPLIED')
         self.assert_clean()
 
-    def test_25_every_save_button_sends_what_the_server_takes(self):
+    def press(self, selector, text=None):
+        """A button that asks first: press it, check what the question says, and confirm."""
+        self.page.locator(f'{selector} button[type=submit]').first.click()
+        box = self.page.locator('.confirm-dialog')
+        if text: expect(box).to_contain_text(text)
+        with self.saving(): box.locator('button.primary, button.danger').last.click()
+
+    def test_25_a_standard_exception_from_the_refusal_to_the_return(self):
+        """Every button of 표준 예외 is pressed (C-49~C-52, ADR-101)."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from . import policies
+        from .models import Person, RoleGrant, StandardException
+        from .test_standard_exceptions import lines_of
+        people = {name: Person.objects.get(user__username=name) for name in ('orgadmin', 'manager', 'agent', 'buyer', 'employee')}
+        for name, role in (('manager', 'STANDARD_MANAGER'), ('agent', 'POLICY_APPROVER'), ('buyer', 'SERVICE_OWNER')): RoleGrant.objects.create(organization=people[name].organization, person=people[name], role=role)
+        lines_of(people['orgadmin'].organization, people['orgadmin'], people['agent'])
+        today = timezone.localdate()
+
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/policies/approval.deadline'))
+        form = '#policy-change-dialog form' if self.page.locator('#policy-change-dialog').count() else 'form[data-url$="/policies/approval.deadline"]'
+        self.opened(form)
+        self.page.fill(f'{form} [data-value=days]', '30')
+        self.page.fill(f'{form} [data-field=reason]', '고객 결재 주기')
+        self.page.locator(f'{form} button.primary').last.click()
+        error = self.page.locator(f'{form} .form-error')
+        expect(error).to_contain_text('표준 예외')
+        error.locator('a').click()
+        self.page.wait_for_url('**/standard-exceptions?**')
+        form = '#exception-create form'
+        expect(self.page.locator(f'{form} [data-value=days]')).to_have_value('30')  # what was typed on the policy screen came along
+        for name in ('applied_text', 'reason', 'alternatives', 'risk', 'scope'): self.page.fill(f'{form} [data-field={name}]', f'시험 {name}')
+        self.page.fill(f'{form} [data-field=expires_on]', (today + timedelta(days=900)).isoformat())
+        self.page.click(f'{form} button.primary')
+        expect(self.page.locator(f'{form} .form-error')).to_contain_text('6개월')
+        self.page.fill(f'{form} [data-field=expires_on]', (today + timedelta(days=90)).isoformat())
+        self.page.click(f'{form} button.primary')
+        self.page.wait_for_url(re.compile(r'/console/standard-exceptions/[0-9a-f-]{36}$'))
+        address = self.page.url
+        row = StandardException.objects.get()
+        status = self.page.locator('#exception-status')
+
+        self.opened('#exception-edit form')
+        self.page.fill('#exception-edit [data-field=scope]', '변경 승인(1등급)')
+        self.submit('#exception-edit form')
+        expect(self.page.locator('#exception-facts')).to_contain_text('변경 승인(1등급)')
+        self.opened('#exception-document form')
+        for name, text in (('name', '설정 정의서'), ('place', '4.3 결재 기한'), ('address', 'https://docs.example.com/1')): self.page.fill(f'#exception-document [data-field={name}]', text)
+        self.submit('#exception-document form')
+        expect(self.page.locator('#exception-documents')).to_contain_text('4.3 결재 기한')
+        self.press('#exception-submit', row.number)
+        expect(status).to_have_attribute('data-status', 'REVIEW')
+        self.opened('#exception-withdraw form')
+        self.page.fill('#exception-withdraw [data-field=reason]', '문서 보완')
+        self.submit('#exception-withdraw form')
+        expect(status).to_have_attribute('data-status', 'DRAFT')
+        self.press('#exception-submit')
+        expect(self.page.locator('#exception-decide')).to_have_count(0)  # the applicant does not decide
+
+        self.login('manager')
+        self.page.goto(address)
+        self.press('#exception-documents form[data-url$="/documents/check"]', '설정 정의서')
+        for name in ('manager', 'agent', 'buyer'):
+            self.login(name)
+            self.page.goto(self.url('/tasks/approvals'))
+            self.page.locator('tr', has_text=row.number).locator('a.ticket-title').click()
+            self.page.wait_for_url('**/standard-exceptions/**')
+            self.opened('#exception-decide form')
+            if name == 'manager':
+                self.page.select_option('#exception-decide [data-field=decision]', 'REJECT')
+                self.page.click('#exception-decide button.primary')
+                expect(self.page.locator('#exception-decide .form-error')).to_contain_text('사유')
+                self.page.select_option('#exception-decide [data-field=decision]', 'APPROVE')
+            self.submit('#exception-decide form')
+        expect(status).to_have_attribute('data-status', 'APPROVED')
+
+        self.login('orgadmin')
+        self.page.goto(address)
+        self.press('#exception-apply', '30')
+        self.assertEqual(policies.value(row.organization, 'approval.deadline', 'days'), 30)
+        self.page.locator('#exception-documents [data-dialog-open^=exception-document-edit]').click()
+        dialog = self.page.locator('dialog[open]')
+        dialog.locator('[data-field=version]').fill('v1.2')
+        with self.saving(): dialog.locator('button.primary').last.click()
+        self.opened('#exception-complete form')
+        self.page.fill('#exception-complete [data-field=test_result]', '기한 30영업일 확인')
+        self.submit('#exception-complete form')
+        expect(status).to_have_attribute('data-status', 'APPLIED')
+        self.page.goto(self.url('/console/policies/approval.deadline'))
+        expect(self.page.locator('#policy-exception')).to_contain_text(row.number)
+
+        self.page.goto(address)
+        self.opened('#exception-extend form')
+        self.page.fill('#exception-extend [data-field=expires_on]', (today + timedelta(days=150)).isoformat())
+        for name in ('reason', 'keep_reason'): self.page.fill(f'#exception-extend [data-field={name}]', '결재 주기가 그대로')
+        self.submit('#exception-extend form')
+        expect(status).to_have_attribute('data-status', 'EXTENDING')
+        self.login('manager')
+        self.page.goto(address)
+        self.opened('#exception-decide form')
+        self.page.select_option('#exception-decide [data-field=decision]', 'REJECT')
+        self.page.fill('#exception-decide [data-field=reason]', '표준으로 복귀')
+        self.submit('#exception-decide form')
+        self.login('orgadmin')
+        self.page.goto(address)
+        self.opened('#exception-close form')
+        self.page.fill('#exception-close [data-field=note]', '표준값으로 복귀')
+        self.page.fill('#exception-close [data-field=document_version]', '설정 정의서 v1.3')
+        self.submit('#exception-close form')
+        expect(status).to_have_attribute('data-status', 'CLOSED')
+        self.assertEqual(policies.value(row.organization, 'approval.deadline', 'days'), 0)
+
+        self.page.goto(self.url('/console/standard-exceptions'))  # nothing open is left; the search brings it back
+        self.page.select_option('#exception-filter [name=stage]', 'all')
+        self.page.fill('#exception-filter [name=q]', row.number)
+        with self.page.expect_navigation(): self.page.click('#exception-filter button')
+        expect(self.page.locator(f'tr[data-exception="{row.number}"]')).to_be_visible()
+        with self.page.expect_download() as got: self.page.get_by_text('대장 내려받기').click()
+        self.assertTrue(got.value.suggested_filename.endswith('.csv'))
+        self.page.get_by_role('tab', name='표준과 다른 곳').click()
+        expect(self.page.locator('#difference-none')).to_be_visible()
+        self.problems = [x for x in self.problems if 'status of 4' not in x]  # the refusals this test asks for
+        self.assert_clean()
+
+    def test_26_leaving_the_standard_and_the_urgent_way(self):
+        """A code of the standard is renamed on the screen: refused with the way to an exception; an urgent one is used first (C-50, C-52)."""
+        from datetime import timedelta
+        from django.utils import timezone
+        from . import policies, standard_process
+        from .models import ChangeRequest, CommonCodeGroup, Group, InstalledPackage, Person, RoleGrant, StandardException
+        from .test_policies import in_force
+        admin, manager = (Person.objects.get(user__username=name) for name in ('orgadmin', 'manager'))
+        organization = admin.organization
+        for person, role in ((manager, 'STANDARD_MANAGER'), (admin, 'AGENT')): RoleGrant.objects.create(organization=organization, person=person, role=role)
+        group = CommonCodeGroup.objects.create(organization=organization, code='STD_FIX_KIND', name='임시·영구 구분')
+        for n, (code, label) in enumerate((('TEMPORARY', '임시'), ('PERMANENT', '영구'))): group.items.create(organization=organization, code=code, label=label, sort_order=n * 10)
+        InstalledPackage.objects.create(organization=organization, code=standard_process.CODE, version=standard_process.VERSION, installed_by=admin, baseline=[c for c in standard_process.components() if c['key'] == 'STD_FIX_KIND'])
+        in_force(organization, admin, 'exception.check', when=['SAVE'], targets=['CODE'])
+        self.login('orgadmin')
+        self.page.goto(self.url(f'/console/codes/{group.id}'))
+        form = 'form[data-kind=code-items]'
+        self.opened(form)
+        self.page.locator(f'{form} [data-code-item] [data-code=label]').first.fill('잠정')
+        self.page.fill(f'{form} [name=reason]', '용어 통일')
+        self.page.locator(f'{form} button[type=submit]').last.click()
+        error = self.page.locator(f'{form} .form-error')
+        expect(error).to_contain_text('표준 예외')
+        error.locator('a').click()
+        self.page.wait_for_url('**/standard-exceptions?**')
+        expect(self.page.locator('#exception-create [data-field=covers]')).to_have_value('CODE:STD_FIX_KIND:TEMPORARY:LABEL')
+        self.assertEqual(group.items.get(code='TEMPORARY').label, '임시')
+        self.page.goto(self.url('/console/standard-exceptions?tab=differences'))
+        expect(self.page.locator('#difference-list')).to_be_visible()
+        expect(self.page.locator('#difference-list')).not_to_contain_text('임시·영구 구분')
+
+        change = ChangeRequest.objects.create(organization=organization, number='CHG-E2E', title='긴급 복구', description='x', type='EMERGENCY', status='ASSESSMENT', requested_by=admin, group=Group.objects.first())
+        self.page.goto(self.url('/console/standard-exceptions?new=1&policy=approval.deadline'))
+        form = '#exception-create form'
+        self.page.fill(f'{form} [data-value=days]', '30')
+        for name in ('applied_text', 'reason', 'alternatives', 'risk', 'scope'): self.page.fill(f'{form} [data-field={name}]', f'시험 {name}')
+        self.page.fill(f'{form} [data-field=expires_on]', (timezone.localdate() + timedelta(days=20)).isoformat())
+        self.page.check(f'{form} [data-field=urgent]')
+        self.page.fill(f'{form} [data-field=change]', change.number)
+        self.page.click(f'{form} button.primary')
+        self.page.wait_for_url(re.compile(r'/console/standard-exceptions/[0-9a-f-]{36}$'))
+        self.press('#exception-first', '승인받기 전에')
+        self.assertEqual(policies.value(organization, 'approval.deadline', 'days'), 30)
+        self.assertIsNotNone(StandardException.objects.get().first_applied_at)
+        self.problems = [x for x in self.problems if 'status of 4' not in x]
+        self.assert_clean()
+
+    def test_27_every_save_button_sends_what_the_server_takes(self):
         """The screen and the server have to agree on every form: catalog publishing failed for weeks because only the
         server had tests. Every form of every menu is filled in and its button pressed; the request is answered by the
         real view inside a transaction that is rolled back, so one press does not change what the next one meets. A value
         may be refused; a field the server does not know, a crash or a button that does nothing may not."""
         import json
         from django.db import transaction
-        from django.test import Client
+        from unittest.mock import patch
+        from django.core.handlers.base import BaseHandler
         wrong, pressed, answers, seen, kinds = [], 0, [], set(), set()
 
-        def answer(route):
-            request = route.request
-            if request.method in ('GET', 'HEAD'): return route.continue_()
-            client = Client(raise_request_exception=False)
-            for cookie in self.page.context.cookies(): client.cookies[cookie['name']] = cookie['value']
-            sent = {f'HTTP_{k.upper().replace("-", "_")}': v for k, v in request.headers.items() if k not in ('content-type', 'content-length', 'cookie', 'host')}
+        real = BaseHandler.get_response
+
+        def answer(handler, request):  # on the server's own thread, as for a person
+            if request.method in ('GET', 'HEAD') or not request.path.startswith('/api/v1/'): return real(handler, request)
             with transaction.atomic():
-                reply = client.generic(request.method, request.url.replace(self.live_server_url, ''), request.post_data_buffer or b'', content_type=request.headers.get('content-type', ''), **sent)
+                reply = real(handler, request)
                 transaction.set_rollback(True)
             answers.append((reply.status_code, reply.content))
-            route.fulfill(status=reply.status_code, body=reply.content, headers={'Content-Type': reply.headers.get('Content-Type', 'application/json')})
+            return reply
 
+        patched = patch.object(BaseHandler, 'get_response', answer)
+        patched.start(); self.addCleanup(patched.stop)
         for user in ('manager', 'orgadmin', 'assetadmin', 'buyer', 'stockadmin', 'agent'):
             self.login(user)
             self.page.goto(self.url('/console'))
@@ -1637,7 +1810,6 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                 for item in forms:
                     if item['get'] or item['name'] in seen: continue
                     page = self.new_page(self.context)  # the last press may still be on its way to another page
-                    page.route('**/api/v1/**', answer)
                     page.goto(self.url(path))
                     page.evaluate("document.querySelectorAll('#main details').forEach(d=>d.open=true)")
                     form = page.locator('#main form').nth(item['i'])
@@ -1655,7 +1827,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                     for _ in range(25):
                         confirm = page.locator('dialog.confirm-dialog[open] button.primary')
                         if confirm.count(): confirm.first.click()
-                        try: said = said or page.evaluate(SAID)
+                        try: said = said or page.locator('html').evaluate(SAID, timeout=2000)
                         except PlaywrightError: said = 'went to another page'
                         if answers or said: break
                         page.wait_for_timeout(80)

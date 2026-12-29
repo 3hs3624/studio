@@ -32,7 +32,11 @@ POINTS = {
     ('SLA_CONTRACT', 'APPLYING'): ('서비스수준 · 계약 적용 승인', 'ACTIVATE', 'REJECT'),
     ('SLA_EVALUATION', 'RESULT_APPROVAL'): ('서비스수준 · 실적 승인', 'APPROVE', 'REJECT'),
     ('SLA_EVALUATION', 'FINALIZE'): ('서비스수준 · 평가 확정', 'FINALIZE', 'SEND_BACK'),
+    ('STD_EXCEPTION', 'REVIEW'): ('표준 예외 · 승인', 'APPROVE', 'REJECT'),
+    ('STD_EXCEPTION', 'EXTENDING'): ('표준 예외 · 연장 승인', 'APPROVE', 'REJECT'),
 }
+FOLLOWS = {('STD_EXCEPTION', 'EXTENDING')}  # decided by the line of the first approval: no line of its own
+ONE_STEP = {'STD_EXCEPTION'}  # nobody decides in two steps of a round (C-50)
 MIN_HIGH = 2  # approvals a change of grade 1 needs, with a line as without one
 
 
@@ -58,6 +62,9 @@ def dimensions(organization, key):
     elif key == 'KNOWLEDGE':
         from .knowledge_rules import AUDIENCES
         rows = [('kind', '지식 종류', [('HOWTO', '사용 안내'), ('FAQ', 'FAQ'), ('GUIDE', '업무 가이드'), ('KEDB', '알려진 오류(KEDB)')]), ('audience', '공개 범위', list(AUDIENCES.items()))]
+    elif key == 'STD_EXCEPTION':
+        from .standard_exceptions import GRADES, KINDS
+        rows = [('kind', '구분', list(KINDS.items())), ('grade', '중요도', list(GRADES.items()))]
     tenants = list(Tenant.objects.filter(organization=organization).order_by('-is_default', 'name').values_list('code', 'name'))
     return rows + ([('customer', '고객사', tenants)] if len(tenants) > 1 else [])
 
@@ -73,6 +80,7 @@ def facts(key, obj):
     elif key == 'RELEASE': out.update(type=obj.type)
     elif key == 'SERVICE_REQUEST': out.update(service=obj.service_request.catalog_version.item.code)
     elif key == 'KNOWLEDGE': out.update(kind=obj.kind, audience=obj.audience)
+    elif key == 'STD_EXCEPTION': out.update(kind=obj.kind, grade=obj.grade)
     return out
 
 
@@ -101,7 +109,7 @@ def validate_use(actor, raw):
     if not isinstance(raw, dict): s.fail('INVALID_GRAPH', '결재선을 적용할 업무를 확인하십시오.')
     s.check_fields(raw, ['object', 'status', 'order', 'when'], ['object', 'status'])
     key, status, order, when = raw['object'], raw['status'], raw.get('order', 100), raw.get('when') or {}
-    if (key, status) not in POINTS: s.fail('INVALID_GRAPH', '결재선을 적용할 업무와 승인 단계를 고르십시오.')
+    if (key, status) not in POINTS or (key, status) in FOLLOWS: s.fail('INVALID_GRAPH', '결재선을 적용할 업무와 승인 단계를 고르십시오.')
     if type(order) is not int or not 1 <= order <= 999: s.fail('INVALID_GRAPH', '적용 순서는 1~999입니다.')
     known = {name: {v for v, _ in values} for name, _, values in dimensions(actor.organization, key)}
     if not isinstance(when, dict) or set(when) - set(known): s.fail('INVALID_GRAPH', '이 업무에서 쓸 수 없는 조건이 있습니다.')
@@ -132,9 +140,10 @@ def check_steps(steps):
 
 
 def designer(organization):
+    from .objects import EXTRA_RECORDS
     from .stages import record_roles
-    return [dict(id=f'{key}:{status}', name=name, cab=(key, status) == ('CHANGE', 'APPROVAL'), roles=[r for r in record_roles(organization, key) if r['id'] != 'approver'],
-                 when=[dict(key=k, name=label, options=[dict(id=v, name=n) for v, n in values]) for k, label, values in dimensions(organization, key)]) for (key, status), (name, _, _) in POINTS.items()]
+    return [dict(id=f'{key}:{status}', name=name, cab=(key, status) == ('CHANGE', 'APPROVAL'), roles=[] if key in EXTRA_RECORDS else [r for r in record_roles(organization, key) if r['id'] != 'approver'],
+                 when=[dict(key=k, name=label, options=[dict(id=v, name=n) for v, n in values]) for k, label, values in dimensions(organization, key)]) for (key, status), (name, _, _) in POINTS.items() if (key, status) not in FOLLOWS]
 
 
 def describe(graph):
@@ -153,6 +162,7 @@ def barred(key, status, obj):
     elif key == 'SERVICE_REQUEST': ids = [obj.requested_by_id]
     elif key == 'RELEASE': ids = [obj.owner_id]
     elif key == 'KNOWLEDGE': ids = [obj.created_by_id, obj.edited_by_id]
+    elif key == 'STD_EXCEPTION': ids = [obj.created_by_id, obj.responsible_id, (obj.extension or {}).get('asked_by')]
     elif key == 'SLA_CONTRACT': ids = [obj.created_by_id, obj.requested_by_id]
     elif status == 'FINALIZE': ids = [obj.requested_by_id]
     else:
@@ -163,7 +173,7 @@ def barred(key, status, obj):
 
 def able(key, person):
     """May open records of this kind. A request is shown to its approvers; the others need their right."""
-    if key == 'SERVICE_REQUEST': return True
+    if key in ('SERVICE_REQUEST', 'STD_EXCEPTION'): return True
     if key.startswith('SLA_'):
         from .slm import reads
         return reads(person)
@@ -176,6 +186,7 @@ def requester(key, obj):
     if key == 'KNOWLEDGE': return obj.edited_by or obj.created_by
     if key == 'SLA_EVALUATION': return obj.requested_by if obj.status == 'FINALIZE' else obj.submitted_by
     if key == 'SLA_CONTRACT': return obj.requested_by or obj.created_by
+    if key == 'STD_EXCEPTION': return obj.created_by
     return obj.requested_by
 
 
@@ -268,10 +279,28 @@ def start(p, key, obj, version):
             s.fail('NO_APPROVER', f'결재선 "{version.definition.name}"의 "{step["label"]}" 단계에 결정할 사람이 없습니다. 요청한 사람과 담당자는 결재할 수 없습니다. 결재선이나 사람을 확인하십시오.', 409)
         ApprovalSeat.objects.bulk_create([ApprovalSeat(organization=obj.organization, round=found, step=n, label=step['label'], kind=step['kind'], mode=step['mode'], refuse=step['refuse'], source=step['selector']['kind'], person=x) for x in people])
         if step['kind'] == 'APPROVE': needed += _wanted(step['mode'], len(people))
+    if key in ONE_STEP and not _enough(found): s.fail('NO_APPROVER', f'결재선 "{version.definition.name}"의 단계마다 다른 사람이 승인해야 하는데 사람이 모자랍니다. 역할에 사람을 더 지정하십시오.', 409)
     if key == 'CHANGE' and obj.status == 'APPROVAL' and obj.risk == 'HIGH' and not flags(obj)['expedite'] and needed < MIN_HIGH:
         s.fail('INVALID_APPROVERS', f'변경 등급 1등급은 {MIN_HIGH}명 이상이 승인해야 합니다. 결재선 "{version.definition.name}"의 단계를 확인하십시오.', 409)
     _ask(p, key, obj, found, 0)
     return found
+
+
+def _enough(round_, without=None, after=-1):
+    """Whether every step still has the people it needs when nobody decides twice: a matching of steps and people."""
+    steps = {}
+    for x in round_.seats.filter(step__gt=after, state__in=['WAITING', 'ASKED']).exclude(kind='REFER'): steps.setdefault((x.step, x.mode), []).append(x.person_id)
+    slots = [[x for x in people if x != without] for (_, mode), people in steps.items() for _ in range(_wanted(mode, len(people)))]
+    taken = {}
+    def place(n, seen):
+        for person in slots[n]:
+            if person in seen: continue
+            seen.add(person)
+            if person not in taken or place(taken[person], seen):
+                taken[person] = n
+                return True
+        return False
+    return all(place(n, set()) for n in range(len(slots)))
 
 
 def _wanted(mode, people): return 1 if mode == 'ANY' else people // 2 + 1 if mode == 'MAJORITY' else people
@@ -302,7 +331,8 @@ def _current(round_): return list(round_.seats.filter(state='ASKED').values_list
 
 def may_vote(p, key, obj, round_=None):
     round_ = round_ or open_round(key, obj)
-    return bool(round_ and str(p.id) not in barred(key, round_.status, obj) and able(key, p) and _seats_of(p).filter(round=round_).exists())
+    if not round_ or str(p.id) in barred(key, round_.status, obj) or not able(key, p) or not _seats_of(p).filter(round=round_).exists(): return False
+    return key not in ONE_STEP or not round_.seats.filter(decided_by=p).exclude(step__in=_current(round_)).exists()
 
 
 def adjust(p, key, obj, actions):
@@ -343,6 +373,9 @@ def decide(p, key, obj, action, reason, request_id, cab=None):
     if not may_vote(p, key, obj, round_): s.fail('FORBIDDEN', '결재선에서 차례가 된 사람만 결정할 수 있습니다. 등록한 사람과 담당자는 본인 건을 결재할 수 없습니다.', 403)
     if cab not in (None, []) and action == yes: _confirm_cab(p, key, obj, cab)
     step, now = _current(round_)[0], timezone.now()
+    if key in ONE_STEP and action == yes:
+        if not _enough(round_, p.id, step): s.fail('ONE_STEP_ONLY', '한 사람은 한 단계만 승인합니다. 다음 단계에 승인할 다른 사람이 없으므로 이 단계는 다른 사람이 승인해야 합니다.', 409)
+        round_.seats.filter(step__gt=step, state='WAITING', person=p).exclude(kind='REFER').update(state='DROPPED', reason='앞 단계에서 결정함')
     mine = list(_seats_of(p).filter(round=round_).values_list('id', flat=True))
     ApprovalSeat.objects.filter(id__in=mine).update(state='APPROVED' if action == yes else 'REJECTED', decided_by=p, decided_at=now, reason=reason)
     seats = list(round_.seats.filter(step=step).exclude(state='DROPPED'))
@@ -407,7 +440,8 @@ def hand_over(seat, people):
     from .objects import system_get
     key = seat.round.object_key
     obj = system_get(seat.organization, key, seat.round.object_id)
-    out = barred(key, seat.round.status, obj) | {str(x) for x in seat.round.seats.filter(step=seat.step).values_list('person_id', flat=True)}
+    others = seat.round.seats.all() if key in ONE_STEP else seat.round.seats.filter(step=seat.step)
+    out = barred(key, seat.round.status, obj) | {str(x) for x in others.values_list('person_id', flat=True)}
     new = next((x for x in tenancy.handlers(people, obj) if x and x.id != seat.person_id and str(x.id) not in out and able(key, x)), None)
     if new:
         seat.person = new

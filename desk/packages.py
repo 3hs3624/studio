@@ -172,7 +172,7 @@ def _symbolic_graph(organization, value):
         elif k == 'target_entity_id' and v: out[k] = _entity_ref(organization, v) or v
         elif k in ('field_roles', 'group_roles') and isinstance(v, dict): out[k] = _symbolic_rules(organization, v)
         else: out[k] = _symbolic_graph(organization, v)
-    if out.get('kind') in SELECTOR_REFS and isinstance(out.get('ids'), list):
+    if isinstance(out.get('kind'), str) and out['kind'] in SELECTOR_REFS and isinstance(out.get('ids'), list):
         out['ids'] = [_selector_ref(organization, out['kind'], i) for i in out['ids']]
     return out
 
@@ -350,7 +350,9 @@ def export(organization, packages=None):
         rows = [r for r in rows if _package_of(r[2]) in keep or r[0] == 'code_group']
         groups = {ref for r in rows if r[0] != 'code_group' for ref in _code_refs(r[3])}
         rows = [r for r in rows if r[0] != 'code_group' or '@code:' + r[1] in groups]
-    return dict(format=FORMAT, version=FORMAT_VERSION, catalog_version=CATALOG_VERSION, exported_at=timezone.now().isoformat(), source=organization.name,
+    from .exception_transfer import exported
+    allowed = exported(organization, rows)  # what the standard does not offer travels with its approval (C-52)
+    return dict(**(dict(exceptions=allowed) if allowed else {}), format=FORMAT, version=FORMAT_VERSION, catalog_version=CATALOG_VERSION, exported_at=timezone.now().isoformat(), source=organization.name,
                 packages=sorted(packages) if packages else ['ALL'],
                 components=[dict(kind=k, key=key, object_key=obj, package=_package_of(obj), data=data) for k, key, obj, data in rows])
 
@@ -555,7 +557,9 @@ def _apply_binding(actor, kind, key, data, reason, request_id):
 
 def manifest_digest(manifest):
     import hashlib
-    return hashlib.sha256(json.dumps(manifest.get('components'), sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+    said = manifest.get('components')
+    if manifest.get('exceptions'): said = dict(components=said, exceptions=manifest['exceptions'])
+    return hashlib.sha256(json.dumps(said, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 
 def _run(actor, operation, target, payload, request_id, reason):
@@ -599,6 +603,8 @@ def validate_manifest(manifest):
     for item in items:
         if not isinstance(item, dict) or item.get('kind') not in ORDER or not isinstance(item.get('key'), str) or not isinstance(item.get('data'), dict):
             s.fail('INVALID_PACKAGE', '구성 요소 형식(kind, key, data)을 확인하십시오.', 422)
+    from .exception_transfer import validate
+    validate(manifest)
     return sorted(items, key=lambda i: ORDER.index(i['kind']))
 
 
@@ -636,14 +642,18 @@ def apply(actor, data, request_id, review_digest=None, approver=None):
         pending = _dependencies_first(items, pending)
         # Publishing a workflow, approval or screen definition needs an independent review: here, a package
         # review of this exact manifest by another person (ADR-016). A dry run validates without one.
-        review = None
-        if not approver and any(_reviewed(items[i]) for i in pending):
+        review, brought = None, bool(data['manifest'].get('exceptions'))
+        if not approver and (brought or any(_reviewed(items[i]) for i in pending)):
             from .models import PackageReview
             review = PackageReview.objects.filter(organization=actor.organization, digest=review_digest or digest, consumed_at__isnull=True).exclude(reviewer=actor).select_related('reviewer__user').order_by('-created_at').first()
             if review and not _can_review(review.reviewer): review = None
             if not review and not dry_run:
                 s.fail('PACKAGE_REVIEW_REQUIRED', '워크플로·화면 정의와 승인이 필요한 정책 값을 적용하려면 다른 검토자가 이 패키지를 먼저 검토해야 합니다.', 409)
         reviewer = approver or (review.reviewer if review else actor)
+        from .exception_transfer import bring
+        bring(actor, data['manifest'], items, request_id or uuid.uuid4())
+        from .standard_checks import differences_now, refuse_new
+        standing = None if review_digest else differences_now(actor.organization, 'PACKAGE')  # a standard package brings the standard itself
         # Components may depend on others of the same kind (a GROUP action on its members, an entity
         # reference, a library condition used by another): retry failed ones while each pass makes progress.
         errors = {}
@@ -660,6 +670,7 @@ def apply(actor, data, request_id, review_digest=None, approver=None):
                     errors[index] = exc; retry.append(index)
             if len(retry) == len(pending): break
             pending = retry
+        if standing is not None and not pending: refuse_new(actor.organization, 'PACKAGE', standing)
         failed = 0
         for index in pending:
             if results[index] is None:
@@ -676,7 +687,7 @@ def apply(actor, data, request_id, review_digest=None, approver=None):
         else:
             transaction.set_rollback(True)
     if not applied: clear_access()
-    needs_review = any(_reviewed(items[i]) and results[i]['status'] != 'UNCHANGED' for i in range(len(items)))
+    needs_review = brought or any(_reviewed(items[i]) and results[i]['status'] != 'UNCHANGED' for i in range(len(items)))
     return dict(applied=applied, dry_run=dry_run, counts=counts, results=results, digest=digest,
                 review_required=needs_review, reviewed=bool(review or approver)), 200
 

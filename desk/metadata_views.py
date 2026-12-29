@@ -99,6 +99,75 @@ def policy(request, key):
     return _policy_page(request, 'policy.html', build, f'policy-{key}', key)
 
 
+# ---- Approved deviations from the standard (ADR-101) ----
+
+def _exception_form(p, request, row=None):
+    """What the form starts with: an earlier draft, or what the refused setting says (policy and values, or deviations)."""
+    from . import lookups, standard_exceptions as exceptions
+    from .policies import POLICIES, _now, _range, target
+    given = request.GET
+    now = exceptions.data(row, True) if row else {}
+    key = row.policy_key if row else given.get('policy', '')
+    form = dict(id=now.get('id', ''), row_version=now.get('row_version'), kind=now.get('kind') or ('SET' if key or given.get('covers') else 'DEV'), grade=now.get('grade') or 'MAJOR', standards=', '.join(now.get('standards') or [x for x in given.get('standards', '').split(',') if x]),
+                texts=[dict(name=name, label=label, limit=limit, value=now.get(name, ''), rows=2) for name, (label, limit) in exceptions.TEXTS.items()], environments=row.environments if row else [exceptions.environment()],
+                starts_on=now.get('starts_on') or timezone.localdate().isoformat(), expires_on=now.get('expires_on', ''), urgent=now.get('urgent', False), change=(now.get('change') or {}).get('number', ''), covers='\n'.join(now.get('covers') or given.getlist('covers')),
+                people=lookups.options(p, 'person', [row.responsible if row else p]), policy=None)
+    if key in POLICIES:
+        d = POLICIES[key]
+        try: wanted = row.policy_values if row else {**_now(target(p, key) or p.organization, key), **json.loads(given.get('values') or '{}')}
+        except (ValueError, TypeError): wanted = _now(p.organization, key)
+        form['policy'] = dict(key=key, no=d['no'], label=d['label'], range=_range(d), fields=[dict(name=n, label=f['label'], unit=f.get('unit', ''), minimum=f.get('min'), maximum=f.get('max'), value=wanted.get(n), options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None) for n, f in d['fields'].items()])
+        form['standards'] = form['standards'] or d['no']
+        texts = {t['name']: t for t in form['texts']}
+        if not row: texts['standard_text']['value'] = f"{d['label']}: {_range(d)}"
+    if not row and given.get('text'): next(t for t in form['texts'] if t['name'] == 'applied_text')['value'] = given['text'][:2000]
+    form['environment_choices'] = [dict(value=k, label=v) for k, v in exceptions.ENVIRONMENTS.items() if k != 'unspecified' or exceptions.environment() == k or k in form['environments']]
+    form['kinds'], form['grades'] = list(exceptions.KINDS.items()), list(exceptions.GRADES.items())
+    return form
+
+
+@login_required
+def standard_exceptions(request):
+    from . import standard_exceptions as exceptions
+    from .lookups import words
+    def build(c, p):
+        stage, kind, text, tab = (request.GET.get(k, '') for k in ('stage', 'kind', 'q', 'tab'))
+        rows = exceptions.visible(p).select_related('created_by', 'responsible', 'tenant', 'change').prefetch_related('documents').order_by('-created_at', '-id')
+        open_, late = rows.exclude(status='CLOSED').count(), rows.filter(status__in=exceptions.IN_USE, expires_on__lt=timezone.localdate()).count()
+        if stage == 'late': rows = rows.filter(status__in=exceptions.IN_USE, expires_on__lt=timezone.localdate())
+        elif stage in exceptions.LABELS: rows = rows.filter(status=stage)
+        elif stage != 'all': rows = rows.exclude(status='CLOSED')
+        if kind in exceptions.KINDS: rows = rows.filter(kind=kind)
+        rows = words(rows, text, 'number', 'standards', 'applied_text', 'scope', 'created_by__profile__full_name', 'created_by__user__username')
+        if request.GET.get('format') == 'csv':
+            content = exceptions.export(rows)
+            downloads.record(p, 'STD_EXCEPTION', '표준 예외 대장', _csv_rows(content), request)
+            response = HttpResponse(content, content_type='text/csv; charset=utf-8')
+            response['Content-Disposition'] = f'attachment; filename="{downloads.file_name("standard-exceptions", "csv")}"'
+            return response
+        page = Paginator(rows, 25).get_page(request.GET.get('page'))
+        shown = request.GET.copy()
+        for name in ('page', 'format'): shown.pop(name, None)
+        c.update(rows=[exceptions.data(row) for row in page], page=page, stage=stage, kind=kind, text=text, tab=tab, kept=shown.urlencode(), statuses=exceptions.LABELS, kinds=exceptions.KINDS, open_count=open_, late_count=late, can_ask=exceptions.may_ask(p),
+                 form=_exception_form(p, request) if exceptions.may_ask(p) else None, opened='new' in request.GET, differences=differences(p) if tab == 'differences' else None)
+    def differences(p):
+        from .standard_checks import listing
+        return listing(p.organization)
+    return _render(request, 'standard-exceptions.html', build, access=exceptions.require_reader)
+
+
+@login_required
+def standard_exception(request, id):
+    from . import standard_exceptions as exceptions
+    def build(c, p):
+        if not c['console_mode'] and exceptions.may_open(p):
+            from django.shortcuts import redirect
+            return redirect(f'/console/standard-exceptions/{id}')
+        found = exceptions.detail(p, str(id))
+        c.update(x=dict(found, history=[_dated(r) for r in found['history']]), kinds=list(exceptions.DOCUMENTS.items()), today=timezone.localdate().isoformat(), form=_exception_form(p, request, exceptions.find(p, str(id))) if found['can']['edit'] else None)
+    return _render(request, 'standard-exception.html', build, access=lambda p: None)
+
+
 # ---- Settings changes that wait for an approval (ADR-085) ----
 
 @login_required

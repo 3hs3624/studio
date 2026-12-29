@@ -265,7 +265,7 @@ document.addEventListener('submit', async event => {
       if (!response.ok) {
         let message = result.error?.message || '처리에 실패했습니다.';
         if (result.error?.code === 'VERSION_CONFLICT') message += ' 입력을 복사해 두신 뒤 페이지를 새로고침하십시오.';
-        throw new Error(desk.words(form,message));
+        throw Object.assign(new Error(desk.words(form,message)),{details:result.error?.details});
       }
       const go=url=>desk.go(form,url,button),stay=()=>desk.done(form,{button});
       if(policyPreview){const output=form.querySelector('[data-policy-output]');output.textContent=result.output.text;output.hidden=false;button.disabled=false;return;}
@@ -294,8 +294,7 @@ document.addEventListener('submit', async event => {
       else if (kind === 'request-create') go('/portal/requests/' + result.id);
       else stay();
     } catch (err) {
-      error.textContent = err.message || '연결을 확인하고 다시 시도하십시오.';
-      error.hidden = false;
+      desk.refused(error, err.message || '연결을 확인하고 다시 시도하십시오.', err.details);
       error.focus();
       button.disabled = false;
     }

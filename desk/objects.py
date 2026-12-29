@@ -521,8 +521,16 @@ def queryset(organization, key):
     return item['model'].objects.filter(organization=organization, **item['filter'])
 
 
+EXTRA_RECORDS = {'STD_EXCEPTION': 'StandardException'}  # records of the console that an approval line decides on; no business objects
+
+
 def system_get(organization, key, ident):
     """System lookup for workflows and escalations: organization scoped, no personal visibility."""
+    if key in EXTRA_RECORDS:
+        from django.apps import apps
+        found = apps.get_model('desk', EXTRA_RECORDS[key]).objects.filter(organization=organization, id=ident).first()
+        if not found: s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
+        return found
     obj = queryset(organization, key).filter(id=ident).first()
     if not obj: s.fail('NOT_FOUND', '업무 객체를 찾을 수 없습니다.', 404)
     return obj
