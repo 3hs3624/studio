@@ -138,7 +138,7 @@ def approvals(p):
         parts.append((reviews(p), _record(p, 'KNOWLEDGE', '/knowledge', '검토 대기')))
     if path_allowed(p, '/slm/contracts'):
         from . import slm, slm_evaluation
-        parts.append((slm.waiting(p), _record(p, 'SLA_CONTRACT', '/slm/contracts', '적용 승인 대기')))
+        parts.append((slm.waiting(p), _record(p, 'SLA_CONTRACT', '/slm/contracts', '계약 적용')))
         parts.append((slm_evaluation.waiting(p), _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
     return parts
 
@@ -173,9 +173,9 @@ VIEWS = {
                  links=[('/processes#delegation', '부재 · 대결 설정')]),
     'approvals': dict(title='결재함', description='서비스요청 승인, 워크플로우 결재, 변경 승인, 배포 승인 가운데 내 결정을 기다리는 건입니다.',
                       build=lambda p, scope: approvals(p), scopes=[], empty='결재할 건이 없습니다.', links=[('/processes', '워크플로우 시작 · 실행 목록')]),
-    'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 접수한 장애의 진행 상황입니다.',
+    'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 등록한 장애의 진행 상황입니다.',
                      build=requests, scopes=[('OPEN', '진행 중'), ('ALL', '전체')], empty='표시할 요청이 없습니다.',
-                     links=[('/catalog', '+ 서비스 신청'), ('/portal/incidents/new', '+ 장애 접수')]),
+                     links=[('/catalog', '+ 요청 신청'), ('/portal/incidents/new', '+ 장애 등록')]),
     'work': dict(title='내 처리 현황', description='내가 담당자로 처리 중이거나 처리한 건입니다.',
                  build=handled, scopes=[('OPEN', '처리 중'), ('DONE', '완료'), ('ALL', '전체')], empty='표시할 처리 건이 없습니다.', links=[]),
 }
@@ -204,7 +204,8 @@ def page(p, name, params):
     if dated: merged.sort(key=lambda x: (due_of(x[2]) is None, due_of(x[2]).timestamp() if due_of(x[2]) else 0))
     rows = [build(obj) for _, _, obj, build in merged[(number - 1) * PAGE:number * PAGE]]
     link = lambda n: '?' + urlencode({'scope': scope, 'page': n} if scopes else {'page': n})
-    return dict(view_name=name, title=view['title'], description=view['description'], empty=view['empty'], rows=rows, dated=dated, now=timezone.now(), total=total, page_number=number, pages=pages,
+    from .menu_layout import title_of
+    return dict(view_name=name, title=title_of(p.organization, '/tasks/' + name, view['title']), description=view['description'], empty=view['empty'], rows=rows, dated=dated, now=timezone.now(), total=total, page_number=number, pages=pages,
                 previous=link(number - 1) if number > 1 else None, following=link(number + 1) if number < pages else None,
                 tabs=[dict(label=label, url='?' + urlencode({'scope': key}), active=key == scope) for key, label in view['scopes']],
                 links=[(url, label) for url, label in view['links'] if path_allowed(p, url.split('#')[0])])

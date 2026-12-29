@@ -166,7 +166,7 @@ def _asset():
                           dict(key='reason', label='수정 사유', type='textarea', required=True, value=''),
                           dict(key='portal_visible', label='기본 자산 정보 공개', type='checkbox')]),
         create=dict(allowed=assets.manager, url='/api/v1/assets', modal=True, title='자산 등록', eyebrow='ASSET REGISTRATION', button='자산 등록', link='+ 자산 등록',
-                    description='입고 확인을 사용하면 미확인으로, 사용하지 않으면 보관 중으로 시작하며 등록 이력이 남습니다.',
+                    description='입고 확인을 사용하면 입고 단계로, 사용하지 않으면 재고 단계로 시작하며 등록 이력이 남습니다.',
                     fields=[dict(key='asset_no', label='자산번호', type='text', required=True), dict(key='name', label='자산 이름', type='text', required=True),
                             dict(key='manufacturer', label='제조사', type='text'), dict(key='model', label='모델', type='text'),
                             dict(key='serial_number', label='일련번호', type='text'), dict(key='location', label='보관 위치', type='text', required=True),
@@ -598,7 +598,7 @@ def _service_request():
             dict(key='satisfaction', label='만족도', type='select', number=True, required=True, options=SATISFACTION_3, when='ask_score_3'), dict(key='comment', label='의견', type='textarea')]
     return dict(
         object='SERVICE_REQUEST', base='/portal/requests', eyebrow='SERVICE REQUESTS', title='서비스 요청', description=portal_desc,
-        links=[('/catalog', '+ 서비스 신청')], modes=modes,
+        links=[('/catalog', '+ 요청 신청')], modes=modes,
         list_title='요청 목록', empty='표시할 요청이 없습니다.', page_scope='requests',
         query=lambda p: catalog.request_query(p, 'mine'), serialize=serialize, list_serialize=lambda o, p: catalog.request_data(p, o, False),
         get=catalog.get_request, search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
@@ -612,7 +612,7 @@ def _service_request():
         tabs=tabs, choices=choices, record_links=links,
         actions=dict(url='/api/v1/requests/{id}/actions', field='action', allowed='allowed_actions', label='요청 처리',
                      decision=dict(url='/api/v1/requests/{id}/decision', allowed='can_decide'), blocked={'FULFILL': 'fulfill_blocked'},
-                     labels={'APPROVE': '승인', 'REJECT': '반려', 'START': '접수', 'FULFILL': '처리완료', 'CLOSE': '만족도조사완료', 'EXPIRE': '응답 없이 종료',
+                     labels={'APPROVE': '승인', 'REJECT': '반려', 'START': '접수', 'FULFILL': '처리완료', 'CLOSE': '확인 완료', 'EXPIRE': '응답 없이 종료',
                              'REOPEN': '재처리 요청', 'CANCEL': '신청 취소', 'RATE': '만족도 평가'},
                      notes={'CLOSE': lambda d: '처리 결과를 확인하고 만족도를 남기면 요청이 종료됩니다. 해결되지 않았다면 [재처리 요청]을 사용하십시오.',
                             'EXPIRE': lambda d: '요청자의 응답을 받지 않고 종료합니다. 만족도는 미응답으로 남습니다.'},
@@ -657,7 +657,7 @@ def _incident():
         if not (s.group_ids(p) or s.manager(p)): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
         return s.ticket_query(p, True)
     modes = {
-        'portal': dict(title=lambda p: '내 장애 요청', open_title=lambda p: '내 장애 요청 · 진행 중', description='장애를 접수하고 처리 상황을 확인하십시오.', query=lambda p: s.ticket_query(p, False),
+        'portal': dict(title=lambda p: '내 장애 요청', open_title=lambda p: '내 장애 요청 · 진행 중', description='장애를 등록하고 처리 상황을 확인하십시오.', query=lambda p: s.ticket_query(p, False),
                        page_scope='incidents', base='/portal/incidents', list_title='요청 목록'),
         'work': dict(title=lambda p: '장애 관리 목록', description='권한 범위 안의 모든 상태의 장애입니다.', query=work_query,
                      page_scope='incidents', base='/work/incidents', list_title='장애 목록'),
@@ -726,7 +726,7 @@ def _incident():
     reason = dict(key='reason', label='사유', type='textarea')
     editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED', 'CANCELLED', 'TRANSFERRED')
     return dict(
-        object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 접수하고 처리 상황을 확인하십시오.',
+        object='INCIDENT', base='/portal/incidents', eyebrow='SERVICE OPERATIONS', title='장애', description='장애를 등록하고 처리 상황을 확인하십시오.',
         modes=modes, list_title='요청 목록', empty='표시할 장애가 없습니다.', page_scope='incidents',
         query=lambda p: s.ticket_query(p, False), serialize=serialize, list_serialize=lambda o, p: s.ticket_data(p, o, False), get=s.get_ticket,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q), search_label='번호 · 제목',
@@ -739,8 +739,8 @@ def _incident():
                   dict(title='대화와 처리 기록', related='comments'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/incidents/{id}/transitions', field='action', allowed='transition_actions', label='업무 처리',
-                     labels={'START': '접수', 'WAIT': '대기', 'RESUME': '처리 재개', 'RESOLVE': '처리완료', 'CLOSE': '종료', 'REOPEN': '재처리 요청'},
-                     inputs={'START': [], 'WAIT': [dict(reason, label='대기 사유', required=True)], 'RESUME': [reason],
+                     labels={'START': '접수', 'WAIT': '보류', 'RESUME': '보류 해제', 'RESOLVE': '처리완료', 'CLOSE': '종료', 'REOPEN': '재처리 요청'},
+                     inputs={'START': [], 'WAIT': [dict(reason, label='보류 사유', required=True)], 'RESUME': [reason],
                              'RESOLVE': [dict(key='resolution', label='해결 내용', type='textarea', required=True), reason],
                              'CLOSE': [reason], 'REOPEN': [dict(reason, label='재처리 요청 사유', required=True)]}),
         commands=[
@@ -755,7 +755,7 @@ def _incident():
                  fields=[dict(key='body', label='댓글', type='textarea', required=True),
                          dict(key='visibility', label='공개 범위', type='select', choices='visibility', required=True, no_blank=True)]),
         ],
-        create=dict(allowed=lambda p: True, hints=True, url='/api/v1/incidents', title='장애 접수', eyebrow='NEW INCIDENT', button='장애 접수 →', link='+ 장애 접수',
+        create=dict(allowed=lambda p: True, hints=True, url='/api/v1/incidents', title='장애 등록', eyebrow='NEW INCIDENT', button='장애 등록', link='+ 장애 등록',
                     description='발생한 현상을 알려주시면 담당자가 확인하겠습니다. 우선순위는 영향도와 긴급도를 기준으로 자동 계산됩니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='상세 내용', type='textarea', required=True),
                             dict(key='impact', label='영향도', type='select', options=impact, required=True, number=True, asked=levels_here),
@@ -1103,8 +1103,8 @@ def _change():
                  fields=[dict(key='wo_ci_planned', label='예정된 변경', type='select', choices='ci_planned', required=True, extra_only=True)]),
             _failed_command(lambda p, d: any(u['status'] == 'FAILED' for u in (d.get('process') or {}).get('ci_updates', [])), choices),
         ],
-        create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/changes', title='변경 요청 등록', eyebrow='CHANGE MANAGEMENT', button='초안 저장', link='+ 변경 요청',
-                    description='초안으로 저장한 뒤 상세 화면에서 평가 요청(제출)합니다.', choices=create_choices,
+        create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/changes', title='변경 등록', eyebrow='CHANGE MANAGEMENT', button='변경 등록', link='+ 변경 등록',
+                    description='등록하면 접수 단계가 시작됩니다. 변경 관리자가 상세 화면에서 [접수]를 누르면 변경계획을 작성합니다.', choices=create_choices,
                     fields=[dict(key='title', label='제목', type='text', required=True), dict(key='description', label='변경 내용 · 사유', type='textarea', required=True),
                             dict(key='type', label='유형', type='select', no_blank=True, required=True, asked=lambda p: not at_receipt(p.organization),
                                  options=[dict(value='NORMAL', label='일반 · 승인 · 작업지시'), dict(value='STANDARD', label='단순 · 사전 승인'), dict(value='EMERGENCY', label='긴급 · 신속 승인 · 사후 검토')]),
@@ -1198,7 +1198,7 @@ def _problem():
                   dict(title='변경 요청', related='changes'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/problems/{id}/actions', field='action', allowed='allowed_actions', label='문제 처리',
-                     labels={'START': '접수', 'KNOWN_ERROR': '원인분석완료', 'RESOLVE': '해결', 'REOPEN': '재분석', 'CLOSE': '종료', 'CANCEL': '문제 취소'},
+                     labels={'START': '접수', 'KNOWN_ERROR': '원인분석완료', 'RESOLVE': '조치완료', 'REOPEN': '다시 분석', 'CLOSE': '종료', 'CANCEL': '문제 취소'},
                      inputs={'START': [], 'CLOSE': [reason], 'REOPEN': [required_reason], 'CANCEL': [required_reason],
                              'KNOWN_ERROR': [dict(key='root_cause', label='근본 원인', type='textarea', required=True),
                                              dict(key='workaround', label='임시 해결책', type='textarea', required=True), reason],
@@ -1308,7 +1308,7 @@ def _release():
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/releases/{id}/actions', field='action', allowed='allowed_actions', label='릴리스 처리',
                      labels={'BUILD': '빌드 단계로', 'BUILT': '빌드완료', 'DEPLOY': '배포 단계로', 'TESTED': '시험완료', 'APPROVE': '승인', 'REJECT': '승인 반려', 'DEPLOYED': '배포완료',
-                             'CLOSE': '릴리스 종료', 'FINISH': '검토완료', 'CANCEL': '릴리스 취소'},
+                             'CLOSE': '배포완료', 'FINISH': '검토완료', 'CANCEL': '릴리스 취소'},
                      notes={'TESTED': lambda d: '합격이면 다음 단계로, 불합격이면 빌드 단계로 돌아갑니다.', 'APPROVE': lambda d: '포함된 변경이 모두 승인되었고 배포 일정이 동결 기간과 겹치지 않아야 합니다.',
                             'REJECT': lambda d: '바로 앞 단계로 돌려보냅니다. 릴리스는 끝나지 않습니다.', 'FINISH': lambda d: '포함된 변경과 작업지시가 모두 끝나야 종료할 수 있습니다.',
                             'CANCEL': lambda d: '진행 중인 포함 변경은 연결이 풀려 다른 릴리스에 넣을 수 있습니다. 포함했던 변경 번호는 이력에 남습니다.'},
@@ -1954,7 +1954,7 @@ def _knowledge():
         sections=[dict(title='내용', related='body'), dict(title='이전 판과 비교', related='compare'), dict(title='유효 기간 · 평가', related='rating'), dict(title='판 이력', related='versions'), dict(title='출처', related='source')],
         tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/knowledge/{d['revises']['id']}", '공개 중인 판 보기 →')] if replaced(p, d) or d.get('revises') else [],
         actions=dict(url='/api/v1/knowledge/{id}/actions', field='action', allowed='allowed_actions', label='지식 처리',
-                     labels={'PUBLISH': '게시', 'REVISE': '개정', 'RETIRE': '폐기'},
+                     labels={'PUBLISH': '공개', 'REVISE': '개정', 'RETIRE': '폐기'},
                      notes={'REVISE': lambda d: '설정에 따라 이 지식을 초안으로 돌리거나, 공개 중인 판을 그대로 두고 개정본을 만듭니다.', 'CONFIRM': lambda d: '내용이 지금도 맞으면 누르십시오. 유효 기간이 오늘부터 다시 시작합니다.'},
                      inputs={'SUBMIT': [reason], 'APPROVE': [dict(reason, label='검토 의견')], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'CONFIRM': [reason], 'PUBLISH': [reason], 'REVISE': [reason], 'RETIRE': [dict(reason, label='사유 (필수)', required=True)]}),
         edit=dict(when='can_edit', method='POST', url='/api/v1/knowledge/{id}/update', title='지식 수정', button='수정 저장', fields=fields),
@@ -1962,8 +1962,8 @@ def _knowledge():
             dict(key='kb_scope', label='공개 범위 저장', title='공개 범위', url='/api/v1/knowledge/{id}/update', version=True, choices=choices, when=lambda p, d: d.get('can_edit'), fields=scope),
             dict(key='kb_rate', label='평가 저장', title='도움이 되었습니까?', url='/api/v1/knowledge/{id}/ratings', when=lambda p, d: d.get('can_rate'),
                  fields=[dict(key='helpful', label='평가', type='select', required=True, options=[dict(value='Y', label='도움됨'), dict(value='N', label='도움 안 됨')])])],
-        create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 등록', eyebrow='KNOWLEDGE', button='초안 저장', link='+ 지식 등록',
-                    description='초안으로 저장한 뒤 게시하거나 검토를 요청합니다.', fields=fields + scope),
+        create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 작성', eyebrow='KNOWLEDGE', button='지식 등록', link='+ 지식 작성',
+                    description='등록하면 작성 단계로 저장됩니다. 상세 화면에서 검토를 요청하거나 공개합니다.', fields=fields + scope),
     )
 
 
@@ -2135,11 +2135,11 @@ def _sla_contract():
                  redirect='/slm/evaluations/', redirect_field='id', note='적용 중인 계약의 이번 달과 지난달 평가는 자동으로 시작합니다. 그보다 앞선 달을 평가할 때만 씁니다.', fields=[month]),
             dict(key='slm_renew', label='다음 차수 만들기', title='차수 갱신', url=url + 'renew', version=True, when=lambda p, d: d.get('can_renew'),
                  redirect='/slm/contracts/', redirect_field='id',
-                 note='서비스 카탈로그와 KPI를 복사한 다음 차수를 작성 중 상태로 만듭니다. 적용하면 현재 차수는 종료됩니다.',
+                 note='서비스 카탈로그와 KPI를 복사한 다음 차수를 계약 작성 단계로 만듭니다. 적용하면 현재 차수는 종료됩니다.',
                  fields=[dict(key='starts_on', label='계약 시작일', type='date', required=True), dict(key='ends_on', label='계약 종료일', type='date', required=True)]),
         ],
-        create=dict(allowed=lambda p: slm.can_manage(p), url='/api/v1/slm/contracts', title='SLA 계약 등록', eyebrow='SERVICE LEVEL', button='계약 저장', link='+ SLA 계약 등록',
-                    description='1차 계약을 작성 중 상태로 만든 뒤 서비스 카탈로그와 KPI를 등록하고 적용합니다.',
+        create=dict(allowed=lambda p: slm.can_manage(p), url='/api/v1/slm/contracts', title='SLA 계약 등록', eyebrow='SERVICE LEVEL', button='SLA 계약 등록', link='+ SLA 계약 등록',
+                    description='1차 계약을 계약 작성 단계로 만든 뒤 서비스 카탈로그와 KPI를 등록하고 적용합니다.',
                     fields=[dict(key='code', label='계약 코드', type='text', code_target='sla_contract', required=True), *fields]),
     )
 
@@ -2634,6 +2634,8 @@ def list_page(person, key, params, mode=None, open_only=False):
         from .process_status import filters as status_filters, period_filter
         from .process_lists import filters as list_filters
         sc = dict(sc, filters=(sc.get('filters') or [sc['filter']]) + status_filters(person, key)[:1] + list_filters(person, key) + [period_filter()])
+    from .menu_layout import title_of
+    sc = dict(sc, title=title_of(person.organization, sc['base'] + ('/open' if open_only else ''), sc['title']))
     controls = []
     dated = any(flt['param'] == 'period' for flt in sc.get('filters') or [])
     start, end = list_view.between(params) if dated else (None, None)
@@ -2818,7 +2820,7 @@ SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', 
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
 BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'CANCEL')  # sending back and cancelling stand at the right end
 SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', *BACK_ACTIONS}  # buttons that do not complete the current stage
-STAGE_GROUPS = [('request', '접수 · 요청 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]
+STAGE_GROUPS = [('request', '등록 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'links:record'},
     'files': {'documents'},

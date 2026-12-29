@@ -40,7 +40,7 @@ TRANSITIONS = {
         'RETURN': (['APPROVED'], 'RETURNED', '접수 반려'), 'RESUBMIT': (['RETURNED'], 'PENDING_APPROVAL', '다시 등록'),
         'WAIT': (['IN_PROGRESS'], 'PENDING', '보류'), 'RESUME': (['PENDING'], 'IN_PROGRESS', '보류 해제'),
         'START': (['APPROVED'], 'IN_PROGRESS', '접수'), 'FULFILL': (['IN_PROGRESS'], 'FULFILLED', '처리완료'),
-        'CLOSE': (['FULFILLED'], 'CLOSED', '만족도조사완료'), 'EXPIRE': (['FULFILLED'], 'CLOSED', '응답 없이 종료'),
+        'CLOSE': (['FULFILLED'], 'CLOSED', '확인 완료'), 'EXPIRE': (['FULFILLED'], 'CLOSED', '응답 없이 종료'),
         'REOPEN': (['FULFILLED'], 'IN_PROGRESS', '재처리 요청'), 'CANCEL': (['PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'PENDING', 'RETURNED'], 'CANCELLED', '취소'),
     },
     'ASSET': {
@@ -57,7 +57,7 @@ TRANSITIONS = {
     },
     'PROBLEM': {
         'START': (['NEW'], 'ANALYSIS', '접수'), 'KNOWN_ERROR': (['ANALYSIS'], 'KNOWN_ERROR', '원인분석완료'),
-        'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '해결'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '재분석'),
+        'RESOLVE': (['KNOWN_ERROR'], 'CLOSED', '조치완료'), 'REOPEN': (['CLOSED'], 'ANALYSIS', '다시 분석'),
         'CLOSE': (['RESOLVED'], 'CLOSED', '관찰 종료'), 'RECUR': (['RESOLVED'], 'ANALYSIS', '재발'), 'GIVE_UP': (['ANALYSIS'], 'CLOSED', '원인 미확인'),
         'ACCEPT_RISK': (['KNOWN_ERROR'], 'CLOSING', '위험 수용'), 'CONFIRM': (['CLOSING'], 'CLOSED', '종료 확인'), 'REANALYSE': (['CLOSING'], 'ANALYSIS', '다시 분석'),
         'CANCEL': (['NEW', 'ANALYSIS', 'RETURNED'], 'CANCELLED', '취소'),
@@ -74,9 +74,9 @@ TRANSITIONS = {
         'CANCEL': (['RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED'], 'CANCELLED', '취소'),
     },
     'RELEASE': {
-        'BUILD': (['PLANNING'], 'BUILD', '빌드 단계로'), 'BUILT': (['BUILD'], 'TESTING', '빌드완료'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '배포 단계로'),
+        'BUILD': (['PLANNING'], 'BUILD', '계획완료'), 'BUILT': (['BUILD'], 'TESTING', '빌드완료'), 'DEPLOY': (['BUILD'], 'DEPLOYMENT', '빌드완료'),
         'TESTED': (['TESTING'], 'DEPLOY_APPROVAL', '시험완료'), 'APPROVE': (['DEPLOY_APPROVAL'], 'DEPLOYMENT', '승인'), 'REJECT': (['DEPLOY_APPROVAL'], 'TESTING', '승인 반려'),
-        'DEPLOYED': (['DEPLOYMENT'], 'DEPLOY_REVIEW', '배포완료'), 'CLOSE': (['DEPLOYMENT'], 'CLOSED', '릴리스 종료'), 'FINISH': (['DEPLOY_REVIEW'], 'CLOSED', '검토완료'),
+        'DEPLOYED': (['DEPLOYMENT'], 'DEPLOY_REVIEW', '배포완료'), 'CLOSE': (['DEPLOYMENT'], 'CLOSED', '배포완료'), 'FINISH': (['DEPLOY_REVIEW'], 'CLOSED', '검토완료'),
         'CANCEL': (['PLANNING', 'BUILD', 'TESTING', 'DEPLOY_APPROVAL', 'DEPLOYMENT'], 'CANCELLED', '릴리스 취소'),
     },
     'WORK_ORDER': {
@@ -86,7 +86,7 @@ TRANSITIONS = {
     },
     'KNOWLEDGE': {
         'SUBMIT': (['DRAFT'], 'REVIEW', '검토 요청'), 'APPROVE': (['REVIEW'], 'PUBLISHED', '공개 승인'), 'REJECT': (['REVIEW'], 'DRAFT', '승인 반려'),
-        'PUBLISH': (['DRAFT'], 'PUBLISHED', '게시'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정'),
+        'PUBLISH': (['DRAFT'], 'PUBLISHED', '공개'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정'),
         'CONFIRM': (['PUBLISHED'], 'PUBLISHED', '유효 확인'), 'RETIRE': (['DRAFT', 'PUBLISHED'], 'RETIRED', '폐기'),
     },
     'FEEDBACK': {

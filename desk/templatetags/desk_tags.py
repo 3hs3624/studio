@@ -76,7 +76,7 @@ def unread(value):return '99+' if value and value>99 else value
 
 @register.filter
 def asset_label(value):
-    return {'UNVERIFIED':'미확인','STOCK':'보관 중','IN_USE':'사용 중','IN_REPAIR':'수리 중','RETURNED':'반납 확인 대기','RETIRED':'폐기 처리','CANCELLED':'입고 취소','CANCEL':'입고 취소',
+    return {'UNVERIFIED':'입고','STOCK':'재고','IN_USE':'사용','IN_REPAIR':'수리','RETURNED':'반납','RETIRED':'폐기','CANCELLED':'입고 취소','CANCEL':'입고 취소',
         'REASSIGN':'사용자 변경','ACCEPT':'인수 확인','LOSE':'분실 신고','FOUND':'찾음',
         'REPAIR':'수리 시작','REPAIRED':'수리 완료','CHECK':'반납 확인',
         'REGISTER':'등록','UPDATE':'정보 수정','VERIFY':'입고 확인','ISSUE':'지급','RETURN':'반납',

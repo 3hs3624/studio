@@ -4,4 +4,4 @@
 {% for name, goal in ticket.sla|goals %}<div class="sla-goal"><div class="section-heading"><strong>{{ name }}</strong><span class="badge {{ goal.state }}">{{ goal.state|sla_label }}</span></div><progress max="100" value="{{ goal.percent }}" aria-label="{{ name }} 목표 시간 사용률"></progress>
 {% if goal.completed_at %}<p>완료 <strong>{{ goal.completed_at|local_time }}</strong></p>{% elif goal.paused %}<p><strong>{{ goal.remaining_text }} 남음</strong>보류하는 동안 시간이 멈춰 있습니다.{% if ticket.hold %} 사유: {{ ticket.hold.label }}{% endif %}</p>{% else %}<p>{{ name }} 기한 {{ goal.due_at|local_time }}<strong>{% if goal.state == 'OVERDUE' %}{{ goal.over_text }} 초과{% else %}{{ goal.remaining_text }} 남음{% endif %}</strong></p>{% endif %}<small>목표 {{ goal.target_text }}</small></div>
 {% endfor %}</section>
-{% else %}<section class="panel form-panel"><h2>서비스 처리 목표</h2><p class="muted">접수 당시 적용된 SLA 정책이 없습니다.</p></section>{% endif %}
+{% else %}<section class="panel form-panel"><h2>서비스 처리 목표</h2><p class="muted">등록할 때 적용된 SLA 정책이 없습니다.</p></section>{% endif %}

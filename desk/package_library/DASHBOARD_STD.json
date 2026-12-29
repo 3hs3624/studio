@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "DASHBOARD_STD",
- "package_version": "1.0.0",
+ "package_version": "1.0.1",
  "name": "표준 대시보드",
  "description": "통합 홈과 IT서비스·IT자산·IT자원 현황을 시작 센터로 제공 (ADR-060 D3)",
  "components": [
@@ -275,7 +275,7 @@
         "description": "필요한 서비스를 찾아 신청하세요"
        },
        {
-        "label": "장애 접수하기",
+        "label": "장애 등록하기",
         "path": "/portal/incidents/new",
         "description": "IT 이용 중 발생한 문제를 알려주세요"
        },

@@ -54,7 +54,7 @@ class RequestChangeStageTests(CatalogFixtures, TestCase):
         self.assertEqual(WorkAssignment.objects.get(object_id=r['id']).kind, 'TAKE')
         self.assertEqual(self.labels(self.agent, r['id']), {'FULFILL': '처리완료', 'WAIT': '보류', 'CANCEL': '취소'})
         r = self.act(self.agent, r, 'FULFILL', reason='설치 완료')
-        self.assertEqual(self.labels(self.employee, r['id']), {'CLOSE': '만족도조사완료', 'REOPEN': '재처리 요청'})
+        self.assertEqual(self.labels(self.employee, r['id']), {'CLOSE': '확인 완료', 'REOPEN': '재처리 요청'})
         self.assertEqual(self.labels(self.agent, r['id']), {})
         self.act(self.employee, r, 'CLOSE', 'INVALID_SATISFACTION')
         self.act(self.employee, r, 'CLOSE', 'INVALID_SATISFACTION', satisfaction=6)

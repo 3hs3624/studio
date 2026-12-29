@@ -635,7 +635,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         dialog.locator('[name=location]').fill('본사 3층')
         dialog.locator('[name=reason]').fill('E2E 지급')
         self.submit('dialog[data-action=ISSUE] form')
-        expect(self.page.locator('.page-heading .badge')).to_contain_text('사용 중')
+        expect(self.page.locator('.page-heading .badge')).to_contain_text('사용')
         expect(self.page.locator('main')).to_contain_text('E2E 지급')
         self.opened('form[data-method=PUT]')
         self.page.fill('form[data-method=PUT] [name=model]', 'E2E-27')
