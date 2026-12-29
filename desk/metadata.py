@@ -93,7 +93,7 @@ PROPERTIES = {
     'number.digits': dict(label='건 번호의 순번 자릿수', category='건 번호', type='integer', default=6, minimum=4, maximum=8, description='순번을 0으로 채우는 자릿수입니다. 순번을 사용할 때만 적용됩니다.'),
     'customer.several': dict(label='여러 고객사 사용', category='고객사', type='boolean', default=True,
                              description='사용하면 고객사마다 건과 설정을 나누고, 운영 중에도 고객사를 추가할 수 있습니다. 사용하지 않으면 한 고객사로만 씁니다. 첫 건을 등록하면 바꿀 수 없습니다. 패키지로 옮겨지지 않습니다.'),
-    'role.minimums': dict(label='역할별 최소 인원', category='권한', type='role_minimums', default='ORG_ADMIN=2, POLICY_APPROVER=2, INTAKE=2, CHANGE_MANAGER=2, PROBLEM_MANAGER=2, KNOWLEDGE_REVIEWER=2, RELEASE_MANAGER=1, SERVICE_MANAGER=1, SERVICE_OWNER=1, CONFIGURATION_MANAGER=1, ASSET_MANAGER=1',
+    'role.minimums': dict(label='역할별 최소 인원', category='권한', type='role_minimums', default='ORG_ADMIN=2, POLICY_APPROVER=2, STANDARD_MANAGER=2, INTAKE=2, CHANGE_MANAGER=2, PROBLEM_MANAGER=2, KNOWLEDGE_REVIEWER=2, RELEASE_MANAGER=1, SERVICE_MANAGER=1, SERVICE_OWNER=1, CONFIGURATION_MANAGER=1, ASSET_MANAGER=1',
                           description='운영을 시작하기 전에 확인하는 인원입니다. 역할=인원을 쉼표로 잇습니다. 그룹이나 부서로 받은 사람도 실제 사람 수로 셉니다. 여기에 없는 역할은 확인하지 않습니다.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
                                       description='사용하면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 사용 안 함으로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),

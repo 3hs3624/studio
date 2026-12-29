@@ -1,6 +1,6 @@
 # 화면 목록 (화면설계서 2.16)
 
-기준: 표준 프로세스 반영본(마이그레이션 0099), 2026-12-29. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0100), 2026-12-29. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -152,6 +152,9 @@
 | CFG-30 | 운영 콘솔: 구성 | 설정 변경 승인 | `/console/setting-changes` | 콘솔 접근, 각 설정의 권한 | OPS-08 |
 | CFG-31 | 운영 콘솔: 구성 | 설정 변경 상세 | `/console/setting-changes/{id}` | 각 설정의 권한, 승인은 policy.approve | OPS-08 |
 | CFG-32 | 운영 콘솔: 구성 | 운영 시작 전 확인 | `/console/launch-checks` | config.manage | OPS-09 |
+| CFG-33 | 운영 콘솔: 구성 | 표준 예외 관리 | `/console/standard-exceptions` | 콘솔 접근, 설정 권한이나 standard.review | OPS-10 |
+| CFG-33-1 | 운영 콘솔: 구성 | 표준 예외 신청 | `/console/standard-exceptions의 표준 예외 신청` | config.manage, workflow.manage, service.manage, standard.review | OPS-10 |
+| CFG-34 | 운영 콘솔: 구성 | 표준 예외 상세 | `/console/standard-exceptions/{id}` | 콘솔 접근, 설정 권한이나 standard.review. 승인자는 /standard-exceptions/{id} | OPS-10 |
 | LNK-01 | 운영 콘솔: 연계 | API·데이터 연계 | `/console/integrations` | 콘솔 접근, integration.manage | API-01, API-02, API-03 |
 | LNK-02 | 운영 콘솔: 연계 | 연계 상태 | `/console/integration-health` | 콘솔 접근, integration.manage | API-06 |
 | LNK-03 | 운영 콘솔: 연계 | 외부 시스템 | `/console/external-systems/{id}` | 콘솔 접근, integration.manage | API-04 |

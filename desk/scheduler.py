@@ -175,6 +175,16 @@ def _ci_reviews():
     return reviews()
 
 
+def _exception_expiry():
+    from .standard_exceptions import expiry
+    return expiry()
+
+
+def _exception_urgent():
+    from .standard_exceptions import urgent
+    return urgent()
+
+
 def _job_watch():
     from .record_deadlines import watch
     return watch()
@@ -203,6 +213,8 @@ JOBS = {
     'APPROVAL_REMINDERS': ('결재 다시 알림·기한 초과', _approval_reminders, 3600),
     'HOLD_RESUME': ('보류 재개 예정 알림', _hold_resume, 3600),
     'HOLD_LIMITS': ('보류 한도와 답변 다시 요청', _hold_limits, 3600),
+    'EXCEPTION_EXPIRY': ('표준 예외 기한 점검', _exception_expiry, 86400),
+    'EXCEPTION_URGENT': ('긴급 예외 상신 점검', _exception_urgent, 3600),
     'JOB_WATCH': ('자동 처리 감시', _job_watch, 300),
     'ASSET_TIMES': ('자산 반납 예정·분실 기한 알림', _asset_times, 3600),
     'CI_REVIEWS': ('구성 정보 확인 회차 시작·종료', _ci_reviews, 3600),

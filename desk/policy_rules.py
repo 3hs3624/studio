@@ -21,7 +21,7 @@ from django.db.models import Count, F, OuterRef, Subquery
 from . import identity_check
 from .catalog_rules import CATEGORIES
 from .models import (Asset, AssetCustody, CabMember, PreApprovedChange, CatalogProposal, Group, MajorIncident, SecurityIncident, ChangeRequest, ChangeWorkOrder, Delegation, Incident, KnowledgeArticle, Problem, RequestSurvey, SLAInstance, ConfigurationItem, ReconciliationConflict, ReconciliationRun,
-                     SlaEvaluation, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
+                     SlaEvaluation, StandardException, StatusHistory, ChangeHistory, Ticket, IncidentParent, ProxyRegistration, RecordCorrection, RecordHold, RecordReturn)
 
 SWITCH = {'ON': '사용', 'OFF': '사용 안 함'}
 LIVE = ('NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING')
@@ -373,6 +373,17 @@ POLICIES = {
                                           'login_minutes': dict(label='방금 로그인함: 로그인 뒤', options={'5': '5분 안', '10': '10분 안', '30': '30분 안'}, default='10', help='통합 로그인이나 추가 인증을 마친 로그인만 해당합니다.'),
                                           'networks': dict(label='허용한 네트워크', text=500, default='', help='IP 주소나 대역을 쉼표로 잇습니다. 예: 10.0.0.0/24, 192.168.0.10'),
                                           'skip_tasks': dict(label='지정한 작업: 건너뛸 작업', choices=identity_check.TASKS, default=[])}),
+    'exception.approval': dict(no='C-50', area='공통', label='표준 예외의 결재 기한과 긴급', control='REVIEW', effect='다음 상신부터', shared=True, owner='config.manage', note='표준 예외를 상신한 뒤 결재할 기한과, 긴급 변경과 연결된 예외를 승인 전에 먼저 적용할 수 있는지 정합니다. 누가 어떤 차례로 승인하는지는 결재선 관리의 "표준 예외 · 승인" 결재선에서 구분과 중요도마다 정합니다.',
+                               fields={'days': _number('결재 기한', 1, 20, 3, '영업일'), 'urgent': _switch('긴급은 먼저 적용'), 'submit_days': _number('먼저 적용한 뒤 상신 기한', 1, 5, 1, '영업일')},
+                               at=lambda x: x.submitted_at, count=lambda o: StandardException.objects.filter(organization=o, status__in=('REVIEW', 'EXTENDING')).count()),
+    'exception.period': dict(no='C-51', area='공통', label='표준 예외의 유효기간과 재검토', control='REVIEW', effect='새 건부터', shared=True, owner='config.manage', note='이미 신청한 예외는 신청할 때의 기간을 그대로 씁니다. 만료 뒤 되돌리기를 고르면 정책 값 예외만 표준값으로 자동으로 되돌리고, 개발 예외는 알리기만 합니다.',
+                             fields={'setting_months': _number('설정 예외의 최대 기간', 1, 24, 6, '개월'), 'develop_months': _number('개발 예외의 최대 기간', 1, 24, 12, '개월'), 'notice_days': _number('만료 예고', 7, 90, 30, '일 전'),
+                                     'after': dict(label='만료 뒤 처리', options={'KEEP': '알리고 유지', 'REVERT': '표준값으로 되돌림'}, default='KEEP'), 'review_from': _number('표준 개정을 함께 검토할 연장 횟수', 1, 10, 2, '번째부터')},
+                             at=registered, count=lambda o: StandardException.objects.filter(organization=o).exclude(status='CLOSED').count()),
+    'exception.check': dict(no='C-52', area='공통', label='표준에서 벗어난 곳 자동 확인', control='REVIEW', effect='즉시', shared=True, owner='config.manage', note='설치한 표준 패키지와 지금 설정을 비교합니다. 저장할 때 확인하면 표준에서 벗어나는 저장을 막고 벗어난 표준 번호를 보여 줍니다. 승인된 표준 예외가 있으면 저장됩니다. 이미 벗어나 있던 곳은 막지 않고 표준 예외 관리의 "표준과 다른 곳"에 보여 줍니다. 정책 값의 범위는 이 설정과 관계없이 항상 지킵니다.',
+                            range='확인할 때, 확인할 대상(여러 개)',
+                            fields={'when': dict(label='확인할 때', choices={'SAVE': '저장할 때', 'PACKAGE': '설정 이관 때', 'MONTHLY': '매월'}, default=[]),
+                                    'targets': dict(label='확인할 대상', choices={'POLICY': '정책 값', 'FLOW': '흐름과 버튼', 'LINE': '결재선', 'SCREEN': '화면·양식', 'CODE': '코드'}, default=[])}, count=lambda o: 0),
     'settings.approval': dict(no='P-04', area='공통', label='설정 변경의 승인', control='REVIEW', effect='즉시', note='화면·양식, 코드·분류, SLA, KPI, 권한의 설정을 바꾸면 바로 적용하지 않고 다른 사람(정책 승인자)이 승인한 뒤 적용합니다. 바뀌는 내용과 영향 건수를 먼저 보여 주고, 적용 시각을 정하거나 되돌릴 수 있습니다. 워크플로우와 결재선은 검토를 마친 초안을 게시할 때 같은 화면에서 확인합니다.', owner='config.manage',
                                fields={'use': dict(_switch(), default='OFF')}, count=lambda o: 0,
                                ready=lambda o, v: _second_approver(o) if v.get('use') == 'ON' else None),
@@ -423,6 +434,7 @@ FIXED = [
     _fixed('C-34', '공통', '동시 수정 방지', '다른 사람이 저장한 내용을 덮어쓰지 않게 합니다.'),
     _fixed('C-44', '공통', '운영 시작 전 확인', '첫 건을 등록하면 잠기는 설정을 사람이 먼저 확정합니다. 확정과 잠금은 끄지 않습니다.'),
     _fixed('C-48', '공통', '되돌릴 수 없는 동작의 확인', '실수로 삭제, 취소, 폐기하는 일을 막습니다.'),
+    _fixed('C-49', '공통', '표준 예외의 승인과 이력', '표준을 벗어난 개발과 설정은 승인받은 뒤에만 적용합니다. 예외를 다루는 절차에는 예외를 두지 않습니다.'),
     _fixed('INC-10', '장애', '처리완료 뒤 가는 단계', '장애는 바로 끝나고 재처리 요청으로 다시 엽니다.'),
     _fixed('PRB-09', '문제', '해결 구분', '구분마다 다음 단계가 다르고, 문제 관리자가 확인해야 끝납니다.', _stage('PROBLEM', 'close_confirm', 'ON')),
     _fixed('PRB-10', '문제', '종료 뒤 재발', '새 문제로 등록해 앞 문제의 기록을 보존합니다.', _stage('PROBLEM', 'reopen_days', 0)),

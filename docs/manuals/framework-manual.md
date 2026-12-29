@@ -1,6 +1,6 @@
 # Studio 프레임워크 개발 매뉴얼
 
-기준: 2026-12-28에 실제 화면과 대조, 저장소 `3hs3624/studio` `main`의 표준 프로세스 반영본 (마이그레이션 0099, 카탈로그 버전 18). 대상 독자는 이 프레임워크로 업무를 구성하는 개발자와 솔루션 운영자다.
+기준: 2026-12-28에 실제 화면과 대조, 저장소 `3hs3624/studio` `main`의 표준 프로세스 반영본 (마이그레이션 0100, 카탈로그 버전 18). 대상 독자는 이 프레임워크로 업무를 구성하는 개발자와 솔루션 운영자다.
 
 이 문서는 프레임워크가 제공하는 기능의 명세와 사용법을 다룬다. 구현된 ITSM 프로세스를 실제로 운영하는 방법은 별도의 "사용자·운영 매뉴얼"에 있다.
 
@@ -4216,6 +4216,69 @@ SSO는 샌드박스 IdP(Dex)로 검증했고 실제 고객 IdP 연동은 **실�
 - 항목을 더하려면 `launch_checks.ITEMS`에 값, 지나간 때, 설명, 화면 주소와 잠기는지(`locks`)를 등록한다.
 - 화면의 요청 함수(`app.js`)가 머리글 `X-Launch-Prompt: ask`를 보낸다. 머리글이 없는 연계 요청에는 묻지 않는다.
 
+### 14.10 표준 예외
+
+**1. 한 줄 설명**
+
+표준에서 벗어나는 개발과 설정을 신청하고, 승인받은 범위와 기간에만 쓰게 하는 기능이다. 표준 패키지와 지금 설정이 다른 곳도 찾는다.
+
+**2. 구조**
+
+| 구분 | 의미 | 예 |
+|---|---|---|
+| 조정 | 정책의 범위 안에서 다른 값을 고르는 것. 신청하지 않는다 | 결재 기한 3일을 5일로 |
+| 설정 예외 | 범위를 벗어난 값, 표준과 다른 흐름·결재선·화면·코드 | 결재 기한 30일 |
+| 개발 예외 | 표준 요건이나 화면 지침과 다르게 만든 기능 | 다른 버튼 이름 |
+| 근거 문서 | 왜 벗어났는지 적은 문서와 버전, 위치 | 설정 정의서 v1.2의 4.3절 |
+| 이탈 | 자동 비교로 찾은 표준과 다른 곳 | `CODE:STD_FIX_KIND:TEMPORARY:LABEL` |
+
+**3. 화면과 동작**
+
+운영 콘솔 > 시스템 관리 > 표준 예외 관리(`/console/standard-exceptions`)에 있다.
+
+- **표준 예외 신청**: 번호, 사유, 대안, 위험, 범위, 만료일, 맡은 사람을 적는다. 거부된 저장의 오류에서 열면 내용이 채워져 있다.
+- **상신**, **회수**: 근거 문서가 하나 이상 있어야 상신한다.
+- **승인**, **승인 반려**: 결재선의 차례대로 결정한다.
+- **값 적용**, **적용 완료**: 승인된 정책 값을 적용하고 문서 버전과 시험 결과를 남긴다.
+- **먼저 적용**: 긴급 변경과 연결된 예외를 승인 전에 쓴다.
+- **연장 신청**, **예외 종료**: 새 만료일을 같은 결재선으로 승인받거나 표준으로 되돌린다.
+- **표준과 다른 곳**(탭): 지금 다른 곳과 연결된 예외를 본다.
+- **대장 내려받기**: 조회한 예외를 CSV로 받는다.
+
+**4. 제한**
+
+| 막히는 경우 | 이유 | 대신 할 수 있는 방법 |
+|---|---|---|
+| 표준에서 새로 벗어나는 저장(`EXCEPTION_REQUIRED`) | 승인 없이 벗어나기 때문 | 표준 예외를 승인받은 뒤 저장한다 |
+| 본인 승인 금지, 이력 보존 등의 예외 신청(`NO_EXCEPTION`) | 예외로도 벗어날 수 없기 때문 | 범위 안의 값을 쓴다 |
+| 맞는 결재선이 없을 때(`EXCEPTION_LINE_REQUIRED`) | 기본 승인 방식이 없기 때문 | 표준 패키지를 설치하거나 결재선을 게시한다 |
+| 단계마다 다른 승인자를 둘 수 없을 때(`NO_APPROVER`) | 한 사람이 한 단계만 승인하기 때문 | 역할에 사람을 더 지정한다 |
+| 아직 표준과 다른데 표준 복귀로 끝낼 때(`STILL_DIFFERENT`) | 기록과 실제가 달라지기 때문 | 표준대로 고친 뒤 종료한다 |
+
+**5. 설정 옵션**
+
+| 설정 | 선택할 수 있는 방식 | 차이 |
+|---|---|---|
+| 확인할 때 | 저장할 때, 설정 이관 때, 매월 | 앞의 둘은 막고, 매월은 알린다 |
+| 만료 뒤 처리 | 알리고 유지(기본값), 표준값으로 되돌림 | 되돌림은 정책 값의 예외에만 적용한다 |
+| 긴급은 먼저 적용 | 사용(기본값), 사용 안 함 | 끄면 승인 뒤에만 적용한다 |
+
+**6. 적용 범위**
+
+정책 값, 워크플로우, 결재선, 화면 디자이너, 공통코드, 코드 규칙, 구성 패키지에 적용한다. 자동 비교는 표준 패키지를 설치한 조직에서만 한다.
+
+**7. 제외 범위**
+
+개발한 소스가 표준과 다른지는 자동으로 찾지 못한다. 사람이 개발 예외로 신청한다. 우선순위 표의 값과 직접 추가한 항목은 이탈로 보지 않는다.
+
+**상세 내용**
+
+- 이탈은 설치한 표준 패키지의 기준본과 비교해 찾는다(`desk/standard_checks.py`, ADR-101). 저장 명령의 앞과 뒤를 비교해 새로 생긴 이탈만 막는다.
+- 새 설정 명령이 표준의 것을 없앨 수 있으면 `standard_checks.WRITES`에 명령 이름을 더한다.
+- 정책 값은 `PolicyValue.exception`이 허용한 예외를 가리킨다. 승인된 값과 같은 값만 저장된다.
+- 화면의 오류 상자는 `desk.refused()`가 응답의 `exception_url`로 신청 링크를 만든다.
+- 패키지 매니페스트의 `exceptions`는 다이제스트에 들어가고, 받는 환경에 원래 번호, 승인자, 근거 문서와 함께 등록된다(`desk/exception_transfer.py`).
+
 ## 15. 알림
 
 **1. 한 줄 설명**
@@ -5046,6 +5109,7 @@ IT자산 영역의 구매 요청 · 승인, 발주 · 입고, 공급업체 · �
 | 부서, 그룹, 사용자 정의 역할, 역할별 메뉴·데이터 범위 | SLA 계약 |
 | 서비스 카탈로그, SLA 정책, 적기처리 기준, KPI Pool, CI 유형 속성 | 업무 데이터 |
 | 우선순위 표, 이관 경로, 자동 할당 규칙, 결정 테이블, 유형별 프로세스 | |
+| 옮기는 구성에 해당하는 승인된 표준 예외(14.10) | |
 
 한 패키지는 구성 요소 5,000개, 8MB까지다.
 
@@ -5108,7 +5172,7 @@ IT자산 영역의 구매 요청 · 승인, 발주 · 입고, 공급업체 · �
 
 | 코드 | 내용 |
 |---|---|
-| `ITSM_PROCESS_STD` | 표준 프로세스의 단계 설정, 입력 항목, 코드, 메뉴, 정책 값, 기준 정보의 코드 규칙(1.16.1) |
+| `ITSM_PROCESS_STD` | 표준 프로세스의 단계 설정, 입력 항목, 코드, 메뉴, 정책 값, 기준 정보의 코드 규칙, 표준 예외의 결재선(1.17.0) |
 | `ITSM_STD` | 미해결·긴급 장애 조건식, 목록, 안내 |
 | `ITAM_STD` | 자산 기본 목록과 통지 템플릿 |
 | `DASHBOARD_STD` | 시작 센터 기본 구성 |
@@ -5970,8 +6034,9 @@ python3 deploy/local_split/control.py verify
 | `workflow.use` | 워크플로우 업무·결재 처리 | 본인·할당 건 | EVERYONE |
 | `delivery.read` | 소스·배포 현황 조회 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `delivery.manage` | 소스·배포 현황 수신 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
-| `console.access` | 운영 콘솔 접근 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR, POLICY_APPROVER, SERVICE_MANAGER |
+| `console.access` | 운영 콘솔 접근 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR, POLICY_APPROVER, SERVICE_MANAGER, STANDARD_MANAGER |
 | `policy.approve` | 운영 정책 값 승인 | 조직 | POLICY_APPROVER |
+| `standard.review` | 표준 예외 검토·승인 | 조직 | STANDARD_MANAGER |
 | `config.manage` | 업무 객체·조건식·에스컬레이션 구성 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `entity.read` | 엔티티 조회 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
 | `entity.write` | 엔티티 구성·게시·데이터 등록 | 조직 | ORG_ADMIN, DEVELOPER, SOLUTION_OPERATOR |
@@ -6064,6 +6129,7 @@ python3 deploy/local_split/control.py verify
 | `security` | 콘솔 · 보안 관리 | /console/security, /console/privacy-access | `security.manage` |
 | `catalog-admin` | 콘솔 · 카탈로그 설정 | /console/catalog, /work/catalog | `service.manage` |
 | `sla` | 콘솔 · SLA 설정 | /console/sla, /work/sla, /console/slm, /console/itsm-rules, /console/decision-tables | `service.manage` |
+| `standard-exceptions` | 콘솔 · 표준 예외 관리 | /console/standard-exceptions | `console.access` |
 
 ## 부록 E. 콘솔 화면과 API
 
@@ -6086,6 +6152,7 @@ python3 deploy/local_split/control.py verify
 | 사용자, 조직·권한, 보안 | `/console/users`, `/console/access`, `/console/security` | `/api/v1/management/<종류>`, `/api/v1/organization-access/*` |
 | 정책 설정, 보관·파기, 고객사 | `/console/policies`, `/console/retention`, `/console/customers` | `/api/v1/policies`, `/api/v1/retention`, `/api/v1/customers` |
 | 설정 변경 승인 | `/console/setting-changes` | `/api/v1/setting-changes` |
+| 표준 예외 관리 | `/console/standard-exceptions` | `/api/v1/standard-exceptions` |
 | 예약 작업, 인사 연동 | `/console/scheduler`, `/console/hr` | `/api/v1/scheduled-jobs`, `/api/v1/hr/sync` |
 
 업무 API는 `/api/v1/{incidents,requests,problems,changes,work-orders,releases,knowledge,assets,cis,cmdb,procurement,inventory,sam,slm,documents,reports}` 아래에 있다. 전체 경로는 `config/urls.py`가 원본이다.

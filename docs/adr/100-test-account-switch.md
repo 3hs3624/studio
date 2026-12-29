@@ -26,4 +26,4 @@
 - 만든 사람과 승인하는 사람을 나누는 규칙을 한 사람이 두 계정으로 통과할 수 있다. 시험에서는 필요한 일이고, 그래서 운영 환경에서는 쓸 수 없게 했다.
 - Render 미리보기의 시작 스크립트(`deploy/start-render`)는 환경을 지정하지 않으면 `staging`으로 켠다. 화면 위에 "검증 환경"이 보인다.
 - 시스템 관리자 역할의 권한이 하나 늘어 배포 직후 그 역할의 사용자는 한 번 다시 로그인한다.
-- 마이그레이션은 없다. 시험은 `desk/test_account_switch.py`와 `desk/test_e2e_browser.py`의 `test_25`다.
+- 마이그레이션은 없다. 시험은 `desk/test_account_switch.py`와 `desk/test_e2e_browser.py`의 `test_27`이다.

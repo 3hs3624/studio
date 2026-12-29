@@ -8,9 +8,10 @@ import re
 
 from django.test import TestCase, override_settings
 from django.urls import get_resolver
+from django.utils import timezone
 
 from .models import (ROLES, CommonCodeGroup, ConditionDefinition, DecisionTable, EntityDefinition, ExternalSystem, IntegrationDefinition,
-                     ObjectStructure, PublishChannel, RoleGrant, StartCenter)
+                     ObjectStructure, PublishChannel, RoleGrant, StandardException, StartCenter)
 from .tests import Fixtures
 
 CONSOLE_LINK = re.compile(r'href="(/console/[^"?#]+)')
@@ -37,6 +38,9 @@ class ConsoleLayoutTests(Fixtures, TestCase):
         structure = ObjectStructure.objects.create(**common, **by, object_key='INCIDENT', fields=['number'])
         integration = IntegrationDefinition.objects.create(**common, **by, protocol='REST', run_as=cls.admin)
         channel = PublishChannel.objects.create(**common, **by, structure=structure, integration=integration)
+        day = timezone.localdate()
+        exception = StandardException.objects.create(organization=cls.org, number='EXC-SAMPLE', kind='SET', grade='NORMAL', standards=['C-30'], standard_text='표준', applied_text='적용', reason='사유', alternatives='대안',
+                                                     risk='위험', scope='범위', starts_on=day, expires_on=day, created_by=cls.admin, responsible=cls.admin)
         cls.samples = [
             f'/console/start-centers/{StartCenter.objects.create(**common, **by).id}',
             f'/console/external-systems/{ExternalSystem.objects.create(**common, **by).id}',
@@ -46,6 +50,7 @@ class ConsoleLayoutTests(Fixtures, TestCase):
             f'/console/entities/{EntityDefinition.objects.create(**common).id}',
             f"/console/conditions/{ConditionDefinition.objects.create(**common, **by, expression={}).code}",
             f'/console/codes/{CommonCodeGroup.objects.create(**common).id}',
+            f'/console/standard-exceptions/{exception.id}',
         ]
 
     def assert_console_layout(self, path):

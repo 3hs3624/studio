@@ -171,6 +171,14 @@ def listing(organization, limit=50):
     return [summary(r) for r in query.defer('manifest', 'before', 'checks', 'excluded').order_by('-created_at')[:limit]]
 
 
+def _exceptions(release):
+    """표준 예외 that come with the package: who approves the release sees what was approved elsewhere (C-52)."""
+    from .standard_exceptions import ENVIRONMENTS, GRADES, KINDS
+    return [dict(number=x['number'], kind=KINDS[x['kind']], grade=GRADES[x['grade']], standards=', '.join(x['standards']), text=x['applied_text'], scope=x['scope'], expires_on=x['expires_on'],
+                 environments=', '.join(ENVIRONMENTS[e] for e in x['environments']) or '모든 환경', source=f"{ENVIRONMENTS[x['environment']]} · {x['source']}", approvals=[f"{a['step']} {a['name']} {a['day']}" for a in x['approvals']])
+            for x in release.manifest.get('exceptions') or []]
+
+
 def detail(actor, release):
     from .metadata import CATALOG_VERSION
     from .permissions import PERMISSIONS, allowed
@@ -179,7 +187,7 @@ def detail(actor, release):
     can_manage = allowed(actor, 'config.manage')
     submitter, approver = release.submitted_by_id, release.decided_by_id
     return dict(summary(release), source=release.manifest.get('source') or '', exported_at=release.manifest.get('exported_at') or '',
-                packages=release.manifest.get('packages') or [], same_version=release.manifest.get('catalog_version') == CATALOG_VERSION,
+                packages=release.manifest.get('packages') or [], exceptions=_exceptions(release), same_version=release.manifest.get('catalog_version') == CATALOG_VERSION,
                 counts={state: sum(1 for r in table if r['state'] == state) for state in CHANGE_LABELS}, rows=table,
                 failed=release.checks.get('failed', []), only_here=release.checks.get('only_here', []), excluded=release.excluded, drifted=drifted(release),
                 missing_permissions=[PERMISSIONS[p][0] for p in sorted(needed(changing)) if not allowed(actor, p)] if release.status in OPEN else [],
@@ -207,6 +215,7 @@ def create(actor, data, request_id, target):
     names = [ref(item) for item in items]
     if len(set(names)) != len(names): s.fail('INVALID_PACKAGE', '패키지에 같은 구성 요소가 두 번 있습니다.', 422)
     kept = {key: manifest.get(key) for key in ('format', 'version', 'catalog_version', 'exported_at', 'source', 'packages')}
+    if manifest.get('exceptions'): kept['exceptions'] = manifest['exceptions']
     release = PackageRelease(organization=actor.organization, title=s.text(data, 'title', 200), created_by=actor, manifest=dict(kept, components=items))
     _evaluate(actor, release)
     release.save()

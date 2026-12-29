@@ -5,7 +5,7 @@ PERMISSIONS = {
  'workflow.manage':('워크플로우·결재선 구성','조직'),'workflow.review':('워크플로우 독립 검토','조직'),'workflow.use':('워크플로우 업무·결재 처리','본인·할당 건'),
  'delivery.read':('소스·배포 현황 조회','조직'),'delivery.manage':('소스·배포 현황 수신','조직'),
  'console.access':('운영 콘솔 접근','조직'),
- 'policy.approve':('운영 정책 값 승인','조직'),
+ 'policy.approve':('운영 정책 값 승인','조직'),'standard.review':('표준 예외 검토·승인','조직'),
  'config.manage':('업무 객체·조건식·에스컬레이션 구성','조직'),
  'entity.read':('엔티티 조회','조직'),'entity.write':('엔티티 구성·게시·데이터 등록','조직'),
  'plugin.read':('플러그인 조회','조직'),'plugin.configure':('플러그인 설정','조직'),'plugin.execute':('플러그인 실행·번호 발급','조직'),
@@ -33,6 +33,7 @@ BUILTIN = {
  # duties that others stand in for while nobody has the role (duties.py)
  'PROBLEM_MANAGER': {'problem.manage'}, 'RELEASE_MANAGER': {'release.manage'}, 'KNOWLEDGE_REVIEWER': {'knowledge.review'},
  'SERVICE_OWNER': {'sla.confirm'}, 'RESULT_ENTRY': {'sla.enter'},
+ 'STANDARD_MANAGER': {'standard.review','console.access'},
 }
 ALIASES = {'service.manage':'SERVICE_MANAGER','service.work':'AGENT','asset.manage':'ASSET_MANAGER',
            'asset.read':'ASSET_READER','resource.read':'CI_READER','procurement.manage':'PROCUREMENT_MANAGER','change.manage':'CHANGE_MANAGER','cmdb.manage':'CONFIGURATION_MANAGER','license.manage':'LICENSE_MANAGER','inventory.manage':'STOCK_MANAGER'}
