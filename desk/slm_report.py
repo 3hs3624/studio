@@ -106,7 +106,7 @@ def _majors(e):
         t = m.ticket
         problems = ', '.join(t.problem_links.values_list('problem__number', flat=True))
         clock = SLAInstance.objects.filter(ticket=t).first()
-        out.append([f'{t.number} {t.title}', f"접수 {_text(t.created_at)}\n지정 {_text(m.created_at)}\n복구 {_text(clock.resolved_at if clock else None)}", m.reason, m.review or '검토 보고서 작성 전', problems or '-'])
+        out.append([f'{t.number} {t.title}', f"등록 {_text(t.created_at)}\n지정 {_text(m.created_at)}\n복구 {_text(clock.resolved_at if clock else None)}", m.reason, m.review or '검토 보고서 작성 전', problems or '-'])
     return [dict(kind='table', columns=['장애', '시간 순서', '개요와 영향', '원인과 재발 방지', '문제 번호'], rows=out, empty='주요 장애가 없습니다.')]
 
 

@@ -25,7 +25,7 @@ from .models import (ChangeRequest, Group, SlaContract, SlaContractKpi, SlaKpiDe
                      SLAInstance, Ticket, TimelinessTarget, Incident, KPI_MEASURES, KPI_PERIODS)
 from .slm_metrics import NOTES, STANDARD
 
-STATUS_LABELS = {'DRAFT': '작성 중', 'APPLYING': '적용 승인 대기', 'ACTIVE': '적용 중', 'CLOSED': '종료', 'CANCELLED': '작성 취소'}
+STATUS_LABELS = {'DRAFT': '계약 작성', 'APPLYING': '계약 적용', 'ACTIVE': '적용 중', 'CLOSED': '종료', 'CANCELLED': '작성 취소'}
 MEASURE_LABELS = {'AUTO': '자동 집계', 'MANUAL': '수기 입력'}
 PERIOD_LABELS = {'MONTHLY': '월', 'QUARTERLY': '분기', 'YEARLY': '연'}
 DIRECTION_LABELS = {'HIGHER': '높을수록 좋음', 'LOWER': '낮을수록 좋음'}
@@ -114,7 +114,7 @@ def _chg_emergency(org, lo, hi, group):
 METRICS = {
     'INC_RESPONSE_SLA': ('장애 응답 SLA 준수율', '%', 'HIGHER', _inc_response, '응답 기한 내 응답 건수 ÷ 기간 내 응답 건수 × 100'),
     'INC_RESOLUTION_SLA': ('장애 해결 SLA 준수율', '%', 'HIGHER', _inc_resolution, '해결 기한 내 해결 건수 ÷ 기간 내 해결 건수 × 100'),
-    'INC_MTTR': ('장애 평균 복구 시간', '시간', 'LOWER', _inc_mttr, 'Σ(해결 시각 − 접수 시각) ÷ 해결 건수'),
+    'INC_MTTR': ('장애 평균 복구 시간', '시간', 'LOWER', _inc_mttr, 'Σ(해결 시각 − 등록 시각) ÷ 해결 건수'),
     'INC_COUNT': ('장애 발생 건수', '건', 'LOWER', _inc_count, '기간 내 접수된 장애 건수'),
     'INC_MAJOR_COUNT': ('중대 장애(우선순위 1) 건수', '건', 'LOWER', _inc_major, '기간 내 접수된 우선순위 1 장애 건수'),
     'SR_TIMELINESS': ('서비스요청 적기 처리율', '%', 'HIGHER', _sr_timely, '처리 기한 내 완료 건수 ÷ 기간 내 완료 건수(기한 있는 건) × 100'),

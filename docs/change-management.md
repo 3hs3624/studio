@@ -7,7 +7,7 @@
 | 경로 | 내용 | 권한 |
 |---|---|---|
 | `/work/problems` | 문제 목록·등록 | `service.work` 또는 `change.manage` |
-| `/work/problems/<id>` | 접수·원인분석완료·해결·재분석(종료 후 3일)·취소, 배정, 장애 연결, 확장 속성 | 같음(취소는 변경 관리자) |
+| `/work/problems/<id>` | 접수·원인분석완료·조치완료·다시 분석(종료 후 3일)·취소, 배정, 장애 연결, 확장 속성 | 같음(취소는 변경 관리자) |
 | `/work/changes` | 변경 목록(상태·유형·위험도 필터), 14일 변경 일정·동결 기간, 변경 등록, 동결 기간 등록(변경 관리자) | 같음 |
 | `/work/changes/calendar` | 변경 달력(월·주): 작업 예정, 동결 기간, 같은 구성항목의 일정 충돌 | 같음 |
 | `/work/changes/<id>` | 계획·일정 수정, CI 추가·제외, 접수·계획완료·승인·반려·계획 변경·처리완료·검토완료·취소, 충돌·동결 경고 | 같음 |
@@ -16,7 +16,7 @@
 
 ## 상태
 
-- 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [해결]을 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 재분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
+- 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [조치완료]를 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 다시 분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
 - 변경: 접수(DRAFT) → 변경계획(ASSESSMENT) → 변경 승인(APPROVAL, 선택) → 처리(SCHEDULED, 첫 작업지시를 시작하면 IMPLEMENTING) → 사후검토(REVIEW) → 종료(CLOSED). 취소(CANCELLED). 승인 반려는 변경계획으로, 접수 반려는 등록(RETURNED)으로 돌아갑니다([ADR-070](adr/070-standard-process.md)). REJECTED는 이전 버전에서 반려로 끝난 건입니다. 승인 단계가 없는 변경은 [계획완료] 뒤 바로 처리 단계입니다([ADR-064](adr/064-process-stages.md)).
 - 릴리스: 계획(PLANNING) → 빌드(BUILD) → 시험(TESTING, 선택) → 배포 승인(DEPLOY_APPROVAL, 선택) → 배포(DEPLOYMENT) → 배포 검토(DEPLOY_REVIEW, 선택) → 종료(CLOSED), 취소. 선택 단계의 기본값은 사용 안 함입니다.
 

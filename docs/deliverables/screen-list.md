@@ -23,7 +23,7 @@
 | COM-17 | 공통·포털 | 로그인 종료 알림 | 로그인이 끝나기 전 | 로그인 사용자 | SEC-01 |
 | COM-18 | 공통·포털 | 열 수 없는 화면 | 없거나 볼 수 없는 주소 | 로그인 사용자 | 공통 규칙 |
 | SVC-01 | IT서비스 관리 | 서비스 카탈로그 | `/catalog` | 로그인 사용자 | ITSM-01 |
-| SVC-02 | IT서비스 관리 | 서비스 신청 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
+| SVC-02 | IT서비스 관리 | 요청 등록 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
 | SVC-03 | IT서비스 관리 | 내 서비스 요청 | `/portal/requests` | 로그인 사용자 | ITSM-02 |
 | SVC-04 | IT서비스 관리 | 서비스 요청 관리 | `/work/requests` | service.work | ITSM-02, ITSM-08 |
 | SVC-05 | IT서비스 관리 | 서비스 요청 상세 | `/portal/requests/{id}` | 요청자, service.work | ITSM-02, ITSM-08, COMMON-06 |

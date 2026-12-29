@@ -29,10 +29,10 @@ SERVICE_MANAGER·AGENT·ORG_ADMIN 역할만으로 자산 변경 권한을 부여
 
 | 현재 상태 | 허용 동작 | 결과 |
 |---|---|---|
-| UNVERIFIED(미확인) | VERIFY 입고 확인, MOVE 위치 정정 | 확인 후 STOCK 또는 미확인 유지 |
-| STOCK(보관 중) | ISSUE 지급, MOVE 이동, RETIRE 폐기 처리 | IN_USE 또는 보관/폐기 |
-| IN_USE(사용 중) | RETURN 반납, MOVE 이동 | STOCK 또는 사용자 유지한 이동 |
-| RETIRED(폐기 처리) | 조회만 | 최종 상태 |
+| UNVERIFIED(입고) | VERIFY 입고 확인, MOVE 위치 정정 | 확인 후 STOCK 또는 입고 유지 |
+| STOCK(재고) | ISSUE 지급, MOVE 이동, RETIRE 폐기 처리 | IN_USE 또는 보관/폐기 |
+| IN_USE(사용) | RETURN 반납, MOVE 이동 | STOCK 또는 사용자 유지한 이동 |
+| RETIRED(폐기) | 조회만 | 최종 상태 |
 
 입고 취소, 사용자 변경, 인수 확인, 분실 신고, 반납 예정일, 엑셀 일괄 등록은 [구성·자산의 표준 규칙](resource-steps.md)에 있습니다.
 
@@ -55,10 +55,10 @@ SERVICE_MANAGER·AGENT·ORG_ADMIN 역할만으로 자산 변경 권한을 부여
 | 상태 | 허용 동작 | 결과 |
 |---|---|---|
 | STOCK, IN_USE | REPAIR 수리 시작(증상 필수, 업체 선택) | IN_REPAIR. 사용자는 유지 |
-| IN_REPAIR(수리 중) | REPAIRED 수리 완료(결과 필수, 업체·비용 선택) | 보유자가 있으면 IN_USE, 없으면 STOCK |
-| IN_REPAIR(수리 중) | RETIRE 폐기(보유자가 없을 때), RETURN 반납(보유자가 있을 때) | RETIRED, 반납 |
-| RETURNED(반납 확인 대기) | CHECK 반납 확인(상태 필수) | STOCK |
-| RETURNED(반납 확인 대기) | RETIRE 폐기 | RETIRED |
+| IN_REPAIR(수리) | REPAIRED 수리 완료(결과 필수, 업체·비용 선택) | 보유자가 있으면 IN_USE, 없으면 STOCK |
+| IN_REPAIR(수리) | RETIRE 폐기(보유자가 없을 때), RETURN 반납(보유자가 있을 때) | RETIRED, 반납 |
+| RETURNED(반납) | CHECK 반납 확인(상태 필수) | STOCK |
+| RETURNED(반납) | RETIRE 폐기 | RETIRED |
 
 - 부서에 지급한 자산은 그 부서 사람이 상세와 일련번호를 볼 수 있습니다. 내 지급 자산에는 사람에게 지급한 것만 나옵니다.
 - 수리 완료는 사용자에게, 반납 확인은 반납한 사람에게 알립니다.

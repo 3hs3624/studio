@@ -136,7 +136,7 @@ SCHEDULE = {'OPTIONAL': '선택', 'REQUIRED': '필수'}
 RESULT = {'TEXT': '내용만 입력', 'OUTCOME': '성공·실패와 내용'}
 OUTCOMES = {'SUCCESS': '성공', 'FAILED': '실패'}
 FOLLOW_UPS = {'REWORK': '재작업', 'BACKOUT': '복구', 'CONTINUE': '계속'}
-LABELS = {'OPEN': '대기', 'IN_PROGRESS': '작업 중', 'DONE': '완료', 'CANCELLED': '취소'}
+LABELS = {'OPEN': '배정', 'IN_PROGRESS': '수행', 'DONE': '완료', 'CANCELLED': '취소'}
 
 
 def _cc():

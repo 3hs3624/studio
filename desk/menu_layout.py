@@ -47,7 +47,7 @@ ITEMS = {
     'feedback': ('피드백', '/feedback', _everyone, (), None),
     'incident-open': ('장애 현황', '/work/incidents/open', _flag('can_work'), (), None),
     'incident-all': ('장애 관리 목록', '/work/incidents', _flag('can_work'), (), None),
-    'incident-new': ('장애 접수', '/portal/incidents/new', _process('can_work', '/work/incidents'), (), None),
+    'incident-new': ('장애 등록', '/portal/incidents/new', _process('can_work', '/work/incidents'), (), None),
     'cti': ('발신자 조회 (CTI)', '/work/cti', _flag('can_work'), (), None),
     'problem-open': ('문제 현황', '/work/problems/open', _flag('can_change'), (), None),
     'problem-all': ('문제 관리 목록', '/work/problems', _flag('can_change'), (), None),
@@ -116,6 +116,18 @@ def saved(organization, area):
 def groups_of(organization, area):
     row = saved(organization, area)
     return row.groups if row and row.groups is not None else default_groups(area)
+
+
+def title_of(organization, path, title):
+    """The name of a list or status screen: what the organization calls it in its menu, or `title` when the menu keeps
+    the shipped name. A menu entry and the screen it opens never have two names."""
+    for area in DEFAULTS:
+        for group in groups_of(organization, area):
+            for item in group['items']:
+                if not item.get('label') or 'key' not in item: continue
+                url = ITEMS[item['key']][1]
+                if (url(dict(can_work=True)) if callable(url) else url) == path: return item['label']
+    return title
 
 
 def _matches(path, prefix):
