@@ -105,7 +105,7 @@ def can_return(p, key, obj):
 
 def check_return(key, obj):
     if transferred_in(key, obj):
-        s.fail('RETURN_NOT_ALLOWED', '이관으로 들어온 건은 접수 반려할 수 없습니다. 다른 작업그룹으로 바꾸거나 취소하십시오.', 409)
+        s.fail('RETURN_NOT_ALLOWED', '이관으로 들어온 건은 접수 반려할 수 없습니다. [담당자 이관]으로 다른 작업그룹에 보내거나 취소하십시오.', 409)
     if automatic_record(key, obj):
         s.fail('RETURN_NOT_ALLOWED', '이벤트로 자동 등록된 건은 돌려보낼 요청자가 없습니다. 취소로 처리하십시오.', 409)
 

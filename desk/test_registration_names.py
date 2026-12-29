@@ -37,6 +37,24 @@ class RegistrationNameTests(SimpleTestCase):
         self.assertEqual(found, [])
         for label, *_ in menu_layout.ITEMS.values(): self.assertNotRegex(label, WRONG)
 
+    def test_follow_up_buttons_say_what_happens_to_the_source(self):
+        """전환 ends the source record, 만들기 leaves it open (ADR-099); the button, its dialog and the designer agree."""
+        from .itsm_flow import ENDING_TRANSFERS, ROUTES, screen_commands
+        from .stage_actions import designer, label_of
+        self.assertEqual({(key, to): label_of(key, to) for key, targets in ROUTES.items() for to in targets}, {
+            ('SERVICE_REQUEST', 'INCIDENT'): '장애로 전환', ('INCIDENT', 'SERVICE_REQUEST'): '서비스 요청으로 전환',
+            ('SERVICE_REQUEST', 'CHANGE'): '변경 만들기', ('INCIDENT', 'CHANGE'): '변경 만들기', ('PROBLEM', 'CHANGE'): '변경 만들기',
+            ('INCIDENT', 'PROBLEM'): '문제 만들기', ('CHANGE', 'INCIDENT'): '장애 만들기', ('RELEASE', 'INCIDENT'): '장애 만들기'})
+        for key, targets in ROUTES.items():
+            shown = {a['key']: a['label'] for a in designer(key)['actions']}
+            buttons = {c['decision']: c['label'] for c in screen_commands(key) if c['key'].startswith('itsm_transfer_')} if key != 'RELEASE' else {}
+            for to in targets:
+                self.assertEqual(shown[to], label_of(key, to))
+                self.assertEqual(label_of(key, to).endswith('전환'), (key, to) in ENDING_TRANSFERS)
+                if to in buttons: self.assertEqual(buttons[to], label_of(key, to))
+        names = {c['key']: c['label'] for c in screen_commands('INCIDENT')}
+        self.assertEqual((names['itsm_dispatch'], names['itsm_assign']), ('담당자 이관', '담당자 이관'))
+
 
 class ScreenNameTests(TestCase):
     def test_the_list_has_the_name_of_its_menu_entry(self):

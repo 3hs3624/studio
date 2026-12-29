@@ -76,9 +76,9 @@ class StageTests(ps.CatalogFixtures, TestCase):
             return self.post(self.agent, f"/api/v1/incidents/{t['id']}/transitions", dict(action='RESOLVE', expected_version=row.row_version, **data), expected)
         error = resolve(resolution='재기동')['error']
         self.assertEqual(error['code'], 'REQUIRED_FIELD')
-        self.assertEqual(error['message'], '채우지 못한 조건이 2개 있습니다. 1) 해결 코드 항목을 입력하십시오. 2) 다음 단계로 가기 전에 필요한 업무가 있습니다: 문제 이관')
+        self.assertEqual(error['message'], '채우지 못한 조건이 2개 있습니다. 1) 해결 코드 항목을 입력하십시오. 2) 다음 단계로 가기 전에 필요한 업무가 있습니다: 문제 만들기')
         error = resolve(409, resolution='재기동', fields={'fix_code': 'A'})['error']  # what the dialog holds counts
-        self.assertEqual((error['code'], error['message']), ('ACTION_REQUIRED', '다음 단계로 가기 전에 필요한 업무가 있습니다: 문제 이관'))
+        self.assertEqual((error['code'], error['message']), ('ACTION_REQUIRED', '다음 단계로 가기 전에 필요한 업무가 있습니다: 문제 만들기'))
         self.assertEqual(Ticket.objects.get(id=t['id']).status, 'IN_PROGRESS')
 
     # ---- U-03

@@ -120,3 +120,5 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 건을 만드는 화면, 메뉴, 단추의 이름을 모든 업무에서 "등록"으로 맞추고 목록 화면의 제목을 메뉴 이름과 같게 했습니다(2026-12-29, [ADR-097](../adr/097-registration-names.md)). 마이그레이션 0099, 시험 `desk/test_registration_names.py`.
 
 업무별 첫 단계를 표준에 맞추고 현황 카드와 목록 조건을 단계별로 **구현**했습니다(2026-12-29, [ADR-098](../adr/098-stages-of-the-standard.md)). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_menu_layout.py`.
+
+다른 업무로 잇는 단추를 "장애로 전환", "문제 만들기", "변경 만들기"로, 접수 단계의 "작업그룹 변경"을 "담당자 이관"으로 바꿨습니다(2026-12-29, [ADR-099](../adr/099-names-of-the-follow-up-buttons.md)). 동작과 데이터는 그대로이고 마이그레이션 없음, 시험 `desk/test_registration_names.py`.
