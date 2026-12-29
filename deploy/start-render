@@ -12,6 +12,7 @@ if [ -n "${NEON_MIGRATION_TARGET_URL:-}" ]; then
 fi
 python manage.py migrate --noinput
 python manage.py bootstrap_local_access --password-prefix STUDIO_LOCAL_
+python manage.py setup_test_accounts --start || echo 'Test roles were not set; the service continues.' >&2
 if [ "${STUDIO_STD_DASHBOARDS:-1}" = '1' ]; then
     # Standard dashboards as start centers (ADR-060 D3). Installs once; later upgrades go through the console.
     python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin --if-present || echo 'Standard dashboards install failed; classic pages stay.' >&2

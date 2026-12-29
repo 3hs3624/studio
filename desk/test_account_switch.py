@@ -98,3 +98,95 @@ class AccountSwitchTests(Fixtures, TestCase):
         from django.test import Client
         client = Client(enforce_csrf_checks=True); client.force_login(self.tester.user)
         self.assertEqual(client.post('/account/switch', {'person': str(self.agent.id)}).status_code, 403)
+
+
+@override_settings(STUDIO_ENVIRONMENT='development')
+class TestRoleTests(TestCase):
+    """setup_test_roles: what the integration test needs on the accounts of the installer."""
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
+        self.run_command('bootstrap_local_access', credential_file=folder.name + '/accounts.json')
+        self.assets = Person.objects.get(user__username='temp-assets')
+
+    def run_command(self, name, **options):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO(); call_command(name, stdout=out, **options); return out.getvalue()
+
+    def roles(self): return set(RoleGrant.objects.filter(person=self.assets).values_list('role', flat=True))
+
+    def start(self): return self.run_command('setup_test_accounts', start=True)
+
+    def test_the_start_gives_the_role_once_and_not_again_after_it_was_taken_away(self):
+        from .models import AuditEvent
+        others = set(RoleGrant.objects.exclude(person=self.assets).values_list('person', 'role'))
+        self.assertIn('temp-assets', self.start())
+        self.assertEqual(self.roles(), {'ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'})
+        self.assertEqual(AuditEvent.objects.get(action='ROLES_CHANGED', entity_id=self.assets.id).actor.user.username, 'temp-admin')
+        self.assertEqual(self.start(), '')
+        RoleGrant.objects.filter(person=self.assets, role='CONFIGURATION_MANAGER').delete()
+        self.start()
+        self.assertNotIn('CONFIGURATION_MANAGER', self.roles())
+        self.assertEqual(set(RoleGrant.objects.exclude(person=self.assets).values_list('person', 'role')), others)
+        self.assertEqual(Person.objects.count(), 5)
+
+    def test_not_in_production_or_without_the_accounts(self):
+        from django.core.management.base import CommandError
+        for environment in ('production', 'unspecified'):
+            with override_settings(STUDIO_ENVIRONMENT=environment):
+                self.assertEqual(self.start(), '')
+                with self.assertRaises(CommandError): self.run_command('setup_test_accounts')
+        self.assertNotIn('CONFIGURATION_MANAGER', self.roles())
+        Person.objects.filter(user__username='temp-admin').update(active=False)
+        self.assertEqual(self.start(), '')
+        with self.assertRaises(CommandError): self.run_command('setup_test_accounts')
+        self.assertEqual((Person.objects.count(), self.roles() & {'CONFIGURATION_MANAGER'}), (5, set()))
+
+    def table(self):
+        """Section 6 of the scenarios, read from the installation."""
+        from .models import Membership
+        names = lambda **kw: set(Membership.objects.filter(**kw).values_list('person__user__username', flat=True))
+        return dict(roles={u: set(RoleGrant.objects.filter(person__user__username=u).values_list('role', flat=True)) for u in ('temp-admin', 'temp-manager', 'temp-assets', 'temp-buyer', 'worker1', 'worker2', 'worker3', 'user1', 'user_auth1', 'temp-employee')},
+                    groups={g: names(group__name=g) for g in ('서비스요청 접수그룹', '변경자문위원회(CAB)', '보안 그룹', '요청부서장', '서비스요청 신청대상')},
+                    managers={(m.group.name, m.person.user.username) for m in Membership.objects.filter(manager=True)},
+                    department=set(Person.objects.filter(department__name='요청부서').values_list('user__username', flat=True)))
+
+    def test_one_command_prepares_the_table_of_the_scenarios(self):
+        from .handover import heads
+        from .models import Group, Membership
+        self.run_command('setup_test_accounts')
+        found = self.table()
+        self.assertEqual(found['roles'], {
+            'temp-admin': {'ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'}, 'temp-manager': {'SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'},
+            'temp-assets': {'ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'}, 'temp-buyer': {'PROCUREMENT_MANAGER'}, 'worker1': {'AGENT'}, 'worker2': {'AGENT'}, 'worker3': {'AGENT'},
+            'user1': set(), 'user_auth1': set(), 'temp-employee': set()})
+        self.assertEqual(found['groups'], {'서비스요청 접수그룹': {'temp-manager', 'worker1', 'worker2', 'worker3'}, '변경자문위원회(CAB)': {'temp-manager', 'worker1', 'worker2'},
+                                           '보안 그룹': {'temp-manager', 'worker3'}, '요청부서장': {'user_auth1'}, '서비스요청 신청대상': {'user1', 'temp-employee'}})
+        self.assertEqual(found['managers'], {('서비스요청 접수그룹', 'temp-manager'), ('요청부서장', 'user_auth1')})
+        self.assertEqual(found['department'], {'user1', 'temp-employee', 'user_auth1'})
+        self.assertTrue(Group.objects.get(name='보안 그룹').security)
+        self.assertEqual([x.user.username for x in heads(Person.objects.get(user__username='user1'))], ['user_auth1'])
+        self.assertFalse(get_user_model().objects.get(username='user1').has_usable_password())
+        self.client.force_login(Person.objects.get(user__username='temp-admin').user)  # in through the switcher, although there is no password
+        with override_settings(SECURE_SSL_REDIRECT=False):
+            self.assertRedirects(self.client.post('/account/switch', {'person': str(Person.objects.get(user__username='user1').id)}), '/')
+        # again: nothing changes; what an administrator set up is kept
+        extra = Membership.objects.create(organization=self.assets.organization, person=self.assets, group=Group.objects.get(name='보안 그룹'))
+        found = self.table()
+        self.assertIn('바꾼 것이 없습니다', self.run_command('setup_test_accounts'))
+        self.assertEqual(self.table(), found)
+        self.assertTrue(Membership.objects.filter(id=extra.id).exists())
+
+    def test_keeps_the_groups_and_accounts_that_are_there(self):
+        from .models import Department, Group
+        organization = self.assets.organization
+        old = Group.objects.create(organization=organization, code='SR_DEMO_INTAKE', name='접수팀')
+        elsewhere = Department.objects.create(organization=organization, code='D1', name='총무부')
+        worker = Person.objects.create(organization=organization, user=get_user_model().objects.create_user(username='user1', password='test-only-password'), display_name='김요청', department=elsewhere)
+        out = self.run_command('setup_test_accounts')
+        self.assertIn('총무부', out)
+        worker.refresh_from_db()
+        self.assertEqual((worker.department, worker.display_name, worker.user.has_usable_password()), (elsewhere, '김요청', True))
+        self.assertFalse(Group.objects.filter(code='SR_INTAKE').exists())
+        self.assertEqual(old.membership_set.count(), 4)

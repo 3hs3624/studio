@@ -61,6 +61,14 @@ jobs:
           python deploy/local_split/control.py backup
           python deploy/local_split/control.py restore deploy/local_split/backups/*.dump
           python deploy/local_split/control.py verify
+      - name: Prepare the accounts of the integration test, outside production only (ADR-100)
+        run: |
+          if python deploy/local_split/control.py test-accounts; then exit 1; fi
+          sed -i 's/^STUDIO_ENVIRONMENT=.*/STUDIO_ENVIRONMENT=development/' deploy/local_split/.env.ap
+          python deploy/local_split/control.py up --no-build
+          python deploy/local_split/control.py test-accounts | tee /tmp/first.txt
+          grep -q 'worker3' /tmp/first.txt
+          python deploy/local_split/control.py test-accounts | grep '바꾼 것이 없습니다'
       - name: Show isolated service status
         if: always()
         run: python deploy/local_split/control.py status

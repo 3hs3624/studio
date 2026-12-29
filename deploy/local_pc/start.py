@@ -46,6 +46,7 @@ def web():
     os.environ['DB_PASSWORD'] = (PRIVATE / 'db_password').read_text(encoding='ascii')
     manage('migrate', '--noinput')
     manage('bootstrap_local_access', '--credential-file', str(ACCOUNTS))
+    manage('setup_test_accounts', '--start', required=False)
     manage('install_standard_package', '--code', 'DASHBOARD_STD', '--actor', 'temp-admin', '--if-present', required=False)
     if os.environ.get('STUDIO_SAMPLE_DATA', '1') == '1':
         manage('setup_sample_data', '--operator', 'temp-manager', '--requester', 'temp-employee', '--if-present', required=False)
