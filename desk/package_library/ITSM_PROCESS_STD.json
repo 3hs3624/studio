@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.16.1",
+ "package_version": "1.17.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일), 기준 정보의 코드 규칙. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다. 설치한 뒤 새로 만드는 코드는 코드 규칙을 따라야 저장됩니다.",
  "components": [
@@ -3197,6 +3197,226 @@
    }
   },
   {
+   "kind": "process",
+   "key": "STD_EXC_DEV_NORMAL",
+   "object_key": "",
+   "data": {
+    "kind": "APPROVAL",
+    "name": "표준 예외 · 개발 · 일반",
+    "active": true,
+    "graph": {
+     "stages": [
+      {
+       "key": "standard_manager",
+       "label": "표준 관리자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "STANDARD_MANAGER"
+        ],
+        "include_children": false
+       }
+      }
+     ],
+     "use": {
+      "object": "STD_EXCEPTION",
+      "status": "REVIEW",
+      "order": 100,
+      "when": {
+       "kind": [
+        "DEV"
+       ],
+       "grade": [
+        "NORMAL"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "STD_EXC_DEV_MAJOR",
+   "object_key": "",
+   "data": {
+    "kind": "APPROVAL",
+    "name": "표준 예외 · 개발 · 중요",
+    "active": true,
+    "graph": {
+     "stages": [
+      {
+       "key": "standard_manager",
+       "label": "표준 관리자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "STANDARD_MANAGER"
+        ],
+        "include_children": false
+       }
+      },
+      {
+       "key": "service_owner",
+       "label": "서비스 책임자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "SERVICE_OWNER"
+        ],
+        "include_children": false
+       }
+      }
+     ],
+     "use": {
+      "object": "STD_EXCEPTION",
+      "status": "REVIEW",
+      "order": 100,
+      "when": {
+       "kind": [
+        "DEV"
+       ],
+       "grade": [
+        "MAJOR"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "STD_EXC_SET_NORMAL",
+   "object_key": "",
+   "data": {
+    "kind": "APPROVAL",
+    "name": "표준 예외 · 설정 · 일반",
+    "active": true,
+    "graph": {
+     "stages": [
+      {
+       "key": "standard_manager",
+       "label": "표준 관리자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "STANDARD_MANAGER"
+        ],
+        "include_children": false
+       }
+      },
+      {
+       "key": "policy_approver",
+       "label": "정책 승인자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "POLICY_APPROVER"
+        ],
+        "include_children": false
+       }
+      }
+     ],
+     "use": {
+      "object": "STD_EXCEPTION",
+      "status": "REVIEW",
+      "order": 100,
+      "when": {
+       "kind": [
+        "SET"
+       ],
+       "grade": [
+        "NORMAL"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "kind": "process",
+   "key": "STD_EXC_SET_MAJOR",
+   "object_key": "",
+   "data": {
+    "kind": "APPROVAL",
+    "name": "표준 예외 · 설정 · 중요",
+    "active": true,
+    "graph": {
+     "stages": [
+      {
+       "key": "standard_manager",
+       "label": "표준 관리자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "STANDARD_MANAGER"
+        ],
+        "include_children": false
+       }
+      },
+      {
+       "key": "policy_approver",
+       "label": "정책 승인자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "POLICY_APPROVER"
+        ],
+        "include_children": false
+       }
+      },
+      {
+       "key": "service_owner",
+       "label": "서비스 책임자",
+       "mode": "ANY",
+       "kind": "APPROVE",
+       "refuse": "RETURN",
+       "selector": {
+        "kind": "ROLE",
+        "ids": [
+         "SERVICE_OWNER"
+        ],
+        "include_children": false
+       }
+      }
+     ],
+     "use": {
+      "object": "STD_EXCEPTION",
+      "status": "REVIEW",
+      "order": 100,
+      "when": {
+       "kind": [
+        "SET"
+       ],
+       "grade": [
+        "MAJOR"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
    "kind": "app",
    "key": "INCIDENT",
    "object_key": "INCIDENT",
@@ -3791,6 +4011,52 @@
     "values": {
      "use": "ON",
      "days": 30
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "exception.approval",
+   "object_key": "",
+   "data": {
+    "values": {
+     "days": 3,
+     "urgent": "ON",
+     "submit_days": 1
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "exception.period",
+   "object_key": "",
+   "data": {
+    "values": {
+     "setting_months": 6,
+     "develop_months": 12,
+     "notice_days": 30,
+     "after": "KEEP",
+     "review_from": 2
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "exception.check",
+   "object_key": "",
+   "data": {
+    "values": {
+     "when": [
+      "SAVE",
+      "PACKAGE"
+     ],
+     "targets": [
+      "POLICY",
+      "FLOW",
+      "LINE",
+      "SCREEN",
+      "CODE"
+     ]
     }
    }
   },

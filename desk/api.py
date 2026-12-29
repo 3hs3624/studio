@@ -826,6 +826,24 @@ def setting_change_action(request,id,action):
     return command(request,'stc_'+action,str(id))
 
 @endpoint(['GET','POST'])
+def standard_exceptions(request):
+    from . import standard_exceptions as exceptions
+    if request.method=='POST':return command(request,'exc_create')
+    query(request,[])
+    return {'exceptions':[exceptions.data(row) for row in exceptions.visible(request.actor).select_related('created_by','tenant').prefetch_related('documents').order_by('-created_at','-id')[:200]]}
+
+@endpoint(['GET','POST'])
+def standard_exception(request,id):
+    from . import standard_exceptions as exceptions
+    if request.method=='POST':return command(request,'exc_update',str(id))
+    query(request,[])
+    return exceptions.detail(request.actor,str(id))
+
+@endpoint(['POST'])
+def standard_exception_action(request,id,action):
+    return command(request,'exc_'+action,str(id))
+
+@endpoint(['GET','POST'])
 def metadata_apply(request):
     """Apply Configuration Changes: GET lists pending DDL work, POST applies it."""
     from . import physical

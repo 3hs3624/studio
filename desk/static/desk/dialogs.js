@@ -231,7 +231,18 @@ document.addEventListener('DOMContentLoaded',()=>{ // after the deferred scripts
   }
   const auto=document.querySelector('dialog[data-dialog-auto]');if(auto&&!opened().length)show(auto);
 });
-return {all,ready,show,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
+// a refusal in the form; when the server names a page where it can be allowed (표준 예외 신청), a link leads there
+function refused(box,text,details){
+  box.replaceChildren(document.createTextNode(text));
+  const url=details?.exception_url||(details?.exception&&details?.url);
+  if(url&&/^\/(?!\/)/.test(url)){
+    const link=node('a',{href:url,textContent:details.exception_url?'표준 예외 신청':`${details.exception} 보기`});
+    if(details.exception_url)link.addEventListener('click',event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey)box.closest('form')?.reset();}); // the page it opens has what was typed
+    box.append(' ',link);
+  }
+  box.hidden=false;
+}
+return {all,ready,show,refused,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
   // for a dialog that keeps showing what it saved: the page is brought up to date when it closes
   stale:form=>{const dialog=form.closest('dialog');if(dialog)dialog.dataset.stale='1';}};
 })();

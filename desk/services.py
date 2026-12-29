@@ -370,6 +370,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('stc_'):
         from .setting_changes import authorize
         authorize(p,operation,target);return
+    if operation.startswith('exc_'):
+        from .standard_exceptions import authorize
+        authorize(p,operation,target);return
     if operation.startswith('pol_'):
         from .policies import authorize
         authorize(p,operation,target);return
@@ -605,7 +608,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 return ask_approval(p,operation,data,request_id,target,subtarget)
             if stage_fields is not None and target:
                 save_fields(p,operation,data,target,stage_fields,request_id)
-            return mutate(p,operation,data,request_id,target,subtarget)
+            from .standard_checks import watch
+            with watch(p.organization,'SAVE',operation):return mutate(p,operation,data,request_id,target,subtarget)  # C-52
         if operation in STATUS_COMMANDS and target:
             try:
                 with transaction.atomic():result,status=run()
@@ -738,6 +742,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('stc_'):
         from .setting_changes import mutate as setting_mutate
         return setting_mutate(p,op,data,request_id,target)
+    if op.startswith('exc_'):
+        from .standard_exceptions import mutate as exception_mutate
+        return exception_mutate(p,op,data,request_id,target)
     if op.startswith('pol_'):
         from .policies import mutate as policy_mutate
         return policy_mutate(p,op,data,request_id,target)

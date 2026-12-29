@@ -28,9 +28,9 @@ desk.ready(root=>desk.all(root,'form[data-channel-form]').forEach(form=>{
     try{
       const response=await fetch(form.dataset.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},body:serialized});
       const result=await response.json();
-      if(!response.ok)throw new Error(result.error?.message||'처리에 실패했습니다.');
+      if(!response.ok)throw Object.assign(new Error(result.error?.message||'처리에 실패했습니다.'),{details:result.error?.details});
       if(output){output.textContent=result.status==='SENT'?'발송했습니다.':'발송 실패: '+(result.error||'');output.hidden=false;button.disabled=false;desk.stale(form);return;}
       if(form.dataset.redirect)desk.go(form,form.dataset.redirect+result.id,button);else desk.done(form,{button});
-    }catch(reason){error.textContent=reason.message;error.hidden=false;button.disabled=false;}
+    }catch(reason){desk.refused(error,reason.message,reason.details);button.disabled=false;}
   });
 }));})();

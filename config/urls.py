@@ -103,6 +103,13 @@ urlpatterns = [
     path('api/v1/setting-changes/<uuid:id>/decision',api.setting_change_action,{'action':'decide'}),
     path('api/v1/setting-changes/<uuid:id>/cancel',api.setting_change_action,{'action':'cancel'}),
     path('api/v1/setting-changes/<uuid:id>/revert',api.setting_change_action,{'action':'revert'}),
+    path('api/v1/standard-exceptions',api.standard_exceptions),
+    path('api/v1/standard-exceptions/<uuid:id>',api.standard_exception),
+    *[path(f'api/v1/standard-exceptions/<uuid:id>/{name}',api.standard_exception_action,{'action':action}) for name,action in
+      (('submit','submit'),('withdraw','withdraw'),('decision','decide'),('first','first'),('value','apply'),('complete','complete'),('extension','extend'),('close','close'),('documents','document'),('documents/check','check'))],
+    path('console/standard-exceptions',metadata_views.standard_exceptions),
+    path('console/standard-exceptions/<uuid:id>',metadata_views.standard_exception),
+    path('standard-exceptions/<uuid:id>',metadata_views.standard_exception),
     path('api/v1/launch-checks',api.launch_checks),
     path('api/v1/launch-checks/<str:key>',api.launch_check),
     path('api/v1/launch-checks/<str:key>/reopen',api.launch_reopen),

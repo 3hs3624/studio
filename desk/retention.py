@@ -49,7 +49,9 @@ KEEP = {'ServiceRequest': {'snapshot'}, 'SLAInstance': {'snapshot'}, 'Timeliness
         'ChangeCIUpdate': {'attribute', 'baseline', 'proposed'}, 'PublishMessage': {'action', 'object_key'}, 'SlaImprovement': {'plan', 'result'}, 'AssetCustody': {'issue_location', 'issue_reason', 'return_location', 'return_reason'},
         'AssetHistory': {'reason', 'before_data', 'after_data'}, 'PurchaseRequisition': {'reason'}, 'StockMovement': {'asset_ids', 'destination', 'reason'}, 'ProcessEvent': {'node_key'},
         'ProcessTask': {'child_ids', 'label', 'node_key', 'person_ids', 'represents', 'required_ids', 'selector'}, 'IntegrationJob': {'error_code', 'external_key'}, 'PipelineRun': {'external_url', 'last_error'}, 'SLAClockEvent': {'detail'},
-        'ApprovalSeat': {'label'}, 'RetentionHold': {'reason', 'release_reason'}, 'DestructionItem': {'note'}}
+        'ApprovalSeat': {'label'}, 'RetentionHold': {'reason', 'release_reason'}, 'DestructionItem': {'note'},
+        # an approved deviation from the standard is a record of the settings, not of the change it belongs to (ADR-101)
+        'StandardException': {'alternatives', 'applied_text', 'before_values', 'covers', 'environments', 'extension', 'origin', 'policy_key', 'policy_values', 'reason', 'references', 'result_note', 'risk', 'scope', 'standard_text', 'standards', 'test_result'}}
 FACTS = {'number', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'time', 'choice', 'code', 'month', 'year'}  # extension values of these types are statistics, not text
 
 

@@ -44,7 +44,7 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHA
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'CI': '/cis/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'STD_EXCEPTION': '/standard-exceptions/{}', 'CI': '/cis/{}'}[key].format(ident)
 
 
 def record_key(obj):

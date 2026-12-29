@@ -11,9 +11,9 @@ const plain=form=>!form||form.matches('.search-bar,.filter,[role=search],.login-
 // 필수
 const star=el=>{
   const label=nameOf(el);if(!label||plain(el.form)||el.type==='checkbox')return;
-  let mark=label.querySelector(':scope>.required-mark');
+  let mark=label.querySelector(':scope>.required-mark,:scope>[data-help-text]>.required-mark');
   if(!mark){
-    const text=[...label.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(!text)return;
+    const text=[...label.childNodes].find(n=>n.nodeType===3&&n.textContent.trim())||[...label.querySelectorAll(':scope>[data-help-text]')].flatMap(n=>[...n.childNodes]).find(n=>n.nodeType===3&&n.textContent.trim());if(!text)return;
     const had=/\s*\*\s*$/.test(text.textContent);
     if(!had&&!el.required)return;
     text.textContent=text.textContent.replace(/\s*\*\s*$/,' ');mark=make('required-mark','*');mark.setAttribute('aria-hidden','true');text.after(mark);
