@@ -140,6 +140,7 @@ def publish(p,data,request_id):
         elif workflow.graph.get('object_key')!='SERVICE_REQUEST':s.fail('INVALID_WORKFLOW','서비스 요청의 업무 단계를 움직이는 워크플로우를 선택하십시오.')
     approver=None
     if data['approval_required']:
+        if not data['approver_id']:s.fail('INVALID_APPROVER','지정 승인자를 선택하십시오.')
         approver=Person.objects.filter(id=s.identifier(data['approver_id']),organization=p.organization,active=True,user__is_active=True).first()
         if not approver:
             s.fail('INVALID_APPROVER','활성 승인자를 선택하십시오.')

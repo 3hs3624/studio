@@ -207,7 +207,6 @@ document.addEventListener('submit', async event => {
         if(field.type==='choice')field.options=value('options').split(',').map(s=>s.trim()).filter(Boolean);
         payload.fields.push(field);
       });
-      payload.junction=inputs.has('junction_enabled')?{left_field:inputs.get('junction_left'),right_field:inputs.get('junction_right')}:{};
     } else if (kind === 'request-create') {
       payload.catalog_version_id=form.dataset.catalogVersion;
       payload.values={};
@@ -317,11 +316,10 @@ if(fieldButton){
     container.appendChild(fragment);
     row.querySelector('[data-field="label"]').focus();
   });
-  const versions=JSON.parse(document.getElementById('catalog-version-map').textContent);
-  const code=document.getElementById('catalog-code');
-  code.addEventListener('input',()=>{
-    document.querySelector('#catalog-publish-form [name="expected_version"]').value=versions[code.value.trim().toUpperCase()]||0;
-  });
+  const code=document.getElementById('catalog-code'),expected=code.form.elements.expected_version;
+  // read when it is needed: after a publication the list below is new while this form may be the same one
+  code.addEventListener('input',()=>{expected.value=JSON.parse(document.getElementById('catalog-version-map').textContent)[code.value.trim().toUpperCase()]||0;});
+  code.form.addEventListener('reset',()=>{document.getElementById('catalog-fields').replaceChildren();expected.value=0;fieldCount=0;});
 }
 
 desk.all(root,'.stock-transfer-form').forEach(form=>{
