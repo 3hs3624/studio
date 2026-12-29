@@ -3054,6 +3054,6 @@ def create_page(person, key):
     from . import stage_fields
     from .stage_actions import SPEC
     asked = stage_fields.inputs(person, key, stage_fields.REGISTER) if key in SPEC else []  # attributes of the 등록 stage (ADR-070)
-    return dict(sc=sc, app=app, create=dict(create, fields=block_layout.form(app_dialogs.merge_fields(fill(create['fields']), over) + asked, block_layout.of(app)['form_columns']), title=over.get('title') or create.get('title'),
+    return dict(sc=sc, app=app, create=dict(create, fields=block_layout.form(block_layout.required_first(app_dialogs.merge_fields(fill(create['fields']), over), asked), block_layout.of(app)['form_columns']), title=over.get('title') or create.get('title'),
                                              description=over['note'] if 'note' in over else create.get('description')),
                 extra_forms=[dict(f, fields=fill(f['fields'])) for f in create.get('extra', []) if f['allowed'](person)])

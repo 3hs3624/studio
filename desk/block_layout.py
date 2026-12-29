@@ -95,6 +95,13 @@ def place(groups, layout):
 LONG = ('textarea', 'lines', 'json')
 
 
+def required_first(fields, stage):
+    """The attributes of the registration stage join an entry form. What must be filled in stands right behind the required
+    inputs of the form, so that it is seen without scrolling (G-75); the rest follows at the end."""
+    at = max((i + 1 for i, f in enumerate(fields) if f.get('required')), default=0)
+    return [*fields[:at], *(f for f in stage if f.get('required')), *fields[at:], *(f for f in stage if not f.get('required'))]
+
+
 def form(fields, columns):
     """The inputs of an entry form with a `span` of the six tracks: short inputs share a row, the title fills its row, and long
     texts that follow each other stand side by side."""

@@ -1,3 +1,4 @@
+import re
 from django import template
 register=template.Library()
 
@@ -139,6 +140,6 @@ def json_attr(value):
 
 @register.filter
 def none_text(value):
-    """An empty block says only "없음" (G-72). A text that also tells what to do is kept."""
+    """An empty block says "없음" (G-39, G-72); what a text tells to do next stays behind it."""
     text = str(value or '')
-    return '없음' if text.endswith('없습니다.') and text.count('.') == 1 else text
+    return re.sub(r'^[^.]*없습니다\.(?=\s|$)', lambda m: '없음' if m.end() == len(text) else '없음.', text)

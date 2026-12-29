@@ -2,6 +2,7 @@
 from django.test import SimpleTestCase, TestCase, override_settings
 from . import block_layout as b, metadata, packages
 from .models import MetaApp
+from .templatetags.desk_tags import none_text
 from .test_objects import NoCodeHelpers
 from .tests import Fixtures
 
@@ -34,6 +35,15 @@ class PlacingTests(SimpleTestCase):
         self.assertEqual([f['span'] for f in b.form(fields, 3)], [6, 6, 2, 2, 2, 2, 2])
         self.assertEqual({f['span'] for f in b.form(fields, 1)}, {6})
         self.assertEqual([f['key'] for f in b.form(fields, 2)], [f['key'] for f in fields])
+
+    def test_required_inputs_of_the_stage_stand_behind_the_required_ones(self):
+        fields = [dict(key='title', required=True), dict(key='group', required=True), dict(key='plan')]
+        self.assertEqual([f['key'] for f in b.required_first(fields, [dict(key='kind'), dict(key='service', required=True)])], ['title', 'group', 'service', 'plan', 'kind'])
+        self.assertEqual(b.required_first(fields, []), fields)
+
+    def test_an_empty_block_says_none_and_keeps_the_advice(self):
+        self.assertEqual([none_text(x) for x in ('이력이 없습니다.', '연결된 변경이 없습니다. 변경 관리에서 등록하십시오.', '서비스그룹을 먼저 등록하십시오.', '')],
+                         ['없음', '없음. 변경 관리에서 등록하십시오.', '서비스그룹을 먼저 등록하십시오.', ''])
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -84,3 +94,4 @@ class DesignerTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(page.status_code, 200, page.headers)
         self.assertEqual([c['param'] for c in page.context['controls'] if c['common']][:2], ['stage', 'scope'])
         self.assertContains(page, '상세 조건 <b>1</b>')
+        self.assertContains(page, f'<span class="list-count">{page.context["pages"]["total"]}건</span>')
