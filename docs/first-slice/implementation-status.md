@@ -122,3 +122,5 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 업무별 첫 단계를 표준에 맞추고 현황 카드와 목록 조건을 단계별로 **구현**했습니다(2026-12-29, [ADR-098](../adr/098-stages-of-the-standard.md)). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_menu_layout.py`.
 
 다른 업무로 잇는 단추를 "장애로 전환", "문제 만들기", "변경 만들기"로, 접수 단계의 "작업그룹 변경"을 "담당자 이관"으로 바꿨습니다(2026-12-29, [ADR-099](../adr/099-names-of-the-follow-up-buttons.md)). 동작과 데이터는 그대로이고 마이그레이션 없음, 시험 `desk/test_registration_names.py`.
+
+운영 콘솔과 업무 화면의 저장 단추를 모두 실제 브라우저로 눌러 점검하고, 찾은 결함을 고쳤습니다(2026-12-30, [화면 점검 결과](../audits/2026-12-30-screen-inspection.md)). 자산과 구성항목을 화면에서 연결하고 양쪽에서 볼 수 있으며, 카탈로그의 새 버전을 지금 값으로 시작하고, 구매 입고에서 자산 등록 항목을 함께 입력합니다. 마이그레이션 없음, 시험 `desk/test_console_inspection.py`, `desk/test_e2e_browser.py`의 `test_25`.

@@ -231,7 +231,16 @@ document.addEventListener('DOMContentLoaded',()=>{ // after the deferred scripts
   }
   const auto=document.querySelector('dialog[data-dialog-auto]');if(auto&&!opened().length)show(auto);
 });
-return {all,ready,show,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
+// the server names a value by its key: say what the person sees on the form instead
+function words(form,message){
+  return message.replace(/\b[a-z][a-z0-9_]*\b/g,key=>{
+    const field=[...form.elements].find(x=>x.type!=='hidden'&&(x.dataset.field===key||x.dataset.value===key||x.dataset.json===key||x.name===key));
+    const box=field&&(field.type==='radio'?field.closest('fieldset')?.querySelector('legend'):field.closest('label'));
+    const text=box&&[...box.childNodes].filter(x=>x.nodeType===3).map(x=>x.textContent).join(' ').replace(/[\s*]+/g,' ').trim();
+    return text?`‘${text}’`:key;
+  });
+}
+return {all,ready,words,show,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
   // for a dialog that keeps showing what it saved: the page is brought up to date when it closes
   stale:form=>{const dialog=form.closest('dialog');if(dialog)dialog.dataset.stale='1';}};
 })();

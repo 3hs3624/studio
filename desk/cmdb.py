@@ -193,6 +193,16 @@ def _attributes(raw):
     return result
 
 
+TYPE_LABELS = {'SERVICE': '서비스', 'APPLICATION': '애플리케이션', 'DATABASE': '데이터베이스', 'MIDDLEWARE': '미들웨어', 'SERVER': '서버', 'VIRTUAL_MACHINE': '가상 머신',
+               'NETWORK': '네트워크', 'STORAGE': '스토리지', 'SECURITY': '보안'}
+
+
+def type_choices(organization):
+    """What the type of a new CI suggests: the usual types and the ones already in use. Another type can be typed."""
+    used = set(ConfigurationItem.objects.filter(organization=organization).values_list('type', flat=True))
+    return [*TYPE_LABELS.items(), *((x, x) for x in sorted(used - set(TYPE_LABELS)))]
+
+
 def _asset(p, raw):
     if raw in (None, ''): return None
     asset = Asset.objects.filter(organization=p.organization, id=s.identifier(raw)).first()

@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from django.db.models import Q, Sum
 from django.utils import timezone
-from . import services as s
+from . import services as s, stage_fields
 from .models import (Supplier, Contract, Stockroom, StockItem, StockBalance, PurchaseRequisition,
     PurchaseDecision, PurchaseOrder, GoodsReceipt, StockAsset, StockMovement, AssetContractLink,
     Person, RoleGrant, Asset)
@@ -278,7 +278,7 @@ def movement(p,item,kind,qty,reason,source=None,target=None,**extra):
     return StockMovement.objects.create(organization=p.organization,item=item,kind=kind,quantity=qty,reason=reason,actor=p,source=source,target=target,**extra)
 
 def receive(p,data,request_id,target):
-    s.check_fields(data,['stockroom_id','reference','quantity','serials','reason','expected_version'],['stockroom_id','reference','quantity','serials','reason','expected_version'])
+    s.check_fields(data,['stockroom_id','reference','quantity','serials','reason','expected_version','fields'],['stockroom_id','reference','quantity','serials','reason','expected_version'])
     order=get_order(p,target);s.version(order,data)
     if order.status not in ['ORDERED','PART_RECEIVED']: s.fail('INVALID_STATE','확정된 미입고 발주만 입고할 수 있습니다.',409)
     qty=quantity(data['quantity']);item=order.requisition.item
@@ -300,6 +300,8 @@ def receive(p,data,request_id,target):
         result,_=create_asset(p,'asset_create',{'asset_no':serial['asset_no'],'name':item.name,'manufacturer':item.manufacturer,
             'model':item.model,'serial_number':serial['serial_number'],'location':room.location,'portal_visible':False,
             'reason':'발주 입고: '+receipt.reference},request_id,None)
+        # what the 등록 stage of an asset asks for (자산 유형 등), the same answers for every piece of the receipt
+        stage_fields.created(p,'asset_create',result['id'],data.get('fields'),request_id)
         asset=Asset.objects.get(id=result['id'])
         StockAsset.objects.create(organization=p.organization,asset=asset,item=item,stockroom=room,receipt=receipt)
         if order.contract_id: AssetContractLink.objects.create(organization=p.organization,asset=asset,contract=order.contract,actor=p,reason='발주 입고 계약 연결')

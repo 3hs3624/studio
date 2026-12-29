@@ -55,7 +55,7 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual([h['title'] for h in history], ['지급', '입고 확인'])
         self.page(self.peer, f'/assets/{self.private_asset.id}', 404)
         unverified = self.page(self.manager, f'/assets/{self.private_asset.id}')
-        self.assertContains(unverified, '보유 상태 확인이 필요합니다.')
+        self.assertContains(unverified, '입고 확인을 기다립니다.')
 
     def test_create_page_and_permission(self):
         page = self.page(self.manager, '/assets/new')

@@ -274,7 +274,7 @@ def mutate(actor, operation, data, request_id, target):
     if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_CODE', '조건식 코드는 대문자 영문·숫자·밑줄입니다.')
     row = ConditionDefinition.objects.select_for_update().filter(organization=actor.organization, code=code).first()
     expected = data['expected_version']
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '조건식이 변경되었습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '조건식이 변경되었습니다. 다시 확인하십시오.')
     object_key = data.get('object_key') or ''
     if row and row.object_key != object_key: s.fail('IMMUTABLE_OBJECT', '조건식의 대상 객체는 변경할 수 없습니다.')
     fields = None

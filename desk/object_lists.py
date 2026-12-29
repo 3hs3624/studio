@@ -130,7 +130,7 @@ def save_relationship(actor, key, data, request_id):
     if not isinstance(code, str) or not KEY.fullmatch(code): s.fail('INVALID_RELATIONSHIP', '관계 키는 영문 소문자·숫자·밑줄입니다.')
     row = ObjectRelationship.objects.select_for_update().filter(organization=actor.organization, object_key=key, key=code).first()
     expected = data['expected_version']
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '관계 정의가 변경되었습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '관계 정의가 변경되었습니다. 다시 확인하십시오.')
     target = data['target_key']; spec(target, actor.organization)
     source = data['source']; name = data['source_name']
     if source == 'BUILTIN':
@@ -230,7 +230,7 @@ def save_list(actor, key, data, request_id):
     if not isinstance(code, str) or not CODE.fullmatch(code): s.fail('INVALID_CODE', '코드는 대문자 영문·숫자·밑줄입니다.')
     row = ObjectList.objects.select_for_update().filter(organization=actor.organization, code=code).first()
     expected = data['expected_version']
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '목록 정의가 변경되었습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '목록 정의가 변경되었습니다. 다시 확인하십시오.')
     if row and row.object_key != key: s.fail('IMMUTABLE_OBJECT', '대상 객체는 변경할 수 없습니다.')
     columns, sort_key, page, condition = validate_list(actor, key, data, row)
     reason = s.text(data, 'reason', 500)

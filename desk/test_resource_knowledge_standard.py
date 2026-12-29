@@ -214,9 +214,7 @@ class AssetTests(Base):
         self.act(a, 'ISSUE', person_id=str(self.employee.id), location='자리')
         t = self.request('RETURN')
         self.assertIn('요청에 연결해 반납', self.page(self.agent, f'/portal/requests/{t.id}'))
-        self.act(a, 'RETURN', 403, service_request_id=str(t.id), expected_request_version=t.row_version, location='반납대')  # not the request's worker
-        self.ok(self.post(self.agent, f'{ASSETS}/{a.id}/actions', dict(action='RETURN', location='반납대', reason='반납', service_request_id=str(t.id),
-                                                                       expected_request_version=t.row_version, expected_version=a.row_version)))
+        self.act(a, 'RETURN', service_request_id=str(t.id), expected_request_version=t.row_version, location='반납대')  # any asset manager: they are the ones told of it
         self.assertEqual(self.done(t, 409)['error']['code'], 'ASSET_REQUIRED')  # returned, not checked yet
         self.act(a, 'CHECK', condition='DAMAGED', location='창고')
         self.done(t, 200)

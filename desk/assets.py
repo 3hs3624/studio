@@ -112,9 +112,9 @@ def related_request(p,raw,custody,expected=None):
     person,department=custody
     if not raw:
         return None
-    from .catalog import get_request,request_staff
+    from .catalog import asset_step,get_request,request_staff
     t=get_request(p,s.identifier(raw),True)
-    if not request_staff(p,t):
+    if not request_staff(p,t) and not asset_step(p,t):
         s.fail('FORBIDDEN','연결할 서비스 요청의 처리 권한이 필요합니다.',403)
     if t.status!='IN_PROGRESS' or not (person and t.requested_by_id==person.id or department and t.requested_by.department_id==department.id):
         s.fail('INVALID_ASSET_REQUEST','처리 중인 서비스 요청의 신청자와 자산 수령자(또는 신청자의 부서)가 일치해야 합니다.')
@@ -127,6 +127,12 @@ def log(p,a,kind,reason,request_id,before=None,custody=None,ticket=None,extra=No
         before_data=before or {},after_data=after,custody=custody,request=ticket)
     s.record(p,a,'ASSET_'+kind,request_id,before or {},after)
     return event
+
+def unused(p,asset_no,manufacturer,serial,own=None):
+    """Name the value that is already registered; the database constraints still settle two saves at the same moment."""
+    others=Asset.objects.filter(organization=p.organization).exclude(status='CANCELLED').exclude(pk=own)
+    if asset_no and others.filter(asset_no=asset_no).exists():s.fail('DUPLICATE_ASSET_NO',f'자산번호 {asset_no}은(는) 이미 등록되어 있습니다. 다른 번호를 입력하십시오.',409)
+    if serial and others.filter(manufacturer=manufacturer,serial_number=serial).exists():s.fail('DUPLICATE_SERIAL',f'제조사 {manufacturer}의 일련번호 {serial}은(는) 이미 등록되어 있습니다.',409)
 
 def validate_identity(manufacturer,serial):
     if serial and not manufacturer:
@@ -141,6 +147,7 @@ def mutate(p,op,payload,request_id,target):
         manufacturer=s.text(payload,'manufacturer',200,False)
         serial=s.text(payload,'serial_number',200,False)
         validate_identity(manufacturer,serial)
+        unused(p,s.text(payload,'asset_no',80),manufacturer,serial)
         a=Asset.objects.create(organization=p.organization,asset_no=s.text(payload,'asset_no',80),name=s.text(payload,'name',200),
             manufacturer=manufacturer,model=s.text(payload,'model',200,False),serial_number=serial,
             location=s.text(payload,'location',200),portal_visible=payload['portal_visible'],
@@ -167,6 +174,7 @@ def mutate(p,op,payload,request_id,target):
         validate_identity(manufacturer,serial)
         if a.status=='IN_USE' and (manufacturer!=a.manufacturer or serial!=a.serial_number):
             s.fail('IDENTITY_LOCKED','제조사·일련번호 정정은 반납 후에 진행하십시오.',409)
+        unused(p,'',manufacturer,serial,a.id)
         a.name=s.text(payload,'name',200);a.model=s.text(payload,'model',200,False)
         a.manufacturer=manufacturer;a.serial_number=serial;a.portal_visible=payload['portal_visible']
         s.bump(a)

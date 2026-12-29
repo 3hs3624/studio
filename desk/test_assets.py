@@ -78,7 +78,8 @@ class AssetTests(AssetFixtures,TestCase):
     def test_duplicate_numbers_and_serials_rollback(self):
         self.create()
         for changes in ({'serial_number':'DIFFERENT'},{'asset_no':'PC-101'}):
-            with self.assertRaises(IntegrityError): self.create(**changes)
+            with self.assertRaises(s.BusinessError) as error: self.create(**changes)
+            self.assertEqual(error.exception.status,409)
         self.assertEqual(Asset.objects.filter(asset_no__startswith='PC-10').count(),1)
         self.assertEqual(AssetHistory.objects.count(),1)
         other=self.create(asset_no='PC-102',manufacturer='Other')

@@ -110,6 +110,16 @@ def console_access(person):
     return any(role_menus(person.organization,row['key'])[1] for row in role_rows(person))
 
 
+def holds_asset(person,path):
+    """The page of an asset this person holds: '내 지급 자산' opens it, and 인수 확인, 반납 and 분실 신고 are done there."""
+    from uuid import UUID
+    from .models import Asset
+    if 'my-assets' not in menu_keys(person):return False
+    try:key=UUID(path.removeprefix('/api/v1').split('/')[2])
+    except (ValueError,IndexError):return False
+    return Asset.objects.filter(organization=person.organization,custodian=person,id=key).exists()
+
+
 def path_allowed(person,path):
     key=match(path)
     if key in {'sla','catalog-admin'} and path.startswith('/api/'):
@@ -118,6 +128,7 @@ def path_allowed(person,path):
         if not RoleMenuPolicy.objects.filter(organization=person.organization,role_key__in=[r['key'] for r in role_rows(person)]).exists():return True
     if (key in {'integrations','notification-channels','sso','objects','properties','policies','retention','start-centers','menus','conditions','automation','screens','workflow-admin','approval-lines','entities','plugins','codes','users','access','security','catalog-admin','sla'} or path=='/console' or path.startswith(('/console/','/admin/','/work/catalog','/work/sla'))) and not console_access(person):return False
     if not key or key in menu_keys(person):return True
+    if key=='assets' and holds_asset(person,path):return True
     if path.startswith('/api/'):
         from .models import RoleMenuPolicy
         from .access_graph import role_rows

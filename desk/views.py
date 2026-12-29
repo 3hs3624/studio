@@ -242,10 +242,13 @@ def catalog_manage(request):
     try:
         c=context(request)
         catalog.require_manager(c['actor'])
+        latest=list(catalog.latest_versions(c['actor'],False))
         c.update(groups=Group.objects.filter(organization=c['org'],active=True),
                  people=lookups.options(c['actor'],'person'),
                  versions=CatalogVersion.objects.filter(organization=c['org']).select_related('item').order_by('item__code','-version'),
-                 version_map={v.item.code:v.version for v in catalog.latest_versions(c['actor'],False)})
+                 version_map={v.item.code:v.version for v in latest},
+                 current={v.item.code:{**catalog.catalog_data(v,True),'approver_name':v.approver.display_name if v.approver_id else ''} for v in latest},
+                 latest_ids=[v.id for v in latest])
         from . import catalog_rules as rules
         from .itsm_rules import lowest
         from .policies import on
@@ -535,6 +538,7 @@ def object_configuration(request,key=None):
                 relationships=ObjectRelationship.objects.filter(organization=org,object_key=key).order_by('key'),
                 builtin_relationships=[dict(name=n,label=v[0],target=v[1],many=v[2]) for n,v in BUILTIN.get(key,{}).items()],
                 object_catalogue=objects.catalogue(),natural_key=spec.get('natural') or 'id',
+                default_sort=next((k for k in ('created_at','received_at',spec.get('natural')) if k in {f['key'] for f in objects.fields(org,key)}),''),
                 imports=ObjectImport.objects.filter(organization=org,object_key=key).select_related('actor').order_by('-created_at')[:10])
             if c['editing']:
                 import json

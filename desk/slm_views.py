@@ -69,12 +69,15 @@ def kpis(request):
 
 def _forms(pool):
     chosen = lambda names: [dict(value=k, label=v) for k, v in names.items()]
-    out = [dict(key='kpidef', label='KPI 등록', title='KPI Pool · 지표 등록', url='/api/v1/slm/kpis', constants=json.dumps({'measure': 'MANUAL'}),
-                inputs=[dict(key='code', label='코드', type='text', code_target='sla_kpi', required=True), dict(key='name', label='지표명', type='text', required=True),
+    out = [dict(key='kpidef', label='KPI 등록', title='KPI Pool · 지표 등록', url='/api/v1/slm/kpis',
+                inputs=[dict(key='measured', label='집계 방법', type='select', no_blank=True, required=True, extra_only=True,
+                             options=[dict(value='MANUAL', label='수기 입력', extra={'measure': 'MANUAL'})]
+                             + [dict(value=k, label=f'자동 집계 · {v[0]} ({v[1]})', extra={'measure': 'AUTO', 'metric': k}) for k, v in slm.METRICS.items()]),
+                        dict(key='code', label='코드', type='text', code_target='sla_kpi', required=True), dict(key='name', label='지표명', type='text', required=True),
                         dict(key='unit', label='단위 (%, 점, 건, 시간 …)', type='text', required=True, value='%'),
-                        dict(key='direction', label='방향', type='select', no_blank=True, required=True, options=chosen(slm.DIRECTION_LABELS)),
+                        dict(key='direction', label='방향 (자동 집계는 정해진 방향)', type='select', no_blank=True, required=True, options=chosen(slm.DIRECTION_LABELS)),
                         dict(key='period', label='측정 주기', type='select', no_blank=True, required=True, options=chosen(slm.PERIOD_LABELS)),
-                        dict(key='formula', label='산식 · 측정 방법', type='text'), dict(key='description', label='설명', type='textarea')])]
+                        dict(key='formula', label='산식 · 측정 방법 (자동 집계는 비우면 기본 산식)', type='text'), dict(key='description', label='설명', type='textarea')])]
     for k in pool:
         out.append(dict(key=f'kpidef_{k.code.lower()}', label='저장', title=f'KPI · {k.name}', url=f'/api/v1/slm/kpis/{k.id}', constants=json.dumps({'expected_version': k.row_version}),
                         inputs=[dict(key='name', label='지표명', type='text', required=True, value=k.name),

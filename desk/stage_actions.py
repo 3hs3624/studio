@@ -169,7 +169,7 @@ def _setting(key, name, value):
     if name == 'button': return dict(key=name, value=value, label='완료 버튼 이름')
     found = options_of(key, name)
     if found: return dict(key=name, value=value, label=found[0], options=[dict(id=i, name=n) for i, n in found[1].items()])
-    return dict(key=name, value=value, label=PERIODS[name], number=True)
+    return dict(key=name, value=value, label=PERIODS[name], number=True, max=LIMITS.get(name, MAX_DAYS))
 
 
 def standard_settings(key, status):

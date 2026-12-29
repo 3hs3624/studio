@@ -51,7 +51,7 @@ function stageRules(row,actions={},settings=null,fields={}){
  if(start||!stageDesigner.unnamed.includes(status))stageFields(output,fields);
  const own=stageDesigner.settings[start?'REGISTER':status]||[];if(start&&!own.length)return;
  const line=el('fieldset');line.className='stage-action-rule';line.append(el('legend','단계 설정'));line.append(el('span',start?'이 업무에 등록하는 건 전체에 적용하는 설정입니다.':stageDesigner.unnamed.includes(status)?'앞 단계 안의 세부 상태입니다. 단계 이름은 앞 단계 노드에서 정합니다.':'위의 이름이 처리 단계에 표시되는 단계 명칭입니다.'));
- for(const item of own){const value=settings?.[item.key]??item.value,box=item.options?select(item.options,value):input(value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=90;}else if(!item.options)box.maxLength=40;line.append(label(item.label,box));}output.append(line);
+ for(const item of own){const value=settings?.[item.key]??item.value,box=item.options?select(item.options,value):input(value,item.number?'number':'text');box.dataset.stageSetting=item.key;if(item.number){box.min=0;box.max=item.max;}else if(!item.options)box.maxLength=40;line.append(label(item.label,box));}output.append(line);
  if(start)return;
  for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
   const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));

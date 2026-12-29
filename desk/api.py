@@ -58,7 +58,7 @@ def endpoint(methods):
             except RequestDataTooBig:
                 return error(request,'PAYLOAD_TOO_LARGE','요청 크기를 줄이십시오.',413)
             except (IntegrityError,OperationalError):
-                return error(request,'WRITE_CONFLICT','다른 변경과 충돌했습니다. 같은 키로 재시도하십시오.',409)
+                return error(request,'WRITE_CONFLICT','다른 저장과 겹쳐 처리하지 못했습니다. 잠시 뒤 다시 저장하십시오.',409)
         return wrapped
     return decorate
 

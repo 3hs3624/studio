@@ -153,9 +153,11 @@ def requests(p, scope='OPEN'):
 
 
 def handled(p, scope='OPEN'):
-    """Records I am the assignee of, plus tickets of other requesters whose status I moved before they went to someone else."""
+    """Records I am the assignee of, plus tickets of other requesters whose status I moved before they went to someone else.
+    A step of a workflow that waits for me is work in progress too, unless its record is in the list already."""
+    from .dashboard_tasks import workflow_tasks
     from .models import StatusHistory
-    parts = []
+    parts, steps = [], workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run')
     for key, qs, base, owner in _sources(p):
         mine = Q(**{owner: p})
         if key in ('INCIDENT', 'SERVICE_REQUEST') and scope != 'OPEN':
@@ -164,6 +166,8 @@ def handled(p, scope='OPEN'):
         if scope == 'OPEN': qs = in_progress(key, qs)
         elif scope == 'DONE': qs = qs.filter(status__in=FINAL[key])
         parts.append((qs, _record(p, key, base)))
+        if scope == 'OPEN': steps = steps.exclude(run__object_id__in=qs.values('id')).exclude(run__ticket_id__in=qs.values('id')) if key in ('INCIDENT', 'SERVICE_REQUEST') else steps.exclude(run__object_id__in=qs.values('id'))
+    if scope == 'OPEN': parts.append((steps, _task(p)))
     return parts
 
 
@@ -176,7 +180,7 @@ VIEWS = {
     'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 등록한 장애의 진행 상황입니다.',
                      build=requests, scopes=[('OPEN', '진행 중'), ('ALL', '전체')], empty='표시할 요청이 없습니다.',
                      links=[('/catalog', '+ 요청 신청'), ('/portal/incidents/new', '+ 장애 등록')]),
-    'work': dict(title='내 처리 현황', description='내가 담당자로 처리 중이거나 처리한 건입니다.',
+    'work': dict(title='내 처리 현황', description='내가 담당자로 처리 중이거나 처리한 건과, 나에게 온 워크플로우 업무입니다.',
                  build=handled, scopes=[('OPEN', '처리 중'), ('DONE', '완료'), ('ALL', '전체')], empty='표시할 처리 건이 없습니다.', links=[]),
 }
 
