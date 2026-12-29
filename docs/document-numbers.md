@@ -37,6 +37,7 @@
 | 3HS-STU_ED513-A4 | [ITSM-02 명세.docx](https://drive.google.com/file/d/1x8j9Fw8mKjbJxtjDa0cpMn6jt3IlTR_5/view) | 처리규칙 정의서 |  |
 | 3HS-STU_ED513-A5 | [ITSM-06 명세.docx](https://drive.google.com/file/d/1DU9pnj0d41UEEOC2WYY4JrBTb0kI2QwS/view) | 처리규칙 정의서 |  |
 | 3HS-STU_EI609 | [작업 기록 2026-11-17~18.docx](https://drive.google.com/file/d/1KzLyfvhH4Df7Xj3UZjpBeFJkNSrdr7x2/view) | 작업 인계 기록 |  |
+| 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1lYlmHulNvIULKgUR3cd2Doz_5wQg_rp9/view) | 통합시험 시나리오 |  |
 | 3HS-STU_ET702 | [ITSM-01 통합본 점검 결과.docx](https://drive.google.com/file/d/1U0YnsRlN9K5bTWHUnqE1xoia6mU7lqep/view) | 통합시험 결과서 |  |
 | 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1aFez9IjI0PVcsjPevVhkUKsgcC1hv-_R/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1P1KLhjuKrklt1JwhbAt47wAJzlD5k-uU/view) | 사용자·운영자 매뉴얼 |  |

@@ -13,6 +13,7 @@ IBM Maximo IT가 다루는 업무 영역을 참고하여 IT 서비스·자산·�
 - [메타데이터 엔진 전환 계획](docs/metadata-engine-plan.md) · [노코드 구성 명세](docs/no-code-platform.md): 데이터베이스 구성·도메인·상태 머신·애플리케이션 디자이너·구성 패키지
 - [ITSM 업무 처리](docs/itsm-process-handling.md) · [변경·문제·릴리스](docs/change-management.md) · [CMDB](docs/cmdb.md)
 - [워크플로우 편집기](docs/workflow-editor.md) · [Workflow 버전 관리 범위](docs/workflow-versioning.md)
+- [통합시험 시나리오](docs/integration-test/README.md)
 - [E2E·실연동 인수 절차](docs/e2e-and-integration-acceptance.md)
 - [SSO 전 임시 계정·HTTPS 기동](docs/temporary-local-access.md)
 - [설치 매뉴얼](docs/manuals/installation-manual.md): 직접 설치와 Docker 설치 방법 선택, 순서, 고려사항, 문제 해결
