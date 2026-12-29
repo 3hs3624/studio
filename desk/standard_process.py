@@ -10,10 +10,10 @@ the stage nodes always match the stages the product has:
 """
 import json
 
-from .service_desk import STAGES
+from .service_desk import STAGES, codes
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.16.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.16.1'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -127,7 +127,7 @@ def _spread(key, given):
     """The rule of every stage: hidden before the first stage that asks for the attribute, read-only after it."""
     if key in OPEN: return dict(given)
     out, asked = {}, False
-    for code, _, _ in STAGES[key]:
+    for code in codes(key):
         asked = asked or code in given
         out[code] = given.get(code) or ('READ' if asked else 'HIDDEN')
     return out

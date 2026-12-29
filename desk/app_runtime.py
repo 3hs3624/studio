@@ -1336,7 +1336,7 @@ def _release():
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='change_id', label='변경', type='select', choices='included', required=True)]),
         ],
-        create=dict(allowed=lambda p: cc.release_manager(p), url='/api/v1/releases', title='릴리스 등록', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
+        create=dict(allowed=lambda p: cc.release_manager(p), url='/api/v1/releases', title='릴리스 계획', eyebrow='RELEASE MANAGEMENT', button='릴리스 등록', link='+ 릴리스 등록',
                     description='등록 후 상세 화면에서 포함할 변경을 추가합니다.',
                     fields=[dict(key='name', label='이름', type='text', required=True), dict(key='type', label='유형', type='select', options=picked(TYPES), value='REGULAR', required=True, no_blank=True),
                             dict(key='description', label='설명', type='textarea'), dict(key='planned_start', label='배포 시작 예정', type='datetime', null_empty=True),
@@ -1420,7 +1420,8 @@ def _work_order():
                         rows=[[r.connector.name, pl.LABELS[r.status] + (f' ({r.last_error})' if r.last_error else ''), r.requested_by.display_name,
                                local_time(r.created_at.isoformat()), local_time(r.finished_at.isoformat()) if r.finished_at else '-',
                                dict(url=r.external_url, text='열기 →') if r.external_url else '-'] for r in rows])
-        return {'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('원 건', change), 'pipelines': ('배포 실행', runs)}
+        from .process_lists import work_steps
+        return {'progress': ('처리 단계', work_steps), 'body': ('작업 내용', body), 'schedule': ('일정', schedule), 'change': ('원 건', change), 'pipelines': ('배포 실행', runs)}
     reason = dict(key='reason', label='메모', type='text')
     return dict(
         object='WORK_ORDER', base='/work/change-tasks', eyebrow='CHANGE MANAGEMENT', title='작업 목록',
@@ -1428,19 +1429,19 @@ def _work_order():
         links=[('/work/changes', '변경 관리 →')], list_title='작업지시 목록', empty='표시할 작업지시가 없습니다.', page_scope='work_orders',
         query=cw.work_query, serialize=serialize, list_serialize=lambda o, p: cw.work_data(p, o), get=cw.get_work,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q) | Q(change__number__icontains=q) | Q(release__number__icontains=q) | Q(ticket__number__icontains=q), search_label='번호 · 제목 · 원 건 번호',
-        filters=[dict(param='status', label='상태', values=list(cw.LABELS), field='status', error='상태를 확인하십시오.', labels=change_label), scope_filter()],
+        filters=[dict(param='status', label='단계', values=list(cw.LABELS), field='status', error='단계를 확인하십시오.', labels=cw.LABELS.get), scope_filter()],
         list_columns=['title', 'parent', 'status', 'group', 'assignee', 'planned_start'], link_sub='number',
-        value_labels={'status': lambda v, d: change_label(v), 'planned_start': lambda v, d: local_time(v),
+        value_labels={'status': lambda v, d: cw.LABELS.get(v, v), 'planned_start': lambda v, d: local_time(v),
                       'change': lambda v, d: d['parent']['number']},
         computed={'parent': ('원 건', lambda d: f"{d['parent']['label']} {d['parent']['number']}")}, list_extras=bundles,
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
-        sections=[dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='원 건', related='change'),
+        sections=[dict(title='처리 단계', related='progress'), dict(title='작업 내용', related='body'), dict(title='일정', related='schedule'), dict(title='원 건', related='change'),
                   dict(title='배포 실행', related='pipelines')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/work-orders/{id}/actions', field='action', allowed='allowed_actions', label='작업 처리',
                      labels={'TAKE': '내가 맡기', 'START': '작업 시작', 'DONE': '작업 완료', 'GIVE_BACK': '그룹에 되돌리기', 'CANCEL': '작업지시 취소', 'FOLLOW_UP': '실패 처리 결정'},
                      notes={'FOLLOW_UP': lambda d: '재작업과 복구는 새 작업지시를 만들고, 다음 작업은 그 작업이 끝나야 시작합니다. 계속을 고르면 다음 작업을 바로 시작할 수 있습니다.',
-                            'GIVE_BACK': lambda d: '담당자를 비우고 작업그룹 큐로 돌려보냅니다. 시작한 작업은 대기로 돌아갑니다.'},
+                            'GIVE_BACK': lambda d: '담당자를 비우고 작업그룹 큐로 돌려보냅니다. 시작한 작업은 배정 단계로 돌아갑니다.'},
                      inputs={'TAKE': [reason], 'START': [reason], 'FOLLOW_UP': [dict(key='follow_up', label='처리', type='radio', options=[dict(value=k, label=v) for k, v in cw.FOLLOW_UPS.items()], required=True), dict(reason, label='사유 (필수)', required=True)],
                              'DONE': [dict(key='outcome', label='결과', type='radio', options=[dict(value=k, label=v) for k, v in cw.OUTCOMES.items()], required=True, when='ask_outcome'), dict(key='result', label='작업 내용 (필수)', type='textarea', required=True)],
                              'GIVE_BACK': [dict(reason, label='사유 (필수)', required=True)], 'CANCEL': [dict(reason, label='사유 (필수)', required=True)]}),
@@ -1962,7 +1963,7 @@ def _knowledge():
             dict(key='kb_scope', label='공개 범위 저장', title='공개 범위', url='/api/v1/knowledge/{id}/update', version=True, choices=choices, when=lambda p, d: d.get('can_edit'), fields=scope),
             dict(key='kb_rate', label='평가 저장', title='도움이 되었습니까?', url='/api/v1/knowledge/{id}/ratings', when=lambda p, d: d.get('can_rate'),
                  fields=[dict(key='helpful', label='평가', type='select', required=True, options=[dict(value='Y', label='도움됨'), dict(value='N', label='도움 안 됨')])])],
-        create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 작성', eyebrow='KNOWLEDGE', button='지식 등록', link='+ 지식 작성',
+        create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 작성', eyebrow='KNOWLEDGE', button='지식 등록', link='+ 지식 등록',
                     description='등록하면 작성 단계로 저장됩니다. 상세 화면에서 검토를 요청하거나 공개합니다.', fields=fields + scope),
     )
 
@@ -2603,7 +2604,7 @@ def _bulk(person, key, mode, open_only, managed):
     return dict(url=f'/api/v1/itsm/{next(k for k, v in itsm_flow.API.items() if v == key)}/group', most=bulk_assign.MOST, mode=mode or '', open=open_only, groups=work_groups(person.organization))
 
 
-COMMON_CONDITIONS = ('status', 'scope', 'period')  # stand beside the search box; the others open with [상세 조건] (ADR-096)
+COMMON_CONDITIONS = ('status', 'stage', 'scope', 'period')  # stand beside the search box; the others open with [상세 조건] (ADR-096)
 
 
 def list_page(person, key, params, mode=None, open_only=False):
@@ -2622,18 +2623,19 @@ def list_page(person, key, params, mode=None, open_only=False):
     managed = key in PROCESSES and (mode in (None, 'work') or bool(view.get('managed') and view['managed'](person)))  # OO 관리 목록
     if open_only:
         from .my_work import FINAL, OPEN_TITLES, in_progress
-        from .process_status import filters as status_filters, period_filter, summary, trend
+        from .process_status import filters as status_filters, period_filter, stage_filters, summary, trend
         readable, qs = qs, in_progress(key, qs)
         filters = [dict(f, values=[v for v in f['values'] if v not in FINAL[key]]) if f['param'] == 'status' else f for f in sc.get('filters') or [sc['filter']]]
         from .process_lists import filters as list_filters
-        filters += status_filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
+        filters = filters[:1] + stage_filters(person, key, filters[0]) + filters[1:] + status_filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
         sc = dict(sc, title=view['open_title'](person) if view and 'open_title' in view else OPEN_TITLES[key], description='종료·취소되지 않은 모든 건입니다. 종료된 건은 관리 목록에서 확인하십시오.',
                   list_title='진행 중', page_scope=sc['page_scope'] + ':open', filters=filters, list_extras=None)
         board = summary(person, key, qs, filters) + trend(person, key, readable, base=sc['base'] if key != 'WORK_ORDER' else '')
     elif managed:
-        from .process_status import filters as status_filters, period_filter
+        from .process_status import filters as status_filters, period_filter, stage_filters
         from .process_lists import filters as list_filters
-        sc = dict(sc, filters=(sc.get('filters') or [sc['filter']]) + status_filters(person, key)[:1] + list_filters(person, key) + [period_filter()])
+        given = sc.get('filters') or [sc['filter']]
+        sc = dict(sc, filters=given[:1] + stage_filters(person, key, given[0]) + given[1:] + status_filters(person, key)[:1] + list_filters(person, key) + [period_filter()])
     from .menu_layout import title_of
     sc = dict(sc, title=title_of(person.organization, sc['base'] + ('/open' if open_only else ''), sc['title']))
     controls = []
@@ -2698,6 +2700,7 @@ def list_page(person, key, params, mode=None, open_only=False):
         for c in item['cells']:
             raw, whole = c.pop('raw'), full[c['key']]
             if raw is not whole: c.update(whole=whole['display_name'], value=c['value'] + (' (사용 안 함)' if whole['display_name'].endswith('(사용 안 함)') else ''))
+    if any(c['param'] == 'stage' for c in controls): controls = [c for c in controls if c['param'] != 'status' or c['on']]  # stages stand for statuses; a saved link by status still works
     for c in controls:
         c['common'] = c['param'] in COMMON_CONDITIONS or len(controls) <= 2
         c['options'] = [dict(value=v, label=c['labels'](v) if c['labels'] else status.get(v, v), on=v in c['on']) for v in c['values']]

@@ -118,3 +118,5 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 건 화면과 등록 양식의 단 나누기, 목록 조회의 [상세 조건], 애플리케이션 디자이너의 화면 배치 설정을 **구현**했습니다(2026-12-28, [ADR-096](../adr/096-block-layout.md)). 마이그레이션 0098, 시험 `desk/test_block_layout.py`.
 
 건을 만드는 화면, 메뉴, 단추의 이름을 모든 업무에서 "등록"으로 맞추고 목록 화면의 제목을 메뉴 이름과 같게 했습니다(2026-12-29, [ADR-097](../adr/097-registration-names.md)). 마이그레이션 0099, 시험 `desk/test_registration_names.py`.
+
+업무별 첫 단계를 표준에 맞추고 현황 카드와 목록 조건을 단계별로 **구현**했습니다(2026-12-29, [ADR-098](../adr/098-stages-of-the-standard.md)). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_menu_layout.py`.

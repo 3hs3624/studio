@@ -109,7 +109,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
             SLAInstance.objects.filter(ticket=t).update(resolution_due_at=now + timedelta(hours=due), resolved_at=now if status == 'CLOSED' else None)
         self.incident('다른 그룹', group=self.other_group)
         board = self.board(self.agent, '/work/incidents/open')
-        self.assertEqual({k: v['value'] for k, v in board['상태별'].items() if v['value']}, {'처리': 2, '보류': 1})
+        self.assertEqual({k: v['value'] for k, v in board['단계별'].items() if v['value']}, {'처리': 3})
         self.assertEqual(sum(v['value'] for v in board['우선순위별'].values()), 3)
         self.assertEqual([(m['value'], m['state']) for m in board['SLA'].values()], [(1, 'WARN'), (1, 'ALARM')])
         for cards in board.values():
@@ -117,10 +117,10 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
                 with self.subTest(m['url']): self.assertEqual(self.get(self.agent, '/work/incidents/open' + m['url']).context['total'], m['value'])
         self.problem('문제', 'ANALYSIS')
         self.assertEqual(self.board(self.agent, '/work/problems/open')['우선순위별']['P3']['value'], 1)
-        self.assertEqual(list(self.board(self.agent, '/work/changes/open')), ['상태별', '위험도별'])
+        self.assertEqual(list(self.board(self.agent, '/work/changes/open')), ['단계별', '표시', '위험도별'])
         s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())
         requests = self.board(self.manager, '/work/requests/open')
-        self.assertEqual(list(requests), ['상태별', '우선순위별', 'SLA'])
+        self.assertEqual(list(requests), ['단계별', '표시', '우선순위별', 'SLA'])
         for cards in requests.values():
             for m in cards.values(): self.assertEqual(self.get(self.manager, '/work/requests/open' + m['url']).context['total'], m['value'])
 
