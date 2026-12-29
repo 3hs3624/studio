@@ -474,9 +474,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def test_settings_are_confirmed_before_the_first_record(self):
         self.login('orgadmin')
         page = self.page
-        page.goto(self.url('/'))
-        expect(page.locator('[data-launch-waiting]')).to_be_visible()
-        page.locator('[data-launch-waiting] a').click()
+        expect(page.locator('[data-launch-waiting]')).to_be_visible()  # the login leads to the home
         rows = page.locator('#launch-list [data-launch]')
         expect(page.locator('#launch-list [data-launch-group]')).to_have_text(['지금 정해야 하는 설정 (첫 건을 등록하면 바꿀 수 없음)', '나중에도 바꿀 수 있는 설정'])
         before, row, box, asked = rows.count(), page.locator('[data-launch=customers]'), page.locator('#launch-list'), page.locator('#launch-list [data-launch-form]')
@@ -492,12 +490,15 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertTrue(page.evaluate('window.stayed'))  # the page was not loaded again
         box.locator('[data-launch-later-button]').click(); expect(box).to_be_hidden()
         expect(page.locator('[data-launch-left]')).to_have_text(str(before - 1))
-        page.reload(); expect(rows).to_have_count(before - 1); expect(box).to_be_hidden()  # once in a login
+        self.assertEqual(page.url, self.url('/'))  # closing leaves the person on the home
+        page.goto(self.url('/console')); expect(rows).to_have_count(before - 1); expect(box).to_be_hidden()  # once in a login
+        page.locator('[data-launch-open]').click(); expect(box).to_be_visible(); page.keyboard.press('Escape'); expect(box).to_be_hidden()
+        self.assertEqual(page.url, self.url('/console')); page.goto(self.url('/')); expect(box).to_be_hidden()
         page.locator('[data-launch-open]').click(); expect(box).to_be_visible()
         for key in ('number', 'sla', 'deadline'):  # to the setting and back to the list
             link = page.locator(f'[data-launch={key}] a')
             if not link.count(): continue  # this administrator may not change it
-            link.click(); page.locator('[data-launch-return] a').click(); expect(box).to_be_visible()
+            link.click(); page.locator('[data-launch-return] a').click(); expect(box).to_be_visible(); self.assertEqual(page.url, self.url('/'))
         page.goto(self.url('/console/properties'))
         expect(page.locator('[data-property="number.digits"] [data-launch-badge]')).to_have_text('첫 건 이후 변경 불가')
         page.goto(self.url('/portal/incidents/new'))

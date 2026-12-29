@@ -48,7 +48,7 @@ const confirmAgain=()=>asking||=(async()=>{
 const settle=message=>new Promise(resolve=>{
   const [first,...lines]=message.split('\n'),cancel=node('button',{type:'button',className:'secondary',textContent:'취소'}),go=node('button',{type:'button',className:'primary',textContent:'이대로 등록'});
   const box=node('dialog',{className:'record-dialog launch-dialog'},node('h2',{id:'launch-title',textContent:'운영 시작 전 확인'}),node('p',{textContent:first}),node('ul',{},...lines.map(line=>node('li',{textContent:line.replace(/^· /,'')}))),
-    node('p',{},node('a',{className:'launch-link',href:'/console?launch=open',target:'_blank',rel:'noopener',textContent:'설정 확인하기 (새 탭)'})),node('div',{className:'dialog-buttons'},cancel,go));
+    node('p',{},node('a',{className:'launch-link',href:'/?launch=open',target:'_blank',rel:'noopener',textContent:'설정 확인하기 (새 탭)'})),node('div',{className:'dialog-buttons'},cancel,go));
   box.setAttribute('aria-labelledby','launch-title');
   let done=false;
   cancel.addEventListener('click',()=>box.close());go.addEventListener('click',()=>{done=true;box.close();});

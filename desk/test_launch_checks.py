@@ -49,6 +49,10 @@ class LaunchCheckTests(Base):
         self.client.logout(); self.client.force_login(self.admin.user)
         self.assertTrue(self.client.get('/console').context['launch_now'])
         self.assertContains(self.client.get('/?classic=1'), 'data-launch-waiting')
+        self.client.logout(); self.client.force_login(self.admin.user)
+        self.assertTrue(self.client.get('/').context['launch_now'])  # on the home, where a login leads
+        for path in ('/', '/console'): self.assertFalse(self.client.get(path).context['launch_now'])
+        self.assertTrue(self.client.get('/?launch=open').context['launch_now'])
         for key in launch.ITEMS: self.ok(self.confirm(key))
         self.assertNotContains(self.client.get('/console'), 'id="launch-checks"')
         self.assertNotContains(self.client.get('/?classic=1'), 'data-launch-waiting')
@@ -121,7 +125,7 @@ class LaunchCheckTests(Base):
         RoleGrant.objects.get_or_create(organization=self.org, person=self.admin, role='SERVICE_MANAGER')
         self.client.force_login(self.admin.user)
         for item in launch.ITEMS.values():
-            for where, back in (('list', '/console?launch=open'), ('page', launch.URL)):
+            for where, back in (('home', '/?launch=open'), ('list', '/console?launch=open'), ('page', launch.URL)):
                 page = self.client.get(f"{item['url']}{'&' if '?' in item['url'] else '?'}launch={where}")
                 self.assertContains(page, 'data-launch-return'); self.assertContains(page, f'href="{back}"')
             self.assertNotContains(self.client.get(item['url']), 'data-launch-return')

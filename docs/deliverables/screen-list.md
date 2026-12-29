@@ -96,7 +96,7 @@
 | APP-02 | 보고서·업무 앱 | 업무 앱 레코드 목록 | `/apps/{code}` | 앱 권한 | FORM-04, DATA-02 |
 | APP-03 | 보고서·업무 앱 | 업무 앱 레코드 등록 | `/apps/{code}/new` | 앱 권한 | FORM-04, DATA-02 |
 | CON-01 | 운영 콘솔: 조직·보안 | 콘솔 홈 | `/console` | 콘솔 접근 | COMMON-01 |
-| CON-01-1 | 운영 콘솔: 조직·보안 | 운영 시작 전 확인 창 | `/console?launch=open` | 콘솔 접근, config.manage | OPS-09 |
+| CON-01-1 | 운영 콘솔: 조직·보안 | 운영 시작 전 확인 창 | `/?launch=open`, `/console?launch=open` | config.manage | OPS-09 |
 | CON-02 | 운영 콘솔: 조직·보안 | 사용자 관리 | `/console/users` | 콘솔 접근, users.manage | IAM-01, IAM-02 |
 | CON-03 | 운영 콘솔: 조직·보안 | 사용자 상세 | `/console/users/{id}` | 콘솔 접근, users.manage | IAM-01, SEC-05 |
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |

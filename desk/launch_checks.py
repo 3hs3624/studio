@@ -330,6 +330,15 @@ def for_page(c):
     return [dict(row, can_open=may.get(row['url'], True) and path_allowed(c['actor'], row['url'].partition('?')[0]), link=row['url'] + ('&' if '?' in row['url'] else '?')) for row in listing(c['org'])]
 
 
+def show_list(request, c):
+    """The settings still open, for the list on the home and on the console home. It opens by itself once in a login, on
+    whichever of the two comes first, and on the way back from a setting."""
+    c['launch_rows'] = [row for row in for_page(c) if row['state'] == OPEN]
+    c['launch_now'] = bool(c['launch_rows']) and (request.GET.get('launch') == 'open' or not request.session.get('launch_shown'))
+    if c['launch_now']: request.session['launch_shown'] = True
+    return c['launch_rows']
+
+
 def _history(x):
     locks = ITEMS[x.item]['locks']
     what = _did(locks) if x.action == 'CONFIRMED' else _undid(locks) if x.action == 'REOPENED' else '첫 건 등록으로 정해짐' if locks else '첫 건 등록'
