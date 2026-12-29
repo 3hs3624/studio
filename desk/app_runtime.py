@@ -607,7 +607,7 @@ def _service_request():
                 'approval': ('승인 정보', approval), 'comments': ('대화', comments), 'history': ('처리 이력', history)}
 
     def _can_issue(p, obj):
-        return _asset_manager(p) and catalog.request_staff(p, obj) and obj.status == 'IN_PROGRESS'
+        return _asset_manager(p) and obj.status == 'IN_PROGRESS' and (catalog.request_staff(p, obj) or catalog.asset_step(p, obj))
 
     def choices(p, obj):
         from .assets import query as asset_query
