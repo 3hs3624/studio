@@ -7,8 +7,9 @@ from .models import Asset, Person, ASSET_STATUSES
 from .views import context
 
 def candidates(p):
-    from .catalog import request_query
-    return request_query(p,'queue').filter(status='IN_PROGRESS').select_related('requested_by')
+    from .catalog import asset_requests,request_query
+    found=request_query(p).filter(Q(id__in=request_query(p,'queue').values('id'))|asset_requests(p),status='IN_PROGRESS')
+    return found.select_related('requested_by')
 
 @login_required
 def template(request):

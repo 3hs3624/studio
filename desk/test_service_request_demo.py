@@ -31,6 +31,8 @@ class ServiceRequestDemoTests(Fixtures,TestCase):
             run.refresh_from_db();task=run.tasks.get(status='OPEN')
             return s.execute(self.people[who],'flow_act',dict(task_id=str(task.id),expected_version=run.row_version,decision=decision,values=values or {},reason='검증'),uuid.uuid4().hex,uuid.uuid4(),run.id)
         act('user_auth1',decision='APPROVE')
+        from .my_work import handled
+        self.assertTrue(handled(self.people['worker1'])[-1][0].filter(run=run).exists())  # a step that waits for the person is in 나의 처리현황
         act('worker1',{'dev_required':False,'assignee':str(self.people['worker2'].id),'receipt_note':'배정'})
         with self.assertRaises(s.BusinessError):act('worker1',{'resolution':'할당받지 않은 입력'})
         act('worker2',{'resolution':'정상 조치'})

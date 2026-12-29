@@ -137,7 +137,7 @@ def hidden_candidates(person, key):
 
 def _version(row, data):
     expected = data.get('expected_version')
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '구성이 변경되었습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '구성이 변경되었습니다. 다시 확인하십시오.')
 
 
 def _roles(actor, raw):

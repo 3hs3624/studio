@@ -12,7 +12,7 @@
 // input[type=file][data-json-file=name] loads the chosen file into the [data-json=name] textarea of the same form,
 // input[type=checkbox][data-list=name] -> list of the checked values,
 // [data-json=name] textarea parsed as JSON, [data-spread] JSON object merged into the payload, [data-value=key][data-type] -> payload.values[key]
-// [data-show-for="field:VALUE"] a label shown only while that select of the form has the value (or one of VALUE1,VALUE2),
+// [data-show-for="field:VALUE"] a label shown only while that select or radio choice of the form has the value (or one of VALUE1,VALUE2),
 // [data-value-list=key] a group of checkboxes -> payload.values[key], the list of the checked values; data-type=string keeps an empty text,
 // (or payload[data-bag][key]: `fields` carries the attributes a workflow stage asks for, ADR-070).
 (()=>{'use strict';
@@ -29,10 +29,11 @@ const typed=(el)=>{
 desk.ready(root=>desk.all(root,'form[data-config-form]').forEach(form=>{
   if(form.dataset.bound)return;form.dataset.bound='1';
   form.querySelectorAll('[data-show-for]').forEach(label=>{
-    const [name,value]=label.dataset.showFor.split(':'),source=form.querySelector(`[data-field="${name}"]`);
-    if(!source)return;
-    const update=()=>{label.hidden=!value.split(",").includes(source.value);};
-    source.addEventListener('change',update);update();
+    const [name,value]=label.dataset.showFor.split(':'),sources=[...form.querySelectorAll(`[data-field="${name}"]`)];
+    if(!sources.length)return;
+    // a choice between radio buttons is several inputs: the chosen one counts
+    const update=()=>{const chosen=sources.find(x=>x.type!=='radio'||x.checked);label.hidden=!chosen||!value.split(",").includes(chosen.value);};
+    sources.forEach(x=>x.addEventListener('change',update));update();
   });
   form.querySelectorAll('[data-json-file]').forEach(el=>el.addEventListener('change',async()=>{
     if(el.files[0])form.querySelector(`[data-json="${el.dataset.jsonFile}"]`).value=await el.files[0].text();
@@ -82,7 +83,7 @@ document.addEventListener('submit',async event=>{
       const url=form.dataset.url+(remove?`?${new URLSearchParams({expected_version:payload.expected_version})}`:'');
       const response=await fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRFToken':form.querySelector('[name=csrfmiddlewaretoken]').value,'Idempotency-Key':form.dataset.key},...(remove?{}:{body:serialized})});
       const result=response.status===204?{}:await response.json();
-      if(!response.ok)throw Object.assign(new Error(result.error?.message||'처리에 실패했습니다.'),{details:result.error?.details});
+      if(!response.ok)throw Object.assign(new Error(desk.words(form,result.error?.message||'처리에 실패했습니다.')),{details:result.error?.details});
       if(form.dataset.result&&(!('once' in form.dataset)||result.token)){button.disabled=false;desk.answer(form,document.querySelector(form.dataset.result),result);}
       else if(form.dataset.redirect)desk.go(form,form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''),button,result);else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
       else desk.done(form,{button,result});

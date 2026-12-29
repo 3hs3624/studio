@@ -445,7 +445,7 @@ def authorize(actor, operation, target):
 
 def _version(row, data):
     expected = data.get('expected_version')
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.')
 
 
 def _overrides(row, data):

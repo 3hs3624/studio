@@ -603,7 +603,7 @@ def screen_commands(key):
              fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
                      dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
     ]
-    levels = [dict(value='3', label='낮음'), dict(value='2', label='보통'), dict(value='1', label='높음')]
+    levels = [dict(value='1', label='높음'), dict(value='2', label='보통'), dict(value='3', label='낮음')]
     if key != 'CHANGE':
         commands.append(dict(key='itsm_priority', label='우선순위 조정', title='우선순위 조정', dialog=True, url=f'{base}/priority', version=True, when=lambda p, d: d.get('can_adjust_priority'),
                              choices=lambda p, obj: {'itsm_priorities': _priorities(p, key)}, note='우선순위를 사유와 함께 바꿉니다. 목표 시간을 넘긴 건은 낮출 수 없습니다. 바꾸기 전과 뒤의 값이 이력에 남습니다.',

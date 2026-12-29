@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse
 from django.shortcuts import render
 
-from . import cmdb, policies, resource_rules, resource_steps as steps, services as s
+from . import assets, cmdb, lookups, policies, resource_rules, resource_steps as steps, services as s
 from .models import CIBaseline, CIReview, DiscoverySource, ReconciliationConflict, ReconciliationRun
 from .views import context
 
@@ -39,6 +39,7 @@ def home(request):
         c.update(reviews=[steps.review_data(x) for x in reviews], review_on=policies.value(p.organization, 'ci.review', 'months') != '0')
         if reviews and not reviews[0].closed_at: c.update(review=c['reviews'][0], unchecked=steps.unchecked(reviews[0]).order_by('ci_no')[:50])
         if c['is_cmdb_manager']:
+            c.update(asset_options=lookups.options(p, 'asset'), ci_types=cmdb.type_choices(p.organization))
             c.update(change_only=resource_rules.change_only(p.organization), conflicts=[dict(cmdb.conflict_data(x), changes=resource_rules.running_changes(p, x.ci) if x.ci_id and x.kind in ('ATTRIBUTE', 'RELATION') else []) for x in ReconciliationConflict.objects.filter(organization=p.organization, status='OPEN').select_related('source', 'ci').order_by('created_at')[:50]],
                      runs=ReconciliationRun.objects.filter(organization=p.organization).select_related('source', 'actor').order_by('-created_at')[:10])
             from . import discovery
@@ -56,6 +57,7 @@ def ci_detail(request, id):
         item = cmdb.get_ci(p, id)
         review = steps.open_review(p.organization)
         if review and item.status in steps.LIVE: c.update(review=steps.review_data(review), check=review.checks.filter(ci=item).select_related('actor').first(), check_labels=steps.RESULTS)
+        c.update(linked_asset=item.asset, asset_visible=item.asset_id and assets.query(p).filter(id=item.asset_id).exists())
         c.update(change_only=resource_rules.change_only(p.organization), changes=resource_rules.running_changes(p, item), item=cmdb.ci_data(p, item, True), impacted=cmdb.impact(p, item, 'impacted', 4), dependencies=cmdb.impact(p, item, 'dependencies', 4),
                  others=[x for x in cmdb.ci_query(p).exclude(status='MERGED').exclude(id=item.id).order_by('ci_no')[:500]])
     return _render(request, 'cmdb-ci.html', build)

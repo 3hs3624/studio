@@ -85,6 +85,20 @@ def _cis(actor, limits):
     return rows.order_by('ci_no', 'id')
 
 
+def _assets(actor, limits):
+    """Assets a CI can stand for: still owned, and free where the workflow says one asset stands for one CI."""
+    from . import resource_rules as rules
+    from .models import Asset
+    rows = Asset.objects.filter(organization=actor.organization).exclude(status__in=['RETIRED', 'CANCELLED'])
+    if rules.setting(actor.organization, 'CI', 'asset_link') != 'MANY':
+        taken = ConfigurationItem.objects.filter(organization=actor.organization, asset__isnull=False).exclude(status__in=['RETIRED', 'MERGED'])
+        rows = rows.exclude(id__in=taken.values('asset_id'))
+    return rows.order_by('asset_no', 'id')
+
+
+def _asset(a): return dict(id=str(a.id), name=f'{a.asset_no} · {a.name}', note='', detail='')
+
+
 def _person(p): return dict(id=str(p.id), name=p.display_name, note=p.user.username, detail=p.department.name if p.department_id else '')
 
 
@@ -92,7 +106,7 @@ def _ci(c): return dict(id=str(c.id), name=f'{c.ci_no} · {c.name}', note='', de
 
 
 SOURCES = {'person': (_people, ('profile__full_name', 'user__username', 'department__name'), _person, '이름·ID·부서'),
-           'ci': (_cis, ('ci_no', 'name'), _ci, '번호·이름')}
+           'ci': (_cis, ('ci_no', 'name'), _ci, '번호·이름'), 'asset': (_assets, ('asset_no', 'name', 'serial_number'), _asset, '자산번호·이름·일련번호')}
 
 
 def label(item): return item['name'] + (f" ({item['note']})" if item['note'] else '')

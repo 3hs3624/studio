@@ -198,7 +198,7 @@ def save(actor, target, payload, request_id):
     row = MetaStatusTransition.objects.select_for_update().filter(organization=actor.organization, object__key=key, action=action).first()
     if not row and not custom and not detail: s.fail('NOT_FOUND', '상태 전이를 찾을 수 없습니다.', 404)
     expected = payload.get('expected_version')
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.')
     before = data(row) if row else {}
     if custom:
         if not ACTION_CODE.match(action or ''): s.fail('INVALID_TRANSITION', '전이 코드는 영문 대문자로 시작하는 2~40자(대문자·숫자·_)입니다.')

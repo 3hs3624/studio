@@ -186,7 +186,7 @@ class ProcurementTests(SupplyFixtures,TestCase):
     def test_serialized_validation_duplicate_asset_rollback(self):
         o=self.ready_order(self.serial,2)
         with self.assertRaises(s.BusinessError): self.receive(o,2,'WRONG',[{'asset_no':'S-1','serial_number':'1'}])
-        with self.assertRaises(IntegrityError): self.receive(o,2,'DUP',[{'asset_no':'S-1','serial_number':'1'},{'asset_no':'S-1','serial_number':'2'}])
+        with self.assertRaises(s.BusinessError): self.receive(o,2,'DUP',[{'asset_no':'S-1','serial_number':'1'},{'asset_no':'S-1','serial_number':'2'}])
         self.assertEqual(StockAsset.objects.count(),0);self.assertEqual(GoodsReceipt.objects.count(),0)
         self.assertEqual(self.fresh(o)['received_quantity'],0)
 

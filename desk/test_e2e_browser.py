@@ -24,7 +24,7 @@ from django.db import connection
 from django.test import override_settings
 
 try:
-    from playwright.sync_api import sync_playwright, expect
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright, expect
 except ImportError:  # optional dependency
     sync_playwright = None
 
@@ -47,6 +47,30 @@ MEASURE_SEARCH_BARS = """forms => forms.map(form => {
         && (Math.abs(a.bottom - b.bottom) > 0.5 || Math.abs(a.top - b.top) > 0.5)));
     return {count: boxes.length, uneven};
 })"""
+
+
+# Puts a plausible value in every visible box of a form that is asked for and still empty.
+FILL_FORM = r"""form => {
+    const seen = e => e.getClientRects().length && !e.disabled && !e.readOnly, n = Date.now() % 100000;
+    const put = (e, v) => { e.value = v; for (const kind of ['input', 'change']) e.dispatchEvent(new Event(kind, {bubbles: true})); };
+    for (const e of form.querySelectorAll('select:not([data-lookup])')) {
+        if (!seen(e) || !e.required || e.selectedOptions.length && e.value) continue;
+        const o = [...e.options].find(o => o.value && !o.disabled && !o.hidden);
+        if (o) { o.selected = true; put(e, o.value); }
+    }
+    const kinds = {date: '2030-12-31', 'datetime-local': '2030-12-31T10:00', time: '09:00', email: `a${n}@example.com`, url: 'https://example.com/x'};
+    for (const e of form.querySelectorAll('input,textarea')) {
+        const key = e.name || e.dataset.field || e.dataset.value || e.dataset.code || '';
+        if (!seen(e) || ['hidden', 'file', 'radio'].includes(e.type) || e.closest('.lookup')) continue;
+        if (e.type === 'checkbox') { if (e.required && !e.checked) e.click(); continue; }
+        if (e.value !== '' || !e.required && !/reason|comment|note|name|title|code/.test(key)) continue;
+        put(e, kinds[e.type] || (e.type === 'number' ? e.min || '1' : /\[a-z\]/.test(e.pattern) || e.dataset.codeTarget === 'field_key' ? 'f' + n
+            : /code|key/i.test(key) || e.dataset.codeTarget ? 'T' + n : /password/.test(key) ? 'Qx9!zebra-lamp-' + n : /path|url/.test(key) ? '/catalog' : 'E2E ' + n));
+    }
+}"""
+# What a person sees after pressing the button when nothing was sent: a message, or the first box the browser objects to.
+SAID = """() => [...document.querySelectorAll('.form-error,.desk-toast')].filter(e => !e.hidden && e.getClientRects().length).map(e => e.textContent.trim())
+    .concat([...document.querySelectorAll('#main form :invalid')].filter(e => e.tagName !== 'FIELDSET' && (e.getClientRects().length || e.classList.contains('lookup-value'))).map(e => e.name || e.id || e.type)).join(' / ')"""
 
 
 @skipUnless(E2E_ENABLED, 'Browser E2E runs only with E2E=1 and requirements-e2e.txt installed')
@@ -668,6 +692,12 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.pick(form, 'approver_id')
         self.submit('#catalog-publish-form')
         expect(row.filter(has_text='v2')).to_have_count(1)
+        self.page.click('[data-new-version=SVC_E2E]')  # what is published now is filled in: only the change has to be typed
+        expect(form.locator('[name=name]')).to_have_value('E2E 문의')
+        expect(form.locator('[name=approver_id] option:checked')).to_have_count(1)
+        form.locator('[name=description]').fill('일반 문의, 오류, 개선 제안')
+        self.submit('#catalog-publish-form')
+        expect(row.filter(has_text='v3')).to_have_count(1)
         self.problems = [p for p in self.problems if 'status of 422' not in p]  # the refusal above
         self.assert_clean()
 
@@ -941,7 +971,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         from desk.models import ChangeApproval, ChangeRequest, ConfigurationItem, Person, RoleGrant
         from desk.change_control import create_change
         import uuid
-        approval = {**stage_actions.SETTINGS['CHANGE']['APPROVAL'], 'approval_line': 'RISK', 'cab_review': 'ASK'}
+        approval = {**stage_actions.SETTINGS['CHANGE']['APPROVAL'], 'approval_line': 'RISK', 'cab_review': 'ASK', 'cab_reason': 'REQUIRED'}
         patch = mock.patch.dict(stage_actions.SETTINGS['CHANGE'], {'APPROVAL': approval})
         patch.start(); self.addCleanup(patch.stop)
         agent, second = (Person.objects.get(user__username=u) for u in ('agent', 'orgadmin'))
@@ -956,8 +986,10 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         form = self.page.locator('dialog[data-action=REQUEST_APPROVAL] form')
         self.assertEqual(form.locator('[data-field=approver_ids]').count(), 0)
         expect(form.get_by_role('radio', name='예')).to_be_checked()
+        expect(form.locator('[data-field=cab_skip_reason]')).to_be_hidden()
         form.get_by_text('아니오', exact=True).click()
         expect(form.get_by_role('radio', name='예')).not_to_be_checked()
+        form.locator('[data-field=cab_skip_reason]').fill('영향 범위가 한 시스템입니다.')  # asked with this answer only
         self.shot('cab-review')
         start = timezone.localtime() + timedelta(days=9)
         form.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M'))
@@ -987,6 +1019,16 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.saving():
             form.locator('button[type=submit]').click()
         expect(self.page.locator('section:has(h2:has-text("관계"))').first).to_contain_text('사용 → CI-001')
+        self.page.goto(self.url('/cis' + UUID_PATH.search(self.page.url).group(0)))
+        link = self.opened('#dialog-ci_asset form')  # the item stands on an asset, and the asset shows it
+        self.pick(link, 'asset_id')
+        link.locator('[data-field=reason]').fill('E2E 자산 연결')
+        with self.saving(): link.locator('button.primary').click()
+        asset = self.page.locator('[data-section="연결 자산 · 관계"] a[href^="/assets/"]').first
+        ident = asset.get_attribute('href')
+        with self.page.expect_navigation(): asset.click()
+        self.assertTrue(self.page.url.endswith(ident))
+        expect(self.page.locator('[data-section="연결된 구성항목"] table')).to_contain_text('이 자산')
         self.page.goto(self.url('/work/cmdb'))
         baseline = self.opened('form[data-url="/api/v1/cmdb/baselines"]')
         baseline.locator('[data-field=name]').fill('E2E 기준선')
@@ -1723,3 +1765,82 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertIsNotNone(StandardException.objects.get().first_applied_at)
         self.problems = [x for x in self.problems if 'status of 4' not in x]
         self.assert_clean()
+
+    def test_27_every_save_button_sends_what_the_server_takes(self):
+        """The screen and the server have to agree on every form: catalog publishing failed for weeks because only the
+        server had tests. Every form of every menu is filled in and its button pressed; the request is answered by the
+        real view inside a transaction that is rolled back, so one press does not change what the next one meets. A value
+        may be refused; a field the server does not know, a crash or a button that does nothing may not."""
+        import json
+        from django.db import transaction
+        from unittest.mock import patch
+        from django.core.handlers.base import BaseHandler
+        wrong, pressed, answers, seen, kinds = [], 0, [], set(), set()
+
+        real = BaseHandler.get_response
+
+        def answer(handler, request):  # on the server's own thread, as for a person
+            if request.method in ('GET', 'HEAD') or not request.path.startswith('/api/v1/'): return real(handler, request)
+            with transaction.atomic():
+                reply = real(handler, request)
+                transaction.set_rollback(True)
+            answers.append((reply.status_code, reply.content))
+            return reply
+
+        patched = patch.object(BaseHandler, 'get_response', answer)
+        patched.start(); self.addCleanup(patched.stop)
+        for user in ('manager', 'orgadmin', 'assetadmin', 'buyer', 'stockadmin', 'agent'):
+            self.login(user)
+            self.page.goto(self.url('/console'))
+            links = {'/console'}
+            for start in ('/', '/console'):
+                self.page.goto(self.url(start))
+                links |= {x.split('#')[0] for x in self.page.eval_on_selector_all('a[href^="/"]', 'e=>e.map(x=>x.getAttribute("href"))')}
+            plain = lambda x: not x.startswith(('/logout', '/static', '/api', '/sso/')) and 'format=' not in x and '/download' not in x
+            queue = sorted(x for x in links if plain(x) and '?' not in x and not UUID_PATH.search(x))
+            for path in queue:  # grows: one page of every kind that a menu leads to (a record, a tab, a new entry)
+                reply = self.page.goto(self.url(path))
+                if reply.status >= 400: continue
+                if path in links:
+                    for x in self.page.eval_on_selector_all('#main a[href^="/"]', 'e=>e.map(x=>x.getAttribute("href").split("#")[0])'):
+                        kind = re.sub(r'=[^&]*', '=', re.sub(r'(?<=/)([0-9a-f-]{36}|[A-Z][A-Z0-9_]+)(?=[/?]|$)', '*', x)) if 'tab=' not in x else re.sub(r'[0-9a-f-]{36}', '*', x)
+                        if plain(x) and x not in links and (user, kind) not in kinds: kinds.add((user, kind)); queue.append(x)
+                forms = self.page.eval_on_selector_all('#main form', """f=>f.map((x,i)=>({i,box:x.closest('dialog')?.id||'',get:x.method==='get'&&!x.matches('.api-form,[data-config-form]')&&!x.dataset.url,
+                    name:[x.id,x.dataset.kind,x.dataset.url||x.dataset.urlTemplate].join('|').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g,'*').replace(/\\/[A-Z][A-Z0-9_]+(?=\\/|$)/g,'/*')}))""")
+                for item in forms:
+                    if item['get'] or item['name'] in seen: continue
+                    page = self.new_page(self.context)  # the last press may still be on its way to another page
+                    page.goto(self.url(path))
+                    page.evaluate("document.querySelectorAll('#main details').forEach(d=>d.open=true)")
+                    form = page.locator('#main form').nth(item['i'])
+                    if item['box'] and not page.locator(f'dialog#{item["box"]}[open]').count():
+                        openers = [x for x in page.locator(f'[data-dialog-open="{item["box"]}"]').all() if x.is_visible()]
+                        if not openers: page.close(); continue
+                        openers[0].click()
+                    button = form.locator('button.primary:visible, button[type=submit]:visible, button:not([type]):visible').last
+                    if not button.count() or button.is_disabled(): page.close(); continue
+                    seen.add(item['name'])
+                    form.evaluate(FILL_FORM)
+                    answers.clear()
+                    button.click()
+                    said = ''
+                    for _ in range(25):
+                        confirm = page.locator('dialog.confirm-dialog[open] button.primary')
+                        if confirm.count(): confirm.first.click()
+                        try: said = said or page.locator('html').evaluate(SAID, timeout=2000)
+                        except PlaywrightError: said = 'went to another page'
+                        if answers or said: break
+                        page.wait_for_timeout(80)
+                    pressed += 1
+                    ended = page.url; page.close()
+                    where = f'{user} {path} {item["name"]}'
+                    if not answers:
+                        if not said and ended.endswith(path): wrong.append(f'{where}: nothing happened')
+                        continue
+                    status, body = answers[-1]
+                    try: code = (json.loads(body).get('error') or {}).get('code')
+                    except (ValueError, AttributeError): code = None
+                    if status >= 500 or status == 404 and not code or code in ('INVALID_SCHEMA', 'INVALID_JSON'): wrong.append(f'{where}: {status} {body.decode()[:200]}')
+        self.assertEqual(wrong, [], '\n'.join(wrong))
+        self.assertGreater(pressed, 80)  # the forms are found at all
+        self.assertEqual([p for p in self.problems if 'the server responded' not in p], [])

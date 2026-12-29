@@ -102,7 +102,7 @@ def save(actor, code, data, request_id):
     ensure(org)
     app = MetaApp.objects.select_for_update().filter(organization=org, code=code).first()
     expected = data.get('expected_version')
-    if type(expected) is not int or expected != (app.row_version if app else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    s.current(expected, app, '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.')
     reason = s.text(data, 'reason', 500)
     before = data_of(app) if app else {}
     if app is None:

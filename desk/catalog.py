@@ -180,6 +180,13 @@ def request_staff(p,t):
     from .itsm_flow import delegators
     return t.status in WORK_STATES and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
 
+def asset_requests(p):
+    """Requests in progress that wait for an asset to be issued or taken back: the asset managers are told of them and do it."""
+    if 'ASSET_MANAGER' not in s.roles(p):return Q(pk__in=[])
+    return Q(status='IN_PROGRESS',service_request__catalog_version__asset_action__in=['ISSUE','RETURN'])
+
+def asset_step(p,t):return Ticket.objects.filter(asset_requests(p),id=t.id).exists()
+
 def flow_requests(p,**task):
     """Requests with a step for this person in the workflow that moves their stages."""
     from .models import ProcessAssignment
@@ -203,7 +210,7 @@ def request_query(p,scope='visible'):
         return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|involved(p,'SERVICE_REQUEST')|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|involved(p,'SERVICE_REQUEST')|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))|asset_requests(p)).distinct()
 
 def registered_for_others(p):
     """Requests this person registered on behalf of somebody else (proxy registration, ADR-070)."""
@@ -653,6 +660,8 @@ def approver_of(v,requester):
     if value(requester,'request.approver','who')=='PERSON' and not v.approver_id:
         s.fail('APPROVER_REQUIRED','승인이 필수인데 승인자가 지정되지 않은 서비스입니다. 서비스 관리자에게 문의하십시오.',409)
     person=request_approver(v,requester)
+    if not person and value(requester,'request.approver','who')=='HEAD':
+        s.fail('INVALID_APPROVER','요청자의 부서장을 찾을 수 없어 요청할 수 없습니다. 부서장은 요청자의 부서에 연결된 그룹의 그룹 매니저입니다. 서비스 관리자에게 [그룹 관리]에서 부서 연결과 그룹 매니저를 확인하도록 요청하십시오.')
     if not person:s.fail('INVALID_APPROVER','승인할 수 있는 사람이 없습니다. 활성 승인자가 필요하며 자기 승인은 허용되지 않습니다. 서비스 관리자에게 문의하십시오.')
     return person
 

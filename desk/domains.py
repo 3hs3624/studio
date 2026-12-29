@@ -218,7 +218,7 @@ def options(person, field):
         seen.add(value)
         label_key = definition.get('label_attribute')
         label = data.get(label_key) if label_key and label_key not in hidden_keys(person, target, row) else None
-        result.append(dict(code=str(value), label=f'{value} · {label}' if label not in (None, '') else str(value)))
+        result.append(dict(code=str(value), label=f'{value} · {label}' if label not in (None, '', value) else str(value)))
         if len(result) >= MAX_OPTIONS: break
     return result
 
@@ -244,7 +244,7 @@ def save(actor, code, payload, request_id):
     row = MetaDomain.objects.select_for_update().filter(organization=actor.organization, code=code).first()
     if row and (row.system or row.type not in TYPES): s.fail('SYSTEM_DOMAIN', '시스템·공통코드 도메인은 여기서 바꿀 수 없습니다.', 409)
     expected = payload['expected_version']
-    if type(expected) is not int or expected != (row.row_version if row else 0): s.fail('VERSION_CONFLICT', '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.', 409)
+    s.current(expected, row, '다른 사용자가 먼저 변경했습니다. 다시 확인하십시오.')
     kind = payload['type']
     if kind not in TYPES: s.fail('INVALID_DOMAIN', '도메인 유형은 NUMERIC 또는 TABLE입니다.')
     if row and row.type != kind: s.fail('IMMUTABLE_TYPE', '도메인 유형은 바꿀 수 없습니다.')

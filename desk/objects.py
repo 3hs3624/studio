@@ -887,7 +887,7 @@ def mutate(actor, operation, data, request_id, target):
         code = data.get('key') if isinstance(data, dict) else None
         existing = ObjectAttribute.objects.select_for_update().filter(organization=actor.organization, object_key=key, key=code).first() if isinstance(code, str) else None
         expected = data.get('expected_version') if isinstance(data, dict) else None
-        if type(expected) is not int or expected != (existing.row_version if existing else 0): s.fail('VERSION_CONFLICT', '속성 정의가 변경되었습니다. 다시 확인하십시오.', 409)
+        s.current(expected, existing, '속성 정의가 변경되었습니다. 다시 확인하십시오.')
         code, options, position = validate_attribute(actor, key, data, existing)
         reason = s.text(data, 'reason', 500)
         before = dict(label=existing.label, required=existing.required, active=existing.active, options=existing.options) if existing else {}

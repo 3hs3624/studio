@@ -188,7 +188,7 @@ document.addEventListener('submit', async event => {
       if (form.elements.manager) payload.manager = payload.active && inputs.get('manager') === 'on';
     } else if (kind === 'sla-calendar') {
       Object.assign(payload, {name: inputs.get('name'), timezone: inputs.get('timezone'),
-        weekdays:inputs.getAll('weekdays').map(Number), starts_at:inputs.get('starts_at'), ends_at:inputs.get('ends_at'),
+        weekdays:inputs.getAll('weekdays').map(Number), ...(inputs.has('round_the_clock')?{starts_at:'00:00',ends_at:'24:00'}:{starts_at:inputs.get('starts_at'),ends_at:inputs.get('ends_at')}),
         holidays:[],holiday_names:{}});
       for(const line of inputs.get('holidays').split(/[\n,]+/).map(s=>s.trim()).filter(Boolean)){const [day,...name]=line.split(/\s+/);payload.holidays.push(day);if(name.length)payload.holiday_names[day]=name.join(' ');}
     } else if (kind === 'sla-policy') {
@@ -265,7 +265,7 @@ document.addEventListener('submit', async event => {
       if (!response.ok) {
         let message = result.error?.message || '처리에 실패했습니다.';
         if (result.error?.code === 'VERSION_CONFLICT') message += ' 입력을 복사해 두신 뒤 페이지를 새로고침하십시오.';
-        throw Object.assign(new Error(message),{details:result.error?.details});
+        throw Object.assign(new Error(desk.words(form,message)),{details:result.error?.details});
       }
       const go=url=>desk.go(form,url,button),stay=()=>desk.done(form,{button});
       if(policyPreview){const output=form.querySelector('[data-policy-output]');output.textContent=result.output.text;output.hidden=false;button.disabled=false;return;}
@@ -302,6 +302,11 @@ document.addEventListener('submit', async event => {
 
 // Parts of a page bind when the page is shown and again when a save replaced them (dialogs.js).
 desk.ready(root=>{
+// a time field ends at 23:59, so a round-the-clock calendar is a choice of its own
+for(const all of desk.all(root,'[name=round_the_clock]')){
+  const show=()=>{for(const name of ['starts_at','ends_at'])all.form.elements[name].disabled=all.checked;};
+  all.addEventListener('change',show);all.form.addEventListener('reset',()=>setTimeout(show));
+}
 const fieldButton=desk.all(root,'#add-catalog-field')[0];
 if(fieldButton){
   let fieldCount=0;
@@ -318,8 +323,33 @@ if(fieldButton){
   const code=document.getElementById('catalog-code'),expected=code.form.elements.expected_version;
   // read when it is needed: after a publication the list below is new while this form may be the same one
   code.addEventListener('input',()=>{expected.value=JSON.parse(document.getElementById('catalog-version-map').textContent)[code.value.trim().toUpperCase()]||0;});
+  // [새 버전] starts from what is published now, so only what changes has to be typed
+  fieldButton.form.fillVersion=now=>{
+    const form=code.form;form.reset();
+    // the search boxes put themselves back right after a reset: fill in after them
+    setTimeout(()=>{
+      for(const name of ['code','name','description','workflow_version_id','fulfillment_group_id','category','priority','target_minutes','asset_action'])form.elements[name].value=now[name]??'';
+      for(const name of ['approval_required','public_to_org','available'])form.elements[name].checked=now[name];
+      const groups=form.elements.audience_group_ids;
+      for(const o of groups.options)o.selected=now.audience_group_ids.includes(o.value);
+      if(now.approver_id)form.elements.approver_id.dispatchEvent(new CustomEvent('lookup-set',{detail:{id:now.approver_id,name:now.approver_name}}));
+      for(const field of now.fields){
+        fieldButton.click();
+        const row=document.getElementById('catalog-fields').lastElementChild,box=key=>row.querySelector(`[data-field="${key}"]`);
+        for(const key of ['key','label','type'])box(key).value=field[key];
+        box('options').value=(field.options||[]).join(', ');box('required').checked=field.required;
+      }
+      code.dispatchEvent(new Event('input',{bubbles:true}));
+      code.closest('dialog').scrollTop=0;form.elements.name.focus();
+    });
+  };
   code.form.addEventListener('reset',()=>{document.getElementById('catalog-fields').replaceChildren();expected.value=0;fieldCount=0;});
 }
+
+for(const button of desk.all(root,'[data-new-version]'))button.addEventListener('click',()=>{
+  const form=document.getElementById('catalog-publish-form');desk.show(form.closest('dialog'));
+  form.fillVersion(JSON.parse(document.getElementById('catalog-current').textContent)[button.dataset.newVersion]);
+});
 
 desk.all(root,'.stock-transfer-form').forEach(form=>{
   const source=form.querySelector('[name="balance"]'),assets=form.querySelector('[name="asset_ids"]');

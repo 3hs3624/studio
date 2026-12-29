@@ -233,6 +233,15 @@ document.addEventListener('DOMContentLoaded',()=>{ // after the deferred scripts
   }
   const auto=document.querySelector('dialog[data-dialog-auto]');if(auto&&!opened().length)show(auto);
 });
+// the server names a value by its key: say what the person sees on the form instead
+function words(form,message){
+  return message.replace(/\b[a-z][a-z0-9_]*\b/g,key=>{
+    const field=[...form.elements].find(x=>x.type!=='hidden'&&(x.dataset.field===key||x.dataset.value===key||x.dataset.json===key||x.name===key));
+    const box=field&&(field.type==='radio'?field.closest('fieldset')?.querySelector('legend'):field.closest('label'));
+    const text=box&&[...box.childNodes].filter(x=>x.nodeType===3).map(x=>x.textContent).join(' ').replace(/[\s*]+/g,' ').trim();
+    return text?`‘${text}’`:key;
+  });
+}
 // a refusal in the form; when the server names a page where it can be allowed (표준 예외 신청), a link leads there
 function refused(box,text,details){
   box.replaceChildren(document.createTextNode(text));
@@ -244,7 +253,7 @@ function refused(box,text,details){
   }
   box.hidden=false;
 }
-return {all,ready,show,refused,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
+return {all,ready,words,show,refused,page,ask,say,refresh,done,go,hold:url=>{held=url;},busy,answer,
   // for a dialog that keeps showing what it saved: the page is brought up to date when it closes
   stale:form=>{const dialog=form.closest('dialog');if(dialog)dialog.dataset.stale='1';}};
 })();

@@ -17,6 +17,12 @@ class BusinessError(Exception):
 def fail(code='INVALID_INPUT', message='입력값을 확인하십시오.', status=422, details=None):
     raise BusinessError(code, message, status, details)
 
+def current(expected, row, message):
+    """The version a definition was read at. A new entry (0) under a code that is taken is a different mistake from a stale page."""
+    if row and type(expected) is int and expected == 0:
+        fail('DUPLICATE_CODE', '이미 등록된 항목입니다. 다른 코드를 쓰거나 목록에서 기존 항목을 수정하십시오.', 409)
+    if type(expected) is not int or expected != (row.row_version if row else 0): fail('VERSION_CONFLICT', message, 409)
+
 def actor_for(user):
     if not user.is_authenticated:
         fail('UNAUTHENTICATED', '로그인이 필요합니다.', 401)
@@ -115,7 +121,9 @@ def get_ticket(p, ident, lock=False):
 
 def check_fields(data, allowed, required=()):
     if not isinstance(data, dict) or set(data)-set(allowed) or set(required)-set(data):
-        fail('INVALID_SCHEMA', '필수 항목과 허용된 필드를 확인하십시오.', 400)
+        given = set(data) if isinstance(data, dict) else set()
+        parts = [f'{word}: {", ".join(sorted(map(str, keys))[:5])}' for word, keys in (('빠진 항목', set(required)-given), ('받지 않는 항목', given-set(allowed))) if keys]
+        fail('INVALID_SCHEMA', '필수 항목과 허용된 필드를 확인하십시오.' + (f' ({" / ".join(parts)})' if parts else ''), 400)
 
 def text(data, key, maximum=10000, required=True):
     value = data.get(key, '')

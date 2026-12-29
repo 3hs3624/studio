@@ -83,6 +83,8 @@ desk.ready(root=>desk.all(root,'select').forEach(select=>{
  more.addEventListener('click',()=>{if(next)load(next);});
  clear.addEventListener('click',()=>{const now=picked()[0];if(now)drop(now.value);select.value='';sync();});
  select.addEventListener('focus',()=>input.focus());
+ // a script of the page that fills the form in: {id,name}
+ select.addEventListener('lookup-set',event=>choose(event.detail));
  const first=[...select.options].map(o=>o.cloneNode(true));
  select.form?.addEventListener('reset',()=>setTimeout(()=>{if(!own)select.replaceChildren(...first.map(o=>o.cloneNode(true)));open(false);sync();}));
  sync();

@@ -19,7 +19,7 @@ routes at the views in metadata_views moves it to generated screens; the fixed t
 import json
 from django.db.models import Q
 
-from . import app_dialogs, block_layout, clock, contacts, list_view, lookups, people_names, record_history, services as s, tenancy
+from . import app_dialogs, block_layout, clock, contacts, list_view, lookups, people_names, record_history, services as s, stage_fields, tenancy
 from .itsm_flow import api_url as itsm_api_url
 from .templatetags.desk_tags import figure, money
 from .status_detail import options as detail_options, available as detail_available, keys as detail_keys
@@ -58,7 +58,8 @@ def display(value, kind='text', labels=None):
 
 def _asset_tabs():
     from . import assets, resource_rules as rules
-    from .models import StockAsset, AssetContractLink
+    from .cmdb import RELATION_LABELS, reader as cmdb_reader
+    from .models import AssetContractLink, CIRelation, ConfigurationItem, StockAsset
 
     def history(p, obj, params):
         rows = s.page(p, assets.history_query(p, obj.id), params, lambda h: assets.history_data(h, p), 'asset_history:' + str(obj.id))
@@ -94,7 +95,20 @@ def _asset_tabs():
         if not c: return None
         return dict(kind='pairs', pairs=[('발주', f"{c['order']} · {c['supplier']}"), ('단가', money(c['unit_price'], c['currency'])), ('입고일', (c['received_at'] or '')[:10])])
 
-    return {'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': ('자산 이력', history), 'cost': ('취득 원가', cost)}
+    def items(p, obj, params):
+        # The CIs that stand for the asset and, one step further, what runs on them (a server and its middleware and databases).
+        if not (assets.full_reader(p) or cmdb_reader(p)): return None
+        # An asset manager sees them all; the page of a CI opens for those who may read it.
+        from .object_security import row_filter
+        every, labels = row_filter(p, 'CI', ConfigurationItem.objects.filter(organization=p.organization)), status_labels(p.organization, 'CI')
+        seen = set(s.resources_query(p, ConfigurationItem).values_list('id', flat=True))
+        def line(ci, how): return [dict(text=ci.ci_no, url=f'/cis/{ci.id}') if ci.id in seen else ci.ci_no, ci.name, ci.type, labels.get(ci.status, ci.status), how]
+        rows = []
+        for ci in every.filter(asset=obj).order_by('ci_no'):
+            rows.append(line(ci, '이 자산'))
+            rows += [line(x.source, f'{ci.ci_no} · {RELATION_LABELS[x.type]}') for x in CIRelation.objects.filter(target=ci, source__in=every).select_related('source').order_by('source__ci_no')]
+        return dict(kind='table', columns=['구성항목', '이름', '유형', '운영 구분', '연결'], empty='연결된 구성항목이 없습니다. 구성항목 상세의 자산 연결에서 연결합니다.', rows=rows)
+    return {'items': ('연결된 구성항목', items), 'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': ('자산 이력', history), 'cost': ('취득 원가', cost)}
 
 
 def _asset_links(p):
@@ -138,9 +152,9 @@ def _asset():
         list_columns=['name', 'status', 'model', 'location', 'custodian'], link_sub='asset_no', empty_values={'custodian': '미지급'},
         heading=dict(eyebrow='asset_no', title='name', subtitle='model', subtitle_empty='모델 미등록', badge='status'),
         sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian', 'department', 'return_due', 'accept_line', 'lost_line']),
-                  dict(title='창고 연동', related='stock'), dict(title='관련 계약', related='contracts'),
+                  dict(title='연결된 구성항목', related='items'), dict(title='창고 연동', related='stock'), dict(title='관련 계약', related='contracts'),
                   dict(title='자산 이력', related='history'), dict(title='취득 원가', related='cost')],
-        notices={'UNVERIFIED': ('보유 상태 확인이 필요합니다.', '기존 조회 자료에서 가져온 자산입니다. 자산 관리자가 실제 보관 상태를 확인한 뒤 입고 확인을 진행하십시오.')},
+        notices={'UNVERIFIED': ('입고 확인을 기다립니다.', '등록한 자산입니다. 자산 관리자가 실물과 보관 위치를 확인하고 입고 확인을 하면 재고가 됩니다.')},
         tabs=_asset_tabs, choices=_asset_choices, links=_asset_links, detail_labels={'return_due': '반납 예정일', 'accept_line': '인수 확인', 'lost_line': '분실'},
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
                      leave=lambda d, action: '/my-assets' if action == 'RETURN' and not d['by_manager'] else None,
@@ -207,6 +221,7 @@ def _ci():
 
     def choices(p, obj):
         return {'groups': [dict(value=str(g.id), label=g.name) for g in Group.objects.filter(organization=p.organization, active=True).order_by('name')],
+                'ci_assets': lookups.options(p, 'asset', [obj.asset] if obj else ()),
                 'ci_failed': cw.failed_choices(p, ci=obj),
                 'changes': [dict(value=ident, label=label) for ident, label in rules.running_changes(p, obj)]}
     url, reason = '/api/v1/cmdb/cis/{id}', dict(key='reason', label='사유', type='text', required=True)
@@ -218,6 +233,9 @@ def _ci():
                      dict(key='description', label='설명', type='textarea', default='note', bag='attributes'), reason]),
         dict(key='ci_owner', label='담당 그룹 지정', title='담당 그룹 지정', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              fields=[dict(key='owner_group_id', label='담당 그룹', type='select', choices='groups', null_empty=True, default='group_id'), reason]),
+        dict(key='ci_asset', label='자산 연결', title='자산 연결', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
+             note='이 구성항목이 올라간 장비나 소프트웨어 자산입니다. 비우면 연결을 해제합니다.',
+             fields=[dict(key='asset_id', label='연결할 자산', type='select', choices='ci_assets', null_empty=True), reason]),
         dict(key='ci_critical', label='핵심 서비스 지정 · 해제', title='핵심 서비스', dialog=True, url=url, version=True, when=lambda p, d: d.get('can_control'),
              note='멈추면 업무에 큰 영향을 주는 서비스에 표시합니다. 주요 장애 후보를 가릴 때 씁니다(정책 설정 INC-06).',
              fields=[dict(key='critical', label='핵심 서비스', type='checkbox', default='critical'), reason]),
@@ -234,11 +252,13 @@ def _ci():
         object='CI', base='/cis', eyebrow='ASSET & CONFIGURATION', title='구성항목 · CI', description='조회 권한이 있는 항목을 확인할 수 있습니다.',
         list_title='등록 목록', empty='표시할 항목이 없습니다.', page_scope='ConfigurationItem',
         query=query, serialize=serialize, list_serialize=lambda o, p: s.resource_data(o, p), get=get,
-        search=lambda q: Q(name__icontains=q), search_label='이름 검색',
+        search=lambda q: Q(name__icontains=q) | Q(ci_no__icontains=q), search_label='CI 번호 · 이름',
+        filters=[dict(param='status', label='상태', values=[*cmdb.CI_STATUSES, 'MERGED'], field='status', error='상태를 확인하십시오.'),
+                 dict(param='type', label='유형', values=lambda p: [k for k, _ in cmdb.type_choices(p.organization)], field='type', error='유형을 확인하십시오.', labels=lambda k: cmdb.TYPE_LABELS.get(k, k))],
         list_columns=['ci_no', 'name', 'type', 'status'],
         heading=dict(eyebrow_text='CONFIGURATION ITEM', title='name', subtitle='subtitle', subtitle_empty='조회 전용', badge='status'),
         choices=choices, commands=commands,
-        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group', 'critical_line', 'public_line']), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
+        sections=[dict(title='기본 정보', attributes=['ci_no', 'type', 'status', 'owner_group', 'critical_line', 'public_line']), dict(title='연결 자산 · 관계', related='relations'), dict(title='구성 속성', related='attributes'), dict(title='변경 예정', related='planned'),
                   dict(title='프로세스 이력', related='processes')],
         tabs=_ci_tabs, list_extras=_ci_attribute_panel,
     )
@@ -288,7 +308,19 @@ def _ci_tabs():
         from . import cmdb, ci_attributes
         if not cmdb.reader(p): return None
         return dict(kind='pairs', pairs=[(label, {True: '예', False: '아니오'}.get(value, _dash(value)) if isinstance(value, bool) else _dash(value)) for label, value in ci_attributes.section(obj)], empty='정의된 구성 속성이 없습니다.')
-    return {'attributes': ('구성 속성', attributes), 'planned': ('변경 예정', planned), 'processes': ('프로세스 이력', processes)}
+    def relations(p, obj, params):
+        from . import assets
+        from .cmdb import RELATION_LABELS
+        from .models import CIRelation, ConfigurationItem
+        labels, seen, rows = status_labels(p.organization, 'CI'), s.resources_query(p, ConfigurationItem), []
+        if obj.asset_id:
+            a, may = obj.asset, assets.query(p).filter(id=obj.asset_id).exists()
+            rows.append(['연결 자산', dict(text=a.asset_no, url=f'/assets/{a.id}') if may else a.asset_no, a.name, '자산', status_labels(p.organization, 'ASSET').get(a.status, a.status) if may else '-'])
+        def line(way, x): return [way, dict(text=x.ci_no, url=f'/cis/{x.id}'), x.name, x.type, labels.get(x.status, x.status)]
+        rows += [line(f'{RELATION_LABELS[x.type]} (이 항목 → 상대)', x.target) for x in CIRelation.objects.filter(source=obj, target__in=seen).select_related('target').order_by('type', 'target__ci_no')]
+        rows += [line(f'{RELATION_LABELS[x.type]} (상대 → 이 항목)', x.source) for x in CIRelation.objects.filter(target=obj, source__in=seen).select_related('source').order_by('type', 'source__ci_no')]
+        return dict(kind='table', columns=['연결', '번호', '이름', '유형', '상태'], rows=rows, empty='연결된 자산이나 구성항목이 없습니다.')
+    return {'relations': ('연결 자산 · 관계', relations), 'attributes': ('구성 속성', attributes), 'planned': ('변경 예정', planned), 'processes': ('프로세스 이력', processes)}
 
 
 def _contract():
@@ -479,6 +511,7 @@ def _order():
             dict(key='receive', label='입고 확정', title='부분 입고 등록', url='/api/v1/procurement/orders/{id}/receipts', when=lambda p, d: d.get('can_receive'), version=True,
                  blocked=lambda p, d: '일련번호 장비 입고에는 자산 관리자 권한도 필요합니다.' if d['serialized'] and 'ASSET_MANAGER' not in s.roles(p) else None,
                  choices=choices, constants=lambda p, d: {} if d['serialized'] else {'serials': []},
+                 asks=lambda p, d: stage_fields.inputs(p, 'ASSET', stage_fields.REGISTER) if d['serialized'] else [],
                  fields=[dict(key='stockroom_id', label='입고 창고', type='select', choices='stockrooms', required=True),
                          dict(key='quantity', label='이번 입고 수량', type='integer', required=True),
                          dict(key='reference', label='입고 참조번호', type='text', required=True),
@@ -623,13 +656,13 @@ def _service_request():
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/requests/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
                  fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', required=True)]),
-            dict(key='issue', label='요청에 연결해 지급', title='자산 지급', url='', url_template='/api/v1/assets/{id}/actions', when=lambda p, d: d.get('status') == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p),
+            dict(key='issue', label='요청에 연결해 지급', title='자산 지급', url='', url_template='/api/v1/assets/{id}/actions', when=lambda p, d: d.get('status') == 'IN_PROGRESS' and (d['can_comment_internal'] or d.get('asset_action') in ('ISSUE', 'RETURN')) and _asset_manager(p),
                  note=lambda p, d: f"수령자: {display(d['requested_by'])}. 자산 지급 후에도 서비스 요청 완료는 별도로 기록합니다.", choices=choices,
                  constants=lambda p, d: {'action': 'ISSUE', 'person_id': d['requested_by']['id'], 'service_request_id': d['id'], 'expected_request_version': d['version']},
                  fields=[dict(key='asset_id', label='지급할 자산', type='select', choices='stock_assets', required=True, url_param=True),
                          dict(key='location', label='지급 후 위치', type='text', required=True), dict(key='reason', label='지급 사유', type='textarea', required=True)]),
             dict(key='take_back', label='요청에 연결해 반납', title='자산 반납', url='', url_template='/api/v1/assets/{id}/actions', choices=choices,
-                 when=lambda p, d: d.get('status') == 'IN_PROGRESS' and d['can_comment_internal'] and _asset_manager(p) and d.get('asset_action') == 'RETURN',
+                 when=lambda p, d: d.get('status') == 'IN_PROGRESS' and (d['can_comment_internal'] or d.get('asset_action') in ('ISSUE', 'RETURN')) and _asset_manager(p) and d.get('asset_action') == 'RETURN',
                  note=lambda p, d: f"{display(d['requested_by'])}님이 사용 중인 자산입니다. 창고 관리 자산은 자산 화면에서 반납 창고를 고르고 이 요청에 연결하십시오.",
                  constants=lambda p, d: {'action': 'RETURN', 'service_request_id': d['id'], 'expected_request_version': d['version']},
                  fields=[dict(key='asset_id', label='반납할 자산', type='select', choices='held_assets', required=True, url_param=True),
@@ -721,8 +754,8 @@ def _incident():
         from .incident_rules import at_receipt
         return not at_receipt(p.organization, 'INCIDENT')
     from .incident_rules import can_answer_phone
-    impact = [dict(value='3', label='낮음 · 개인 업무'), dict(value='2', label='보통 · 일부 부서'), dict(value='1', label='높음 · 조직 전체')]
-    urgency = [dict(value='3', label='낮음 · 우회 가능'), dict(value='2', label='보통 · 업무 지연'), dict(value='1', label='높음 · 업무 중단')]
+    impact = [dict(value='1', label='높음 · 조직 전체'), dict(value='2', label='보통 · 일부 부서'), dict(value='3', label='낮음 · 개인 업무')]
+    urgency = [dict(value='1', label='높음 · 업무 중단'), dict(value='2', label='보통 · 업무 지연'), dict(value='3', label='낮음 · 우회 가능')]
     reason = dict(key='reason', label='사유', type='textarea')
     editable = lambda p, d: d['staff'] and d.get('status') not in (None, 'CLOSED', 'CANCELLED', 'TRANSFERRED')
     return dict(
@@ -2642,6 +2675,7 @@ def list_page(person, key, params, mode=None, open_only=False):
     dated = any(flt['param'] == 'period' for flt in sc.get('filters') or [])
     start, end = list_view.between(params) if dated else (None, None)
     for flt in sc.get('filters') or ([sc['filter']] if sc.get('filter') else []):
+        if callable(flt['values']): flt = dict(flt, values=flt['values'](person))
         chosen = params.get(flt['param'], '') or flt.get('default', '')
         if flt['param'] == 'period' and (start or end): chosen = 'ALL'  # the two dates say the period
         several = [v for v in chosen.split(',') if v]
@@ -2799,6 +2833,7 @@ def _command(person, obj, data, command, over=None):
     blocked = command['blocked'](person, data) if command.get('blocked') else None
     options = command['choices'](person, obj) if command.get('choices') and not blocked else {}
     fields = [] if blocked else [dict(f, options=options[f['choices']]) if f.get('choices') else dict(f) for f in command['fields'] if not f.get('when') or data.get(f['when'])]
+    if command.get('asks') and not blocked: fields += command['asks'](person, data)
     for f in fields:
         if f.get('default') and 'value' not in f: f['value'] = data.get(f['default'])
     fields = [_with_saved(f) for f in fields]
