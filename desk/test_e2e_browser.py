@@ -619,6 +619,36 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('[data-section="만족도 조사"]')).to_contain_text('5점')
         self.assert_clean()
 
+    def test_05b_a_service_is_published_from_the_console(self):
+        self.login('manager')
+        self.page.goto(self.url('/console/catalog'))
+        form = self.opened('#catalog-publish-form')
+        form.locator('[name=code]').fill('SVC_E2E')
+        form.locator('[name=name]').fill('E2E 문의')
+        form.locator('[name=description]').fill('일반 문의')
+        form.locator('[name=fulfillment_group_id]').select_option(index=1)
+        form.locator('[name=category]').select_option('INQUIRY')
+        form.locator('[name=target_minutes]').fill('540')
+        form.locator('#add-catalog-field').click()  # an item of the request form, as the person would add it
+        form.locator('[data-field=label]').fill('문의 유형')
+        form.locator('[data-field=type]').select_option('choice')
+        form.locator('[data-field=options]').fill('사용법, 오류')
+        form.locator('button[type=submit]').click()  # approval is asked for and nobody is chosen: say which value is missing
+        expect(form.locator('.form-error')).to_have_text('지정 승인자를 선택하십시오.')
+        form.locator('[name=approval_required]').uncheck()
+        self.submit('#catalog-publish-form')
+        row = self.page.locator('main table tr', has_text='SVC_E2E')
+        expect(row).to_contain_text('v1')
+        expect(self.page.locator('#catalog-fields fieldset')).to_have_count(0)  # the next service starts empty
+        form = self.opened('#catalog-publish-form')  # the same code again is the next version, approved by a chosen person
+        for name, value in (('code', 'svc_e2e'), ('name', 'E2E 문의'), ('description', '일반 문의와 오류')): form.locator(f'[name={name}]').fill(value)
+        form.locator('[name=fulfillment_group_id]').select_option(index=1)
+        self.pick(form, 'approver_id')
+        self.submit('#catalog-publish-form')
+        expect(row.filter(has_text='v2')).to_have_count(1)
+        self.problems = [p for p in self.problems if 'status of 422' not in p]  # the refusal above
+        self.assert_clean()
+
     def test_06_asset_registration(self):
         self.login('assetadmin')
         self.page.goto(self.url('/assets/new'))
