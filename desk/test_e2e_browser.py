@@ -219,8 +219,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/catalog'))
         with self.saving():
             self.page.click('.sidebar nav a:has-text("장애 현황")')
-        with self.page.expect_navigation(url='**/work/incidents/open?status=NEW'):
-            self.page.click('.status-board a[href="?status=NEW"]')
+        with self.page.expect_navigation(url='**/work/incidents/open?stage=RECEIVE'):
+            self.page.click('.status-board a[href="?stage=RECEIVE"]')
         expect(self.page.locator('table.list-cards tbody')).to_contain_text('현황 E2E 장애')
         self.login('orgadmin')
         self.page.goto(self.url('/console/menus'))

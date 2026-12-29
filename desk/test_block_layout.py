@@ -82,5 +82,5 @@ class DesignerTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.manager.user)
         page = self.client.get('/work/incidents?priority=1')
         self.assertEqual(page.status_code, 200, page.headers)
-        self.assertEqual([c['param'] for c in page.context['controls'] if c['common']][:2], ['status', 'scope'])
+        self.assertEqual([c['param'] for c in page.context['controls'] if c['common']][:2], ['stage', 'scope'])
         self.assertContains(page, '상세 조건 <b>1</b>')

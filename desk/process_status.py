@@ -16,6 +16,7 @@ PRIORITY = {'INCIDENT': 'incident__priority', 'SERVICE_REQUEST': 'request_priori
 SLA = {'INCIDENT': (Q(sla_instance__resolved_at__isnull=True, sla_instance__paused_at__isnull=True), 'sla_instance__resolution_due_at'),
        'SERVICE_REQUEST': (Q(timelinesstarget__completed_at__isnull=True) & ~Q(status='RETURNED'), 'timelinesstarget__due_at')}
 SLA_LABELS = {'SOON': f'SLA 임박 ({WARN_HOURS}시간 이내)', 'OVER': 'SLA 초과'}
+STAGE_LISTS = ('SERVICE_REQUEST', 'INCIDENT', 'PROBLEM', 'CHANGE')
 PERIODS = {'3M': ('최근 3개월', 92), '6M': ('최근 6개월', 183), '1Y': ('최근 1년', 365), 'ALL': ('전체 기간', None)}
 
 
@@ -59,6 +60,26 @@ def filters(person, key):
     return out
 
 
+def _by_stage(key):
+    from .service_desk import STAGES, STOPPED
+    behind = {code: list(statuses) for code, _, statuses in STAGES[key]}
+    behind['REGISTER'] = ['RETURNED']  # registration ends when a record is saved; only a returned one is there again
+    behind['CLOSE'] += sorted(STOPPED)
+    return behind
+
+
+def stage_filters(person, key, status):
+    """The stage filter of a process list, from the values its status filter offers. A stage is what the reader sees on the
+    record; a hold and a recurrence watch are marks on a stage (process_lists), not stages of their own (ADR-098)."""
+    from .service_desk import STAGES, stage_names
+    if key not in STAGE_LISTS or not _readable(person, key, 'status'): return []
+    behind, offered = _by_stage(key), set(status['values'])
+    names = stage_names(person.organization, key)
+    out = [dict(param='stage', label='단계', values=[c for c, _, _ in STAGES[key] if offered & set(behind[c])], labels=lambda v: names.get(v, v) + (' · 반려됨' if v == 'REGISTER' else ''),
+                apply=lambda p, qs, chosen: qs.filter(status__in=behind[chosen]), error='단계를 확인하십시오.')]
+    return out
+
+
 def _past_target(organization):
     """Problems that are not solved and whose target date is over."""
     from .models import ObjectExtension, Problem
@@ -76,7 +97,7 @@ def period_filter(default='3M'):
 
 
 def summary(person, key, qs, available):
-    """METRICS portlets over the records in progress: by status, by priority (changes: by risk) and SLA."""
+    """METRICS portlets over the records in progress: by stage (of work orders the status is the stage), by priority (changes: by risk) and SLA."""
     from .app_runtime import status_labels
     by = {f['param']: f for f in available}
 
@@ -86,10 +107,14 @@ def summary(person, key, qs, available):
     def card(param, value, label, number, state='OK'):
         return dict(label=label, value=number, url=f'?{param}={value}', state=state)
     boards = []
-    if _readable(person, key, 'status'):
+    if 'stage' in by:
+        found, behind = counts('status'), _by_stage(key)
+        boards.append(('단계별', [card('stage', v, by['stage']['labels'](v), sum(found.get(st, 0) for st in behind[v])) for v in by['stage']['values']]))
+        if 'mark' in by: boards.append(('표시', [card('mark', v, by['mark']['labels'](v), by['mark']['apply'](person, qs, v).count()) for v in by['mark']['values']]))
+    elif _readable(person, key, 'status'):
         found, names = counts('status'), status_labels(person.organization, key)
         label = by['status'].get('labels') or (lambda v: names.get(v, v))
-        boards.append(('상태별', [card('status', v, label(v), found.get(v, 0)) for v in by['status']['values']]))
+        boards.append(('단계별' if key == 'WORK_ORDER' else '상태별', [card('status', v, label(v), found.get(v, 0)) for v in by['status']['values']]))
     if 'priority' in by:
         found = counts(PRIORITY[key])
         cards = [card('priority', v, _priority_label(v), found.get(None if v == 'NONE' else int(v), 0)) for v in by['priority']['values']]

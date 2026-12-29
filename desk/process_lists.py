@@ -20,10 +20,24 @@ MARKS = {'PENDING': '보류', 'RETURNED': '반려됨'}
 
 def stage_name(key, obj):
     if key == 'WORK_ORDER': return WORK_STAGES[obj.status]
-    from .service_desk import STAGES, STOPPED, stage_index, stage_names
-    names, at = stage_names(obj, key), stage_index(key, obj.status)
-    if at is None: at = len(STAGES[key]) - 1 if obj.status in STOPPED else 0  # sent back to its requester: 등록
-    return names[STAGES[key][at][0]]
+    from .service_desk import STAGES, place, stage_names
+    return stage_names(obj, key)[STAGES[key][place(key, obj.status)][0]]
+
+
+def work_steps(p, obj, params):
+    """지시 > 배정 > 수행 > 종료 of a work order; 지시 is complete as soon as the order is saved."""
+    who = obj.assignee.display_name if obj.assignee_id else f'{obj.group.name} (담당자 미지정)'
+    here = {'OPEN': 1, 'IN_PROGRESS': 2, 'DONE': 4, 'CANCELLED': 3}[obj.status]
+    steps = [dict(code=code, label=label, state='done' if i < here else 'current' if i == here else 'todo') for i, (code, label) in enumerate((('ORDER', '지시'), ('ASSIGN', '배정'), ('PERFORM', '수행'), ('CLOSE', '종료')))]
+    steps[0]['who'] = f'완료 · {obj.created_by.display_name}'
+    if obj.status in ('OPEN', 'IN_PROGRESS'): steps[here]['who'] = f'진행 중 · {who}'
+    if obj.status == 'CANCELLED':
+        for step in steps[1:3]: step['state'] = 'done' if step['code'] == 'PERFORM' and obj.actual_start else 'todo'
+        steps[3].update(state='stopped', hold='취소')
+    if obj.status == 'DONE':
+        steps[2]['who'] = f'완료 · {who}'
+        steps[3].update(who='완료', **({'at': obj.actual_end.isoformat()} if obj.actual_end else {}))
+    return dict(kind='steps', steps=steps, open_steps=[])
 
 
 def waiting(key, obj):
@@ -147,11 +161,11 @@ def split_panel(key, obj, panel):
     from . import stage_fields
     rules = stage_fields.rules(obj, key) if panel else {}
     if not rules: return [], False
-    from .service_desk import STAGES, stage_names
+    from .service_desk import codes, stage_names
     here = rules.get(stage_fields.stage_code(key, obj.status), {})
     names, behind = stage_names(obj, key), {}
     asked_at = {}
-    for code, _, _ in STAGES[key]:
+    for code in codes(key):
         for name, rule in rules.get(code, {}).items():
             if rule in ('REQUIRED', 'INPUT'): asked_at[name] = code  # the last stage that asks for it
         if code == stage_fields.stage_code(key, obj.status): break
@@ -160,7 +174,7 @@ def split_panel(key, obj, panel):
     moved = {f['key'] for rows in behind.values() for f in rows}
     panel['fields'] = [f for f in panel['fields'] if f['key'] not in moved]
     panel['groups'] = [g for g in (dict(g, fields=[f for f in g['fields'] if f['key'] not in moved]) for g in panel['groups']) if g['fields']]
-    records = [dict(title=names[code], pairs=[(f['label'], _shown(f)) for f in behind[code]]) for code, _, _ in STAGES[key] if code in behind]
+    records = [dict(title=names[code], pairs=[(f['label'], _shown(f)) for f in behind[code]]) for code in codes(key) if code in behind]
     asks = any(here.get(f['key']) in ('REQUIRED', 'INPUT') for f in panel['fields'])
     return records, asks
 
