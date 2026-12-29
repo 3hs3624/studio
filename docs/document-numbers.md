@@ -19,7 +19,7 @@
 | 3HS-STU_MC204 | [Studio 리스크 관리대장.docx](https://drive.google.com/file/d/1TuDxPusoKLIpVSCu9NCi2xS6Qf3VMLEA/view) | 이슈·위험관리대장 |  |
 | 3HS-STU_MC209 | [G1 운영 전환 체크리스트 v0.1.docx](https://drive.google.com/file/d/1OjmRhTI_-g1rfcZGYF8eywurwuhRcpcG/view) | 게이트 점검 결과서 |  |
 | 3HS-STU_EA403-A1 | [Studio 기능 범위 정의서 v0.3.docx](https://drive.google.com/file/d/1rEOUmT0p_cNvtzx-UrF7lXBap2DtpPPv/view) | 요구사항정의서 |  |
-| 3HS-STU_EA403-A2 | [통합 ITSM 기능명세서.docx](https://drive.google.com/file/d/1SliEY4zpLHPgX1q7tAk2EjNmjsTKbvrs/view) | 요구사항정의서 | 가까운 번호 |
+| 3HS-STU_EA403-A2 | [통합 ITSM 기능명세서.docx](https://drive.google.com/file/d/1dP_MSMf6QF9lzfU-2k1KABkUGYz5OoDi/view) | 요구사항정의서 | 가까운 번호 |
 | 3HS-STU_EA403-A3 | [표준프로세스_gap분석서_v7.1.xlsx](https://drive.google.com/file/d/1yzTCwNX69v8cJuoOoYMLzBnwB3d4Nvoi/view) | 요구사항정의서 | 가까운 번호 |
 | 3HS-STU_EA407 | [통합 ITSM 코드정의서.xlsx](https://drive.google.com/file/d/1urv-cMP9qMF1_V3Mzusyd8RpB0YIH1-p/view) | 데이터표준정의서 |  |
 | 3HS-STU_ED501-A1 | [Studio ADR 모음 (ADR-001~005).docx](https://drive.google.com/file/d/1UqxLJGIW0MxWy7I8izNzRGHPUraJHFnD/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
@@ -39,8 +39,8 @@
 | 3HS-STU_EI609 | [작업 기록 2026-11-17~18.docx](https://drive.google.com/file/d/1KzLyfvhH4Df7Xj3UZjpBeFJkNSrdr7x2/view) | 작업 인계 기록 |  |
 | 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1lYlmHulNvIULKgUR3cd2Doz_5wQg_rp9/view) | 통합시험 시나리오 |  |
 | 3HS-STU_ET702 | [ITSM-01 통합본 점검 결과.docx](https://drive.google.com/file/d/1U0YnsRlN9K5bTWHUnqE1xoia6mU7lqep/view) | 통합시험 결과서 |  |
-| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1eFlqGm-RMevlQ880GiEz-LPDKpfTJ2C_/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1WNvlEomqEFq2DKAJx-x9sntZl_w-x7PJ/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/1axT5oV_WPqN1dmTWrxccyItwWs7AasHQ/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/19D5cxpTN2Wt9fp5WCynvVglXLaRb09UN/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1yTXVkXPGUmwonws4uO8Qz4HY5vK0BQB4/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1THWxqx0Gyr-461hA4USV-WfFvjfUCga-/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/141FDB5ddvJZEJ3DiM9oqowfgJ-r29Ibn/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1Q4V-RPiA9zNvha2LvTacFVTnevlpnXWd/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1aLHBpMzFuMnAB2JAvIwmp5MfVdyHG8q2/view) | 프로세스 매뉴얼 |  |

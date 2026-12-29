@@ -701,6 +701,31 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.problems = [p for p in self.problems if 'status of 422' not in p]  # the refusal above
         self.assert_clean()
 
+    def test_05c_an_asset_manager_outside_the_group_issues_and_takes_back_from_the_request(self):
+        """The buttons were shown and the lists in them were empty: only somebody of the handling group had pressed them."""
+        import uuid
+        from desk import services as s
+        from desk.models import Asset, Group, Person, Ticket
+        person = lambda name: Person.objects.get(user__username=name)
+        run = lambda who, op, target=None, **data: s.execute(person(who), op, data, uuid.uuid4().hex, uuid.uuid4(), target)[0]
+        asset = Asset.objects.get(asset_no='PC-001')
+        for action, name, command, status in (('ISSUE', '장비 지급', 'issue', 'IN_USE'), ('RETURN', '장비 반납', 'take_back', 'STOCK')):
+            with self.subTest(action=action):
+                item = run('manager', 'catalog_publish', code='E2E_' + action, name=name, description=name, fulfillment_group_id=str(Group.objects.get().id), approval_required=False, approver_id=None,
+                           public_to_org=True, audience_group_ids=[], available=True, expected_version=0, fields=[], asset_action=action)
+                made = run('employee', 'req_create', catalog_version_id=item['catalog_version_id'], values={})
+                ticket = Ticket.objects.get(id=made['id'])
+                run('manager', 'req_assign', ticket.id, assignee_id=str(person('manager').id), expected_version=ticket.row_version)
+                ticket.refresh_from_db()
+                run('manager', 'req_action', ticket.id, action='START', reason='E2E', expected_version=ticket.row_version)
+                self.login('assetadmin')
+                self.page.goto(self.url(f'/portal/requests/{ticket.id}'))
+                self.command(command, selects={'asset_id': {'value': str(asset.id)}}, fills={'location': '본사 3층', 'reason': name})
+                expect(self.page.locator('[data-section="자산 지급·반납"]')).to_contain_text('PC-001')
+                asset.refresh_from_db()
+                self.assertEqual(asset.status, status)
+        self.assert_clean()
+
     def test_06_asset_registration(self):
         self.login('assetadmin')
         self.page.goto(self.url('/assets/new'))
