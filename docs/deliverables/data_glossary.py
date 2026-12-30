@@ -14,7 +14,7 @@ AREAS = [
      'LoginThrottle=로그인 시도 제한;SecurityPolicy=보안 정책;SecurityEvent=보안 이벤트;PrivacyAccessEvent=개인정보 접속기록;ObjectSignature=작업 실행 권한;'
      'DataRestriction=조건부 데이터 제한;IdentityProvider=외부 인증 제공자(IdP);ExternalIdentity=외부 계정 연결;Delegation=업무 위임;HRLink=인사 연동 사용자 연결;HRSyncRun=인사 연동 실행'),
     ('서비스 운영', 'ServiceNotice=공지;CatalogProposal=카탈로그 게시 승인;SecurityIncident=보안 사고;RecordDuplicate=중복 연결;ReworkCause=재처리 원인;RecordCorrection=관리자 교정;'
-     'Ticket=접수 건(장애·서비스 요청 공통);Incident=장애;ServiceRequest=서비스 요청;TicketResource=접수 건 관련 자산·CI;Comment=댓글;StatusHistory=상태 이력;'
+     'Ticket=접수 건(장애·서비스 요청 공통);Incident=장애;ServiceRequest=서비스 요청;TicketResource=접수 건 관련 자산·CI;Comment=댓글;RecordComment=장애·서비스 요청 밖의 기록 댓글;StatusHistory=상태 이력;'
      'RequestPriority=서비스 요청 우선순위;RequestSurvey=서비스 요청 만족도;RequestApproval=서비스 요청 승인;ApprovalDecision=승인 처리 기록;CatalogItem=카탈로그 항목;'
      'CatalogVersion=카탈로그 항목 버전;CatalogAudience=카탈로그 공개 대상;WorkAssignment=담당 배정 이력;ProcessLink=프로세스 이관 연결;AssignmentRule=자동 할당 규칙;'
      'PriorityRule=우선순위 매트릭스;TransferRoute=단계별 이관·액션 허용;RecordDecision=이관·전파 여부 결정;ProcessVariant=유형별 프로세스;IncidentBroadcast=장애 전파;'

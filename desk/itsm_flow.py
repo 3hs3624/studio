@@ -44,7 +44,8 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHA
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'STD_EXCEPTION': '/standard-exceptions/{}', 'CI': '/cis/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'STD_EXCEPTION': '/standard-exceptions/{}', 'CI': '/cis/{}',
+            'CONTRACT': '/contracts/{}', 'PURCHASE_REQUISITION': '/procurement/requisitions/{}', 'PURCHASE_ORDER': '/procurement/orders/{}'}[key].format(ident)
 
 
 def record_key(obj):
@@ -432,9 +433,8 @@ def transfer(p, key, data, request_id, target):
         from .process_marks import tell
         tell(key, src, [src.requested_by], label_of(key, to), f'{name} {new.number}(으)로 옮겨 처리합니다. {was} 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
     s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
-    if key in ('INCIDENT', 'SERVICE_REQUEST'):
-        Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
-                               body=note(p, src, f'{label_of(key, to)}: {new.number}. {reason}'))
+    from .record_comments import note as leave
+    leave(p, key, src, note(p, src, f'{label_of(key, to)}: {new.number}. {reason}'))
     return dict(id=str(src.id), object=key, version=src.row_version, transfer=link_data(link)), 201
 
 
@@ -479,9 +479,9 @@ def _resume_source(p, link):
 
 def _write_back(p, link, obj):
     """The transferred record's result goes back to the source (K-ECP: 이관된 처리가 끝나면 원 요청을 마저 완료)."""
-    if link.source_key not in ('INCIDENT', 'SERVICE_REQUEST'): return
-    source = Ticket.objects.filter(id=link.source_id).first()
-    if not source: return
+    from .objects import system_get
+    try: source = system_get(link.organization, link.source_key, link.source_id)
+    except s.BusinessError: return
     from .templatetags.desk_tags import change_label, state_label
     if link.target_key == 'CHANGE':
         local = lambda v: timezone.localtime(v).strftime('%Y-%m-%d %H:%M') if v else '-'
@@ -494,7 +494,8 @@ def _write_back(p, link, obj):
         body = f'장애 {obj.number} {state_label(obj.status)}' + (f' · 해결 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
     else:
         body = f'{LABELS[link.target_key]} {obj.number} {obj.status}'
-    Comment.objects.create(organization=source.organization, ticket=source, author=p, visibility='INTERNAL', body=f'[이관 결과] {body}')
+    from .record_comments import note as leave
+    leave(p, link.source_key, source, f'[이관 결과] {body}')
 
 
 # ---------------------------------------------------------------- screens
@@ -599,7 +600,7 @@ def screen_commands(key):
              fields=[dict(key='itsm_queue', label='작업그룹', type='select', choices='itsm_queues', required=True, extra_only=True),
                      dict(reason, label='사유 · 이미 담당자가 지정된 건이면 필수', required=False)]),
         dict(key='itsm_assign', label='담당자 이관', title='담당자 이관', decision='ASSIGN', url=f'{base}/assign', version=True, choices=choices,
-             when=lambda p, d: d.get('itsm_can_assign'), note='그룹 큐를 고르면 담당자를 비우고 작업그룹 전체가 받습니다. 담당자를 바꾸면 사유와 함께 담당 이력에 남습니다.',
+             when=lambda p, d: d.get('itsm_can_assign'), note='그룹 큐를 고르면 담당자를 비우고 작업그룹 전체가 받습니다. 담당자를 바꾸면 사유와 함께 처리 이력에 남습니다.',
              fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
                      dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
     ]

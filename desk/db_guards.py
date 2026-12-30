@@ -7,7 +7,7 @@ after it; `missing` names the triggers without the exception, and a test keeps t
 """
 import re
 
-ERASED = ['comment', 'statushistory', 'servicerequest', 'auditevent', 'changehistory', 'recommendationfeedback', 'documentversion', 'approvaldecision', 'processvote', 'processevent', 'timelinessevent']
+ERASED = ['comment', 'recordcomment', 'statushistory', 'servicerequest', 'auditevent', 'changehistory', 'recommendationfeedback', 'documentversion', 'approvaldecision', 'processvote', 'processevent', 'timelinessevent']
 LOGS = ['privacyaccessevent', 'downloadlog']
 RECORD = "EXISTS (SELECT 1 FROM desk_destructionitem i WHERE i.organization_id=OLD.organization_id AND i.status='RUNNING')"
 LOG = 'EXISTS (SELECT 1 FROM desk_destructionbatch b WHERE b.organization_id=OLD.organization_id AND b.logs_running)'
@@ -41,13 +41,17 @@ def _change(editor, edit_sqlite, edit_postgres):
     with connection.cursor() as cursor:
         for table, event, rule in RULES:
             if connection.vendor == 'sqlite':
-                name, before = _sqlite(cursor, table, event)
+                found = _sqlite(cursor, table, event)
+                if not found: continue  # a table of a later migration; `missing` reports one that should be there
+                name, before = found
                 after = edit_sqlite(before, rule)
                 if after != before:
                     cursor.execute(f'DROP TRIGGER {name}')
                     cursor.execute(after)
             else:
-                before = _postgres(cursor, table)[0]
+                found = _postgres(cursor, table)
+                if not found: continue
+                before = found[0]
                 after = edit_postgres(before, _line(event, rule), rule)
                 if after != before: cursor.execute(f'CREATE OR REPLACE FUNCTION {table}_immutable() RETURNS trigger LANGUAGE plpgsql AS $guard${after}$guard$')
 

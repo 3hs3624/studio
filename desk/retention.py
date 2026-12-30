@@ -36,7 +36,7 @@ RUN = {'ProcessRun': ('id', ['title', 'data', 'inputs']), 'ProcessTask': ('run',
 SEALED = ['input_cipher', 'response_cipher', 'mapped_cipher']  # of the calls these runs made to other systems (IntegrationJob)
 CHANGE = {'ChangeApproval': ('change', ['reason']), 'ChangeWorkOrder': ('change', ['title', 'instructions', 'result', 'follow_reason']), 'ChangeCIUpdate': ('change', ['note'])}
 RELEASE = {'ChangeWorkOrder': ('release', ['title', 'instructions', 'result', 'follow_reason'])}
-ANY = {'ChangeHistory': ('object_id', ['reason']), 'WorkAssignment': ('object_id', ['reason']), 'RecordReturn': ('object_id', ['reason', 'replaced']), 'RecordHold': ('object_id', ['note']),
+ANY = {'ChangeHistory': ('object_id', ['reason']), 'RecordComment': ('object_id', ['body']), 'WorkAssignment': ('object_id', ['reason']), 'RecordReturn': ('object_id', ['reason', 'replaced']), 'RecordHold': ('object_id', ['note']),
        'RecordCorrection': ('object_id', ['before', 'after', 'reason', 'decision_reason']), 'Notification': ('object_id', ['subject', 'body']), 'PublishMessage': ('object_id', ['reason'])}
 OWN = {'Ticket': ['title', 'description'], 'Problem': ['title', 'description', 'root_cause', 'workaround', 'resolution'],
        'ChangeRequest': ['title', 'description', 'implementation_plan', 'backout_plan', 'test_plan', 'outcome_notes', 'review_notes', 'conflict_override', 'emergency_reason', 'emergency_ref', 'start_report', 'freeze_override',
@@ -239,6 +239,8 @@ def erase(key, obj):
     for name, (path, names) in CHILDREN[key].items():
         model = _model(name)
         ids += _blank(model.objects.filter(**{path: obj}), model, names)
+    comments = _model('RecordComment')
+    ids += _blank(comments.objects.filter(object_key='WORK_ORDER', object_id__in=ids), comments, ['body'])  # of the work orders that belong to it
     for name, (path, names) in ANY.items():
         model = _model(name)
         ids += _blank(model.objects.filter(**{path: obj.id}), model, names)

@@ -264,6 +264,18 @@ class Comment(Base):
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(visibility__in=['PUBLIC','INTERNAL']), name='comment_visibility')]
 
+class RecordComment(Base):
+    """A comment on a record that is no ticket (ADR-109): problem, change, release, work order, article, asset and others."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    object_key = models.CharField(max_length=40)
+    object_id = models.UUIDField()
+    author = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    visibility = models.CharField(max_length=10)
+    body = models.TextField()
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(visibility__in=['PUBLIC', 'INTERNAL']), name='record_comment_visibility')]
+        indexes = [models.Index(fields=['organization', 'object_key', 'object_id', 'created_at'], name='record_comment_object')]
+
 class StatusHistory(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     ticket = models.ForeignKey(Ticket, on_delete=models.PROTECT)
