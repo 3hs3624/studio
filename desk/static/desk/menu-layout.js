@@ -14,7 +14,7 @@ const el=(tag,attrs={},...children)=>{
   node.append(...children.filter(Boolean));return node;
 };
 // The icon seen when the menu is folded: the chosen one, else that of the first entry (menu_icons.group_icon)
-const own=group=>{if(group.items.some(i=>i.key==='notices'))return 'notice';for(const item of group.items){if('path' in item)return 'apps';if(itemIcons[item.key])return itemIcons[item.key];}return 'folder';};
+const own=group=>{for(const item of group.items){if('path' in item)return 'apps';if(itemIcons[item.key])return itemIcons[item.key];}return 'folder';};
 const draw=key=>{const make=(tag,attrs)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const[k,v]of Object.entries(attrs))n.setAttribute(k,v);return n;};
   const svg=make('svg',{class:'nav-icon',width:20,height:20,viewBox:'0 0 24 24','aria-hidden':'true'});svg.append(make('path',{d:icons[key].path}));return svg;};
 const picker=document.getElementById('menu-icon-picker');
