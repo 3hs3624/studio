@@ -65,6 +65,18 @@ class ProcessRecordsTest(TestCase):
         with mock.patch.object(records.Walker, 'call', refuse), self.assertRaises(CommandError): self.run_it()
         self.assertEqual((Problem.objects.count(), KnowledgeArticle.objects.count(), SlaEvaluation.objects.count()), (0, 2, 1))
 
+    def test_duties_that_belong_to_other_people(self):
+        """A role of its own takes a duty from the service managers (ADR-077): releases and SLA to somebody outside the test accounts, knowledge to the usual writer."""
+        other = Person.objects.create(organization=self.org, user=get_user_model().objects.create_user('hong'), display_name='홍길동')
+        for role in ('RELEASE_MANAGER', 'SERVICE_OWNER'): RoleGrant.objects.create(organization=self.org, person=other, role=role)
+        RoleGrant.objects.create(organization=self.org, person=Person.objects.get(user__username='manager'), role='KNOWLEDGE_REVIEWER')
+        roles = set(RoleGrant.objects.filter(person=other).values_list('role', flat=True))
+        with mock.patch.object(records.Loader, 'incidents'), mock.patch.object(records.Loader, 'requests'), mock.patch.object(records.Loader, 'problem_records'): self.run_it()
+        self.assertEqual(Release.objects.get().owner, other)
+        self.assertEqual((Release.objects.get().status, SlaContract.objects.get().status, SlaEvaluation.objects.get().status), ('CLOSED', 'ACTIVE', 'CLOSED'))
+        self.assertEqual(list(KnowledgeArticle.objects.values_list('status', flat=True)), ['PUBLISHED'] * 2)
+        self.assertEqual(set(RoleGrant.objects.filter(person=other).values_list('role', flat=True)), roles)
+
     @override_settings(STUDIO_ENVIRONMENT='production')
     def test_not_in_production(self):
         with self.assertRaises(CommandError): self.run_it()
