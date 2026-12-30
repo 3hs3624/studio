@@ -12,11 +12,11 @@
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1seJ-897uB-g25nL2sOCaJRUShnFkvL97/view) (`framework-manual.md`에서 변환, 2.24판 2026-12-30)
-- [운영자 매뉴얼](https://drive.google.com/file/d/105gpcGPLhwp0nwD03c0g-93tYQaOLRca/view) (2.24판 2026-12-30)
-- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1Jq1RcIN2SZJV4OSV-Ft1tr2ig65Yr-_x/view) (2.16판 2026-12-30)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1wBxNGg-Qf_uzcgqadMcvrmd8L5ejX_g2/view) (`framework-manual.md`에서 변환, 2.27판 2026-12-30)
+- [운영자 매뉴얼](https://drive.google.com/file/d/1zt1nuc1t37BksxIG-x5kahjepy4MRWCZ/view) (2.25판 2026-12-30)
+- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1VIWil3ZkRoH1qF6usS-fHn1vWp7XqUwC/view) (2.19판 2026-12-30)
 - [설치 매뉴얼](https://drive.google.com/file/d/1CNF8rC95QM3QykRIhLels0S3ms3x6WgO/view) (`installation-manual.md`에서 변환, 1.12판 2026-12-30)
-- [사용자 매뉴얼](https://drive.google.com/file/d/1yCi9tmvrXmczZ8c3qXPwaZaebm2HFX9-/view) (2.12판 2026-12-30)
+- [사용자 매뉴얼](https://drive.google.com/file/d/1qc1jpu12FrXAf-hUMyoy9z1vVT-1Wm8S/view) (2.14판 2026-12-30)
 
 위 문서는 표준 Word 양식(A형)으로 만든 `.docx` 파일입니다. 표지, 문서 변경 이력, 목차, 머리글(사업명·문서명), 바닥글(쪽 번호·회사명)을 갖추고 장 번호는 로마 숫자, 글꼴은 함초롬바탕입니다. 이전 Google 문서는 제목에 `[이전본]`이 붙어 있습니다. 새 산출물도 표준 양식으로 만든 실제 파일(문서 `.docx`, 표 `.xlsx`, 발표 자료 `.pptx`)로 만들고 Google 형식으로 변환하지 않습니다.
 

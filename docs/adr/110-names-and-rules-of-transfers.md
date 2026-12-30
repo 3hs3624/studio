@@ -23,4 +23,4 @@ ADR-099는 원래 건이 끝나면 "전환", 남으면 "만들기"로 이름을 
 - 3번은 표준 패키지 1.19.0을 설치해야 적용된다. 새 워크플로우 버전은 그 뒤에 등록하는 장애부터 쓰고, 이미 등록된 장애는 처음 시작한 버전의 역할을 따른다.
 - 접수 담당 역할을 받은 사람이 없으면 아무도 이관할 수 없다. 설치 전에 접수 그룹에서 한 명 이상에게 준다. 시험 계정 `manager`에는 이 역할을 더했다.
 - 서비스 요청을 장애로 이관할 때 끝나지 않은 변경이 있으면 막는 조건은 그대로다.
-- 시험은 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_32`다.
+- 시험은 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`다.

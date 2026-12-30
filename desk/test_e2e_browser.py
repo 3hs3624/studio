@@ -2131,7 +2131,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.problems = [x for x in self.problems if 'status of 4' not in x]
         self.assert_clean()
 
-    def test_32_an_incident_becomes_a_request_only_through_a_receiver(self):
+    def test_33_an_incident_becomes_a_request_only_through_a_receiver(self):
         """ADR-110: the button is there for 접수 담당 alone, also while a problem made from the incident goes on."""
         from uuid import uuid4
         from . import itsm_flow
