@@ -1,8 +1,9 @@
 """통합테스트 계정 전환 (ADR-100): the test administrator goes on as another account without its password.
 
 Only a session that signed in as ADMIN has it, only while that account holds `account.switch` (the system administrator
-role), and only in a development or staging environment. The session remembers who signed in, so the choice stays on the
-home after a switch and leads back. Every switch is written to the access log with the account that signed in.
+role), and only in a development or staging environment where nothing was registered in production (ADR-102). The session
+remembers who signed in, so the choice stays in the top bar after a switch and leads back. Every switch is written to the
+access log with the account that signed in.
 """
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -21,8 +22,8 @@ ENVIRONMENTS = ('development', 'staging')
 
 
 def enabled():
-    from django.conf import settings
-    return settings.STUDIO_ENVIRONMENT in ENVIRONMENTS
+    from .environments import current, used_in_production
+    return current() in ENVIRONMENTS and not used_in_production()
 
 
 def may(person): return enabled() and person.user.username == ADMIN and allowed(person, 'account.switch')
@@ -48,7 +49,8 @@ def _usable(person): return person.active and person.user.is_active and not (per
 
 
 def choices(request, actor):
-    """What the home shows, or None."""
+    """What the top bar of every screen shows, or None."""
+    if KEY not in request.session and actor.user.username != ADMIN: return None  # nearly every request
     origin = signed_in(request)
     if not origin: return None
     people = Person.objects.filter(organization=origin.organization).select_related('user', 'profile').order_by('user__username')

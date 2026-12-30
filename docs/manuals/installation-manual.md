@@ -481,7 +481,7 @@ STUDIO_ENVIRONMENT=staging
 |---|---|---|
 | `STUDIO_PORT` | 8000 | 접속 포트 |
 | `STUDIO_SAMPLE_DATA` | 1 | 0이면 예시 자료를 넣지 않음. 처음 설치하기 전에 정함 |
-| `STUDIO_ENVIRONMENT` | development | 화면 위쪽의 환경 표시 |
+| `STUDIO_ENVIRONMENT` | development | 첫 로그인의 "운영 환경 선택"에서 미리 골라 둘 환경 |
 | `STUDIO_BUILD_CA` | 없음 | 회사 보안 장비가 HTTPS를 검사할 때 회사 루트 인증서(PEM) 경로 |
 
 바꾼 뒤 `docker compose up -d --wait`를 실행합니다. 메일처럼 표에 없는 값은 `docker-compose.override.yml` 파일을 만들어 넣습니다. Compose가 자동으로 읽습니다. 비밀번호를 적은 파일을 저장소에 올리지 마십시오.
@@ -630,7 +630,7 @@ python3 deploy/local_split/control.py verify
 
 ### 6.6 운영 설정
 
-운영 서버는 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙입니다. 이미 설치했다면 `deploy/local_split/.env.ap`의 `STUDIO_ENVIRONMENT` 값을 `production`으로 고칩니다. 그 줄이 없으면 추가합니다.
+개발·검증·운영 환경은 `temp-admin`으로 처음 로그인하면 뜨는 "운영 환경 선택" 창에서 고릅니다(9.6절). 설치할 때 `configure`나 `configure-ap`에 `--environment production`을 붙이면 그 창에 운영 환경이 미리 골라져 있습니다. 나중에는 운영 콘솔 > 시스템 관리 > 운영 환경 선택에서 바꿉니다. 화면에서 고른 뒤에는 `.env.ap`의 `STUDIO_ENVIRONMENT`를 고쳐도 바뀌지 않습니다.
 
 메일, 로그인 방식, 지표 수집도 같은 `.env.ap`에 필요한 것만 한 줄씩 적습니다.
 
@@ -947,7 +947,7 @@ sudo systemctl enable --now studio-sla.timer
 
 1. 콘솔 > 구성 패키지에서 "ITSM 표준 프로세스"를 설치합니다. 검토하는 사람과 설치하는 사람이 달라야 하므로 관리자 계정이 둘 필요합니다. 절차는 운영자 매뉴얼 2.1절입니다.
 2. 부서, 사용자, 그룹, 자산이 많으면 관리 명령 `initial_load`로 엑셀 양식을 받아 한 번에 넣습니다. 절차는 저장소의 `docs/installation-and-initial-load.md`에 있습니다.
-3. **첫 건을 등록하기 전에** 관리자로 처음 로그인하면 통합 홈에 뜨는 "운영 시작 전 확인" 창에서 설정 여덟 가지를 확인합니다. 건 번호 형식과 고객사 구분은 첫 건을 등록하면 바꿀 수 없고, 나머지는 언제든 바꿀 수 있습니다. 운영 환경(`STUDIO_ENVIRONMENT=production`)에서는 이 두 설정을 확정해야 첫 건을 등록할 수 있습니다. 시험 건이나 샘플 데이터도 첫 건입니다.
+3. **첫 건을 등록하기 전에** 시스템 관리자로 처음 로그인하면 "운영 환경 선택" 창이 먼저 뜹니다. 개발, 검증, 운영 가운데 하나를 고르면 이어서 뜨는 "운영 시작 전 확인" 창에서 설정 여덟 가지를 확인합니다. 건 번호 형식과 고객사 구분은 첫 건을 등록하면 바꿀 수 없고, 나머지는 언제든 바꿀 수 있습니다. 운영 환경에서는 이 두 설정을 확정해야 첫 건을 등록할 수 있습니다. 시험 건이나 샘플 데이터도 첫 건입니다.
 
 | 설정 | 나중에 바꾸려면 |
 |---|---|
@@ -1216,7 +1216,7 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | `ALLOWED_HOSTS` | 접속을 허용하는 이름 | 쉼표로 여러 개. `*`는 쓰지 않음 |
 | `CSRF_TRUSTED_ORIGINS` | 허용하는 전체 주소 | `https://`부터 적음 |
 | `STUDIO_BASE_URL` | 알림 링크와 SSO에 쓰는 주소 | 없으면 메일의 링크가 맞지 않음 |
-| `STUDIO_ENVIRONMENT` | 환경 표시 | `development`, `staging`, `production`. 운영은 반드시 `production`. 앞의 두 값에서는 `temp-admin`이 통합 홈에서 다른 계정으로 전환할 수 있음 |
+| `STUDIO_ENVIRONMENT` | 환경의 처음 값. 화면에서 고르면 고른 값이 앞섬 | `development`, `staging`, `production`. 운영은 반드시 `production`. 앞의 두 값에서는 `temp-admin`이 통합 홈에서 다른 계정으로 전환할 수 있음 |
 | `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | DB 접속 | 운영은 `DB_ENGINE=postgresql` |
 | `DATABASE_URL` | DB 접속을 한 줄로 지정 | TLS 연결만 허용. 있으면 `DB_` 값보다 먼저 씀 |
 | `DB_SSLMODE`, `DB_SSLROOTCERT` | 다른 서버의 DB를 확인하는 방법 | `verify-full` 권장 |

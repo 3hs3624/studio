@@ -26,7 +26,7 @@ class InstallCheckTests(Fixtures, TestCase):
                        CSRF_TRUSTED_ORIGINS=['https://itsm.example.com'], EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend')
     def test_production_settings_pass(self):
         rows = ic._settings()
-        for title in ('DEBUG', 'SECRET_KEY', 'ALLOWED_HOSTS', 'STUDIO_ENVIRONMENT', 'CSRF_TRUSTED_ORIGINS', '메일 발송'):
+        for title in ('DEBUG', 'SECRET_KEY', 'ALLOWED_HOSTS', '운영 환경', 'CSRF_TRUSTED_ORIGINS', '메일 발송'):
             self.assertEqual(status(rows, title), ic.OK, title)
         self.assertNotIn(GOOD_KEY, str(rows))  # never printed
 

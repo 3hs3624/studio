@@ -32,7 +32,7 @@ Render 계정 로그인 후 생성할 웹/DB가 모두 Free인지 검토하고 �
 | temp-assets | 자산/재고 | STUDIO_LOCAL_TEMP_ASSETS_PASSWORD |
 | temp-buyer | 구매 | STUDIO_LOCAL_TEMP_BUYER_PASSWORD |
 
-`temp-admin`으로 로그인하면 통합 홈 맨 위에서 다른 계정으로 바로 전환할 수 있습니다([ADR-100](adr/100-test-account-switch.md)). `STUDIO_ENVIRONMENT`를 지정하지 않으면 시작 스크립트가 `staging`으로 켜고 화면에 "검증 환경"이 보입니다.
+`temp-admin`으로 로그인하면 모든 화면의 맨 위 줄에서 다른 계정으로 바로 전환할 수 있습니다([ADR-100](adr/100-test-account-switch.md)). `STUDIO_ENVIRONMENT`를 지정하지 않으면 시작 스크립트가 `staging`으로 켜고 화면에 "검증 환경"이 보입니다. 운영 콘솔의 [운영 환경 선택]에서 고르면 고른 환경이 앞섭니다([ADR-102](adr/102-environment-choice.md)).
 
 비밀번호는 Render의 소유자 전용 환경변수 화면에서 확인합니다. 기존 개발환경 접속정보 JSON의 비밀번호와 다릅니다. 소스·로그·공개 페이지·URL에 비밀번호를 표시하지 않습니다. 임시 파일시스템이 초기화되어도 DB 계정은 그대로 유지합니다. 비밀 환경변수 값을 바꾸는 것만으로 기존 DB 사용자 비밀번호를 자동 초기화하지 않으므로 변경 시 명시적 계정 관리 절차를 사용해야 합니다.
 

@@ -4043,3 +4043,13 @@ class ExceptionDocument(Base):
     checked_by = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')
     checked_at = models.DateTimeField(null=True)
     row_version = models.PositiveIntegerField(default=1)
+
+
+class EnvironmentChoice(Base):
+    """운영 환경 선택 (ADR-102): the last row says which environment this installation is. An empty value: as the server setting says."""
+    value = models.CharField(max_length=12, blank=True, default='')
+    before = models.CharField(max_length=12, blank=True, default='')
+    reason = models.CharField(max_length=500, blank=True, default='')
+    actor = models.ForeignKey(Person, null=True, on_delete=models.PROTECT, related_name='+')  # empty: written by the update
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(value__in=['', 'development', 'staging', 'production']), name='environment_choice_value')]

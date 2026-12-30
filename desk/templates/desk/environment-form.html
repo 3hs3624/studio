@@ -1,0 +1,5 @@
+<form data-config-form data-url="/api/v1/environment"{% if redirect %} data-redirect="{{ redirect }}"{% endif %}>{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<input type="hidden" data-field="expected" value="{{ expected }}">
+<fieldset class="environment-options"><legend>환경</legend>{% for o in choices %}<label><input type="radio" name="environment" data-field="value" value="{{ o.value }}" required{% if o.selected %} checked autofocus{% endif %}><span><strong>{{ o.label }}</strong><small>{{ o.about }}</small></span></label>{% endfor %}</fieldset>
+{% if not first %}<label>사유<input data-field="reason" required maxlength="500"></label>{% endif %}
+<div class="form-footer"><button class="primary" type="submit">{% if first %}선택 저장{% else %}변경{% endif %}</button></div></form>

@@ -12,6 +12,7 @@ MENUS={
  'setting-changes':('콘솔 · 설정 변경',('/console/setting-changes',),('/api/v1/setting-changes',),'console.access'),
  'standard-exceptions':('콘솔 · 표준 예외 관리',('/console/standard-exceptions',),(),'console.access'),
  'launch-checks':('콘솔 · 운영 시작 전 확인',('/console/launch-checks',),('/api/v1/launch-checks',),'config.manage'),
+ 'environment':('콘솔 · 운영 환경 선택',('/console/environment',),('/api/v1/environment',),'security.manage'),
  'policies':('콘솔 · 정책 설정',('/console/policies',),('/api/v1/policies',),'config.manage'),
  'start-centers':('콘솔 · 시작 센터',('/console/start-centers',),('/api/v1/start-centers',),'config.manage'),
  'menus':('콘솔 · 메뉴 구성',('/console/menus',),('/api/v1/menu-layouts',),'config.manage'),

@@ -50,7 +50,7 @@ docker compose exec web python deploy/local_pc/start.py accounts
 |---|---|---|
 | `STUDIO_PORT` | 8000 | 접속 포트 |
 | `STUDIO_SAMPLE_DATA` | 1 | 0이면 예시 데이터를 넣지 않음 |
-| `STUDIO_ENVIRONMENT` | development | 화면 위쪽 환경 표시(development, staging, production) |
+| `STUDIO_ENVIRONMENT` | development | 첫 로그인의 "운영 환경 선택"에서 미리 골라 둘 환경(development, staging, production). 고른 뒤에는 운영 콘솔에서 바꿈 |
 | `STUDIO_BUILD_CA` | 없음 | 회사 보안 장비가 HTTPS를 검사할 때 회사 루트 인증서(PEM) 경로 |
 
 문제 해결:
