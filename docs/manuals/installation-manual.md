@@ -38,10 +38,9 @@
 | 구성 요소 | 하는 일 | 없으면 |
 |---|---|---|
 | 웹(gunicorn, Django) | 화면과 API | 접속 불가 |
-| 작업자(`run_platform_worker`) | 알림 발송, 기한 처리, 연계, 예약 작업 | 화면은 열리지만 알림과 자동 처리가 멈춤 |
+| 작업자(`run_platform_worker`) | 알림 발송, 기한 처리, 장애 목표 시간 점검, 연계, 예약 작업 | 화면은 열리지만 알림과 자동 처리가 멈춤 |
 | 데이터베이스 | 모든 업무 자료와 올린 파일 | 접속 불가 |
 | 프록시(Caddy 또는 Nginx) | HTTPS 접속 창구 | 다른 PC에서 안전하게 접속할 수 없음 |
-| SLA 판정(`evaluate_sla`) | 장애 SLA의 임박·초과 알림 | 해당 알림이 나가지 않음. 어떤 설치 방법에도 자동으로 들어 있지 않아 9.5절에서 등록 |
 
 ## 2. 공통 준비
 
@@ -910,44 +909,14 @@ A는 개발 모드이므로 `DEBUG`, `SECRET_KEY`, 데이터베이스 종류가 
 
 넣는 곳은 B `/etc/studio/studio.env`, C `docker-compose.override.yml`(5.3절), D `deploy/local_split/.env.ap`(6.6절), E `deploy/.env`입니다. 넣은 뒤 B는 `sudo systemctl restart studio-web studio-worker`, C와 E는 `up -d --wait`, D는 `ap-up`을 실행합니다.
 
-### 9.5 장애 SLA 알림 등록
+### 9.5 장애 SLA 알림 확인
 
-장애의 SLA 임박·초과 알림은 관리 명령 `evaluate_sla`를 1분마다 실행해야 나갑니다.
+장애의 목표 시간 임박·초과 알림은 작업자(`run_platform_worker`)가 1분마다 점검해 보냅니다. 따로 등록할 일정은 없습니다. 콘솔 > 플랫폼 운영 > 예약 작업에서 "장애 목표 시간 임박·초과 점검"의 마지막 결과가 성공인지 확인합니다.
 
-**B: systemd 타이머**
+이전 버전에서 `evaluate_sla`를 등록했다면 지웁니다. 남아 있어도 알림이 두 번 나가지는 않습니다.
 
-```bash
-sudo tee /etc/systemd/system/studio-sla.service >/dev/null <<'END'
-[Unit]
-Description=Studio SLA evaluation
-
-[Service]
-Type=oneshot
-User=studio
-Group=studio
-WorkingDirectory=/opt/studio/app
-EnvironmentFile=/etc/studio/studio.env
-ExecStart=/opt/studio/venv/bin/python manage.py evaluate_sla
-END
-sudo tee /etc/systemd/system/studio-sla.timer >/dev/null <<'END'
-[Unit]
-Description=Run Studio SLA evaluation every minute
-
-[Timer]
-OnCalendar=minutely
-
-[Install]
-WantedBy=timers.target
-END
-sudo systemctl daemon-reload
-sudo systemctl enable --now studio-sla.timer
-```
-
-**D와 E: cron.** `crontab -e`에 한 줄을 추가합니다. `/srv/studio`는 소스 폴더입니다. 예시는 D이며, E는 `docker compose` 뒤를 `-f deploy/compose.yaml exec -T web python manage.py evaluate_sla`로 바꿉니다.
-
-```
-* * * * * cd /srv/studio && docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml exec -T web python manage.py evaluate_sla >/dev/null 2>&1
-```
+- B: `sudo systemctl disable --now studio-sla.timer`를 실행하고 `/etc/systemd/system/studio-sla.timer`와 `studio-sla.service`를 지웁니다.
+- D와 E: `crontab -e`에서 `evaluate_sla`가 있는 줄을 지웁니다.
 
 ### 9.6 표준 프로세스와 기초 자료
 
@@ -1015,7 +984,7 @@ sudo -u postgres psql -c "ALTER DATABASE studio RENAME TO studio_before" -c "ALT
 sudo systemctl start studio-web studio-worker studio-sla.timer
 ```
 
-`studio-sla.timer`는 9.5절에서 등록한 경우에만 씁니다.
+`studio-sla.timer`는 이전 버전에서 등록한 경우에만 있습니다(9.5절).
 
 **C와 E 백업.** E는 `docker compose`를 모두 `docker compose -f deploy/compose.yaml`로 바꿉니다. PowerShell에서 `>`로 저장하면 파일이 깨지므로 아래처럼 컨테이너 안에 만든 뒤 꺼냅니다.
 

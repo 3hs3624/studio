@@ -300,14 +300,14 @@ class Loader(Walker):
         head = number.rpartition('-')[0]
         return number if number not in used else next(f'{head}-{n}' for n in range(101, 10000) if f'{head}-{n}' not in used)
 
-    def cis(self):
-        def make(row):
-            no, name, kind, asset = row
-            found = asset and Asset.objects.filter(organization=self.org, asset_no=asset).first()
-            self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
+    def make_ci(self, row):
+        no, name, kind, asset = row
+        found = asset and Asset.objects.filter(organization=self.org, asset_no=asset).first()
+        self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
 
+    def cis(self):
         def relate(row, change=None): self.call('assets', 'cmdb_relation', {'action': 'ADD', 'source_id': str(self.ci(row[0]).id), 'target_id': str(self.ci(row[2]).id), 'type': row[1], 'reason': REASON, **({'change_id': str(change)} if change else {})})
-        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, name=r[1]).exists(), make)
+        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, name=r[1]).exists(), self.make_ci)
         self.relate = relate
 
     def relations(self):
@@ -320,16 +320,17 @@ class Loader(Walker):
         except (s.BusinessError, Stuck) as error: self.problems.append(f'구성항목 관계: {getattr(error, "message", None) or error}')
 
     # --- service requests -------------------------------------------------------------------------------------------------
+    def publish(self, row, intake, **values):
+        code, name, approval, asset, fields = row
+        self.setting('manager', 'catalog_publish', {
+            'code': code, 'name': name, 'description': f'{name} 업무를 신청합니다.', 'fulfillment_group_id': str(intake.id), 'approval_required': approval, 'approver_id': str(self.people['user_auth1'].id) if approval else None,
+            'public_to_org': True, 'audience_group_ids': [], 'available': True, 'expected_version': 0, 'asset_action': asset,
+            'fields': [dict(key=key, label=label, type=kind, required=True, **({'options': options} if options else {})) for key, label, kind, options in [('title', '요청 제목', 'text', None), *fields]], **values})
+
     def catalog(self):
         intake = Group.objects.filter(organization=self.org, code__in=['SR_INTAKE', 'SR_DEMO_INTAKE'], deleted_at__isnull=True, active=True).first() or Group.objects.get(organization=self.org, triage=True)
 
-        def make(row):
-            code, name, approval, asset, fields = row
-            self.setting('manager', 'catalog_publish', {
-                'code': code, 'name': name, 'description': f'{name} 업무를 신청합니다.', 'fulfillment_group_id': str(intake.id), 'approval_required': approval, 'approver_id': str(self.people['user_auth1'].id) if approval else None,
-                'public_to_org': True, 'audience_group_ids': [], 'available': True, 'expected_version': 0, 'asset_action': asset,
-                'fields': [dict(key=key, label=label, type=kind, required=True, **({'options': options} if options else {})) for key, label, kind, options in [('title', '요청 제목', 'text', None), *fields]]})
-        self.each('서비스 카탈로그', CATALOG, lambda r: CatalogItem.objects.filter(organization=self.org, code=r[0]).exists(), make)
+        self.each('서비스 카탈로그', CATALOG, lambda r: CatalogItem.objects.filter(organization=self.org, code=r[0]).exists(), lambda r: self.publish(r, intake))
 
     def requests(self):
         def make(row):

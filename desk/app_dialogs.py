@@ -26,6 +26,7 @@ GROUPS = ('actions', 'commands', 'create', 'edit')
 DIALOG_KEYS = {'actions': {'label', 'note', 'hidden', 'inputs'}, 'commands': {'label', 'title', 'note', 'hidden', 'inputs'},
                'create': {'title', 'note', 'inputs'}, 'edit': {'title', 'inputs'}}
 FIELD_KEYS = {'key', 'label', 'help', 'required', 'hidden'}
+GONE = {('KNOWLEDGE', 'commands', 'kb_scope')}  # dialogs of earlier versions (ADR-108): a definition or package that still names one is taken without it
 FIXED_TYPES = {'hidden'}  # inputs that carry a value the screen sets; never shown, never changed
 
 
@@ -112,6 +113,7 @@ def validate(key, data):
         if group in ('create', 'edit') and base[group] is None: s.fail('INVALID_APP', f'이 앱에는 {group} 양식이 없습니다.')
         normalized = {}
         for name, entry in entries.items():
+            if (key, group, name) in GONE: continue
             default = base[group] if group in ('create', 'edit') else base[group].get(name)
             where = group if group in ('create', 'edit') else f'{group}.{name}'
             if default is None: s.fail('INVALID_APP', f'{where}: 이 앱에 없는 대화상자입니다.')

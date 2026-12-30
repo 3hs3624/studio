@@ -327,9 +327,11 @@ def record_vote(p, c, decision, reason):
 
 
 def change_actions(p, c):
+    from .change_steps import begun
     from .stages import blocked, engine_moves
+    stoppable = c.status != 'SCHEDULED' or not begun(c)  # once work began the change ends with a result, not by a cancellation
     if engine_moves('CHANGE', c.id):  # the workflow says who; what the change type asks for still holds
-        return _enabled(p, 'CHANGE', ['SUBMIT', 'RETURN', 'RESUBMIT', 'REQUEST_APPROVAL', 'COMPLETE', 'CLOSE', 'CANCEL'] + ([] if _flags(c)['approval'] else ['SCHEDULE']))
+        return _enabled(p, 'CHANGE', ['SUBMIT', 'RETURN', 'RESUBMIT', 'REQUEST_APPROVAL', 'COMPLETE', 'CLOSE'] + (['CANCEL'] if stoppable else []) + ([] if _flags(c)['approval'] else ['SCHEDULE']))
     if not staff(p): return []
     owner = c.requested_by_id == p.id
     manager, worker = change_manager(p), can_work(p, c)
@@ -348,7 +350,7 @@ def change_actions(p, c):
         'DECIDE': worker and undecided(c), 'CONFIRM_CONTINUE': may_confirm(p, c),
         'COMPLETE': c.status in ('SCHEDULED', 'IMPLEMENTING') and worker and c.assignee_id is not None,
         'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c.assignee_id)) and may_review(p, c),
-        'CANCEL': c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and (owner or manager),
+        'CANCEL': c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and stoppable and (owner or manager),
     }
     held = blocked(p, 'CHANGE', c)
     return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok and a not in held])
@@ -761,6 +763,9 @@ def change_action(p, data, request_id, target):
     action = data['action']
     from . import process_marks as marks
     if action == 'RETURN': marks.check_return('CHANGE', c)
+    if action == 'CANCEL' and c.status == 'SCHEDULED':
+        from .change_steps import begun
+        if begun(c): s.fail('WORK_BEGUN', '작업지시를 시작한 변경은 취소할 수 없습니다. 작업을 마친 뒤 [처리완료]에서 결과를 실패로 등록하십시오.', 409)
     if action not in change_actions(p, c): s.fail('INVALID_TRANSITION', '현재 상태에서 수행할 수 없는 동작이거나 권한이 없습니다.', 409)
     from . import change_steps as steps
     reason = s.text(data, 'reason', 10000, action in ('CANCEL', 'RESCHEDULE', 'RETURN', 'REPLAN', 'DECIDE'))

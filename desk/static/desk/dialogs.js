@@ -32,7 +32,7 @@ function say(text,link){
 // --- dialogs
 const opened=()=>[...document.querySelectorAll('dialog[open]')];
 // a button that removes something for good is red
-const paint=root=>{for(const button of all(root,'dialog button.primary'))button.classList.toggle('danger',/(삭제|폐기|파기)$/.test(button.textContent.trim()));};
+const paint=root=>{for(const button of all(root,'dialog button.primary:not([data-ends])'))button.classList.toggle('danger',/(삭제|폐기|파기)$/.test(button.textContent.trim()));};
 hooks.push(paint);paint(document);
 let opener=null; // where the person was: the place to come back to when the part of the page has been replaced
 const trail=el=>el?.dataset?.dialogOpen?`[data-dialog-open="${CSS.escape(el.dataset.dialogOpen)}"]`:el?.dataset?.dialogPage?`a[href="${CSS.escape(el.getAttribute('href'))}"]`:null;

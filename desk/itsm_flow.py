@@ -44,7 +44,8 @@ FINISHED = {'INCIDENT': ['RESOLVED', 'CLOSED', 'CANCELLED', 'TRANSFERRED'], 'CHA
 
 def url(key, ident):
     return {'INCIDENT': '/work/incidents/{}', 'SERVICE_REQUEST': '/portal/requests/{}', 'PROBLEM': '/work/problems/{}',
-            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'STD_EXCEPTION': '/standard-exceptions/{}', 'CI': '/cis/{}'}[key].format(ident)
+            'CHANGE': '/work/changes/{}', 'RELEASE': '/work/releases/{}', 'WORK_ORDER': '/work/change-tasks/{}', 'KNOWLEDGE': '/knowledge/{}', 'SLA_CONTRACT': '/slm/contracts/{}', 'SLA_EVALUATION': '/slm/evaluations/{}', 'FEEDBACK': '/feedback/{}', 'ASSET': '/assets/{}', 'STD_EXCEPTION': '/standard-exceptions/{}', 'CI': '/cis/{}',
+            'CONTRACT': '/contracts/{}', 'PURCHASE_REQUISITION': '/procurement/requisitions/{}', 'PURCHASE_ORDER': '/procurement/orders/{}'}[key].format(ident)
 
 
 def record_key(obj):
@@ -353,7 +354,7 @@ def _new_change(p, src_key, src, data, request_id):
 
 
 def can_become_request(p, t):
-    """[서비스 요청으로 전환]: not for an event, which nobody asked for, nor for a security incident."""
+    """[서비스 요청 이관]: not for an event, which nobody asked for, nor for a security incident."""
     from .process_marks import automatic_record
     return t.incident.channel != 'EVENT' and not automatic_record('INCIDENT', t) and not secret_incidents.secret(t)
 
@@ -363,8 +364,8 @@ def _new_request(p, src_key, src, data, request_id):
     when the service needs an approval."""
     from .catalog import submit
     from .models import DocumentLink, StatusHistory
-    if not can_become_request(p, src): s.fail('INVALID_TRANSFER', '이벤트로 등록된 장애와 보안 사고는 서비스 요청으로 전환할 수 없습니다.', 409)
-    if not data.get('catalog_version_id'): s.fail('SERVICE_REQUIRED', '전환할 요청 항목을 선택하십시오.')
+    if not can_become_request(p, src): s.fail('INVALID_TRANSFER', '이벤트로 등록된 장애와 보안 사고는 서비스 요청으로 이관할 수 없습니다.', 409)
+    if not data.get('catalog_version_id'): s.fail('SERVICE_REQUIRED', '이관할 요청 항목을 선택하십시오.')
     from .stage_fields import unattended
     with unattended(): result, _ = submit(p, {'catalog_version_id': data['catalog_version_id'], 'values': data.get('values') or {}}, request_id, requester=src.requested_by)
     t = Ticket.objects.get(id=result['id'])
@@ -406,7 +407,7 @@ def transfer(p, key, data, request_id, target):
     from . import change_control as cc
     if to in ('CHANGE', 'PROBLEM') and not cc.staff(p): s.fail('FORBIDDEN', '문제·변경 관리 권한이 필요합니다.', 403)
     closing = (key, to) in ENDING_TRANSFERS  # the new record takes over, this one is finished as 이관
-    if closing and open_transfers(key, src).exists(): s.fail('TRANSFER_OPEN', f'이관한 건이 끝나지 않은 건은 {LABELS[to]}(으)로 옮길 수 없습니다.', 409)
+    # a problem or change made from the source before goes on by itself (SR-T08, INC-T04, ADR-110)
     confirm(p, key, src, to, request_id)
     new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem, 'SERVICE_REQUEST': _new_request}[to](p, key, src, data, request_id)
     from .stage_fields import carry
@@ -422,7 +423,7 @@ def transfer(p, key, data, request_id, target):
         name, was = ('장애', '요청은') if to == 'INCIDENT' else ('서비스 요청', '장애는')
         if key == 'SERVICE_REQUEST':
             from .change_work import cancel_open_work
-            cancel_open_work(p, src, request_id, '장애로 전환')
+            cancel_open_work(p, src, request_id, label_of(key, to))
         else:
             from .models import IncidentParent
             from .sla import transition
@@ -432,9 +433,8 @@ def transfer(p, key, data, request_id, target):
         from .process_marks import tell
         tell(key, src, [src.requested_by], label_of(key, to), f'{name} {new.number}(으)로 옮겨 처리합니다. {was} 이관으로 종료되었습니다.\n사유: {reason}', skip=p.id)
     s.record(p, src, f'{key}_TRANSFERRED', request_id, after={'to': to, 'number': new.number, 'on_behalf_of': str(rep) if rep else None})
-    if key in ('INCIDENT', 'SERVICE_REQUEST'):
-        Comment.objects.create(organization=p.organization, ticket=src, author=p, visibility='INTERNAL',
-                               body=note(p, src, f'{label_of(key, to)}: {new.number}. {reason}'))
+    from .record_comments import note as leave
+    leave(p, key, src, note(p, src, f'{label_of(key, to)}: {new.number}. {reason}'))
     return dict(id=str(src.id), object=key, version=src.row_version, transfer=link_data(link)), 201
 
 
@@ -479,9 +479,9 @@ def _resume_source(p, link):
 
 def _write_back(p, link, obj):
     """The transferred record's result goes back to the source (K-ECP: 이관된 처리가 끝나면 원 요청을 마저 완료)."""
-    if link.source_key not in ('INCIDENT', 'SERVICE_REQUEST'): return
-    source = Ticket.objects.filter(id=link.source_id).first()
-    if not source: return
+    from .objects import system_get
+    try: source = system_get(link.organization, link.source_key, link.source_id)
+    except s.BusinessError: return
     from .templatetags.desk_tags import change_label, state_label
     if link.target_key == 'CHANGE':
         local = lambda v: timezone.localtime(v).strftime('%Y-%m-%d %H:%M') if v else '-'
@@ -493,11 +493,26 @@ def _write_back(p, link, obj):
     elif link.target_key == 'INCIDENT':
         body = f'장애 {obj.number} {state_label(obj.status)}' + (f' · 해결 내용: {obj.incident.resolution}' if obj.incident.resolution else '')
     else:
-        body = f'{LABELS[link.target_key]} {obj.number} {obj.status}'
-    Comment.objects.create(organization=source.organization, ticket=source, author=p, visibility='INTERNAL', body=f'[이관 결과] {body}')
+        body = f'{LABELS[link.target_key]} {obj.number} {change_label(obj.status)}'
+    from .record_comments import note as leave
+    leave(p, link.source_key, source, f'[이관 결과] {body}')
+    from .my_work import FINAL
+    told = link.source_key == 'PROBLEM' and link.target_key == 'CHANGE' and obj.status == 'CLOSED' and obj.problem_id == source.id  # record_notices says it already
+    who = getattr(source, 'assignee', None) or getattr(source, 'owner', None)
+    if who and not told and source.status not in FINAL.get(link.source_key, ()):  # J-09: a source that is over keeps the comment only
+        from .process_marks import tell
+        tell(link.source_key, source, [who], '이관 결과', body, skip=p.id)
 
 
 # ---------------------------------------------------------------- screens
+
+def _result(link):
+    """How the linked work ended, in the words of its own screen."""
+    if not link.finished_at: return '진행 중'
+    from .templatetags.desk_tags import change_label, state_label
+    name = (state_label if link.target_key in ('INCIDENT', 'SERVICE_REQUEST') else change_label)(link.outcome)
+    return '종료' if name in ('', '종료') else f'종료 · {name}'
+
 
 def transfer_items(p, key, obj):
     from . import linked
@@ -508,7 +523,7 @@ def transfer_items(p, key, obj):
         other_key, other_id, other_no = (x.target_key, x.target_id, x.target_number) if outgoing else (x.source_key, x.source_id, x.source_number)
         found = linked.link(p, other_key, other_id)
         if not found: other_no = f'({linked.HIDDEN})'
-        state = (f"종료 · {x.outcome}" if x.finished_at else '진행 중') if outgoing else None
+        state = _result(x) if outgoing else None
         if outgoing and other_key == 'SERVICE_REQUEST':
             from .templatetags.desk_tags import state_label
             state = state_label(Ticket.objects.filter(id=other_id).values_list('status', flat=True).first())
@@ -599,7 +614,7 @@ def screen_commands(key):
              fields=[dict(key='itsm_queue', label='작업그룹', type='select', choices='itsm_queues', required=True, extra_only=True),
                      dict(reason, label='사유 · 이미 담당자가 지정된 건이면 필수', required=False)]),
         dict(key='itsm_assign', label='담당자 이관', title='담당자 이관', decision='ASSIGN', url=f'{base}/assign', version=True, choices=choices,
-             when=lambda p, d: d.get('itsm_can_assign'), note='그룹 큐를 고르면 담당자를 비우고 작업그룹 전체가 받습니다. 담당자를 바꾸면 사유와 함께 담당 이력에 남습니다.',
+             when=lambda p, d: d.get('itsm_can_assign'), note='그룹 큐를 고르면 담당자를 비우고 작업그룹 전체가 받습니다. 담당자를 바꾸면 사유와 함께 처리 이력에 남습니다.',
              fields=[dict(key='itsm_assignment', label='작업그룹 / 담당자', type='select', choices='itsm_assignment', required=True, extra_only=True),
                      dict(reason, label='사유 · 담당자 교체·다른 그룹 이관 시 필수', required=False)]),
     ]
@@ -623,14 +638,14 @@ def screen_commands(key):
                        dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
         else:
             fields += [dict(key='group_id', label='처리 작업그룹', type='select', choices='itsm_groups', required=True)]
-        name = '실패한 변경의 장애 만들기' if key == 'CHANGE' else '실패한 배포의 장애 만들기' if key == 'RELEASE' else label_of(key, to)
+        name = '실패한 변경의 장애 등록' if key == 'CHANGE' else '실패한 릴리스의 장애 등록' if key == 'RELEASE' else label_of(key, to)
         commands.append(dict(key=f'itsm_transfer_{to.lower()}', decision=to, label=label_of(key, to), title=name, url=f'{base}/transfer', version=True,
                              choices=choices, when=(lambda target: lambda p, d: target in (d.get('itsm_transfers') or []))(to),
                              note='장애가 이 요청을 이어받습니다. 요청은 이관으로 종료되고 요청자에게 알림이 갑니다.' if key == 'SERVICE_REQUEST' and to == 'INCIDENT'
                              else '변경 내용과 결과 설명, 대상 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다. 재작업은 새 변경으로 진행하십시오.' if key == 'CHANGE'
                              else '결과 설명과 포함 변경의 구성항목이 장애로 옮겨지고 이관 기록으로 연결됩니다.' if key == 'RELEASE'
                              else f'원 {LABELS[key]} 건은 유지되고, 새 {LABELS[to]} 건과 이관 기록으로 연결됩니다.',
-                             constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='전환 사유 (필수)' if (key, to) in ENDING_TRANSFERS else '사유 (필수)')]))
+                             constants=(lambda target: lambda p, d: {'to': target})(to), fields=fields + [dict(reason, label='사유 (필수)' if key in ('CHANGE', 'RELEASE') else '이관 사유 (필수)')]))
     from .record_rules import commands as record_commands
     return commands + record_commands(key, base)
 

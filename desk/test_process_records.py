@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from . import process_history as history
 from . import process_records as records
+from . import scenario_data
 from .models import (Asset, AuditEvent, CatalogItem, ChangeRequest, CIRelation, CommonCodeItem, ConfigurationItem, Group, InstalledPackage, KnowledgeArticle, Organization, Person, Problem, ProcessLink, Release, RoleGrant,
                      SLAInstance, SlaContract, SlaEvaluation, StatusHistory, Ticket)
 
@@ -61,9 +62,9 @@ class ProcessRecordsTest(TestCase):
             with self.subTest(model.__name__): self.assertEqual(list(model.objects.values_list('status', flat=True)), [status] * count)
         self.assertEqual(Asset.objects.count(), 3)
         self.assertTrue(CommonCodeItem.objects.filter(group__code='STD_ASSET_TYPE', code='SOFTWARE').exists())
-        self.assertEqual(ConfigurationItem.objects.get(ci_no='CI-SRV-001').asset.asset_no, 'HW-SRV-001')
+        self.assertEqual(ConfigurationItem.objects.get(name='ERP 운영 WAS 서버').asset.asset_no, 'HW-SRV-001')
         self.assertEqual(CIRelation.objects.count(), 2)
-        self.assertEqual(CatalogItem.objects.count(), len(records.CATALOG))
+        self.assertEqual(CatalogItem.objects.count(), len(records.CATALOG) + len(scenario_data.CATALOG) + 1)  # and the items of the scenarios (ADR-109)
         # a second run changes nothing
         before = self.counts()
         self.assertIn('만든 것 0건, 이미 있던 것 2건', self.run_it())
@@ -79,14 +80,14 @@ class ProcessRecordsTest(TestCase):
         self.assertEqual((Problem.objects.count(), KnowledgeArticle.objects.count(), SlaEvaluation.objects.count()), (0, 2, 1))
 
     def test_duties_that_belong_to_other_people(self):
-        """A role of its own takes a duty from the service managers (ADR-077): releases and SLA to somebody outside the test accounts, knowledge to the usual writer."""
+        """A role of its own takes a duty from the service managers (ADR-077): SLA to somebody outside the test accounts, knowledge to the usual writer."""
         other = Person.objects.create(organization=self.org, user=get_user_model().objects.create_user('hong'), display_name='홍길동')
         ConfigurationItem.objects.create(organization=self.org, ci_no='SVC-001', name='VPN 서비스', type='SERVICE')  # a number that somebody has used
         for role in ('RELEASE_MANAGER', 'SERVICE_OWNER'): RoleGrant.objects.create(organization=self.org, person=other, role=role)
         RoleGrant.objects.create(organization=self.org, person=Person.objects.get(user__username='manager'), role='KNOWLEDGE_REVIEWER')
         roles = set(RoleGrant.objects.filter(person=other).values_list('role', flat=True))
         with mock.patch.object(records.Loader, 'incidents'), mock.patch.object(records.Loader, 'requests'), mock.patch.object(records.Loader, 'problem_records'): self.run_it()
-        self.assertEqual(Release.objects.get().owner, other)
+        self.assertEqual(Release.objects.get().owner.user.username, 'manager')  # the test accounts give manager the release role beside the other person (ADR-109)
         self.assertEqual(ConfigurationItem.objects.get(name='ERP 서비스').ci_no, 'SVC-101')
         self.assertEqual(ConfigurationItem.objects.get(ci_no='SVC-001').name, 'VPN 서비스')
         self.assertEqual((Release.objects.get().status, SlaContract.objects.get().status, SlaEvaluation.objects.get().status), ('CLOSED', 'ACTIVE', 'CLOSED'))
