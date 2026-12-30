@@ -131,9 +131,9 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 
 시험하는 설치본에 기준 데이터(표준 패키지, 부서, 그룹, 카탈로그)와 자산 40건, 구성항목 24건, 프로세스별 10건 이상의 건과 SLA 월 평가를 한 번에 등록하는 명령을 **구현**했습니다(2026-12-30, [ADR-105](../adr/105-process-records.md)). 개발·검증 환경만, 마이그레이션 없음, 시험 `desk/test_process_records.py`.
 
-모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두고 상태 변경, 담당자 이관, 승인, 반려를 함께 보이게 했습니다(2026-12-30, [ADR-111](../adr/111-comments-and-history-on-every-record.md)). 서버 테스트와 브라우저 E2E로 13종의 댓글 등록을 확인했습니다.
-
 통합 홈의 묶음을 시작 센터 편집기에서 숨기고 다시 보이게 하고, 기본 홈에서 "업무 시스템"을 숨기고, "내가 할 일"을 메뉴의 내 처리 현황과 결재함의 합으로 맞추는 것을 **구현**했습니다(2026-12-30, [ADR-112](../adr/112-hide-home-blocks-and-one-count.md)). 업데이트하면 조직이 바꾸지 않은 표준 대시보드만 새 버전으로 올라갑니다. 마이그레이션 없음, `DASHBOARD_STD` 1.1.0, 시험 `desk/test_dashboard_tasks.py`, `desk/test_start_centers.py`, `desk/test_dashboard_equivalence.py`, `desk/test_e2e_browser.py`.
+
+모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두고 상태 변경, 담당자 이관, 승인, 반려를 함께 보이게 했습니다(2026-12-30, [ADR-111](../adr/111-comments-and-history-on-every-record.md)). 서버 테스트와 브라우저 E2E로 13종의 댓글 등록을 확인했습니다.
 
 설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-107](../adr/107-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0103, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
 
