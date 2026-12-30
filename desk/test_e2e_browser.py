@@ -785,6 +785,35 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                 expect(self.page.locator('main table').first).to_contain_text('PAGE-')
         self.assert_clean()
 
+    def test_06c_every_list_does_the_basic_operations(self):
+        """Pages, rows per page, search, conditions, sorting, Excel, a record and back, and several together, on every business list."""
+        from . import list_view
+        from .e2e_lists import OPERATIONS, fill, operations
+        from .metadata_views import system_list
+        from .models import CatalogVersion, Group, Organization, Person
+        from config.urls import urlpatterns
+        org = Organization.objects.get()
+        fill(org, [Person.objects.get(user__username=x) for x in ('employee', 'agent')], Group.objects.get(), CatalogVersion.objects.first(), count=7)
+        readers = {'employee': ['/portal/'], 'assetadmin': ['/assets', '/cis'], 'buyer': ['/contracts', '/procurement/'], 'agent': ['/approvals'], 'manager': ['/']}
+        left = ['/' + str(x.pattern) for x in urlpatterns if getattr(x, 'callback', None) is system_list]
+        wrong, done, not_checked = [], 0, []
+        with patch.object(list_view, 'SIZES', (3, 6, 12)):
+            for user, areas in readers.items():
+                lists = [x for x in left if x.startswith(tuple(areas))]
+                left = [x for x in left if x not in lists]
+                self.login(user)
+                for path in lists:
+                    for name, said in operations(self.page, self.url(path), brief=True).items():
+                        done += said == '정상'
+                        if said.startswith('결함'): wrong.append(f'{user} {path} {name}: {said}')
+                        elif said != '정상': not_checked.append(f'{path} {name}: {said}')
+        self.assertEqual(wrong, [], '\n'.join(wrong))
+        self.assertEqual(left, [])
+        # what could not be tried is named here, so that a list without records does not pass unseen
+        self.assertEqual([x for x in not_checked if '조건: 확인 못 함: 조건이 없음' not in x], [])
+        self.assertGreater(done, 25 * (len(OPERATIONS) - 1))
+        self.assert_clean()
+
     def test_07_regular_users_are_kept_out_of_console(self):
         for user in ['employee', 'agent']:
             self.login(user)
