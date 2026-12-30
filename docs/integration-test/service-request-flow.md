@@ -53,14 +53,14 @@ SR_STANDARD 흐름이 연결된 "서비스 요청" 항목의 시나리오입니�
 ## IT-SF-004 승인 전 접근
 
 - 분류: 권한
-- 계정: worker1, temp-employee, temp-assets, temp-buyer, temp-manager
+- 계정: worker1, employee, assets, buyer, manager
 - 시작 상태: 요청승인
 - 확인 상태: 화면 확인
 
 | 순서 | 계정 | 화면·버튼 | 입력 | 기대 결과 |
 |---|---|---|---|---|
-| 1 | worker1, temp-employee, temp-assets, temp-buyer | 요청 주소를 직접 연다 | - | "찾을 수 없습니다" |
-| 2 | temp-manager | 요청 상세 | - | 열리지만 [승인]이 없다 |
+| 1 | worker1, employee, assets, buyer | 요청 주소를 직접 연다 | - | "찾을 수 없습니다" |
+| 2 | manager | 요청 상세 | - | 열리지만 [승인]이 없다 |
 
 ## IT-SF-005 담당자 없이 접수
 
