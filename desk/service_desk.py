@@ -276,15 +276,14 @@ def stage_at(timeline, at):
     return status
 
 
-def with_stages(provider):
+def with_stages(key, provider):
     """Wraps a comments provider: each comment title gets the stage it was written in."""
     from django.utils.dateparse import parse_datetime
 
     def wrapped(p, obj, params):
         out = provider(p, obj, params)
         if not out or out.get('kind') != 'timeline': return out
-        line = stage_timeline(obj)
-        key = 'INCIDENT' if obj.type == 'INCIDENT' else 'SERVICE_REQUEST'
+        line = [(at, status) for status, _, at in moves(key, obj)]
         names = stage_names(obj, key)
         for item in out['items']:
             st = stage_at(line, parse_datetime(item['at'])) if item.get('at') else None

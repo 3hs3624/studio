@@ -1,6 +1,5 @@
 """Dashboard task scopes narrow existing read access; they never grant access."""
 from django.db.models import Q,Exists,OuterRef,F
-from . import services as s
 from .permissions import allowed
 from .menu_access import path_allowed
 from .models import ProcessRun,ProcessTask,ProcessAssignment,ProcessVote
@@ -17,10 +16,9 @@ def visible_runs(actor):
 
 
 def scoped_people(query,actor,scope,path):
-    if scope=='mine':return query.filter(**{path+'_id':actor.id})
-    if scope=='department':
-        if not actor.department_id:return query.none()
-        return query.filter(**{path+'__department_id':actor.department_id})
+    own=Q(**{path+'_id':actor.id})
+    if scope=='mine' or scope=='department' and not actor.department_id:return query.filter(own)
+    if scope=='department':return query.filter(own|Q(**{path+'__department_id':actor.department_id}))  # mine always belong to it
     return query
 
 
@@ -50,30 +48,10 @@ def dashboard(actor,request):
     for key,label in SCOPES:
         params=query.copy();params['todo_scope']=key
         tabs.append(dict(key=key,label=label,url='?'+params.urlencode()+'#dashboard-tasks'))
-    counts={key:0 for key in ('workflow','requests','incidents')};rows=[]
-    tasks=workflow_tasks(actor,scope)
-    counts['workflow']=tasks.count()
-    from .contacts import in_run
-    for task in tasks.select_related('run__version__definition').order_by('-created_at','-id')[:10]:
-        rows.append(dict(title=in_run(actor,task.run,task.run.title),step=task.label,type='결재' if task.kind=='APPROVAL' else '워크플로우',created_at=task.created_at,url='/processes/'+str(task.run_id)))
-    flows=in_workflow(actor)
-    from .catalog import request_query
-    if path_allowed(actor,'/portal/requests'):
-        # Workflow-backed requests are represented by their human task, once.
-        legacy=request_query(actor).filter(process_run__isnull=True).exclude(id__in=flows)
-        approvals=legacy.filter(status='PENDING_APPROVAL',request_approval__status='PENDING',request_approval__approver__active=True,request_approval__approver__user__is_active=True).exclude(requested_by_id=F('request_approval__approver_id'))
-        from .approval_lines import running,waiting_in
-        approvals=scoped_people(approvals,actor,scope,'request_approval__approver').exclude(id__in=running('SERVICE_REQUEST'))
-        approvals=approvals|legacy.filter(status='PENDING_APPROVAL',id__in=scoped_people(waiting_in(actor.organization,'SERVICE_REQUEST'),actor,scope,'person').values('round__object_id'))
-        assigned=scoped_people(legacy.filter(status__in=['APPROVED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee')
-        requests=(approvals|assigned).distinct();counts['requests']=requests.count()
-        for ticket in requests.order_by('-created_at','-id')[:10]:
-            rows.append(dict(title=ticket.title,step='승인 대기' if ticket.status=='PENDING_APPROVAL' else '접수' if ticket.status=='APPROVED' else '처리',type='서비스 요청',created_at=ticket.created_at,url='/portal/requests/'+str(ticket.id)))
-    if path_allowed(actor,'/portal/incidents'):
-        incidents=s.ticket_query(actor,True)|s.ticket_query(actor,False)
-        incidents=scoped_people(incidents.exclude(id__in=flows).filter(status__in=['ASSIGNED','IN_PROGRESS','PENDING'],assignee__active=True,assignee__user__is_active=True),actor,scope,'assignee').distinct()
-        counts['incidents']=incidents.count()
-        for ticket in incidents.order_by('-created_at','-id')[:10]:
-            rows.append(dict(title=ticket.title,step={'ASSIGNED':'접수','IN_PROGRESS':'처리','PENDING':'보류'}[ticket.status],type='장애',created_at=ticket.created_at,url='/portal/incidents/'+str(ticket.id)))
-    rows.sort(key=lambda row:(row['created_at'],row['url'],row['step']),reverse=True)
-    return dict(todo_scope=scope,todo_tabs=tabs,todo_total=sum(counts.values()),todo_counts=counts,todo_rows=rows[:10],todo_department_missing=scope=='department' and not actor.department_id)
+    from .menu_layout import title_of
+    from .my_work import VIEWS,home_tasks,newest
+    parts=home_tasks(actor,scope)
+    counts={key:sum(rows.count() for rows,_ in part) for key,part in parts.items()}
+    # The two menu entries whose numbers the block adds up, by the names the menu gives them.
+    links=[dict(label=title_of(actor.organization,'/tasks/'+key,VIEWS[key]['title']),count=counts[key],url='/tasks/'+key) for key in counts] if scope=='mine' else []
+    return dict(todo_scope=scope,todo_tabs=tabs,todo_total=sum(counts.values()),todo_counts=counts,todo_links=links,todo_rows=newest([x for part in parts.values() for x in part],10),todo_department_missing=scope=='department' and not actor.department_id)
