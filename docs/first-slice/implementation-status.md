@@ -130,3 +130,5 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능과 역할별 환경 표시를 **구현**했습니다(2026-12-30, [ADR-102](../adr/102-environment-choice.md)). 마이그레이션 0101, 시험 `desk/test_environments.py`, `desk/test_e2e_browser.py`의 `test_28`.
 
 운영 콘솔과 업무 화면의 저장 단추를 모두 실제 브라우저로 눌러 점검하고, 찾은 결함을 고쳤습니다(2026-12-30, [화면 점검 결과](../audits/2026-12-30-screen-inspection.md)). 자산과 구성항목을 화면에서 연결하고 양쪽에서 볼 수 있으며, 카탈로그의 새 버전을 지금 값으로 시작하고, 구매 입고에서 자산 등록 항목을 함께 입력합니다. 마이그레이션 없음, 시험 `desk/test_console_inspection.py`, `desk/test_e2e_browser.py`의 `test_27`.
+
+워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 보이게 **구현**했습니다(2026-12-30, [ADR-103](../adr/103-workflow-diagram.md)). 마이그레이션 없음, 시험 `desk/test_workflow_diagram.py`, `desk/test_e2e_browser.py`.

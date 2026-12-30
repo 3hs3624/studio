@@ -120,7 +120,8 @@ def inbox(request,id=None):
                 task.screen_groups=visible_groups(screen,task.fields)
             parent=run.parent_task.run if run.parent_task_id else None
             if parent:parent.title=in_run(actor,parent,parent.title)
-            c.update(process_run=run,run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=parent)
+            from .workflow_diagram import for_run
+            c.update(process_run=run,run_diagram=for_run(run),run_tasks=tasks,run_events=run.events.select_related('actor').order_by('created_at','id'),can_manage_process=allowed(actor,'workflow.manage'),can_cancel_process=run.started_by_id==actor.id or allowed(actor,'workflow.manage'),reassign_people=Person.objects.filter(organization=actor.organization,active=True,user__is_active=True).select_related('profile'),run_parent=parent)
         else:
             query=ProcessRun.objects.filter(organization=actor.organization).select_related('version__definition','started_by')
             if not allowed(actor,'workflow.manage'):query=query.filter(Q(started_by=actor)|Q(tasks__assignments__person=actor)).distinct()
