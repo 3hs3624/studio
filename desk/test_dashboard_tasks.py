@@ -30,10 +30,22 @@ class DashboardTaskTests(Fixtures,TestCase):
                 self.assertEqual(response.context['todo_total'],count);self.assertEqual(len(response.context['todo_rows']),count)
         self.assertEqual(self.client.get('/').context['todo_scope'],'mine')
         self.assertEqual(self.client.get('/?todo_scope=invalid').context['todo_scope'],'mine')
-    def test_missing_department_is_empty(self):
+    def test_without_a_department_the_department_scope_shows_my_own_work(self):
+        from django.utils import timezone
+        from .models import ChangeApproval,ChangeRequest,Problem
+        now=timezone.now()
+        problem=Problem.objects.create(organization=self.org,number='PRB-DASH-9',title='부서 없는 사람의 문제',status='ANALYSIS',created_by=self.employee,assignee=self.admin,group=self.group)
+        change=ChangeRequest.objects.create(organization=self.org,number='CHG-DASH-9',title='부서 없는 사람의 결재',status='APPROVAL',requested_by=self.employee,group=self.group,planned_start=now,planned_end=now+timezone.timedelta(hours=1))
+        ChangeApproval.objects.create(organization=self.org,change=change,approver=self.admin)
         Person.objects.filter(pk=self.admin.id).update(department=None)
+        RoleGrant.objects.get_or_create(organization=self.org,person=self.admin,role='SERVICE_MANAGER')
+        from .access_cache import clear
+        clear()
         self.client.force_login(self.admin.user)
-        response=self.client.get('/?todo_scope=department');self.assertEqual(response.context['todo_total'],0);self.assertContains(response,'소속 부서가 등록되지 않았습니다.')
+        mine=self.client.get('/').context['todo_counts'];response=self.client.get('/?todo_scope=department')
+        self.assertGreaterEqual(mine['work'],2);self.assertGreaterEqual(mine['approvals'],1)
+        self.assertEqual(response.context['todo_counts'],mine)
+        self.assertContains(response,problem.title);self.assertContains(response,change.title);self.assertContains(response,'소속 부서가 등록되지 않아 내 할 일만 표시합니다')
     def test_all_never_bypasses_existing_run_read_policy(self):
         private=ProcessRun.objects.create(organization=self.org,version=self.workflow_run.version,started_by=self.peer,title='비공개 워크플로우',graph={},data={})
         task=ProcessTask.objects.create(organization=self.org,run=private,node_key='private',label='비공개 단계',kind='TASK',due_at=None)
