@@ -59,7 +59,7 @@ class ConsoleLayoutTests(Fixtures, TestCase):
         page = response.content.decode()
         self.assertIn('aria-label="운영 콘솔 메뉴"', page, path)
         self.assertNotIn('aria-label="시스템 전환"', page, path)
-        self.assertNotIn('data-nav-group=', page, path)
+        self.assertEqual({key.split(':')[0] for key in re.findall(r'data-nav-group="([^"]*)', page)}, {'console'}, path)  # none of the user menu
         return page
 
     def test_every_console_page_shows_the_console_menu(self):
