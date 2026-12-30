@@ -158,8 +158,8 @@ def _asset():
         tabs=_asset_tabs, choices=_asset_choices, links=_asset_links, detail_labels={'return_due': '반납 예정일', 'accept_line': '인수 확인', 'lost_line': '분실'},
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
                      leave=lambda d, action: '/my-assets' if action == 'RETURN' and not d['by_manager'] else None,
-                     notes={'RETURN': lambda d: None if d['by_manager'] else '자산 관리자에게 알림이 갑니다. 관리자가 자산을 받아 상태를 확인하면 반납이 끝납니다.'},
-                     note='사용 중인 자산은 분실 신고 뒤에만 폐기할 수 있습니다. 운영 단계인 구성항목이 연결된 자산은 구성항목을 먼저 폐기합니다.',
+                     notes={'RETURN': lambda d: None if d['by_manager'] else '자산 관리자에게 알림이 갑니다. 관리자가 자산을 받아 상태를 확인하면 반납이 끝납니다.',
+                            'RETIRE': lambda d: '사용 중인 자산은 분실 신고 뒤에만 폐기할 수 있습니다. 운영 단계인 구성항목이 연결된 자산은 구성항목을 먼저 폐기합니다.'},
                      inputs={'VERIFY': [location, reason],
                              'ISSUE': [dict(key='person_id', label='수령자', type='select', choices='people', required=True, when='to_person'),
                                        dict(key='person_id', label='수령자 · 부서에 지급하면 비움', type='select', choices='people', when='to_department', null_empty=True),
@@ -244,7 +244,7 @@ def _ci():
              fields=[dict(key='portal_visible', label='요청자에게 공개', type='checkbox', default='public'), reason]),
         dict(key='ci_switch', label='가동 · 중지', title='운영 구분 변경', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              fields=[dict(key='status', label='운영 구분', type='select', required=True, no_blank=True, default='status', options=[dict(value='ACTIVE', label='가동'), dict(value='INACTIVE', label='중지')]), change, reason]),
-        dict(key='ci_retire', label='폐기', title='구성항목 폐기', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
+        dict(key='ci_retire', ends=True, label='폐기', title='구성항목 폐기', dialog=True, url=url, version=True, choices=choices, when=lambda p, d: d.get('can_control'),
              constants=lambda p, d: {'status': 'RETIRED'}, note='폐기한 구성항목은 장애와 변경에서 고를 수 없습니다. 대체 항목이 있으면 사유에 적으십시오.', fields=[change, dict(reason, label='폐기 사유', type='textarea')]),
         _failed_command(lambda p, d: d.get('failed'), choices),
     ]
@@ -381,7 +381,7 @@ def _contract():
                  note='계약 기록은 바꾸지 않고 후속 계약을 새로 만들어 연결합니다. 연결된 자산(폐기 제외)은 후속 계약으로 이어집니다.',
                  fields=[dict(key='code', label='새 계약 코드', type='text', code_target='contract', required=True), dict(key='ends_on', label='새 종료일', type='date', required=True),
                          dict(key='amount', label='금액 한도', type='text', required=True), dict(key='reason', label='사유', type='textarea', required=True)]),
-            dict(key='link', label='자산 연결', url='/api/v1/procurement/asset-contracts', when=lambda p, d: 'ASSET_MANAGER' in s.roles(p),
+            dict(key='link', section='assets', label='자산 연결', url='/api/v1/procurement/asset-contracts', when=lambda p, d: 'ASSET_MANAGER' in s.roles(p),
                  hidden={'contract_id': '{id}'}, choices=asset_choices,
                  fields=[dict(key='asset_id', label='자산', type='select', choices='assets', required=True), dict(key='reason', label='연결 사유', type='textarea', required=True)]),
         ],
@@ -438,15 +438,15 @@ def _requisition():
         sections=[dict(title='요청 내용', attributes=['quantity', 'max_unit_price', 'max_total', 'reason'])],
         tabs=lambda: {},
         commands=[
-            dict(key='decide', label='구매 결정 저장', title='구매 승인', url='/api/v1/procurement/requisitions/{id}/decision', when=lambda p, d: d.get('can_decide'), version=True,
+            dict(key='decide', main=True, label='구매 결정 저장', title='구매 승인', url='/api/v1/procurement/requisitions/{id}/decision', when=lambda p, d: d.get('can_decide'), version=True,
                  fields=[dict(key='decision', label='결정', type='select', options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='반려')], required=True),
                          dict(key='reason', label='결정 사유 · 반려 시 필수', type='textarea')]),
-            dict(key='order', label='발주 초안 생성', title='발주 초안 작성', url='/api/v1/procurement/orders', when=lambda p, d: d.get('can_order'), version=True,
+            dict(key='order', main=True, label='발주 초안 생성', title='발주 초안 작성', url='/api/v1/procurement/orders', when=lambda p, d: d.get('can_order'), version=True,
                  hidden={'requisition_id': '{id}'}, choices=order_choices, redirect='/procurement/orders/',
                  fields=[dict(key='supplier_id', label='공급업체', type='select', choices='suppliers', required=True),
                          dict(key='contract_id', label='계약 · 선택', type='select', choices='contracts', null_empty=True),
                          dict(key='unit_price', label='발주 단가', type='number', required=True, help='승인 단가 한도를 넘을 수 없습니다.')]),
-            dict(key='cancel', label='요청 취소', title='구매 요청 취소', url='/api/v1/procurement/requisitions/{id}/cancel', when=lambda p, d: d.get('can_cancel'), version=True,
+            dict(key='cancel', ends=True, label='요청 취소', title='구매 요청 취소', url='/api/v1/procurement/requisitions/{id}/cancel', when=lambda p, d: d.get('can_cancel'), version=True,
                  fields=[dict(key='reason', label='취소 사유', type='textarea', required=True)]),
         ],
         create=dict(allowed=lambda p: bool(s.roles(p) & {'PROCUREMENT_MANAGER', 'SERVICE_MANAGER'}), url='/api/v1/procurement/requisitions', title='구매 요청 작성',
@@ -508,7 +508,7 @@ def _order():
         actions=dict(url='/api/v1/procurement/orders/{id}/actions', field='action', allowed='allowed_actions', label='발주 처리', labels=labels,
                      inputs={'RELEASE': [reason], 'CANCEL': [reason]}),
         commands=[
-            dict(key='receive', label='입고 확정', title='부분 입고 등록', url='/api/v1/procurement/orders/{id}/receipts', when=lambda p, d: d.get('can_receive'), version=True,
+            dict(key='receive', main=True, label='입고 확정', title='부분 입고 등록', url='/api/v1/procurement/orders/{id}/receipts', when=lambda p, d: d.get('can_receive'), version=True,
                  blocked=lambda p, d: '일련번호 장비 입고에는 자산 관리자 권한도 필요합니다.' if d['serialized'] and 'ASSET_MANAGER' not in s.roles(p) else None,
                  choices=choices, constants=lambda p, d: {} if d['serialized'] else {'serials': []},
                  asks=lambda p, d: stage_fields.inputs(p, 'ASSET', stage_fields.REGISTER) if d['serialized'] else [],
@@ -1119,18 +1119,18 @@ def _change():
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/changes/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
                  fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', null_empty=True)]),
-            dict(key='add_ci', label='추가', title='구성항목 추가', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
+            dict(key='add_ci', section='cis', label='추가', title='구성항목 추가', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
                  fields=[dict(key='ci_id', label='구성항목', type='select', choices='add_cis', required=True)]),
-            dict(key='remove_ci', label='제외', title='구성항목 제외', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit') and d.get('cis'), version=True,
+            dict(key='remove_ci', section='cis', label='제외', title='구성항목 제외', url='/api/v1/changes/{id}/cis', when=lambda p, d: d.get('can_edit') and d.get('cis'), version=True,
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='ci_id', label='구성항목', type='select', choices='linked_cis', required=True)]),
-            dict(key='wo_ci', label='변경 값 저장', title='구성정보 변경 등록', url='/api/v1/changes/{id}/ci-updates', version=True, choices=choices,
+            dict(key='wo_ci', section='cis', button='구성정보 변경 등록', label='변경 값 저장', title='구성정보 변경 등록', url='/api/v1/changes/{id}/ci-updates', version=True, choices=choices,
                  when=lambda p, d: (d.get('process') or {}).get('can_plan_ci'),
                  note='현재 값과 변경 값을 비교해 임시 저장합니다. 변경이 성공으로 종료될 때 구성항목에 반영됩니다. 상태 값은 ACTIVE·INACTIVE·RETIRED 중 하나입니다.',
                  fields=[dict(key='ci_id', label='구성항목', type='select', choices='ci_targets', required=True),
                          dict(key='attribute', label='속성', type='select', choices='ci_attributes', required=True, no_blank=True),
                          dict(key='value', label='변경 값', type='text', required=True)]),
-            dict(key='wo_ci_remove', label='철회', title='구성정보 변경 철회', url='/api/v1/changes/{id}/ci-updates', version=True, choices=choices,
+            dict(key='wo_ci_remove', section='cis', button='구성정보 변경 철회', label='철회', title='구성정보 변경 철회', url='/api/v1/changes/{id}/ci-updates', version=True, choices=choices,
                  when=lambda p, d: (d.get('process') or {}).get('can_plan_ci') and any(u['status'] == 'PENDING' for u in d['process']['ci_updates']),
                  constants=lambda p, d: {'remove': True},
                  fields=[dict(key='wo_ci_planned', label='예정된 변경', type='select', choices='ci_planned', required=True, extra_only=True)]),
@@ -1239,7 +1239,7 @@ def _problem():
         commands=[
             dict(key='assign', label='배정 저장', title='담당자 배정', url='/api/v1/problems/{id}/assign', when=lambda p, d: d.get('can_assign'), version=True, choices=choices,
                  fields=[dict(key='assignee_id', label='담당자', type='select', choices='assignees', null_empty=True)]),
-            dict(key='link_incident', label='연결', title='장애 연결', url='/api/v1/problems/{id}/incidents', when=lambda p, d: d.get('can_link'), version=True, choices=choices,
+            dict(key='link_incident', section='incidents', label='연결', title='장애 연결', url='/api/v1/problems/{id}/incidents', when=lambda p, d: d.get('can_link'), version=True, choices=choices,
                  fields=[dict(key='ticket_id', label='장애', type='select', choices='incidents', required=True)]),
         ],
         create=dict(allowed=lambda p: cc.staff(p), url='/api/v1/problems', title='문제 등록', eyebrow='PROBLEM MANAGEMENT', button='문제 등록', link='+ 문제 등록',
@@ -1363,9 +1363,9 @@ def _release():
                  fields=[dict(key='owner_id', label='책임자', type='select', choices='owners', default='owner_id', required=True, no_blank=True)]),
             dict(key='rel_tester', label='시험 담당 지정', title='시험 담당 지정', dialog=True, url='/api/v1/releases/{id}/update', when=lambda p, d: d.get('can_name_tester'), version=True, choices=choices,
                  note='시험 요청을 받고 시험 결과를 등록할 사람입니다. 비우면 책임자가 시험합니다.', fields=[dict(key='tester_id', label='시험 담당', type='select', choices='testers', default='tester_id', null_empty=True)]),
-            dict(key='add_change', label='추가', title='변경 추가', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
+            dict(key='add_change', section='changes', label='추가', title='변경 추가', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit'), version=True, choices=choices,
                  fields=[dict(key='change_id', label='변경', type='select', choices='candidates', required=True)]),
-            dict(key='remove_change', label='제외', title='변경 제외', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit') and d.get('changes'), version=True,
+            dict(key='remove_change', section='changes', label='제외', title='변경 제외', url='/api/v1/releases/{id}/changes', when=lambda p, d: d.get('can_edit') and d.get('changes'), version=True,
                  choices=choices, constants=lambda p, d: {'remove': True},
                  fields=[dict(key='change_id', label='변경', type='select', choices='included', required=True)]),
         ],
@@ -1535,7 +1535,7 @@ def _with_itsm(key, build):
         if key == 'INCIDENT':
             links = sc.get('record_links') or (lambda p, d: [])
             sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청으로 전환 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
-        sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])  # the stage buttons beside the title (ADR-064)
+        sc['actions'] = dict(sc['actions'], leave=sc['base'])  # the buttons stand beside the title (ADR-064)
         if key in itsm.RECEIVING:
             receive = itsm.RECEIVE_ACTION.get(key, 'START')
             choices = sc['choices']
@@ -1643,7 +1643,7 @@ def _with_transfer(key, build):
         sections = list(sc['sections'])
         sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers')] + sections[-1:]
         sc['commands'] = list(sc.get('commands', [])) + [c for c in itsm.screen_commands(key) if c['key'].startswith('itsm_transfer_')]
-        sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])
+        sc['actions'] = dict(sc['actions'], leave=sc['base'])
         return sc
     return wrapped
 
@@ -1893,7 +1893,7 @@ def _with_recommendations(key, build):
                                        extra={'kind': i['kind'], 'target_id': i['id']}) for i in result['categories'] + result['groups'] + result['assignees'] + result['similar'] + result['drafts']]}
         outcomes = [dict(value='ADOPTED', label='채택 · 분류·처리그룹·담당자는 바로 바꿉니다'), dict(value='DISMISSED', label='부적합 · 다시 추천하지 않습니다')]
         sc['commands'] = list(sc.get('commands', [])) + [
-            dict(key='recommendation', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
+            dict(key='recommendation', section='recommendations', button='채택 · 부적합', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
                  when=lambda p, d: d.get('can_recommend'),
                  note='채택한 담당자는 작업그룹을 유지한 채 할당되고 담당 이력에 근거가 남습니다. 부적합은 사유가 필요합니다.',
                  fields=[dict(key='rec_item', label='추천 항목', type='select', choices='rec_items', required=True, extra_only=True),
@@ -1991,10 +1991,9 @@ def _knowledge():
                      labels={'PUBLISH': '공개', 'REVISE': '개정', 'RETIRE': '폐기'},
                      notes={'REVISE': lambda d: '설정에 따라 이 지식을 초안으로 돌리거나, 공개 중인 판을 그대로 두고 개정본을 만듭니다.', 'CONFIRM': lambda d: '내용이 지금도 맞으면 누르십시오. 유효 기간이 오늘부터 다시 시작합니다.'},
                      inputs={'SUBMIT': [reason], 'APPROVE': [dict(reason, label='검토 의견')], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'CONFIRM': [reason], 'PUBLISH': [reason], 'REVISE': [reason], 'RETIRE': [dict(reason, label='사유 (필수)', required=True)]}),
-        edit=dict(when='can_edit', method='POST', url='/api/v1/knowledge/{id}/update', title='지식 수정', button='수정 저장', fields=fields),
+        edit=dict(when='can_edit', method='POST', url='/api/v1/knowledge/{id}/update', title='지식 수정', button='수정 저장', fields=fields + scope),
         commands=[
-            dict(key='kb_scope', label='공개 범위 저장', title='공개 범위', url='/api/v1/knowledge/{id}/update', version=True, choices=choices, when=lambda p, d: d.get('can_edit'), fields=scope),
-            dict(key='kb_rate', label='평가 저장', title='도움이 되었습니까?', url='/api/v1/knowledge/{id}/ratings', when=lambda p, d: d.get('can_rate'),
+            dict(key='kb_rate', button='평가', label='평가 저장', title='도움이 되었습니까?', url='/api/v1/knowledge/{id}/ratings', when=lambda p, d: d.get('can_rate'),
                  fields=[dict(key='helpful', label='평가', type='select', required=True, options=[dict(value='Y', label='도움됨'), dict(value='N', label='도움 안 됨')])])],
         create=dict(allowed=lambda p: kb.writer(p), choices=choices, url='/api/v1/knowledge', title='지식 작성', eyebrow='KNOWLEDGE', button='지식 등록', link='+ 지식 등록',
                     description='등록하면 작성 단계로 저장됩니다. 상세 화면에서 검토를 요청하거나 공개합니다.', fields=fields + scope),
@@ -2138,17 +2137,17 @@ def _sla_contract():
                   dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='실시간 현황', related='live'), dict(title='종합점수', related='scores'),
                   dict(title='월별 실적', related='results'), dict(title='월 평가', related='evaluations'), dict(title='이전 차수와 비교', related='compare'), dict(title='차수 이력', related='degrees'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices,
-        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리', buttons=True, leave='/slm/contracts', labels={'CLOSE': '계약 종료', 'CANCEL': '작성 취소'},
+        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리', leave='/slm/contracts', labels={'CLOSE': '계약 종료', 'CANCEL': '작성 취소'},
                      notes={'ACTIVATE': lambda d: '적용하면 같은 계약 코드의 이전 차수는 종료되고, 적용한 차수는 고칠 수 없습니다.', 'APPLY': lambda d: '작성자가 아닌 서비스 관리자에게 적용을 요청합니다.', 'CANCEL': lambda d: '쓰지 않을 차수를 지우지 않고 취소로 남깁니다. 취소한 차수 번호는 다시 쓰지 않습니다.'},
                      inputs={'APPLY': [reason], 'REJECT': [dict(reason, label='반려 사유 (필수)', required=True)], 'ACTIVATE': [dict(reason, label='의견')], 'CLOSE': [reason], 'CANCEL': [dict(reason, label='취소 사유 (필수)', required=True)]}),
         edit=dict(when='can_edit', method='POST', url=url + 'update', title='계약 정보 수정', button='수정 저장', fields=fields),
         commands=[
-            dict(key='slm_group', label='서비스그룹 추가', title='1단계 · 서비스그룹 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'),
+            dict(key='slm_group', section='catalog', label='서비스그룹 추가', title='1단계 · 서비스그룹 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'),
                  constants=lambda p, d: {'level': 'GROUP'}, fields=[dict(key='name', label='서비스그룹명', type='text', required=True), dict(key='description', label='설명', type='text')]),
-            dict(key='slm_service', label='서비스 추가', title='2단계 · 서비스 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
+            dict(key='slm_service', section='catalog', label='서비스 추가', title='2단계 · 서비스 추가', url=url + 'services', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
                  constants=lambda p, d: {'level': 'SERVICE'}, fields=[dict(key='parent_id', label='서비스그룹', type='select', choices='slm_groups', required=True),
                                                                      dict(key='name', label='서비스명', type='text', required=True), dict(key='description', label='설명', type='text')]),
-            dict(key='slm_kpi', label='KPI 추가', title='3단계 · KPI 추가', url=url + 'kpis', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
+            dict(key='slm_kpi', section='catalog', label='KPI 추가', title='3단계 · KPI 추가', url=url + 'kpis', version=True, when=lambda p, d: d.get('can_edit'), choices=choices,
                  note='높을수록 좋은 지표는 최소 ≤ 목표, 낮을수록 좋은 지표는 최소 ≥ 목표로 입력합니다. 가중치 합계가 100이 되어야 적용할 수 있습니다.',
                  fields=[dict(key='service_id', label='서비스', type='select', choices='slm_services', required=True),
                          dict(key='kpi_id', label='KPI (Pool)', type='select', choices='slm_pool', required=True),
@@ -2156,11 +2155,11 @@ def _sla_contract():
                          dict(key='weight', label='가중치', type='number', required=True),
                          dict(key='bands', label='점수 구간표 (선택) · 예: 99.9=100, 99=80, 95=60', type='text'),
                          dict(key='group_id', label='집계 범위 · 작업그룹 (자동 지표, 비우면 전체)', type='select', choices='slm_scope')]),
-            dict(key='slm_remove', label='삭제', title='카탈로그 항목 삭제', url=url + 'remove', version=True, when=lambda p, d: d.get('can_edit') and (d['kpis'] or d['services']), choices=choices,
+            dict(key='slm_remove', section='catalog', label='삭제', title='카탈로그 항목 삭제', url=url + 'remove', version=True, when=lambda p, d: d.get('can_edit') and (d['kpis'] or d['services']), choices=choices,
                  fields=[dict(key='item_id', label='삭제할 항목 (하위 항목이 없어야 함)', type='select', choices='slm_items', required=True)]),
-            dict(key='slm_aggregate', label='집계', title='월 실적 집계', url=url + 'aggregate', version=True, when=lambda p, d: d.get('can_measure') and not d['evaluated'],
+            dict(key='slm_aggregate', section='results', button='월 실적 집계', label='집계', title='월 실적 집계', url=url + 'aggregate', version=True, when=lambda p, d: d.get('can_measure') and not d['evaluated'],
                  note='자동 집계 지표를 다시 계산합니다(수기 지표는 그대로). 지난달 실적은 매월 초 자동으로 집계됩니다.', fields=[month]),
-            dict(key='slm_result', label='실적 저장', title='수기 KPI 실적 입력', url=url + 'results', version=True, choices=choices,
+            dict(key='slm_result', section='results', button='실적 입력', label='실적 저장', title='수기 KPI 실적 입력', url=url + 'results', version=True, choices=choices,
                  when=lambda p, d: d.get('can_enter') and not d['evaluated'] and any(l['kpi']['measure'] == 'MANUAL' for l in d['kpis']),
                  note='분기 지표는 3·6·9·12월, 연 지표는 12월로 입력합니다.',
                  fields=[dict(key='line_id', label='KPI', type='select', choices='slm_manual', required=True), month,
@@ -2259,7 +2258,7 @@ def _sla_evaluation():
         sections=[dict(title='KPI 실적', related='lines'), dict(title='개선 조치', related='improvements'), dict(title='총평 · 고객 의견', related='opinion'),
                   dict(title='정정 차수', related='revisions'), dict(title='상태 이력', related='history')],
         tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/slm/contracts/{d['contract']['id']}", 'SLA 계약 보기 →'), (f"/slm/evaluations/{d['id']}/report", '월간 보고서 →')],
-        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='월 평가 처리', buttons=True, leave='/slm/evaluations',
+        actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='월 평가 처리', leave='/slm/evaluations',
                      notes={'SUBMIT': lambda d: '자동 집계 지표를 이 달 전체로 다시 계산한 뒤, 입력하지 않은 서비스 관리자에게 승인을 요청합니다.',
                             'FINALIZE': lambda d: '확정한 평가는 고칠 수 없습니다. 잘못된 점이 나중에 나오면 [정정]으로 새 차수를 만듭니다.'},
                      inputs={'SUBMIT': [reason], 'APPROVE': [reason], 'REJECT': [refuse], 'REQUEST': [dict(key='summary', label='총평', type='textarea', default='summary')], 'FINALIZE': [reason], 'SEND_BACK': [refuse],
@@ -2827,6 +2826,13 @@ def _asked(command, data):
     return dict(dialog=False, chosen=found['chosen'], locked=found['locked'])
 
 
+def _opener(command, over):
+    """The name on the button that opens the dialog. The label names what is sent, so without `button` it serves only where it says enough."""
+    if command.get('button') and not over.get('label'): return command['button']
+    if command.get('dialog') or command.get('section') or command.get('decision'): return over.get('label') or command['label']
+    return over.get('title') or command.get('title') or over.get('label') or command['label']
+
+
 def _command(person, obj, data, command, over=None):
     over = over or {}
     if over.get('hidden') or not command['when'](person, data): return None
@@ -2842,6 +2848,7 @@ def _command(person, obj, data, command, over=None):
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
                 panel=command['panel'](person, obj) if command.get('panel') else None, **_asked(command, data),
                 inputs=[] if blocked else fields, blocked=blocked, label=over.get('label') or command.get('label'), title=over.get('title') or command.get('title'),
+                opener=_opener(command, over),
                 note=over['note'] if 'note' in over else (command['note'](person, data) if callable(command.get('note')) else command.get('note')),
                 constants=json.dumps(constants) if constants else '',
                 hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()])
@@ -2856,8 +2863,12 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
-BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'CANCEL')  # sending back and cancelling stand at the right end
-SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', *BACK_ACTIONS}  # buttons that do not complete the current stage
+BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'GIVE_BACK')  # sending back stands after the other stage buttons
+END_ACTIONS = ('CANCEL', 'RETIRE')  # giving a record up stands last of all buttons (ADR-108)
+SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', 'FOLLOW_UP', 'TAKE', *BACK_ACTIONS, *END_ACTIONS}  # buttons that do not complete the current stage
+# where an object uses one of these names for something else: whether it completes the stage, stands beside, sends back or ends
+PLACE_OF = {('ASSET', 'RETURN'): 'main', ('SLA_CONTRACT', 'CLOSE'): 'end',
+            **{('ASSET', a): 'side' for a in ('REPAIR', 'REASSIGN', 'MOVE', 'LOSE', 'FOUND')}, **{('KNOWLEDGE', a): 'side' for a in ('REVISE', 'CONFIRM')}}
 STAGE_GROUPS = [('request', '등록 내용'), ('approval', '승인'), ('assign', '배정 · 담당'), ('work', '처리'), ('transfer', '이관 · 연계'), ('files', '첨부 · 관련 문서')]
 STAGE_OF = {
     'request': {'content', 'answers', 'description', 'sla', 'risk', 'plan', 'attributes', 'links:record'},
@@ -2895,27 +2906,40 @@ def _place_in_sections(sections, commands):
         c['in_section'] = True
 
 
-def _stage_groups(sections, actions, commands, links):
+def _place(key, action):
+    """Where a stage button stands in the row under the title (ADR-108)."""
+    return PLACE_OF.get((key, action)) or ('end' if action in END_ACTIONS else 'back' if action in BACK_ACTIONS else 'side' if action in SIDE_ACTIONS else 'main')
+
+
+def _stage_groups(sections, commands, links):
+    """What the record shows, by stage, and the Y/N questions. Every other button stands beside the title or on its table."""
     items = {k: [] for k, _ in STAGE_GROUPS}
     for s in sections:
         if s.get('side'): continue
         items[_stage_of(s.get('key') or '', s)].append(dict(type='section', section=s))
     if links: items['request'].append(dict(type='links', links=links))
-    choices, buttons = {}, {}  # of one stage: the Y/N questions, and the commands that each open a dialog (ADR-093)
-    if actions: buttons['work'] = dict(type='commands', actions=True, cmds=[])
+    choices = {}
     for c in commands:
-        if c.get('in_side') or c.get('dialog') or c.get('in_section'): continue  # dialogs open from the buttons beside the title
-        if 'chosen' in c:  # the Y/N questions of one stage share a card
-            stage = _stage_of('cmd:' + c['key'])
-            if stage not in choices:
-                choices[stage] = dict(type='choices', cmds=[], title={'transfer': '프로세스 이관'}.get(stage))
-                items[stage].append(choices[stage])
-            choices[stage]['cmds'].append(c)
-            if stage != 'transfer': choices[stage]['title'] = ' · '.join(x['title'] for x in choices[stage]['cmds'])
-            continue
-        buttons.setdefault(_stage_of('cmd:' + c['key']), dict(type='commands', cmds=[]))['cmds'].append(c)
-    for stage, card in buttons.items(): items[stage].insert(0, card)
+        if 'chosen' not in c: continue
+        stage = _stage_of('cmd:' + c['key'])  # the Y/N questions of one stage share a card
+        if stage not in choices:
+            choices[stage] = dict(type='choices', cmds=[], title={'transfer': '프로세스 이관'}.get(stage))
+            items[stage].append(choices[stage])
+        choices[stage]['cmds'].append(c)
+        if stage != 'transfer': choices[stage]['title'] = ' · '.join(x['title'] for x in choices[stage]['cmds'])
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
+
+
+def _action_bar(stage_buttons, commands, edit):
+    """The one row of buttons under the title (ADR-108): what completes the stage, the other stage buttons, sending back,
+    the other commands, 수정, and last what gives the record up. Only the first of those that move the work on is emphasized."""
+    rows = [(dict(main=0, side=1, back=2, end=5)[a['place']], dict(kind='stage', a=a, main=a['main'] and not a['blocked'])) for a in stage_buttons]
+    rows += [(5 if c.get('ends') else 0 if c.get('main') else 3, dict(kind='command', cmd=c, main=bool(c.get('main')) and not c['blocked'])) for c in commands]
+    if edit: rows.append((4, dict(kind='edit', main=False)))
+    bar = [row for _, row in sorted(rows, key=lambda x: x[0])]
+    first = next((row for row in bar if row['main']), None)
+    for row in bar: row['style'] = 'primary' if row is first else 'secondary'
+    return bar
 
 
 SIDE_TABS = ('progress', 'comments', 'history', 'broadcasts', 'workflow')  # related tabs shown as vertical side tabs, in this order, instead of main sections
@@ -2995,7 +3019,7 @@ def detail_page(person, key, ident, params, mode=None):
             label = over.get('label') or stage_buttons.get(action) or (spec.get('labels') or {}).get(action) or (TRANSITIONS.get(key, {}).get(action) or (None, None, None))[2] or asset_label(action)
             route = decision if action in decisions else spec
             actions.append(dict(action=action, url=route['url'].format(id=obj.id), field='decision' if action in decisions else spec['field'], leave=spec['leave'](data, action) if callable(spec.get('leave')) else spec.get('leave'),
-                                blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=action not in SIDE_ACTIONS,
+                                blocked=data.get((spec.get('blocked') or {}).get(action)), label=label, inputs=app_dialogs.merge_fields(rendered, over), main=_place(key, action) == 'main', place=_place(key, action),
                                 note=over['note'] if 'note' in over else note and note(data),
                                 title=f'{NOUNS.get(key, "")} 취소'.strip() if label == '취소' else label,  # not to be taken for the button that closes a dialog
                                 final=action in ('CANCEL', 'RETIRE') and target_status not in {s for t in TRANSITIONS.get(key, {}).values() for s in t[0]}))
@@ -3021,15 +3045,18 @@ def detail_page(person, key, ident, params, mode=None):
         side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))
     side_tabs.sort(key=lambda x: SIDE_TABS.index(x['key']))
     _place_in_sections(sections, commands)
-    buttons = bool(spec and spec.get('buttons'))
     layout = block_layout.of(app)
-    stage_groups = block_layout.place(_stage_groups(sections, [] if buttons else actions, commands, _links(person, sc, data)), layout)
+    stage_groups = block_layout.place(_stage_groups(sections, commands, _links(person, sc, data)), layout)
     edit = None
     if sc.get('edit') and data.get(sc['edit']['when']):
         from .objects import hidden_keys
         hidden = hidden_keys(person, key, obj)  # a hidden value is neither shown nor sent back (the command keeps it)
         over = app_dialogs.entry(app, 'edit')
-        edit = dict(sc['edit'], fields=block_layout.form(app_dialogs.merge_fields(_form_fields([f for f in sc['edit']['fields'] if f['key'] not in hidden], data), over), min(layout['form_columns'], 2)),
+        given = [f for f in sc['edit']['fields'] if f['key'] not in hidden]
+        if any(f.get('choices') for f in given):
+            options = sc['choices'](person, obj)
+            given = [dict(f, options=options[f['choices']]) if f.get('choices') else f for f in given]
+        edit = dict(sc['edit'], fields=block_layout.form(app_dialogs.merge_fields(_form_fields(given, data), over), min(layout['form_columns'], 2)),
                     url=sc['edit']['url'].format(id=obj.id), title=over.get('title') or sc['edit'].get('title'))
     from .objects import hidden_keys as object_hidden, panel
     from .process_lists import facts, split_panel
@@ -3037,6 +3064,8 @@ def detail_page(person, key, ident, params, mode=None):
     past, panel_asks = split_panel(key, obj, object_panel) if key in SPEC else ([], False)
     if object_panel and past and not (object_panel['fields'] or object_panel['binding'] or object_panel['actions'] or object_panel['transitions']): object_panel = None
     notice = _notice(sc, key, data)
+    stage_buttons = sorted(actions, key=lambda a: ('main', 'side', 'back', 'end').index(a['place']))
+    record_buttons = [c for c in commands if not (c.get('in_side') or c.get('in_section') or 'chosen' in c)]
     return dict(layout=layout, sc=sc, app=app, item=data, obj=obj, version=data.get('version', getattr(obj, 'row_version', 0)),
                 heading=dict(eyebrow=display(data.get(head['eyebrow'])) if head.get('eyebrow') else head.get('eyebrow_text'), title=display(data.get(head['title'])),
                              subtitle=(display(data.get(head['subtitle'])) if head.get('subtitle') else None) or head.get('subtitle_empty'),
@@ -3044,8 +3073,8 @@ def detail_page(person, key, ident, params, mode=None):
                              badge_label=cell(data, {}, head.get('badge'), kinds, status, None, sc.get('value_labels')) if head.get('badge') else None,
                              detail_label=status.get(data['status_detail']) if data.get('status_detail') and head.get('badge') == 'status' else None),
                 notice=notice, sections=sections, side_tabs=side_tabs, stage_groups=stage_groups, actions=actions, commands=commands,
-                action_spec=dict(spec, url=spec['url'].format(id=obj.id)) if spec else None, edit=edit,
-                decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=sorted(actions, key=lambda a: (not a['main'], a['action'] in BACK_ACTIONS, a['action'] == 'CANCEL')) if buttons else [], record_buttons=[c for c in commands if c.get('dialog') and not c.get('in_section')], record_links=_links(person, sc, data),
+                edit=edit,
+                decision_url=itsm_api_url(key, obj, 'decisions'), stage_buttons=stage_buttons, record_buttons=record_buttons, action_bar=_action_bar(stage_buttons, record_buttons, edit), record_links=_links(person, sc, data),
                 object_panel=object_panel, panel_asks=panel_asks, past_stages=past, facts=_customer(obj) + facts(person, key, obj, object_hidden(person, key, obj)))
 
 

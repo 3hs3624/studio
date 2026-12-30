@@ -2196,6 +2196,52 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(page.locator('main table')).to_contain_text('E2E 작업 안내')
         self.assert_clean()
 
+    def test_32_buttons_of_a_record_stand_in_one_row(self):
+        """ADR-108: knowledge has its buttons where the other processes have them; 공개 범위 is part of 지식 수정."""
+        def buttons(): return self.page.eval_on_selector_all('.record-actions button', "a=>a.filter(b=>!b.closest('dialog')).map(b=>[b.textContent.trim(),b.classList.contains('primary')])")
+        def left(): return self.page.eval_on_selector_all('.stage-flow button', "a=>a.filter(b=>!b.closest('dialog,[data-choices],.section-head,summary,td')&&b.offsetParent).map(b=>b.textContent.trim())")
+        self.login('manager'); page = self.page
+        page.goto(self.url('/knowledge/new'))
+        form = page.locator('main form[data-config-form]').first
+        form.locator('[data-field=kind]').select_option('FAQ'); form.locator('[data-field=title]').fill('E2E 버튼 배치'); form.locator('[data-field=resolution]').fill('답변')
+        with page.expect_navigation(url='**/knowledge/*-*'): form.locator('button.primary').click()
+        shown = buttons()
+        self.assertEqual([shown[0][1], shown[-2:], sum(b[1] for b in shown)], [True, [['지식 수정', False], ['폐기', False]], 1])
+        self.assertEqual(left(), [])
+        self.shot('knowledge-buttons')
+        # the audience with its groups is saved with the rest of the article
+        edit = self.opened('#record-edit form')
+        self.assertEqual(edit.locator('[data-field=audience]').input_value(), 'INTERNAL')
+        expect(edit.locator('[data-field=group_ids]')).to_be_hidden()
+        edit.locator('[data-field=audience]').select_option('GROUP')
+        edit.locator('button.primary').click()
+        expect(edit.locator('.form-error')).to_contain_text('작업그룹')  # refused without a group, and the dialog stays
+        self.assertEqual([x for x in self.problems if 'status of 422' not in x], []); self.problems.clear()
+        edit.locator('[data-field=group_ids]').evaluate("e=>{e.options[0].selected=true;e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        edit.locator('[data-field=title]').fill('E2E 버튼 배치 수정')
+        with self.saving(): edit.locator('button.primary').click()
+        expect(page.locator('h1')).to_have_text(re.compile('E2E 버튼 배치 수정')); expect(page.locator('.page-heading')).to_contain_text('지정 그룹')
+        self.assertTrue(self.opened('#record-edit form').locator('[data-field=group_ids]').evaluate('e=>e.selectedOptions.length===1'))
+        page.locator('#record-edit [data-dialog-close]').click()
+        other = self.new_page(self.browser.new_context(locale='ko-KR')); address = page.url
+        self.login('employee', other)
+        self.assertEqual(other.goto(address).status, 404); other.context.close()  # a draft is not for a requester
+        self.assertEqual([x for x in self.problems if 'status of 404' not in x], []); self.problems.clear()
+        # 폐기: the reason is asked for, and the button that cannot be undone is red
+        retire = self.opened('dialog[data-action=RETIRE] form')
+        send = retire.locator('button[type=submit]')
+        self.assertEqual(send.evaluate('e=>getComputedStyle(e).backgroundColor'), 'rgb(218, 30, 40)')
+        send.click(); expect(page.locator('dialog[data-action=RETIRE]')).to_be_visible()
+        retire.locator('[name=reason]').fill('E2E 폐기')
+        with self.saving(): send.click()
+        expect(page.locator('.page-heading .badge').first).to_have_text('폐기')
+        self.assertEqual(buttons(), [])
+        # the same row on the other processes
+        for user, path, link in (('assetadmin', '/assets', 'a.ticket-title'), ('manager', '/cis', 'a.ticket-title'), ('buyer', '/contracts', 'a.ticket-title')):
+            self.login(user); page.goto(self.url(path)); page.locator(link).first.click(); page.wait_for_selector('.record-actions')
+            shown = buttons(); self.assertTrue(shown, path); self.assertLessEqual(sum(b[1] for b in shown), 1, (path, shown)); self.assertEqual(left(), [], path)
+        self.assert_clean()
+
     def test_27_every_save_button_sends_what_the_server_takes(self):
         """The screen and the server have to agree on every form: catalog publishing failed for weeks because only the
         server had tests. Every form of every menu is filled in and its button pressed; the request is answered by the

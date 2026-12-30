@@ -581,7 +581,7 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 /* Heads take fewer rows: the number or area stands beside the title */
 .workspace-crumb{margin-bottom:12px}.back{margin-bottom:8px}.page-heading{margin-bottom:16px}main .page-heading h1{font-size:26px;margin:0}
 .page-heading>div:first-child:has(>.eyebrow){display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.page-heading>div:first-child:has(>.eyebrow)>*{margin:0;flex:0 1 100%}.page-heading>div:first-child>h1{order:-2;flex:0 1 auto!important}.page-heading>div:first-child>.eyebrow{order:-1;flex:none!important}.page-heading>div:first-child>.eyebrow:empty{display:none}
-.record-actions{margin:0 0 8px}
+.record-actions{margin:0 0 8px}.record-command{display:contents}
 /* The menu of a start center in columns */
 .start-center-menu{columns:220px;column-gap:24px}.start-center-menu .task-group{break-inside:avoid;padding:4px 0 8px}.start-center-menu .task-group a{padding:5px 0}
 @media print{.stage-flow,.stage-flow .stage-grid,.block-flow{display:block}}
