@@ -83,7 +83,11 @@ def defaults(source, key):
     return {name: field['default'] for name, field in definition['fields'].items()}
 
 
-def values(source, key): return {**defaults(source, key), **(_saved(source, key) or {})}
+def values(source, key):
+    out = {**defaults(source, key), **(_saved(source, key) or {})}
+    for name, field in POLICIES[key]['fields'].items():
+        if field.get('gone'): out[name] = [x for x in out[name] if x not in field['gone']]  # chosen before this choice was taken away
+    return out
 
 
 def value(source, key, name): return values(source, key)[name]
@@ -154,6 +158,9 @@ def text_of(key, given): return '공통 값을 따름' if not given else ' · '.
 
 # ---------------------------------------------------------------- checks and impact
 
+def _open_options(field): return {k: v for k, v in field['options'].items() if k not in field.get('apart', ())}
+
+
 def checked(key, given, exception=None):
     """The complete, valid set of values; a value outside its range is refused, unless an approved 표준 예외 says exactly these."""
     if exception and given == exception.policy_values: return dict(given)
@@ -163,13 +170,14 @@ def checked(key, given, exception=None):
     for name, field in fields.items():
         raw = given[name]
         if 'choices' in field:  # several of them, kept in the order of the definition
-            if not isinstance(raw, list) or any(not isinstance(x, str) or x not in field['choices'] for x in raw): s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['choices'].values())} 중에서 고르십시오.", 422)
+            if not isinstance(raw, list) or any(not isinstance(x, str) or x not in field['choices'] and x not in field.get('gone', ()) for x in raw): s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['choices'].values())} 중에서 고르십시오.", 422)
             raw = [x for x in field['choices'] if x in raw]
         elif 'text' in field:
             if not isinstance(raw, str) or len(raw.strip()) > field['text']: s.fail('OUT_OF_RANGE', f"{field['label']}: {field['text']}자 안으로 입력하십시오.", 422)
             raw = raw.strip()
         elif 'options' in field:
-            if not isinstance(raw, str) or raw not in field['options']: s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(field['options'].values())} 중에서 고르십시오.", 422)
+            if not isinstance(raw, str) or raw not in field['options']: s.fail('OUT_OF_RANGE', f"{field['label']}: {', '.join(_open_options(field).values())} 중에서 고르십시오.", 422)
+            if raw in field.get('apart', ()): s.fail('OUT_OF_RANGE', f"{field['label']}: \"{field['options'][raw]}\"은(는) 표준 예외를 승인받아야 쓸 수 있습니다.", 422, dict(standard=POLICIES[key]['no'], exception_allowed=True))
         elif type(raw) is not int or not field['min'] <= raw <= field['max']:
             s.fail('OUT_OF_RANGE', f"{field['label']}: {field['min']}~{field['max']}{field.get('unit', '')} 사이로 입력하십시오.", 422, dict(standard=POLICIES[key]['no'], exception_allowed=type(raw) is int))
         out[name] = raw
@@ -184,12 +192,15 @@ MOST = 100000  # the largest number an exception can give a policy
 
 
 def outside(key, given):
-    """Values an exception can be asked for: complete, of the right kind, and at least one number beyond its range."""
+    """Values an exception can be asked for: complete, of the right kind, and at least one number beyond its range or option set apart."""
     fields, beyond, near = _definition(key)['fields'], [], {}
     if not isinstance(given, dict) or set(given) != set(fields): s.fail('INVALID_FIELD', '정책 값의 항목을 모두 입력하십시오.')
     for name, field in fields.items():
         raw = given[name]
         near[name] = raw
+        if raw in field.get('apart', ()):
+            beyond.append(name)
+            near[name] = next(iter(_open_options(field)))
         if 'min' not in field or type(raw) is not int or field['min'] <= raw <= field['max']: continue
         if not 0 <= raw <= MOST: s.fail('OUT_OF_RANGE', f"{field['label']}: 예외로도 0~{MOST}{field.get('unit', '')} 사이만 쓸 수 있습니다.", 422)
         beyond.append(name)
@@ -217,20 +228,22 @@ def standard(key):
 
 
 def inside(organization, key, before):
-    """Where the way back from an exception leads: the standard, or the earlier value when no standard is installed."""
+    """Where the way back from an exception leads: the standard, or the earlier value when no standard is installed and it still may be chosen."""
     if standard_installed(organization): return standard(key)
     try: return checked(key, before)
-    except s.BusinessError: return {name: field['default'] for name, field in POLICIES[key]['fields'].items()}
+    except s.BusinessError: return standard(key)
 
 
-def exceptional(actor, exception, new, reason, request_id, linked=True):
-    """Puts the values of an approved exception in force, or takes them back; the approval of the exception was the approval."""
+def exceptional(actor, exception, new, reason, request_id, linked=True, restored=False):
+    """Puts the values of an approved exception in force, or takes them back; the approval of the exception was the approval.
+    `restored`: what was in force before an exception nobody approved, also when it may no longer be chosen."""
     key, tenant = exception.policy_key, exception.tenant
     mine = PolicyValue.objects.filter(organization=exception.organization, tenant=tenant, key=key)
     waiting = mine.filter(status__in=OPEN).first()
     if waiting: s.fail('POLICY_WAITING', f'정책 설정에 {LABELS[waiting.status]} 중인 값이 있습니다. 끝나거나 취소한 뒤에 하십시오.', 409)
     owner, last = tenant or exception.organization, mine.order_by('-version').values_list('version', flat=True).first() or 0
     row = PolicyValue(organization=exception.organization, tenant=tenant, key=key, version=last + 1, values=new, reason=reason[:500], created_by=actor, status='REVIEW', exception=exception if linked else None)
+    row.restored = restored
     with tenancy.everything():
         row.impact = impact(owner, key, new)
         _apply(actor, row, request_id)
@@ -323,7 +336,7 @@ def listing(actor):
 
 
 def _range(definition):
-    return definition.get('range') or ' · '.join(' / '.join(f['options'].values()) if 'options' in f else f"{f['min']}~{f['max']}{f.get('unit', '')}" for f in definition['fields'].values())
+    return definition.get('range') or ' · '.join(' / '.join(_open_options(f).values()) if 'options' in f else f"{f['min']}~{f['max']}{f.get('unit', '')}" for f in definition['fields'].values())
 
 
 def detail(actor, key):
@@ -336,7 +349,7 @@ def detail(actor, key):
     waiting = next((r for r in rows if r.status in OPEN), None)
     can_edit = allowed(actor, 'config.manage')
     fields = [dict(name=name, label=f['label'], value=(waiting.values if waiting and waiting.values and waiting.status == 'DRAFT' else current).get(name), minimum=f.get('min'), maximum=f.get('max'), unit=f.get('unit', ''),
-                   options=[dict(value=k, label=v) for k, v in f['options'].items()] if 'options' in f else None,
+                   options=[dict(value=k, label=v + (' (표준 예외 필요)' if k in f.get('apart', ()) else '')) for k, v in f['options'].items()] if 'options' in f else None,
                    choices=[dict(value=k, label=v) for k, v in f['choices'].items()] if 'choices' in f else None, text=f.get('text'), help=f.get('help', '')) for name, f in definition['fields'].items()]
     fresh = impact(owner, key, _given(waiting)) if waiting else None
     came = origin(tenant, key)
@@ -406,6 +419,7 @@ def _given(row):
 
 def _checked(row):
     """Follows the common value when it has none of its own; anything else is checked against the ranges again."""
+    if row.values and getattr(row, 'restored', False): return row.values
     if row.values: return checked(row.key, row.values, _exception(row))
     if not row.tenant_id: s.fail('NO_COMMON', '공통 값 자신은 따를 값이 없습니다. 값을 직접 정하십시오.', 409)
     return {}

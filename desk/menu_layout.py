@@ -51,7 +51,7 @@ ITEMS = {
     'cti': ('발신자 조회 (CTI)', '/work/cti', _flag('can_work'), (), None),
     'problem-open': ('문제 현황', '/work/problems/open', _flag('can_change'), (), None),
     'problem-all': ('문제 관리 목록', '/work/problems', _flag('can_change'), (), None),
-    'kedb': ('알려진 오류 (KEDB)', '/knowledge/kedb', _process('can_change', '/work/problems'), (), None),
+    'kedb': ('알려진 오류', '/knowledge/kedb', _process('can_change', '/work/problems'), (), None),
     'change-open': ('변경 현황', '/work/changes/open', _flag('can_change'), (), None),
     'change-all': ('변경 관리 목록', '/work/changes', _flag('can_change'), (), None),
     'change-calendar': ('변경 달력', '/work/changes/calendar', _flag('can_change'), (), None),

@@ -2,12 +2,13 @@
 // Draws a workflow as cards (ADR-103): one dashed area for every business stage, from top to bottom, and the steps of a stage
 // from left to right. The workflow designer, the record screen and the run screen use the same drawing.
 // draw(svg, model, options)
-//   model   {start, nodes:[{key,label,type,stage,sub,badge:{text,tone},state,note}], edges:[{from,to,kind}], lanes:[{id,name}]}
+//   model   {start, nodes:[{key,label,type,stage,sub,badge:{text,tone},mark:{text,tone},when,state,note}], edges:[{from,to,kind}], lanes:[{id,name}]}
+//           when: a line for the date or the deadline, given (also empty) for every step where records are shown
 //   options {positions, selected, onSelect(key), onMove(positions), room}; positions: places the person chose by dragging;
 //           room: width of a row before the next step starts a new one
 // No library and no inline style: the content security policy allows neither.
 window.workflowDiagram=(()=>{
-const NS='http://www.w3.org/2000/svg',W=216,H=64,SMALL=46,GAP=40,ROW=16,FULL=1000,MAX=4000;
+const NS='http://www.w3.org/2000/svg',W=216,H=64,TALL=82,SMALL=46,GAP=40,ROW=16,FULL=1000,MAX=4000;
 const LABEL={true:'참',false:'거짓',reject:'반려',timeout:'기한 초과'},AWAY=['reject','timeout'],LIGHT=['PARALLEL','JOIN'];
 const ICON={START:'M5 3l12 7-12 7z',TASK:'M4 3h12v14H4zM7 7h6M7 10h6M7 13h4',APPROVAL:'M10 2l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V5zM7 10l2 2 4-4',CONDITION:'M10 2l8 8-8 8-8-8zM10 7v3.5M10 13v.5',PARALLEL:'M3 10h5M8 10l4-5h5M8 10l4 5h5',JOIN:'M3 5h5l4 5M3 15h5l4-5M12 10h5',WAIT:'M10 3a7 7 0 100 14 7 7 0 000-14zM10 6v4l3 2',SUBPROCESS:'M3 3h9v9H3zM8 12v5h9V8h-5',TRANSFER:'M3 7h12l-3-3M17 13H5l3 3',API:'M7 5l-5 5 5 5M13 5l5 5-5 5',ACTION:'M11 2L4 11h5l-1 7 7-9h-5z',END:'M10 3a7 7 0 100 14 7 7 0 000-14zM7 7h6v6H7z'};
 const make=(name,attributes={},text)=>{const item=document.createElementNS(NS,name);for(const [key,value] of Object.entries(attributes))item.setAttribute(key,value);if(text!==undefined)item.textContent=text;return item;};
@@ -37,7 +38,7 @@ function ranksOf(nodes,edges,start){
  }
  return rank;
 }
-const size=node=>LIGHT.includes(node.type)?[SMALL,SMALL]:[W,H];
+const size=node=>LIGHT.includes(node.type)?[SMALL,SMALL]:[W,node.when===undefined?H:TALL];
 
 function arrange(model,full=FULL){
  const {nodes,edges}=model,lanes=model.lanes?.length?model.lanes:[{id:'',name:''}],named=!!model.lanes?.length,rank=ranksOf(nodes,edges,model.start);
@@ -129,14 +130,16 @@ function draw(svg,model,options={}){
  const focused=svg.contains(document.activeElement)||svg.dataset.refocus;delete svg.dataset.refocus;
  for(const node of model.nodes){
   const p=plan.at.get(node.key),light=LIGHT.includes(node.type),type=node.type in ICON?node.type:'TASK',live=!!options.onSelect;
-  const g=make('g',{transform:`translate(${p.x},${p.y})`,class:`fx-card ${light||type==='CONDITION'?'light ':''}${node.state||''}${options.selected===node.key?' selected':''}${options.onMove?' movable':''}`,'aria-label':[node.label,node.sub,node.badge?.text].filter(Boolean).join(' · ')});
+  const g=make('g',{transform:`translate(${p.x},${p.y})`,class:`fx-card ${light||type==='CONDITION'?'light ':''}${node.state||''}${options.selected===node.key?' selected':''}${options.onMove?' movable':''}`,'aria-label':[node.label,node.sub,node.badge?.text,node.mark?.text,node.when].filter(Boolean).join(' · ')});
   g.dataset.node=node.key;g.setAttribute('role',live?'button':'img');if(live)g.setAttribute('tabindex','0');
-  g.append(make('title',{},[node.label,node.sub,node.note].filter(Boolean).join('\n')),make('rect',{width:p.w,height:p.h,rx:5,class:'fx-box'}),make('path',{d:ICON[type],class:'fx-icon',transform:light?'translate(13,13)':'translate(13,22)'}));
+  g.append(make('title',{},[node.label,node.sub,node.when,node.note].filter(Boolean).join('\n')),make('rect',{width:p.w,height:p.h,rx:5,class:'fx-box'}),make('path',{d:ICON[type],class:'fx-icon',transform:light?'translate(13,13)':'translate(13,22)'}));
   if(light)g.append(make('text',{x:p.w/2,y:-6,'text-anchor':'middle',class:'fx-sub'},cut(node.label,12,GAP+p.w)));
   else{
-   const bw=node.badge?Math.ceil(wide(node.badge.text,11.5))+14:0;
-   g.append(make('text',{x:43,y:27,class:'fx-name'},cut(node.label,14,W-54-(bw?bw+4:0))),make('text',{x:43,y:47,class:'fx-sub'},cut(node.sub||'',12,W-52)));
-   if(bw)g.append(make('rect',{x:W-bw-8,y:11,width:bw,height:20,rx:2,class:'fx-badge '+node.badge.tone}),make('text',{x:W-8-bw/2,y:25,'text-anchor':'middle',class:'fx-badge-text '+node.badge.tone},node.badge.text));
+   const room=badge=>badge?Math.ceil(wide(badge.text,11.5))+14:0,bw=room(node.badge),mw=room(node.mark);
+   const tag=(badge,w,y)=>w&&g.append(make('rect',{x:W-w-8,y,width:w,height:20,rx:2,class:'fx-badge '+badge.tone}),make('text',{x:W-8-w/2,y:y+14,'text-anchor':'middle',class:'fx-badge-text '+badge.tone},badge.text));
+   g.append(make('text',{x:43,y:27,class:'fx-name'},cut(node.label,14,W-54-(bw?bw+4:0))),make('text',{x:43,y:47,class:'fx-sub'},cut(node.sub||'',12,W-52-(mw?mw+4:0))));
+   if(node.when)g.append(make('text',{x:43,y:67,class:'fx-sub fx-when'},cut(node.when,12,W-52)));
+   tag(node.badge,bw,11);tag(node.mark,mw,34);
   }
   svg.append(g);if(live)handle(svg,g,node.key,plan,options);
   if(live&&focused&&options.selected===node.key)g.focus({preventScroll:true});

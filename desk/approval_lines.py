@@ -60,8 +60,9 @@ def dimensions(organization, key):
         names = {i.id: i.versions.order_by('-version').values_list('name', flat=True).first() for i in items}
         rows = [('service', '서비스', [(i.code, names[i.id] or i.code) for i in items])]
     elif key == 'KNOWLEDGE':
+        from .knowledge import KIND_LABELS
         from .knowledge_rules import AUDIENCES
-        rows = [('kind', '지식 종류', [('HOWTO', '사용 안내'), ('FAQ', 'FAQ'), ('GUIDE', '업무 가이드'), ('KEDB', '알려진 오류(KEDB)')]), ('audience', '공개 범위', list(AUDIENCES.items()))]
+        rows = [('kind', '지식 종류', list(KIND_LABELS.items())), ('audience', '공개 범위', list(AUDIENCES.items()))]
     elif key == 'STD_EXCEPTION':
         from .standard_exceptions import GRADES, KINDS
         rows = [('kind', '구분', list(KINDS.items())), ('grade', '중요도', list(GRADES.items()))]
@@ -263,6 +264,14 @@ def entered(p, key, obj, old=None):
     if key in ('CHANGE', 'SERVICE_REQUEST') and (engine_moves(key, obj.id) or active(obj.organization, key, obj.id)): return None  # the steps of the workflow name the people
     version = find(key, obj.status, obj)
     return start(p, key, obj, version) if version else None
+
+
+def approvers_so_far(key, obj):
+    """Who was asked in the open round: those still deciding, those who stand in for them, and those who already decided."""
+    seats = ApprovalSeat.objects.filter(round__object_key=key, round__object_id=obj.id, round__state='OPEN', state__in=('ASKED', 'APPROVED', 'REJECTED')).select_related('person__user', 'decided_by__user')
+    out = {x.id: x for seat in seats for x in (seat.person, seat.decided_by) if x}
+    for rows in _deputies([x.person for x in seats if x.state == 'ASKED']).values(): out.update({x.id: x for x in rows})
+    return list(out.values())
 
 
 def withdraw(key, obj): ApprovalRound.objects.filter(object_key=key, object_id=obj.id, state='OPEN').update(state='CANCELLED', closed_at=timezone.now())

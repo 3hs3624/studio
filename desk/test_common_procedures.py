@@ -124,7 +124,7 @@ class HoldTests(CommonCase):
         return self.move(who, t, 'WAIT', expected, hold_reason=code, resume_on=(timezone.localdate() + timedelta(days=days)).isoformat(), reason=reason)
 
     def test_limit_and_extension(self):
-        self.policy('record.hold', max_days=2, ask_days=0, ask_times=3)
+        self.policy('record.hold', stored=True, max_days=2, ask_days=0, ask_times=3)
         t = self.working()
         self.hold(t, self.agent, 20, 'HOLD_TOO_LONG')
         self.hold(t, self.agent, 0)
@@ -138,11 +138,11 @@ class HoldTests(CommonCase):
         with self.ahead(days=7): self.assertEqual(record_deadlines.holds(), 0)
 
     def test_a_running_clock_has_no_limit(self):
-        self.policy('record.hold', max_days=2, ask_days=0, ask_times=3)
+        self.policy('record.hold', stored=True, max_days=2, ask_days=0, ask_times=3)
         self.hold(self.working(), self.agent, 60, code='VENDOR')
 
     def test_requester_is_asked_again_then_the_assignee(self):
-        self.policy('record.hold', max_days=0, ask_days=1, ask_times=2)
+        self.policy('record.hold', stored=True, max_days=0, ask_days=1, ask_times=2)
         t = self.working()
         self.hold(t, self.agent, 0)
         for days in range(1, 12):
@@ -247,7 +247,7 @@ class ApprovalTests(CommonCase):
                                               planned_start=self.start + timedelta(hours=1), planned_end=self.start + timedelta(hours=2))
         change_control.ChangeApproval.objects.create(organization=self.org, change=change, approver=self.manager)
         with self.ahead(hours=2): self.assertEqual(record_deadlines.approvals(), 0)
-        self.policy('approval.deadline', days=0, cab_days=0, remind_days=0, return_late='ON')
+        self.policy('approval.deadline', stored=True, days=0, cab_days=0, remind_days=0, return_late='ON')
         with self.ahead(hours=2): self.assertEqual(record_deadlines.approvals(), 1)
         change.refresh_from_db()
         self.assertEqual((change.status, change.approvals.get().decision), ('ASSESSMENT', 'REJECTED'))

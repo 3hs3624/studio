@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES, codes
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.17.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.18.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -30,8 +30,9 @@ CODES_OF = {
                                   ('EXTERNAL', '외부 서비스'), ('USER', '사용자 실수'), ('PROCEDURE', '절차 미비'), ('OTHER', '기타')]),
     'STD_CHANGE_CLASS': ('변경 요청분류', [('INSTALL', '설치·폐기'), ('CONFIG', '설정 변경'), ('DEPLOY', '배포'), ('START_STOP', '기동·중지'), ('INQUIRY', '문의')]),
     'STD_REVIEW_RESULT': ('사후검토 결과', [('GOOD', '적합'), ('FOLLOW_UP', '후속 조치 필요'), ('BAD', '부적합')]),
-    'STD_ASSET_TYPE': ('자산 유형', [('PC', 'PC'), ('LAPTOP', '노트북'), ('MONITOR', '모니터'), ('SERVER', '서버'), ('NETWORK', '네트워크 장비'), ('MOBILE', '모바일 기기'), ('PERIPHERAL', '주변기기')]),
-    'STD_RELEASE_ENV': ('배포 환경', [('PRODUCTION', '운영'), ('STAGING', '검증(스테이징)'), ('RECOVERY', '재해복구')]),
+    'STD_ASSET_TYPE': ('자산 유형', [('PC', 'PC'), ('LAPTOP', '노트북'), ('MONITOR', '모니터'), ('SERVER', '서버'), ('NETWORK', '네트워크'), ('MOBILE', '모바일'), ('PERIPHERAL', '주변기기'),
+                                  ('SOFTWARE', '소프트웨어')]),
+    'STD_RELEASE_ENV': ('배포 환경', [('PRODUCTION', '운영'), ('STAGING', '검증'), ('RECOVERY', '재해복구')]),
 }
 # "대상 서비스": the configuration items of the type SERVICE that the person may see
 SERVICE = 'STD_SERVICE'
@@ -161,6 +162,7 @@ CODE_RULES = {'customer': 'CUS-### | CUS-001', 'service_ci': 'SVC-### | SVC-001'
 
 # values of the operating policies (ADR-071, ADR-072): installed as policy versions, changed afterwards in 정책 설정
 POLICY_VALUES = {
+    'screen.progress': dict(use='ON'),
     'common.role_scope': dict(scope='GROUP'),
     'record.return': dict(notice_days=7, cancel_days=14),
     'approval.deadline': dict(days=2, cab_days=3, remind_days=1, return_late='ON'),
@@ -203,7 +205,7 @@ POLICY_VALUES = {
     'asset.lost': dict(use='ON', days=30),
     'exception.approval': dict(days=3, urgent='ON', submit_days=1),
     'exception.period': dict(setting_months=6, develop_months=12, notice_days=30, after='KEEP', review_from=2),
-    'exception.check': dict(when=['SAVE', 'PACKAGE'], targets=['POLICY', 'FLOW', 'LINE', 'SCREEN', 'CODE']),
+    'exception.check': dict(when=['SAVE', 'PACKAGE'], targets=['FLOW', 'LINE', 'SCREEN', 'CODE']),
 }
 
 # approval lines of 표준 예외 (C-50, ADR-101): code -> (name, kind, grade, roles that decide one after another)
@@ -228,7 +230,7 @@ MENUS = {
     'SERVICE': [TODO,
                 ('서비스요청', [('request-open', '요청현황'), ('request-all', '요청목록'), ('catalog', '요청 신청')]),
                 ('장애관리', [('incident-open', '장애현황'), ('incident-all', '장애목록'), 'incident-new', 'cti']),
-                ('문제관리', [('problem-open', '문제현황'), ('problem-all', '문제목록'), ('kedb', '알려진 오류')]),
+                ('문제관리', [('problem-open', '문제현황'), ('problem-all', '문제목록'), 'kedb']),
                 ('변경관리', [('change-open', '변경현황'), ('change-all', '변경목록'), 'change-calendar', ('change-tasks-open', '작업현황'), ('change-tasks', '작업목록'), ('releases', '릴리스목록')]),
                 ('구성관리', [('ci', '구성조회'), ('cmdb', '관계·영향, 대사·기준선')]),
                 ('지식관리', [('knowledge', '지식 검색')]),

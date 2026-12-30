@@ -13,12 +13,12 @@ from .models import (AuditEvent, CatalogItem, CatalogVersion, Delegation, Group,
 from .policy_rules import FIXED, POLICIES
 
 
-def in_force(organization, actor, key, at=None, **values):
-    """A version in force, for tests of the rules that read it."""
+def in_force(organization, actor, key, at=None, stored=False, **values):
+    """A version in force, for tests of the rules that read it. `stored`: saved before its range was narrowed (0 or 사용 안 함)."""
     at = at or timezone.now()
     PolicyValue.objects.filter(organization=organization, key=key, status='APPLIED').update(status='PAST', ended_at=at)
     return PolicyValue.objects.create(organization=organization, key=key, version=PolicyValue.objects.filter(organization=organization, key=key).count() + 1,
-                                      values=policies.checked(key, values), status='APPLIED', applied_at=at, reason='시험', created_by=actor)
+                                      values=values if stored else policies.checked(key, values), status='APPLIED', applied_at=at, reason='시험', created_by=actor)
 
 
 class PolicyTests(TestCase):
@@ -81,7 +81,7 @@ class PolicyTests(TestCase):
             with self.subTest(key):
                 given = policies.values(self.org, key)
                 self.assertEqual(set(given), set(d['fields']))
-                filled = {n: f['default'] if 'min' not in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
+                filled = {n: next(o for o in f['options'] if o not in f['apart']) if f.get('apart') else f['default'] if 'min' not in f else max(f['min'], given[n] or 0) for n, f in d['fields'].items()}
                 policies.checked(key, filled)
                 self.assertEqual(set(policies.impact(self.org, key, filled)), {'new', 'kept', 'customers', 'replay'})
         self.assertEqual(policies.value(self.org, 'request.unanswered', 'survey_days'), 7)
@@ -134,6 +134,32 @@ class PolicyTests(TestCase):
         self.assertEqual(policies.value(self.org, 'incident.reopen', 'reopen_days'), 3)
         RoleGrant.objects.filter(role='POLICY_APPROVER').delete()
         self.submit(self.admin, self.change(self.admin, 'incident.reopen', reopen_days=5), 'NO_APPROVER')
+
+    def test_switching_off_what_the_standard_keeps_on_needs_an_exception(self):
+        """C-30, C-31, CHG-24: 0 and 사용 안 함 are refused with the way to an exception; what is stored already goes on."""
+        cases = [('approval.deadline', 'C-30', dict(days=2, cab_days=3, remind_days=1, return_late='ON'), dict(days=0, cab_days=0, remind_days=0, return_late='OFF')),
+                 ('record.hold', 'C-31', dict(max_days=10, ask_days=3, ask_times=3), dict(max_days=0, ask_days=0)),
+                 ('change.emergency', 'CHG-24', dict(use='ON', incident='ON', security='ON', legal='ON', percent=10), dict(use='OFF', percent=0))]
+        for key, number, good, off in cases:
+            for name, raw in off.items():
+                with self.subTest(key=key, field=name):
+                    details = self.change(self.admin, key, expected='OUT_OF_RANGE', **{**good, name: raw})['error']['details']
+                    self.assertEqual((details['standard'], details['exception_allowed']), (number, True))
+                    page = self.client_of(self.admin).get(details['exception_url'])
+                    self.assertContains(page, 'id="exception-values"')
+                    self.assertEqual(policies.outside(key, {**good, name: raw})[name], raw)
+            in_force(self.org, self.admin, key, stored=True, **{**good, **off})
+            self.assertEqual({n: policies.value(self.org, key, n) for n in off}, off)
+        self.assertContains(self.client_of(self.admin).get('/console/policies/change.emergency'), '사용 안 함 (표준 예외 필요)')
+        for key, given in (('record.return', dict(notice_days=0, cancel_days=0)), ('knowledge.valid', dict(valid_months=0))): policies.checked(key, given)  # 0 may be chosen there
+
+    def test_the_comparison_of_policy_values_cannot_be_chosen(self):
+        """C-52 is a principle, C-53 the policy; versions and packages from before still name the policy values."""
+        self.assertIn('C-52', [d['no'] for d in FIXED]); self.assertEqual(POLICIES['exception.check']['no'], 'C-53')
+        in_force(self.org, self.admin, 'exception.check', stored=True, when=['SAVE'], targets=['POLICY', 'CODE'])
+        self.assertEqual(policies.value(self.org, 'exception.check', 'targets'), ['CODE'])
+        self.assertEqual(policies.checked('exception.check', dict(when=['SAVE'], targets=['POLICY', 'FLOW']))['targets'], ['FLOW'])
+        self.assertNotContains(self.client_of(self.admin).get('/console/policies/exception.check'), 'value="POLICY"')
 
     def test_every_stage_policy_reaches_its_process(self):
         from .stage_actions import profile

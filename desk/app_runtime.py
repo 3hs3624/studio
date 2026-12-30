@@ -1689,7 +1689,7 @@ def _with_knowledge(key, build):
         sections = list(sc['sections'])
         add = [dict(title='연결된 지식', related='knowledge')] + ([dict(title='장애 전파 이력', related='broadcasts')] if key == 'INCIDENT' else [])
         sc['sections'] = sections[:-1] + add + sections[-1:]
-        register = dict(key='register_knowledge', label='지식 등록 · 이 건으로 KEDB 초안을 만듭니다', type='checkbox')
+        register = dict(key='register_knowledge', label='지식 등록 · 이 건으로 알려진 오류 초안을 만듭니다', type='checkbox')
         inputs = dict(sc['actions']['inputs'])
         for action in ({'INCIDENT': ['RESOLVE'], 'PROBLEM': ['KNOWN_ERROR', 'RESOLVE']}.get(key, [])):
             if action in inputs: inputs[action] = list(inputs[action]) + [register]
@@ -1919,7 +1919,7 @@ def _knowledge():
         d = kb.data(p, o, True)
         d['group_ids'] = [g['id'] for g in d['groups']]
         d['subtitle'] = ' · '.join(x for x in [kb.KIND_LABELS[d['kind']], f"{d['revision']}판" if d['revision'] > 1 else '', d['category'],
-                                               '지정 그룹: ' + ', '.join(g['name'] for g in d['groups']) if d['audience'] == 'GROUP' else rules.AUDIENCES[d['audience']].split(' · ')[0],
+                                               '지정 그룹: ' + ', '.join(g['name'] for g in d['groups']) if d['audience'] == 'GROUP' else rules.AUDIENCES[d['audience']],
                                                f"출처 {d['source']['number']}" if d.get('source') else ''] if x)
         o._screen_data = d
         return d
@@ -1969,14 +1969,14 @@ def _knowledge():
               dict(key='title', label='제목', type='text', required=True), dict(key='symptom', label='증상 · 질문', type='textarea'),
               dict(key='cause', label='원인', type='textarea'), dict(key='resolution', label='해결 · 답변 · 우회 방법', type='textarea', required=True),
               dict(key='keywords', label='검색어 (쉼표 구분)', type='text'), dict(key='category', label='분류', type='text')]
-    scope = [dict(key='audience', label='공개 범위', type='select', options=audience, required=True, no_blank=True, default='audience'),
+    scope = [dict(key='audience', label='공개 범위', type='select', options=audience, required=True, no_blank=True, default='audience', help='담당자용은 요청자에게 보이지 않습니다. 지정 그룹은 고른 작업그룹의 구성원에게, 전체는 공개한 뒤 포털 검색에서 모두에게 보입니다.'),
              dict(key='group_ids', label='공개할 작업그룹 · 1~10개', type='multiselect', choices='groups', default='group_ids', show_for='audience:GROUP')]
     reason = dict(key='reason', label='사유', type='text')
     return dict(
         object='KNOWLEDGE', base='/knowledge', eyebrow='KNOWLEDGE', title='지식 · FAQ',
-        description='FAQ, 알려진 오류(KEDB), 처리 가이드를 찾습니다. 담당자가 작성하고, 서비스·변경 관리자가 게시하거나 검토해 공개를 승인합니다.',
+        description='사용 방법, 자주 묻는 질문, 작업 안내, 알려진 오류를 찾습니다. 담당자가 작성하고, 서비스·변경 관리자가 게시하거나 검토해 공개를 승인합니다.',
         list_title='지식 목록', empty='찾는 지식이 없습니다.', page_scope='knowledge',
-        modes={'kedb': dict(title=lambda p: '알려진 오류 (KEDB)', description='원인과 우회 방법이 확인된 알려진 오류입니다.', page_scope='knowledge:kedb',
+        modes={'kedb': dict(title=lambda p: '알려진 오류', description='원인과 우회 방법이 확인된 알려진 오류입니다.', page_scope='knowledge:kedb',
                             query=lambda p: rules.current_only(kb.query(p)).filter(kind='KEDB'))},
         query=lambda p: rules.current_only(kb.query(p)), opened=rules.opened, serialize=serialize, list_serialize=lambda o, p: kb.data(p, o), get=kb.get,
         search=lambda q: Q(title__icontains=q) | Q(keywords__icontains=q) | Q(symptom__icontains=q) | Q(number__icontains=q), search_label='제목 · 검색어 · 증상',
