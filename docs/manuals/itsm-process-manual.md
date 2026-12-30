@@ -1,6 +1,6 @@
 # ITSM 프로세스 사용자·운영 매뉴얼
 
-문서번호 3HS-STU_ES802, 버전 2.15, 2026-12-30. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1k4AG_WLd8MyB9GfwFpmP9rl3j8w5a9RM/view) (드라이브 Claude > Studio > 06_매뉴얼).
+문서번호 3HS-STU_ES802, 버전 2.15, 2026-12-30. 같은 내용의 사본: [Word 문서](https://drive.google.com/file/d/1Jq1RcIN2SZJV4OSV-Ft1tr2ig65Yr-_x/view) (드라이브 Claude > Studio > 06_매뉴얼).
 
 | 버전 | 일자 | 변경 내용 |
 | --- | --- | --- |
