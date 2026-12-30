@@ -2897,7 +2897,7 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
-BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'GIVE_BACK')  # sending back stands after the other stage buttons
+BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'GIVE_BACK')  # sending back stands at the right end, before giving up
 END_ACTIONS = ('CANCEL', 'RETIRE')  # giving a record up stands last of all buttons (ADR-108)
 SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', 'FOLLOW_UP', 'TAKE', *BACK_ACTIONS, *END_ACTIONS}  # buttons that do not complete the current stage
 # where an object uses one of these names for something else: whether it completes the stage, stands beside, sends back or ends
@@ -2968,11 +2968,11 @@ ALWAYS = {'progress': '처리 단계', 'comments': '댓글', 'history': HISTORY}
 
 
 def _action_bar(stage_buttons, commands, edit):
-    """The one row of buttons under the title (ADR-108): what completes the stage, the other stage buttons, sending back,
-    the other commands, 수정, and last what gives the record up. Only the first of those that move the work on is emphasized."""
-    rows = [(dict(main=0, side=1, back=2, end=5)[a['place']], dict(kind='stage', a=a, main=a['main'] and not a['blocked'])) for a in stage_buttons]
-    rows += [(5 if c.get('ends') else 0 if c.get('main') else 3, dict(kind='command', cmd=c, main=bool(c.get('main')) and not c['blocked'])) for c in commands]
-    if edit: rows.append((4, dict(kind='edit', main=False)))
+    """The one row of buttons under the title (ADR-108): what completes the stage, the other stage buttons, the other
+    commands, 수정, and at the right end sending back and what gives the record up. Only the first of those that move the work on is emphasized."""
+    rows = [(dict(main=0, side=1, back=4, end=5)[a['place']], dict(kind='stage', a=a, main=a['main'] and not a['blocked'])) for a in stage_buttons]
+    rows += [(5 if c.get('ends') else 0 if c.get('main') else 2, dict(kind='command', cmd=c, main=bool(c.get('main')) and not c['blocked'])) for c in commands]
+    if edit: rows.append((3, dict(kind='edit', main=False)))
     bar = [row for _, row in sorted(rows, key=lambda x: x[0])]
     first = next((row for row in bar if row['main']), None)
     for row in bar: row['style'] = 'primary' if row is first else 'secondary'
