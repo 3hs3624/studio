@@ -130,6 +130,8 @@ class KnowledgeTests(Base):
         self.ok(self.post(self.agent, f'{KB}/{a.id}/ratings', dict(helpful='Y')), 409)  # the writer
         a.refresh_from_db()
         self.assertEqual((a.views, a.ratings.count(), a.ratings.get().helpful), (1, 1, False))
+        self.assertIn('내 평가', self.page(self.employee, f'/knowledge/{a.id}'))
+        self.assertNotIn('내 평가', self.page(self.agent, f'/knowledge/{a.id}'))
 
 
 class AssetTests(Base):

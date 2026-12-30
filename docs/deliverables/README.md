@@ -9,7 +9,7 @@
 | 기능명세서 2.27 | [docx](https://drive.google.com/file/d/1BMtnsv6yeyhVMpSzD7IUeneLMEaPA3zN/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
 | 화면설계서 2.20 | [pptx](https://drive.google.com/file/d/1TMt044KlDmW0iWXlmtqvUN_WiNlzAgHm/view) | 화면 159개의 배치, 구성, 처리 규칙과 항목. 399쪽 | [screen-list.md](screen-list.md) |
 | 테이블정의서 2.13 | [xlsx](https://drive.google.com/file/d/1L1lcsaBnUgQcnssAgOQjcyOVypJmZrCf/view) | 테이블 253개, 필드 2,785개, 제약·인덱스 468개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
-| 코드정의서 2.15 | [xlsx](https://drive.google.com/file/d/1-lfqcKX_mFpTB0ktqYIadbn7FW4_5bOS/view) | 코드 그룹 171개, 코드 1,001개 | `export_metadata.py`, `data_glossary.py` |
+| 코드정의서 2.17 | [xlsx](https://drive.google.com/file/d/1PAObVUcCV531aLKZWD3ncYtE7sfozCPu/view) | 코드 그룹 172개, 코드 1,006개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계
 

@@ -2521,6 +2521,41 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             page.goto(self.url('/work/problems')); expect(page.locator('#main')).to_contain_text(made.number)
         self.assert_clean()
 
+    def test_35_a_security_incident_under_way_goes_on_in_the_security_group(self):
+        """INC-19: sent from 처리 the stage stays, nobody receives it again; the security group takes it over and it leaves the sight of the sender."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from . import itsm_flow
+        from .models import Group, Membership, Person, Ticket
+        from .test_policies import in_force
+        agent, manager = (Person.objects.get(user__username=u) for u in ('agent', 'manager'))
+        group = Membership.objects.filter(person=agent).first().group
+        vault = Group.objects.create(organization=agent.organization, name='보안팀', code='VAULT', security=True)
+        Membership.objects.create(organization=agent.organization, group=vault, person=manager)
+        in_force(agent.organization, manager, 'incident.security', timezone.now() - timedelta(days=30), use='ON')
+        ident = self.create_incident('계정이 도용된 것 같습니다')
+        t, page, address = Ticket.objects.get(id=ident), self.page, self.url(f'/work/incidents/{ident}')
+        itsm_flow.assign(manager, 'INCIDENT', dict(group_id=str(group.id), assignee_id=str(agent.id), expected_version=t.row_version, reason='확인'), uuid4(), t.id)
+        self.transition('agent', ident, 'START')
+        t.refresh_from_db(); self.assertEqual(t.status, 'IN_PROGRESS')
+        self.login('agent'); page.goto(address)
+        page.locator('main [data-dialog-open=dialog-itsm_security]').first.click()
+        form = page.locator('dialog[open] form')
+        expect(page.locator('dialog[open]')).to_contain_text('처리 단계이면 단계는 그대로이고 보안 그룹이 [내가 담당하기]로 이어서 처리합니다')
+        form.locator('button.primary').click()  # without a reason nothing is sent
+        t.refresh_from_db(); self.assertEqual(t.group_id, group.id)
+        form.locator('[data-field=reason]').fill('도용 의심')
+        with page.expect_navigation(): form.locator('button.primary').click()
+        t.refresh_from_db(); self.assertEqual((t.group_id, t.assignee_id, t.status), (vault.id, None, 'IN_PROGRESS'))
+        page.goto(self.url('/work/incidents')); expect(page.locator('#main')).not_to_contain_text('계정이 도용된 것 같습니다')
+        self.login('manager'); page.goto(address)
+        take = page.get_by_role('button', name='내가 담당하기').first
+        take.click()
+        with self.saving(): page.locator('dialog[open] button.primary').click()
+        t.refresh_from_db(); self.assertEqual((t.assignee_id, t.status), (manager.id, 'IN_PROGRESS'))
+        page.goto(self.url('/work/incidents')); expect(page.locator('#main')).to_contain_text(t.number)
+
     def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
         """U-15: 완료, 진행 중 and 예정 as words, who and when as in the history; an operator switches it off."""
         from django.utils import timezone
