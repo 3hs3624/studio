@@ -157,6 +157,11 @@ class ItsmFlowTests(CatalogFixtures, TestCase):
         self.assertEqual(list(change.ci_links.values_list('ci_id', flat=True)), [self.ci2.id])
         r = self.fresh(Ticket, r['id'])
         self.call(self.agent, 'req_action', {'action': 'FULFILL', 'reason': '완료', 'expected_version': r['version']}, uuid.UUID(r['id']), 'TRANSFER_OPEN')
+        from django.db import transaction
+        with transaction.atomic():  # the open change does not keep the request from becoming an incident (SR-T08, ADR-110)
+            out = self.itsm(self.agent, 'itsm_transfer', 'SERVICE_REQUEST', r, to='INCIDENT', impact=2, urgency=2, reason='장애로 확인')
+            self.assertEqual((Ticket.objects.get(id=r['id']).status, ChangeRequest.objects.get(id=change.id).status), ('TRANSFERRED', 'DRAFT'))
+            transaction.set_rollback(True)
         self.close_change(change.id)
         link.refresh_from_db()
         self.assertIsNotNone(link.finished_at); self.assertEqual(link.outcome, 'SUCCESSFUL')

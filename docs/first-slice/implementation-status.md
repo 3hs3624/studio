@@ -143,4 +143,4 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 
 통합시험 재시험에서 찾은 결함을 고쳤습니다(2026-12-30, [ADR-109](../adr/109-findings-of-the-retest.md)). 전담 역할을 주면 누가 그 업무를 못 하게 되는지 역할 화면이 알리고, 작업지시를 시작한 변경은 취소할 수 없습니다. 장애 목표 시간의 임박·초과를 워커가 1분마다 점검하고, 서비스 요청으로 산 물품이 입고되면 담당자에게 알리며, `setup_test_accounts`가 시나리오의 서비스 항목과 구성항목까지 준비합니다. 마이그레이션 없음, 시험 `desk/test_retest_findings.py`, `desk/test_sla.py`, `desk/test_e2e_browser.py`의 `test_32`.
 
-이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 서비스 요청 이관은 접수 담당만 하고, 이관한 문제나 변경이 끝나지 않아도 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](../adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`.
+이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 서비스 요청 이관은 접수 담당만 합니다. 전에 이관한 문제나 변경이 끝나지 않아도 장애 이관과 서비스 요청 이관을 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](../adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`.

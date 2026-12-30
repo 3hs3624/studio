@@ -406,8 +406,7 @@ def transfer(p, key, data, request_id, target):
     from . import change_control as cc
     if to in ('CHANGE', 'PROBLEM') and not cc.staff(p): s.fail('FORBIDDEN', '문제·변경 관리 권한이 필요합니다.', 403)
     closing = (key, to) in ENDING_TRANSFERS  # the new record takes over, this one is finished as 이관
-    # an incident may leave while a problem or change made from it goes on (ADR-110)
-    if closing and key == 'SERVICE_REQUEST' and open_transfers(key, src).exists(): s.fail('TRANSFER_OPEN', f'이관한 건이 끝나지 않은 건은 {LABELS[to]}(으)로 옮길 수 없습니다.', 409)
+    # a problem or change made from the source before goes on by itself (SR-T08, INC-T04, ADR-110)
     confirm(p, key, src, to, request_id)
     new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem, 'SERVICE_REQUEST': _new_request}[to](p, key, src, data, request_id)
     from .stage_fields import carry
