@@ -405,7 +405,7 @@ def commands(key, base):
                 note=lambda p, d: f"{d['correction']['requested_by']}님의 요청 · {d['correction']['text']} · 사유: {d['correction']['reason']}",
                 fields=[dict(key='decision', label='결정', type='select', required=True, options=[dict(value='APPROVE', label='승인'), dict(value='REJECT', label='승인 반려')]), dict(reason, label='의견 · 반려하면 필수', required=False)])]
     if key not in LIVE: return out
-    return [dict(key='itsm_duplicate', label='중복으로 종료', title='중복으로 종료', dialog=True, url=f'{base}/duplicate', version=True, when=lambda p, d: d.get('can_close_duplicate'),
+    return [dict(key='itsm_duplicate', ends=True, label='중복으로 종료', title='중복으로 종료', dialog=True, url=f'{base}/duplicate', version=True, when=lambda p, d: d.get('can_close_duplicate'),
                  note='같은 내용의 건이 이미 있을 때 원래 건의 번호를 적고 끝냅니다. 원래 건이 끝나면 등록한 사람에게 결과를 알립니다. 만족도와 목표 준수율에는 넣지 않습니다.',
                  fields=[dict(key='original', label='원래 건 번호 (필수)', type='text', required=True), dict(reason, label='설명', required=False)]),
             dict(key='itsm_hold', label='보류 연장', title='보류 연장', dialog=True, url=f'{base}/hold', version=True, when=lambda p, d: d.get('can_extend_hold'),

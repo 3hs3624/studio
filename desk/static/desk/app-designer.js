@@ -293,12 +293,40 @@
         data.generated ? btn('기본 섹션으로', '상세 섹션을 기본값으로', () => { state.sections = clone(data.default_sections); opened = new WeakSet(); sectionFilter = ''; changed(); }) : null));
   }
 
+  // What to know before a button is hidden: said when it is hidden, and in the (?) beside the choice.
+  const RIGHTS = '버튼만 보이지 않게 합니다. 처리할 권한은 그대로 남습니다. 권한까지 막으려면 콘솔의 [역할 관리]에서 역할의 권한을 빼십시오.';
+  const FIXED = {
+    edit: '수정 버튼에는 숨기기 설정이 없습니다. 수정 권한이 있는 사람에게, 고칠 수 있는 단계에서만 보입니다.',
+    create: '등록 버튼에는 숨기기 설정이 없습니다. 등록할 수 있는 사람에게만 보입니다.'};
+  const endsStage = m => ((data.stage_ends || {})[m.group] || {})[m.name];
+  const stuck = m => {
+    const stages = endsStage(m).map(x => `'${x}'`).join(', ');
+    return `${stages ? stages + ' 단계를' : '단계를'} 끝내는 버튼입니다. 숨기면 상세 화면에서 건을 다음 단계로 넘기지 못합니다.`;
+  };
+  const buttonName = m => m.label.trim() || m.base.label;
+  async function askHide(m, box) {
+    const lines = [RIGHTS, '체크를 풀면 다시 보입니다. [앱 저장]을 눌러야 적용됩니다.'];
+    if (endsStage(m)) lines.unshift(stuck(m));
+    box.checked = false;  // stays as it was until the answer
+    if (!await desk.ask({title: `[${buttonName(m)}] 버튼을 숨기시겠습니까?`, text: lines.join('\n'), verb: '숨기기'})) return;
+    m.hidden = true; m.open = true; changed();
+    holder.querySelector(`[data-dialog="${m.group}.${m.name}"] [data-dialog-field=hidden]`)?.focus();
+  }
+  function hideChoice(m) {
+    const fixed = FIXED[m.group];
+    const box = el('input', {type: 'checkbox', checked: m.hidden, disabled: !!fixed, 'data-dialog-field': 'hidden'});
+    box.addEventListener('change', () => { if (box.checked) askHide(m, box); else { m.hidden = false; changed(); } });
+    const help = fixed || (endsStage(m) ? stuck(m) + ' ' : '') + RIGHTS;
+    return el('div', {class: 'app-editor-hide'}, el('label', {class: 'check'}, box, '화면에서 숨김'),
+      el('span', {'data-help-text': help, 'data-help-title': '화면에서 숨김', 'data-help-plain': true, 'data-help-key': `${m.group}.${m.name}`}));
+  }
+
   function renderDialog(m) {
     const groupLabel = Object.fromEntries(GROUPS)[m.group];
     const isChanged = Object.keys(dialogOverride(m)).length > 0;
     const details = el('details', {class: 'app-editor-dialog', 'data-dialog': `${m.group}.${m.name}`, open: m.open || false});
     details.addEventListener('toggle', () => { m.open = details.open; });
-    details.append(el('summary', {text: `${groupLabel} · ${m.group === 'create' || m.group === 'edit' ? m.title : m.label} (${m.name})${m.hidden ? ' · 숨김' : ''}${isChanged ? ' · 변경됨' : ''}`}));
+    details.append(el('summary', {text: `${groupLabel} · ${m.group === 'create' || m.group === 'edit' ? m.title : m.label} (${m.name})${m.hidden ? (endsStage(m) ? ' · 숨김 (단계를 끝내는 버튼)' : ' · 숨김') : ''}${isChanged ? ' · 변경됨' : ''}`}));
     const text = (field, label, max) => {
       const input = el('input', {value: m[field], maxlength: max, 'aria-label': label, 'data-dialog-field': field});
       input.addEventListener('change', () => { m[field] = input.value; changed(); });
@@ -309,11 +337,7 @@
     if (m.group !== 'actions') row.append(text('title', '제목', 100));
     if (m.group !== 'edit') row.append(text('note', '안내 문구', 500));
     details.append(row);
-    if (m.group === 'actions' || m.group === 'commands') {
-      const hide = el('input', {type: 'checkbox', checked: m.hidden, 'data-dialog-field': 'hidden'});
-      hide.addEventListener('change', () => { m.hidden = hide.checked; changed(); });
-      details.append(el('label', {class: 'check'}, hide, '화면에서 숨김 (실행 권한은 서명 옵션·상태 전이 설정이 정합니다)'));
-    }
+    details.append(hideChoice(m));
     if (m.inputs.length) {
       const body = el('tbody');
       m.inputs.forEach((f, i) => {

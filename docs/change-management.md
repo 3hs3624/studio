@@ -12,10 +12,11 @@
 | `/work/changes/calendar` | 변경 달력(월·주): 작업 예정, 동결 기간, 같은 구성항목의 일정 충돌 | 같음 |
 | `/work/changes/<id>` | 계획·일정 수정, CI 추가·제외, 접수·계획완료·승인·반려·계획 변경·처리완료·검토완료·취소, 충돌·동결 경고 | 같음 |
 | `/work/change-tasks/open`, `/work/change-tasks`, `/work/change-tasks/<id>` | 작업 현황(끝나지 않은 작업지시)·작업 목록(상태·담당 범위 필터)·상세, 내가 맡기·작업 시작·작업 완료(결과 필수)·취소 | `service.work`(작업그룹 구성원·작업자·대결자) |
-| `/work/releases`, `/work/releases/<id>` | 릴리스 등록·계획 수정·책임자 변경, 변경 포함·제외, 단계 완료·승인 반려·취소, 작업지시, 실패 뒤 장애 만들기 | 등록·처리는 변경 관리자 |
+| `/work/releases`, `/work/releases/<id>` | 릴리스 등록·계획 수정·책임자 변경, 변경 포함·제외, 단계 완료·승인 반려·취소, 작업지시, 실패 뒤 장애 등록 | 등록·처리는 변경 관리자 |
 
 ## 상태
 
+- 변경의 취소는 작업지시를 하나라도 시작하기 전까지만 할 수 있습니다. 예정 시각 전에 시작해 변경의 단계가 아직 넘어가지 않았어도 같습니다. 시작한 뒤에는 작업을 마치고 [처리완료]에서 결과를 실패로 등록합니다([ADR-109](adr/109-findings-of-the-retest.md)).
 - 문제: 접수(NEW) → 원인 분석(ANALYSIS) → 해결(KNOWN_ERROR) → 종료(CLOSED). [조치완료]를 누르면 바로 종료됩니다. 종료 후 3일(워크플로우 설정) 안에 다시 분석 가능, 종료 전 취소 가능([ADR-064](adr/064-process-stages.md)).
 - 변경: 접수(DRAFT) → 변경계획(ASSESSMENT) → 변경 승인(APPROVAL, 선택) → 처리(SCHEDULED, 첫 작업지시를 시작하면 IMPLEMENTING) → 사후검토(REVIEW) → 종료(CLOSED). 취소(CANCELLED). 승인 반려는 변경계획으로, 접수 반려는 등록(RETURNED)으로 돌아갑니다([ADR-070](adr/070-standard-process.md)). REJECTED는 이전 버전에서 반려로 끝난 건입니다. 승인 단계가 없는 변경은 [계획완료] 뒤 바로 처리 단계입니다([ADR-064](adr/064-process-stages.md)).
 - 릴리스: 계획(PLANNING) → 빌드(BUILD) → 시험(TESTING, 선택) → 배포 승인(DEPLOY_APPROVAL, 선택) → 배포(DEPLOYMENT) → 배포 검토(DEPLOY_REVIEW, 선택) → 종료(CLOSED), 취소. 선택 단계의 기본값은 사용 안 함입니다.

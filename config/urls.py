@@ -124,6 +124,7 @@ urlpatterns = [
     path('console/domains/<str:code>',metadata_views.domains),
     path('console/properties',metadata_views.system_properties),
     path('api/v1/object-config/<str:key>/<str:action>',api.object_config_command),
+    path('api/v1/records/<str:key>/<uuid:id>/comments',api.record_comments),
     path('api/v1/objects/<str:key>/<uuid:id>/values',api.object_values),
     path('api/v1/objects/<str:key>/<uuid:id>/workflow',api.object_start),
     path('api/v1/objects/<str:key>/<uuid:id>/actions',api.object_action),

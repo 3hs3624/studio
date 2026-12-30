@@ -327,6 +327,10 @@ def authorize_command(p, operation, target):
     if operation.startswith(('kb_','brd_')):
         from .knowledge import authorize as kb_authorize
         kb_authorize(p,operation,target);return
+    if operation.startswith('cmt_'):
+        from .record_comments import authorize
+        authorize(p,operation,target)
+        return
     if operation.startswith(('wo_','vrt_')):
         from .change_work import authorize as work_authorize
         work_authorize(p,operation,target);return
@@ -587,6 +591,9 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
             if operation.startswith(('kb_','brd_')):
                 from .knowledge import replay as kb_replay
                 result=kb_replay(p,operation,data,result,target)
+            if operation.startswith('cmt_'):
+                from .record_comments import replay as comment_replay
+                result=comment_replay(p,operation,data,result,target)
             if operation.startswith(('wo_','vrt_')):
                 from .change_work import replay as work_replay
                 result=work_replay(p,operation,data,result,target)
@@ -705,6 +712,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith(('wo_','vrt_')):
         from .change_work import mutate as work_mutate
         return work_mutate(p,op,data,request_id,target)
+    if op.startswith('cmt_'):
+        from .record_comments import mutate as comment_mutate
+        return comment_mutate(p,op,data,request_id,target)
     if op.startswith('itsm_'):
         from .itsm_flow import mutate as itsm_mutate
         return itsm_mutate(p,op,data,request_id,target)

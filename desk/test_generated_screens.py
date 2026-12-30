@@ -52,7 +52,7 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         peer = self.page(self.peer, f'/assets/{self.asset.id}')  # public asset, not the custodian: no private details
         self.assertNotContains(peer, 'SN-PRIVATE-9'); self.assertNotContains(peer, self.employee.display_name)
         self.assertNotContains(peer, '자산 처리')
-        history = next(s for s in manager.context['sections'] if s['title'] == '자산 이력')['related']['items']
+        history = next(s for s in manager.context['sections'] if s['title'] == '처리 이력')['related']['items']
         self.assertEqual([h['title'] for h in history], ['지급', '입고 확인'])
         self.page(self.peer, f'/assets/{self.private_asset.id}', 404)
         unverified = self.page(self.manager, f'/assets/{self.private_asset.id}')
@@ -80,7 +80,7 @@ class GeneratedAssetScreenTests(NoCodeHelpers, Fixtures, TestCase):
         listing = self.page(self.manager, '/assets')
         self.assertEqual([c['label'] for c in listing.context['columns']], ['자산번호', '자산 이름', 'OWNER_TEAM'])
         detail = self.page(self.manager, f'/assets/{self.asset.id}')
-        self.assertEqual([s['title'] for s in detail.context['sections']], ['요약', '이력'])
+        self.assertEqual([s['title'] for s in detail.context['sections']], ['요약', '처리 이력', '처리 단계', '댓글'])
         problem = MetaApp.objects.get(organization=self.org, code='PROBLEM')  # PROBLEM is generated too (2026-12-14): its columns are checked
         self.assertEqual(self.post(self.admin, '/api/v1/metadata/apps/PROBLEM', dict(title='문제', list_columns=['nope'], expected_version=problem.row_version, reason='x')).status_code, 422)
         console = self.page(self.admin, '/console/apps/ASSET')
@@ -175,17 +175,17 @@ class GeneratedContractScreenTests(NoCodeHelpers, Fixtures, TestCase):
     def test_detail_commands_and_renewal(self):
         buyer = self.get(self.manager, f'/contracts/{self.contract.id}')
         self.assertContains(buyer, '비공개 메모')
-        self.assertEqual([c['key'] for c in buyer.context['commands']], ['renew'])
+        self.assertEqual([c['key'] for c in buyer.context['commands']], ['renew', 'comment'])
         asset_manager = self.get(self.agent, f'/contracts/{self.contract.id}')
         self.assertNotContains(asset_manager, '비공개 메모')
-        self.assertEqual([c['key'] for c in asset_manager.context['commands']], ['link'])
+        self.assertEqual([c['key'] for c in asset_manager.context['commands']], ['link', 'comment'])
         self.ok(self.post(self.agent, '/api/v1/procurement/asset-contracts', dict(asset_id=str(self.asset.id), contract_id=str(self.contract.id), reason='연결')), 201)
         self.assertContains(self.get(self.agent, f'/contracts/{self.contract.id}'), self.asset.asset_no)
         import datetime
         self.ok(self.post(self.manager, f'/api/v1/procurement/contracts/{self.contract.id}/renew',
                           dict(code='C-2', ends_on=(datetime.date.today() + datetime.timedelta(days=500)).isoformat(), amount='2000000', reason='갱신')), 201)
         renewed = self.get(self.manager, f'/contracts/{self.contract.id}')
-        self.assertContains(renewed, '후속 계약'); self.assertEqual(renewed.context['commands'], [])
+        self.assertContains(renewed, '후속 계약'); self.assertEqual([c['key'] for c in renewed.context['commands']], ['comment'])
         self.assertEqual(renewed.context['heading']['badge'], 'RENEWED')
 
     def test_create_page(self):
@@ -231,11 +231,11 @@ class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procur
         new = self.get(self.manager, '/procurement/requisitions/new')
         approvers = next(f for f in new.context['create']['fields'] if f['key'] == 'approver_id')['options']
         self.assertEqual([o['value'] for o in approvers], [str(self.buyer.id)])
-        self.assertEqual(self.commands(self.get(self.manager, f"/procurement/requisitions/{pending['id']}")), ['cancel'])
-        self.assertEqual(self.commands(self.get(self.buyer, f"/procurement/requisitions/{pending['id']}")), ['decide'])
+        self.assertEqual(self.commands(self.get(self.manager, f"/procurement/requisitions/{pending['id']}")), ['cancel', 'comment'])
+        self.assertEqual(self.commands(self.get(self.buyer, f"/procurement/requisitions/{pending['id']}")), ['decide', 'comment'])
         approved = self.approve(pending)
         page = self.get(self.buyer, f"/procurement/requisitions/{approved['id']}")
-        self.assertEqual(self.commands(page), ['order'])
+        self.assertEqual(self.commands(page), ['order', 'comment'])
         order_form = page.context['commands'][0]
         self.assertEqual(order_form['redirect'], '/procurement/orders/'); self.assertTrue(order_form['version'])
         self.assertEqual([o['label'] for o in next(f for f in order_form['inputs'] if f['key'] == 'contract_id')['options']], ['C1 · Contract'])
@@ -257,7 +257,7 @@ class GeneratedPurchasingScreenTests(NoCodeHelpers, __import__('desk.test_procur
         self.assertEqual(receive['constants'], '{"serials": []}')
         self.receive(released, 2, 'DELIVERY-1')
         after = self.get(self.stock, f"/procurement/orders/{order['id']}")
-        self.assertEqual(self.commands(after), ['receive', 'return'])
+        self.assertEqual(self.commands(after), ['receive', 'return', 'comment'])
         receipts = next(s for s in after.context['sections'] if s['title'] == '입고 이력')['related']['items']
         self.assertEqual([r['title'] for r in receipts], ['DELIVERY-1 · 2개'])
         self.assertContains(after, '<dd>3</dd>', html=False)  # remaining quantity
@@ -438,12 +438,12 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         # the requester gets no input dialog; the only one is the diagram to look at (ADR-103)
         opened = re.findall(r'data-dialog-open="([^"]+)"', self.get(self.employee, f"/portal/incidents/{t['id']}").content.decode())
         self.assertEqual(opened, ['workflow-diagram'])
-        # an operator layout without that table keeps the inputs as buttons of the stage
+        # an operator layout without that table keeps the inputs, in the row under the title (ADR-108)
         from .models import MetaApp
         app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')
         app.sections = [dict(title='장애 내용', related='content')]; app.save()
-        cards = [c['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] for c in i.get('cmds', [])]
-        self.assertLessEqual({'attach', 'detach'}, set(cards))
+        bar = [b['cmd']['key'] for b in self.get(self.agent, f"/work/incidents/{t['id']}").context['action_bar'] if b['kind'] == 'command']
+        self.assertLessEqual({'attach', 'detach'}, set(bar))
         app.sections = []; app.save()
         requester = self.get(self.employee, f"/portal/incidents/{t['id']}")
         self.assertEqual([c['key'] for c in requester.context['commands']], ['comment'])
@@ -486,7 +486,7 @@ class GeneratedChangeScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.client.force_login(self.agent.user)
         page = self.client.get(f"/work/changes/{c['id']}")
         self.assertEqual([a['action'] for a in page.context['actions']], c['allowed_actions'])
-        self.assertEqual({x['key'] for x in page.context['commands']}, {'add_ci', 'remove_ci', 'wo_ci'})
+        self.assertEqual({x['key'] for x in page.context['commands']}, {'add_ci', 'remove_ci', 'wo_ci', 'comment'})
         self.assertIsNotNone(page.context['edit'])
         c = self.act(self.agent, c, 'SUBMIT')
         c = self.act(self.manager, c, 'REQUEST_APPROVAL', approver_ids=[str(self.cab.id)], planned_start=iso(-1), planned_end=iso(3))

@@ -1,7 +1,7 @@
 // Naming guide of the codes people type themselves (ADR-091). input[data-code-target=TARGET]: example as the placeholder,
 // a (?) beside the label that shows the rule on hover, focus or click, a code proposed from the name field next to it,
 // and a check while typing. [data-code-when="field=VALUE"]: only while that field of the form has the value. th[data-code-help=TARGET]: the (?) for a column of such inputs.
-// [data-help-text][data-help-title][data-help-key]: the same (?) with a text of the page.
+// [data-help-text][data-help-title][data-help-key]: the same (?) with a text of the page; [data-help-plain] leaves the key out of the box.
 // Nothing here adds a line under the input: the result stands on the label line, the full text in the (?) box.
 // Hints only: without an answer from the server the form works as before, and the server decides on saving.
 (()=>{'use strict';
@@ -86,7 +86,7 @@ function setup(input){
   if(name)name.addEventListener('input',()=>{clearTimeout(wait);wait=setTimeout(()=>{if(!s.typed)propose(input,name);},350);});
 }
 async function scan(){
-  document.querySelectorAll('[data-help-text]:not([data-help-ready])').forEach(h=>{const d=h.dataset,id='text:'+d.helpKey;d.helpReady='1';rules[id]={title:d.helpTitle,text:d.helpText,key:d.helpKey};h.append(helpButton(id));});
+  document.querySelectorAll('[data-help-text]:not([data-help-ready])').forEach(h=>{const d=h.dataset,id='text:'+d.helpKey;d.helpReady='1';rules[id]={title:d.helpTitle,text:d.helpText,key:'helpPlain' in d?'':d.helpKey};h.append(helpButton(id));});
   const inputs=[...document.querySelectorAll('input[data-code-target]')].filter(i=>!seen.has(i)&&!i.readOnly),heads=[...document.querySelectorAll('th[data-code-help]:not([data-code-ready])')];
   const missing=[...new Set([...inputs.map(i=>i.dataset.codeTarget),...heads.map(h=>h.dataset.codeHelp)])].filter(k=>!(k in rules));
   if(missing.length){const found=await get(`${API}?`+new URLSearchParams({targets:missing.join(',')}));missing.forEach(k=>{rules[k]=found?.rules[k]||null;});}

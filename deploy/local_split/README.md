@@ -125,7 +125,7 @@ python3 deploy/local_split/control.py verify
 
 ## 통합테스트 준비
 
-개발·검증 환경에서 시험용 계정, 역할, 그룹을 한 번에 만듭니다. 없는 것만 더하고, 새 계정은 비밀번호 없이 통합 홈의 계정 전환으로 들어갑니다([ADR-100](../../docs/adr/100-test-account-switch.md)).
+개발·검증 환경에서 시험용 계정, 역할, 그룹과 통합시험 시나리오에 나오는 서비스 항목, 구성항목을 한 번에 만듭니다. 없는 것만 더하고, 새 계정은 비밀번호 없이 통합 홈의 계정 전환으로 들어갑니다([ADR-100](../../docs/adr/100-test-account-switch.md)).
 
 ```bash
 python3 deploy/local_split/control.py test-accounts
@@ -151,7 +151,7 @@ python3 deploy/local_split/control.py sample-data
 | `METRICS_TOKEN` | `/metrics` 수집용 토큰. 없으면 수집이 꺼짐 |
 | `STUDIO_PLATFORM_OPERATORS` | 백그라운드 작업 주기를 바꿀 수 있는 계정 |
 
-표준 대시보드(`DASHBOARD_STD`)는 `up`이나 `ap-up` 때 한 번 설치합니다. 이미 설치돼 있으면 바꾸지 않습니다.
+표준 대시보드(`DASHBOARD_STD`)는 `up`이나 `ap-up` 때 설치합니다. 이미 설치돼 있으면 조직이 바꾸지 않은 정의만 새 버전으로 올리고, 고친 정의는 그대로 둡니다.
 
 ## 인터넷이 없는 서버
 

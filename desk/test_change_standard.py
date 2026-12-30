@@ -321,7 +321,7 @@ class PostApprovalTests(ChangeBase):
         self.do(self.agent, c, 'COMPLETE', outcome='FAILED', outcome_notes='기동 실패', backout_performed=True)
         self.client.force_login(self.agent.user)
         page = self.client.get(f'/work/changes/{c.id}')
-        self.assertContains(page, '장애 만들기')
+        self.assertContains(page, '장애 등록')
         out = self.ok(self.post(self.agent, f'/api/v1/itsm/changes/{c.id}/transfer', dict(to='INCIDENT', expected_version=c.row_version, reason='메일 중단')), 201)
         t = Ticket.objects.get(id=out['transfer']['target']['id'])
         self.assertIn('기동 실패', t.description)

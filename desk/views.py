@@ -183,11 +183,11 @@ def notifications(request):
         return HttpResponse(exc.message,status=exc.status)
 
 def converting(actor,ident):
-    """The incident that [서비스 요청으로 전환] opened the catalog for."""
+    """The incident that [서비스 요청 이관] opened the catalog for."""
     if not ident:return None
     from .itsm_flow import transfer_targets
     t=s.get_ticket(actor,s.identifier(ident))
-    if 'SERVICE_REQUEST' not in transfer_targets(actor,'INCIDENT',t):s.fail('INVALID_STATE','지금 단계에서는 서비스 요청으로 전환할 수 없습니다.',409)
+    if 'SERVICE_REQUEST' not in transfer_targets(actor,'INCIDENT',t):s.fail('INVALID_STATE','지금 단계에서는 서비스 요청으로 이관할 수 없습니다.',409)
     return t
 
 @login_required

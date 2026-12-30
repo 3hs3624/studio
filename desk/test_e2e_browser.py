@@ -731,6 +731,58 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(main).not_to_contain_text('내부 메모')
         self.assert_clean()
 
+    def test_03b_every_record_takes_comments_and_shows_its_history(self):
+        """댓글 and 처리 이력 stand on every kind of record, in one order; the button is pressed on each (ADR-111)."""
+        from .models import Asset, ConfigurationItem, Group, Person, RoleGrant
+        from .test_record_talk import every_record
+        self.login('agent')
+        who = {p.user.username: p for p in Person.objects.select_related('user')}
+        for role in ('CHANGE_MANAGER', 'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'PROCUREMENT_MANAGER', 'STANDARD_MANAGER'):
+            RoleGrant.objects.get_or_create(organization=who['manager'].organization, person=who['manager'], role=role)
+        group, ci = Group.objects.get(name='IT 서비스 데스크'), ConfigurationItem.objects.get(ci_no='CI-001')
+        def made(path, data):
+            answer = self.page.evaluate("""async ([path, data]) => { const r = await fetch(path, {method: 'POST', body: JSON.stringify(data), headers: {'Content-Type': 'application/json',
+                'Idempotency-Key': crypto.randomUUID(), 'X-CSRFToken': document.cookie.match(/csrftoken=([^;]+)/)?.[1] || document.querySelector('[name=csrfmiddlewaretoken]').value}}); return r.json(); }""", [path, data])
+            return answer['id']
+        problem = made('/api/v1/problems', dict(title='댓글 시험 문제', description='반복 지연', group_id=str(group.id), impact=2, urgency=2))
+        change = made('/api/v1/changes', dict(title='댓글 시험 변경', description='패치', group_id=str(group.id), ci_ids=[str(ci.id)], implementation_plan='적용', backout_plan='복구', test_plan='확인'))
+        found = every_record(group.organization, who['manager'], who['employee'], group, Asset.objects.first(), ci, problem, change)
+        from .itsm_flow import url
+        labels = lambda: self.page.locator('.side-tab-rail [role=tab]').evaluate_all("tabs => tabs.map(t => t.textContent.trim())")
+        self.login('manager')
+        for key, ident in found.items():
+            with self.subTest(key=key):
+                self.page.goto(self.url(url(key, ident)))
+                shown = [x.split('\n')[0].strip() for x in labels()]
+                stages = key not in ('CONTRACT', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER', 'FEEDBACK')
+                self.assertEqual(shown[:3], ['처리 단계', '댓글', '처리 이력'] if stages else ['댓글', '처리 이력'], key)
+                self.page.locator('#side-tab-comments').click()
+                form = self.page.locator('[data-command=comment] form')
+                expect(form.locator('[name=visibility]')).to_have_value('INTERNAL')
+                form.locator('button:not([type=button])').click()  # nothing written: the form keeps the person there
+                self.assertTrue(form.locator('[name=body]').evaluate('e => !e.checkValidity()'))
+                self.command('comment', fills={'body': f'{key} 내부 메모'})
+                self.command('comment', selects={'visibility': {'value': 'PUBLIC'}}, fills={'body': f'{key} 공개 안내'})
+                panel = self.page.locator('#side-panel-comments')
+                expect(panel).to_be_visible()  # saving leaves the tab open
+                expect(panel).to_contain_text(f'{key} 내부 메모'); expect(panel).to_contain_text(f'{key} 공개 안내')
+                self.shot(f'talk-{key.lower()}')
+                self.page.locator('#side-tab-history').click()
+                expect(self.page.locator('#side-panel-history')).to_be_visible()
+                self.shot(f'history-{key.lower()}')
+        self.login('employee')  # sees and writes public comments only
+        for key in ('KNOWLEDGE', 'FEEDBACK'):
+            self.page.goto(self.url(url(key, found[key])))
+            self.page.locator('#side-tab-comments').click()
+            panel = self.page.locator('#side-panel-comments')
+            expect(panel).to_contain_text(f'{key} 공개 안내'); expect(panel).not_to_contain_text('내부 메모')
+            self.assertEqual(self.page.locator('[data-command=comment] [name=visibility] option').evaluate_all('o => o.map(x => x.value)'), ['PUBLIC'])
+            self.command('comment', fills={'body': '읽는 사람의 댓글'})
+            expect(panel).to_contain_text('읽는 사람의 댓글')
+        self.page.goto(self.url(url('PROBLEM', problem)))
+        expect(self.page.locator('#side-tab-comments')).to_have_count(0)
+        self.assert_clean()
+
     def test_04_double_click_submit_creates_one_incident(self):
         from desk.models import Ticket
         self.login('employee')
@@ -1421,7 +1473,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         verify.locator('[data-dialog-field=label]').press('Tab')
         move = editor.locator('details[data-dialog="actions.MOVE"]')
         move.locator('summary').click()
-        move.locator('[data-dialog-field=hidden]').check()
+        self.hide_button(move)
         expect(editor.locator('[data-preview] th').first).to_be_visible()
         self.page.fill('[data-field=reason]', 'E2E 시각 편집')
         with self.saving():
@@ -1430,6 +1482,62 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(saved['list_columns'][:2], [second, first])
         self.assertEqual(saved['dialogs']['actions'], {'VERIFY': {'label': 'E2E 실물 확인'}, 'MOVE': {'hidden': True}})
         expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
+        self.assert_clean()
+
+    def hide_button(self, dialog):
+        dialog.locator('[data-dialog-field=hidden]').click()
+        self.page.click('.confirm-dialog button.primary')
+        expect(dialog.locator('[data-dialog-field=hidden]')).to_be_checked()
+
+    def test_18c_hiding_a_button_says_what_it_does(self):
+        """The designer tells what hiding a button means before it does so, and why the edit button cannot be hidden."""
+        incident = self.create_incident()
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps/INCIDENT'))
+        entry = lambda name: self.page.locator(f'details[data-dialog="{name}"]')
+        ask = self.page.locator('.confirm-dialog')
+        start, hidden = entry('actions.START'), entry('actions.START').locator('[data-dialog-field=hidden]')
+        start.locator('summary').click()
+        hidden.click()  # a button that completes a stage
+        expect(ask).to_contain_text('[접수] 버튼을 숨기시겠습니까?')
+        expect(ask).to_contain_text("'접수' 단계를 끝내는 버튼입니다")
+        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        self.shot('hide-stage-button')
+        ask.locator('button.secondary').click()
+        expect(hidden).not_to_be_checked()
+        self.assertNotIn('hidden', self.page.locator('[data-json=dialogs]').input_value())
+        hidden.click()
+        self.page.keyboard.press('Escape')
+        expect(hidden).not_to_be_checked()
+        self.hide_button(start)
+        expect(start.locator('summary')).to_contain_text('숨김 (단계를 끝내는 버튼)')
+        expect(hidden).to_be_focused()
+        hidden.click()  # shown again without a question
+        expect(ask).to_have_count(0)
+        expect(start.locator('summary')).not_to_contain_text('숨김')
+        self.hide_button(start)
+        wait = entry('actions.WAIT')  # does not complete a stage: only the note on the permission
+        wait.locator('summary').click()
+        wait.locator('[data-dialog-field=hidden]').click()
+        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        expect(ask).not_to_contain_text('끝내는 버튼')
+        ask.locator('button.secondary').click()
+        wait.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('[역할 관리]')
+        self.page.fill('form[data-url$="/apps/INCIDENT"] [data-field=reason]', 'E2E 버튼 숨김')
+        with self.saving():
+            self.page.click('form[data-url$="/apps/INCIDENT"] button.primary[type=submit]')
+        self.page.goto(self.url('/console/apps/KNOWLEDGE'))
+        edit = entry('edit.edit')
+        edit.locator('summary').click()
+        expect(edit.locator('[data-dialog-field=hidden]')).to_be_disabled()
+        edit.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('수정 버튼에는 숨기기 설정이 없습니다')
+        self.shot('edit-button-cannot-be-hidden')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident}'))
+        expect(self.page.locator('.stage-steps li').first).to_be_visible()
+        expect(self.page.locator('[data-dialog-open=stage-START]')).to_have_count(0)
         self.assert_clean()
 
     def test_18b_application_designer_many_sections(self):
@@ -1494,6 +1602,38 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.start-center-metrics')).to_have_count(0)
         self.assert_clean()
 
+    def test_home_block_is_hidden_and_shown_again_and_counts_match_the_menu(self):
+        """[숨기기] keeps a block of the home in the editor (ADR-112); 내가 할 일 is the sum of the two menu entries."""
+        self.login('orgadmin')
+        systems = self.page.locator('.start-center-grid h2', has_text='업무 시스템')
+        self.page.goto(self.url('/'))
+        expect(self.page.locator('.todo-count')).to_be_visible()
+        expect(systems).to_have_count(0)  # shipped hidden
+        self.page.goto(self.url('/console/start-centers'))
+        self.page.get_by_role('link', name='STD_HOME', exact=True).click()
+        block = self.page.locator('.start-center-editor-portlet', has_text='업무 시스템').first
+        for button, badge, shown in (('포틀릿 보이기', 0, 1), ('포틀릿 숨기기', 1, 0)):
+            block.get_by_role('button', name=button).click()
+            expect(block.locator('.badge')).to_have_count(badge)
+            with self.saving():
+                self.page.click('form[data-url^="/api/v1/start-centers/"] .form-footer button')
+            expect(systems).to_have_count(shown)  # the preview below the form
+            expect(block).to_be_visible()
+            home = self.new_page(self.context)
+            home.goto(self.url('/'))
+            expect(home.locator('.start-center-grid h2', has_text='업무 시스템')).to_have_count(shown)
+            home.close()
+        # the manager approves and handles: the block, its two parts and the menu say the same
+        self.login('manager')
+        self.page.goto(self.url('/'))
+        number = lambda text: int(re.search(r'(\d+)건', text).group(1))
+        parts = [number(x) for x in self.page.locator('.todo-description a').all_inner_texts()]
+        self.assertEqual((len(parts), number(self.page.locator('.todo-count').inner_text())), (2, sum(parts)))
+        for path, count in zip(('/tasks/work', '/tasks/approvals'), parts):
+            menu = re.search(r'\d+', self.page.locator(f'aside a[href="{path}"], nav a[href="{path}"]').first.inner_text())
+            self.assertEqual(int(menu.group()) if menu else 0, count, path)
+        self.assert_clean()
+
     def test_stage_name_and_button_are_set_in_the_workflow_designer(self):
         from uuid import uuid4
         from desk import process_engine
@@ -1511,6 +1651,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         node.locator('[data-p=label]').fill('조치')
         expect(node.locator('[data-stage-setting=button]')).to_have_value('처리완료')
         node.locator('[data-stage-setting=button]').fill('조치 완료')
+        node.locator('[data-stage-action=ASSIGN] .code-guide-help').click()  # turning a stage action off is not the same as hiding a button
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('처리도 막힙니다')
+        self.page.keyboard.press('Escape')
         self.page.locator('[data-node-picker] button', has_text='종료').first.click()
         self.page.locator('.selected-node [data-stage-setting=reopen_days]').fill('5')
         self.page.fill('[name=reason]', 'E2E 단계 명칭')
@@ -2252,6 +2395,53 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.problems = [x for x in self.problems if 'status of 4' not in x]
         self.assert_clean()
 
+    def test_33_an_incident_becomes_a_request_only_through_a_receiver(self):
+        """ADR-110: the button is there for 접수 담당 alone, also while a problem made from the incident goes on."""
+        from uuid import uuid4
+        from . import itsm_flow
+        from .models import CatalogItem, CatalogVersion, Membership, Person, ProcessLink, RoleGrant, Ticket, TransferRoute
+        agent, manager = (Person.objects.get(user__username=u) for u in ('agent', 'manager'))
+        group = Membership.objects.get(person=agent).group
+        for to, stages in (('SERVICE_REQUEST', ['NEW', 'ASSIGNED']), ('PROBLEM', ['ASSIGNED'])):
+            TransferRoute.objects.create(organization=agent.organization, source_key='INCIDENT', target_key=to, active=True, from_statuses=stages, updated_by=manager)
+        CatalogVersion.objects.create(organization=agent.organization, item=CatalogItem.objects.create(organization=agent.organization, code='PWD'), version=1, name='비밀번호 초기화', description='초기화',
+                                      fulfillment_group=group, approval_required=False, public_to_org=True, available=True)
+        Membership.objects.filter(person__in=(agent, manager)).update(manager=True)
+        ident = self.create_incident('비밀번호를 잊었습니다')
+        t = Ticket.objects.get(id=ident)
+        def step(what, person, **data):
+            t.refresh_from_db()
+            getattr(itsm_flow, what)(person, 'INCIDENT', dict(data, expected_version=t.row_version, reason='확인'), uuid4(), t.id)
+        step('assign', manager, group_id=str(group.id), assignee_id=str(agent.id))
+        step('transfer', agent, to='PROBLEM', group_id=str(group.id))
+        link = self.page.locator(f'a[href="/catalog?from_incident={ident}"]')
+        self.login('agent')
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        expect(self.page.locator('#main')).to_contain_text('비밀번호를 잊었습니다')
+        expect(link).to_have_count(0)  # the assignee and group manager, without the role
+        RoleGrant.objects.create(organization=agent.organization, person=agent, role='INTAKE')
+        self.login('agent')  # a new role ends the session
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        link.click()
+        self.page.locator('a.catalog-card', has_text='비밀번호 초기화').click()
+        self.page.wait_for_selector('form[data-kind=request-create]')
+        self.page.locator('form[data-kind=request-create] button.primary').click()  # without a reason nothing is sent
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'ASSIGNED')
+        self.page.fill('#convert-reason', '장애가 아니라 초기화 요청')
+        before = self.page.url
+        self.page.locator('form[data-kind=request-create] button.primary').click()
+        self.page.wait_for_url(lambda u: u != before)
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'TRANSFERRED')
+        made = Ticket.objects.get(id=ProcessLink.objects.get(source_id=t.id, target_key='SERVICE_REQUEST').target_id)
+        self.assertIsNone(ProcessLink.objects.get(source_id=t.id, target_key='PROBLEM').finished_at)
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        expect(self.page.locator('#main')).to_contain_text(made.number)
+        self.page.goto(self.url('/work/requests'))
+        expect(self.page.locator('#main')).to_contain_text(made.number)
+        self.assert_clean()
+
     def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
         """U-15: 완료, 진행 중 and 예정 as words, who and when as in the history; an operator switches it off."""
         from django.utils import timezone
@@ -2290,6 +2480,86 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(page.locator('.stage-steps')).to_be_visible(); expect(page.locator('[data-dialog-open=workflow-diagram]')).to_have_count(0)
         self.assert_clean()
 
+    def test_32_a_started_change_is_not_cancelled_and_a_role_says_what_it_takes_over(self):
+        """ADR-109: [변경 취소] goes with the first work order; giving the role of a duty warns, and the others lose its buttons."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from desk import change_control
+        from desk.models import ChangeWorkOrder, Membership, Person, Problem, RoleGrant
+        manager = Person.objects.get(user__username='manager')
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).select_related('person').first()
+        start = timezone.now() + timedelta(days=30)
+        out, _ = change_control.create_change(manager, dict(title='E2E 시작한 변경', description='설명', group_id=str(member.group_id), assignee_id=str(member.person_id), planned_start=start.isoformat(),
+                                                            planned_end=(start + timedelta(hours=2)).isoformat()), uuid4(), None)
+        change = change_control.ChangeRequest.objects.get(id=out['id'])
+        change_control.move(manager, 'CHANGE', change, 'SCHEDULED', uuid4())
+        work = ChangeWorkOrder.objects.create(organization=manager.organization, change=change, number='WO-E2E-32', title='정책 추가', group=member.group, status='OPEN', created_by=manager)
+        self.login('manager')
+        cancel = self.page.locator('dialog[data-action=CANCEL]')
+        self.page.goto(self.url(f'/work/changes/{change.id}'))
+        expect(cancel).to_have_count(1)
+        self.login('agent')
+        self.page.goto(self.url(f'/work/change-tasks/{work.id}'))
+        self.act('START')
+        work.refresh_from_db(); change.refresh_from_db()
+        self.assertEqual((work.status, change.status), ('IN_PROGRESS', 'SCHEDULED'))  # before the planned time
+        self.login('manager')
+        self.page.goto(self.url(f'/work/changes/{change.id}'))
+        expect(self.page.locator('main')).to_contain_text('E2E 시작한 변경')
+        expect(cancel).to_have_count(0)
+        self.shot('change-work-begun')
+
+        problem = Problem.objects.create(organization=manager.organization, number='PRB-E2E-32', title='E2E 반복 장애', description='설명', created_by=manager, group=member.group, status='NEW')
+        def problem_buttons():
+            self.login('manager')
+            self.page.goto(self.url(f'/work/problems/{problem.id}'))
+            expect(self.page.locator('main')).to_contain_text('E2E 반복 장애')
+            return self.page.locator('dialog[data-action=CANCEL]').count()  # the group may receive it as well; this one is the duty's
+        self.assertEqual(problem_buttons(), 1)
+        for line in self.page.locator('ol.timeline>li.muted:only-child').all():  # "없음" is not a first entry
+            self.assertEqual(line.evaluate('e => getComputedStyle(e).listStyleType'), 'none')
+        self.assertGreater(self.page.locator('ol.timeline>li.muted:only-child').count(), 0)
+        self.shot('problem-empty-lists')
+        self.login('orgadmin')
+        role = self.url('/console/access?tab=roles&selected=PROBLEM_MANAGER')
+        self.page.goto(role)
+        notice = self.page.locator('[data-duty-notice]')
+        expect(notice).to_contain_text('다음 관리자가 대신합니다')
+        expect(notice).to_contain_text(manager.display_name)
+        self.page.goto(self.url(f"/console/users/{Person.objects.get(user__username='employee').id}?tab=roles"))
+        self.page.click('[data-dialog-open=person-add-roles]')
+        self.page.fill('#person-add-roles [data-option-filter]', '문제')
+        expect(self.page.locator('#person-add-roles label:visible', has_text='문제 관리자')).to_contain_text('대신하는 관리자는 이 업무를 할 수 없습니다')
+        self.page.locator('#person-add-roles [data-dialog-close]').click()
+
+        def give(username):
+            self.page.goto(role)
+            self.page.click('[data-dialog-open=role-give]')
+            dialog = self.page.locator('#role-give')
+            dialog.locator('[data-picker-query]').fill(username)
+            expect(dialog.locator('[data-picker-results] label')).to_have_count(1)
+            expect(dialog.locator('[data-picker-results]')).to_contain_text(username)
+            dialog.locator('[data-picker-results] input').check()
+            dialog.locator('button.primary').click()  # without a reason nothing is sent
+            expect(dialog).to_be_visible()
+            self.assertFalse(RoleGrant.objects.filter(person__user__username=username, role='PROBLEM_MANAGER').exists())
+            dialog.locator('[name=reason]').fill('E2E 시험')
+            with self.saving(): dialog.locator('button.primary').click()
+        give('agent')
+        self.assertTrue(RoleGrant.objects.filter(person=member.person, role='PROBLEM_MANAGER').exists())
+        self.page.goto(role)
+        expect(notice).to_contain_text('역할이 없어 할 수 없는 관리자')
+        self.shot('role-duty-taken')
+        self.assertEqual(problem_buttons(), 0)
+        self.login('orgadmin')
+        give('manager')
+        self.assertEqual(problem_buttons(), 1)
+        self.act('CANCEL', reason='중복 등록')
+        problem.refresh_from_db()
+        self.assertEqual(problem.status, 'CANCELLED')
+        self.assert_clean()
+
     def test_31_knowledge_has_the_same_names_everywhere(self):
         """KB-01, KB-02: the kinds and audiences on the knowledge screen and in the conditions of an approval line (D-42)."""
         kinds, audiences = ['사용 방법', '자주 묻는 질문', '작업 안내', '알려진 오류'], ['담당자용', '지정 그룹', '전체']
@@ -2315,6 +2585,52 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(page.locator('main')).to_contain_text('작업 안내 · '); expect(page.locator('main')).to_contain_text('담당자용')
         page.goto(self.url('/knowledge?kind=GUIDE'))
         expect(page.locator('main table')).to_contain_text('E2E 작업 안내')
+        self.assert_clean()
+
+    def test_32_buttons_of_a_record_stand_in_one_row(self):
+        """ADR-108: knowledge has its buttons where the other processes have them; 공개 범위 is part of 지식 수정."""
+        def buttons(): return self.page.eval_on_selector_all('.record-actions button', "a=>a.filter(b=>!b.closest('dialog')).map(b=>[b.textContent.trim(),b.classList.contains('primary')])")
+        def left(): return self.page.eval_on_selector_all('.stage-flow button', "a=>a.filter(b=>!b.closest('dialog,[data-choices],.section-head,summary,td')&&b.offsetParent).map(b=>b.textContent.trim())")
+        self.login('manager'); page = self.page
+        page.goto(self.url('/knowledge/new'))
+        form = page.locator('main form[data-config-form]').first
+        form.locator('[data-field=kind]').select_option('FAQ'); form.locator('[data-field=title]').fill('E2E 버튼 배치'); form.locator('[data-field=resolution]').fill('답변')
+        with page.expect_navigation(url='**/knowledge/*-*'): form.locator('button.primary').click()
+        shown = buttons()
+        self.assertEqual([shown[0][1], shown[-2:], sum(b[1] for b in shown)], [True, [['지식 수정', False], ['폐기', False]], 1])
+        self.assertEqual(left(), [])
+        self.shot('knowledge-buttons')
+        # the audience with its groups is saved with the rest of the article
+        edit = self.opened('#record-edit form')
+        self.assertEqual(edit.locator('[data-field=audience]').input_value(), 'INTERNAL')
+        expect(edit.locator('[data-field=group_ids]')).to_be_hidden()
+        edit.locator('[data-field=audience]').select_option('GROUP')
+        edit.locator('button.primary').click()
+        expect(edit.locator('.form-error')).to_contain_text('작업그룹')  # refused without a group, and the dialog stays
+        self.assertEqual([x for x in self.problems if 'status of 422' not in x], []); self.problems.clear()
+        edit.locator('[data-field=group_ids]').evaluate("e=>{e.options[0].selected=true;e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        edit.locator('[data-field=title]').fill('E2E 버튼 배치 수정')
+        with self.saving(): edit.locator('button.primary').click()
+        expect(page.locator('h1')).to_have_text(re.compile('E2E 버튼 배치 수정')); expect(page.locator('.page-heading')).to_contain_text('지정 그룹')
+        self.assertTrue(self.opened('#record-edit form').locator('[data-field=group_ids]').evaluate('e=>e.selectedOptions.length===1'))
+        page.locator('#record-edit [data-dialog-close]').click()
+        other = self.new_page(self.browser.new_context(locale='ko-KR')); address = page.url
+        self.login('employee', other)
+        self.assertEqual(other.goto(address).status, 404); other.context.close()  # a draft is not for a requester
+        self.assertEqual([x for x in self.problems if 'status of 404' not in x], []); self.problems.clear()
+        # 폐기: the reason is asked for, and the button that cannot be undone is red
+        retire = self.opened('dialog[data-action=RETIRE] form')
+        send = retire.locator('button[type=submit]')
+        self.assertEqual(send.evaluate('e=>getComputedStyle(e).backgroundColor'), 'rgb(218, 30, 40)')
+        send.click(); expect(page.locator('dialog[data-action=RETIRE]')).to_be_visible()
+        retire.locator('[name=reason]').fill('E2E 폐기')
+        with self.saving(): send.click()
+        expect(page.locator('.page-heading .badge').first).to_have_text('폐기')
+        self.assertEqual(buttons(), [])
+        # the same row on the other processes
+        for user, path, link in (('assetadmin', '/assets', 'a.ticket-title'), ('manager', '/cis', 'a.ticket-title'), ('buyer', '/contracts', 'a.ticket-title')):
+            self.login(user); page.goto(self.url(path)); page.locator(link).first.click(); page.wait_for_selector('.record-actions')
+            shown = buttons(); self.assertTrue(shown, path); self.assertLessEqual(sum(b[1] for b in shown), 1, (path, shown)); self.assertEqual(left(), [], path)
         self.assert_clean()
 
     def test_27_every_save_button_sends_what_the_server_takes(self):

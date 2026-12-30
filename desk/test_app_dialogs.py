@@ -162,6 +162,22 @@ class AppDesignerEditorTests(NoCodeHelpers, Fixtures, TestCase):
             save(self.admin, 'INCIDENT', dict(title=app.title, sections=over, expected_version=data['version'], reason='한도 초과'), uuid.uuid4())
         self.assertEqual(caught.exception.code, 'INVALID_APP')
 
+    def test_the_designer_knows_the_buttons_that_complete_a_stage(self):
+        from .metadata import ensure
+        ensure(self.org)
+        ends = {key: app_dialogs.stage_ends(self.org, key) for key in app_runtime.SCREENS}
+        self.assertEqual(ends['INCIDENT']['actions']['START'], ['접수'])
+        self.assertIn('RESOLVE', ends['INCIDENT']['actions'])
+        self.assertIn('RESUME', ends['INCIDENT']['actions'])  # a paused record goes on with it only
+        self.assertIn('PUBLISH', ends['KNOWLEDGE']['actions'])  # without the review stage
+        self.assertIn('RELEASE', ends['PURCHASE_ORDER']['actions'])
+        for key, action in (('INCIDENT', 'CANCEL'), ('INCIDENT', 'WAIT'), ('INCIDENT', 'REOPEN'), ('CHANGE', 'REJECT'), ('KNOWLEDGE', 'RETIRE'), ('ASSET', 'MOVE'), ('WORK_ORDER', 'GIVE_BACK')):
+            self.assertNotIn(action, ends[key]['actions'], key)
+        for key, found in ends.items():
+            known = app_dialogs.defaults(key)
+            self.assertLessEqual(set(found['commands']), set(known['commands']), key)
+            self.assertTrue(all(found['actions'].values()), key)
+
     def test_editor_data_and_save_history(self):
         from .metadata import ensure
         ensure(self.org)

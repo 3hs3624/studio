@@ -173,6 +173,8 @@ class RequestFlows(FlowBase):
 
     def test_e19_incident_becomes_a_request(self):
         t = self.incident()
+        self.turn(self.manager, 'incidents', t, 'SERVICE_REQUEST', 403, catalog_version_id=self.items['ASKED'], values=VALUES)  # 접수 담당 alone (ADR-110)
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='INTAKE')
         out = self.turn(self.manager, 'incidents', t, 'SERVICE_REQUEST', catalog_version_id=self.items['ASKED'], values=VALUES)
         self.assertEqual(close_kind('INCIDENT', t), '이관')
         made = Ticket.objects.get(id=out)
