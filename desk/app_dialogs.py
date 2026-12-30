@@ -65,6 +65,38 @@ def defaults(key):
     return result
 
 
+# buttons that change the status without completing a stage: ending the record, going back, an occasional step
+NOT_ENDING = {'RETIRE', 'GIVE_BACK', 'REVISE', 'REPAIR'}
+ENDING_TOO = {('KNOWLEDGE', 'PUBLISH')}  # completes 작성 while the review stage is off
+
+
+def stage_ends(organization, key):
+    """Buttons whose hiding leaves a record where it is: {'actions': {action: stage names}, 'commands': {...}}. The designer
+    says so before it hides one. The workflow settings name the completing button of a stage; for the other statuses it is
+    the transition that leads on (or resumes a paused record)."""
+    from .app_runtime import _place, screen, status_labels
+    from .service_desk import STAGES
+    from .stage_actions import SETTINGS, SPEC, profile
+    from .statemachine import TRANSITIONS
+    named, found = {}, {}
+    for status, given in SETTINGS.get(key, {}).items():
+        codes = given.get('button', ((),))[0]
+        for action in (codes,) if isinstance(codes, str) else codes: named.setdefault(action, []).append(status)
+    completed = {status for statuses in named.values() for status in statuses}
+    for action, (sources, target, _) in TRANSITIONS.get(key, {}).items():
+        if action in named: found[action] = named[action]; continue
+        if action in NOT_ENDING or (_place(key, action) != 'main' and action != 'RESUME'): continue
+        left = [x for x in sources if x != target and (x not in completed or (key, action) in ENDING_TOO)]
+        if left: found[action] = left
+    labels = status_labels(organization, key)
+    if key in SPEC:
+        names = profile(organization, key)['names']
+        for code, _, statuses in STAGES[key]:
+            labels.update({x: names[code] for x in statuses if x != 'PENDING'})
+    return dict(actions={a: list(dict.fromkeys(labels.get(x, x) for x in statuses)) for a, statuses in found.items()},
+                commands={c['key']: [] for c in screen(key).get('commands', []) if c.get('main')})
+
+
 # ---- validation (designer save, package import) ----
 
 def _text(value, limit, what):

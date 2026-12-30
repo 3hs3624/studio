@@ -81,6 +81,8 @@ def context(request):
     c['console_mode'] = console_path
     c['base_template'] = 'desk/console-base.html' if c['console_mode'] else 'desk/base.html'
     c['console_groups'] = console_navigation(request.path,c) if c['can_console'] else []
+    from .metadata import prop
+    c['show_home_link'] = not console_path and prop(p.organization,'nav.home_link')
     from . import environments
     c['console_environment_key'] = environments.current()
     c['console_environment_label'] = environments.shown(p)  # empty: this person is not told (ADR-102)
@@ -181,11 +183,11 @@ def notifications(request):
         return HttpResponse(exc.message,status=exc.status)
 
 def converting(actor,ident):
-    """The incident that [서비스 요청으로 전환] opened the catalog for."""
+    """The incident that [서비스 요청 이관] opened the catalog for."""
     if not ident:return None
     from .itsm_flow import transfer_targets
     t=s.get_ticket(actor,s.identifier(ident))
-    if 'SERVICE_REQUEST' not in transfer_targets(actor,'INCIDENT',t):s.fail('INVALID_STATE','지금 단계에서는 서비스 요청으로 전환할 수 없습니다.',409)
+    if 'SERVICE_REQUEST' not in transfer_targets(actor,'INCIDENT',t):s.fail('INVALID_STATE','지금 단계에서는 서비스 요청으로 이관할 수 없습니다.',409)
     return t
 
 @login_required

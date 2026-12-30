@@ -115,7 +115,7 @@ class DashboardEquivalenceTests(TestCase):
                     if allowed:
                         self.assertEqual([n for n, _ in self.rows(portlets, '최근 소스 변경')], [f'소스 변경 {n}' for n in range(4)])
                         self.assertEqual([n for n, _ in self.rows(portlets, '최근 배포')], [f'배포 {n}' for n in range(5)])
-                self.assertIn('업무 시스템', self.page(p, '/'))
+                self.assertNotIn('업무 시스템', self.page(p, '/'))  # shipped hidden (ADR-112)
 
     def test_every_role_has_a_dashboard_and_classic_stays_available(self):
         self.assertEqual(set(StartCenter.objects.values_list('code', flat=True)), {'STD_HOME', 'STD_SERVICE', 'STD_ASSET', 'STD_RESOURCE'})
@@ -141,6 +141,36 @@ class DashboardEquivalenceTests(TestCase):
         with self.assertRaises(CommandError):  # an employee cannot configure: nothing half-installed
             call_command('install_standard_package', actor='employee', stdout=StringIO())
         self.assertFalse(InstalledPackage.objects.exists())
+
+    def _as_installed_before(self):
+        # the package as 1.0.1 shipped it: the block 업무 시스템 stands on the home
+        row = InstalledPackage.objects.get(code='DASHBOARD_STD')
+        home = next(x for x in row.baseline if x['key'] == 'STD_HOME')
+        for portlet in home['data']['portlets']: portlet.pop('hidden', None)
+        row.version = '1.0.1'
+        row.save()
+        StartCenter.objects.filter(code='STD_HOME').update(portlets=home['data']['portlets'])
+
+    def test_upgrade_reaches_an_unchanged_home_only(self):
+        def run(**options):
+            out = StringIO()
+            call_command('install_standard_package', actor='admin', stdout=out, **options)
+            return out.getvalue()
+        def hidden(): return [x['title'] for x in StartCenter.objects.get(code='STD_HOME').portlets if x.get('hidden')]
+        self._as_installed_before()
+        self.assertIn('already installed', run())  # without the option nothing changes
+        self.assertEqual(hidden(), [])
+        self.assertIn('"UPDATED": 1', run(upgrade_unchanged=True))
+        self.assertEqual((hidden(), InstalledPackage.objects.get(code='DASHBOARD_STD').version), (['업무 시스템'], '1.1.0'))
+        self.assertIn('already installed', run(upgrade_unchanged=True))
+        # a home the organization changed stays as it is, and the console still shows the difference
+        self._as_installed_before()
+        center = StartCenter.objects.get(code='STD_HOME')
+        center.name = '우리 홈'
+        center.save()
+        self.assertIn('start_center:STD_HOME', run(upgrade_unchanged=True))
+        center.refresh_from_db()
+        self.assertEqual((center.name, hidden()), ('우리 홈', []))
 
     def test_install_check_warns_without_dashboards(self):
         from desk import install_check

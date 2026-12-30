@@ -69,6 +69,17 @@ class IntakeTests(CatalogFixtures, TestCase):
         self.assertEqual(out['outcome'], 'REJECTED'); self.assertEqual(Comment.objects.filter(ticket=t).count(), 1)
         self.assertEqual(IntakeMessage.objects.filter(channel_id=ch['id']).count(), 3)
 
+    def test_a_reply_to_a_closed_incident_becomes_a_new_one(self):
+        ch = self.channel('EMAIL', accept_unknown=False)
+        out = self.send(ch, {'message_id': '<c0@mail>', 'from': 'employee@example.com', 'subject': '메일이 안 열립니다', 'body': '오류'})
+        t = Ticket.objects.get(id=out['ticket']['id'])
+        for n, status in enumerate(('CLOSED', 'CANCELLED', 'TRANSFERRED'), 1):  # no comment on what is over (ADR-111), and the words are not lost
+            Ticket.objects.filter(id=t.id).update(status=status)
+            reply = self.send(ch, {'message_id': f'<c{n}@mail>', 'from': 'employee@example.com', 'subject': f'RE: [{t.number}] 메일', 'body': f'다시 안 됩니다 {n}'})
+            self.assertEqual(reply['outcome'], 'CREATED'); self.assertNotEqual(reply['ticket']['id'], str(t.id))
+            self.assertIn(f'다시 안 됩니다 {n}', Ticket.objects.get(id=reply['ticket']['id']).description)
+        self.assertFalse(Comment.objects.filter(ticket=t).exists())
+
     def test_unknown_sender_uses_run_as_when_accepted(self):
         ch = self.channel('EMAIL')
         out = self.send(ch, {'message_id': 'u1', 'from': 'vendor@partner.test', 'subject': '포털 접속 불가'})

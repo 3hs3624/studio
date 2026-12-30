@@ -56,6 +56,9 @@ def display(value, kind='text', labels=None):
 
 # ---- per-object registry ----
 
+HISTORY = '처리 이력'  # one name on every record (ADR-111)
+
+
 def _asset_tabs():
     from . import assets, resource_rules as rules
     from .cmdb import RELATION_LABELS, reader as cmdb_reader
@@ -72,7 +75,7 @@ def _asset_tabs():
                                                    after.get('vendor'), f"비용 {after['cost']}" if after.get('cost') else None] if x)
             items.append(dict(title=asset_label(h['kind']), at=h['created_at'], actor=display(h.get('actor')), text=h.get('reason') or '', detail=detail,
                               link=dict(url=f"/portal/requests/{h['request']['id']}", label='관련 서비스 요청 →') if h.get('request') else None))
-        return dict(kind='timeline', items=items, next_cursor=rows.get('next_cursor'), empty='조회 가능한 이력이 없습니다.')
+        return dict(kind='timeline', items=items, next_cursor=rows.get('next_cursor'), empty='처리 이력이 없습니다.')
 
     def stock(p, obj, params):
         row = StockAsset.objects.filter(asset=obj).select_related('stockroom', 'item').first()
@@ -108,7 +111,7 @@ def _asset_tabs():
             rows.append(line(ci, '이 자산'))
             rows += [line(x.source, f'{ci.ci_no} · {RELATION_LABELS[x.type]}') for x in CIRelation.objects.filter(target=ci, source__in=every).select_related('source').order_by('source__ci_no')]
         return dict(kind='table', columns=['구성항목', '이름', '유형', '운영 구분', '연결'], empty='연결된 구성항목이 없습니다. 구성항목 상세의 자산 연결에서 연결합니다.', rows=rows)
-    return {'items': ('연결된 구성항목', items), 'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': ('자산 이력', history), 'cost': ('취득 원가', cost)}
+    return {'items': ('연결된 구성항목', items), 'stock': ('창고 연동', stock), 'contracts': ('관련 계약', contracts), 'history': (HISTORY, history), 'cost': ('취득 원가', cost)}
 
 
 def _asset_links(p):
@@ -153,7 +156,7 @@ def _asset():
         heading=dict(eyebrow='asset_no', title='name', subtitle='model', subtitle_empty='모델 미등록', badge='status'),
         sections=[dict(title='자산 정보', attributes=['asset_no', 'model', 'location', 'manufacturer', 'serial_number', 'custodian', 'department', 'return_due', 'accept_line', 'lost_line']),
                   dict(title='연결된 구성항목', related='items'), dict(title='창고 연동', related='stock'), dict(title='관련 계약', related='contracts'),
-                  dict(title='자산 이력', related='history'), dict(title='취득 원가', related='cost')],
+                  dict(title=HISTORY, related='history'), dict(title='취득 원가', related='cost')],
         notices={'UNVERIFIED': ('입고 확인을 기다립니다.', '등록한 자산입니다. 자산 관리자가 실물과 보관 위치를 확인하고 입고 확인을 하면 재고가 됩니다.')},
         tabs=_asset_tabs, choices=_asset_choices, links=_asset_links, detail_labels={'return_due': '반납 예정일', 'accept_line': '인수 확인', 'lost_line': '분실'},
         actions=dict(url='/api/v1/assets/{id}/actions', field='action', allowed='allowed_actions', label='자산 처리',
@@ -604,7 +607,7 @@ def _service_request():
             if found['rating'] is None: return dict(kind='pairs', pairs=[('결과', '미응답 자동 종료' if found['automatic'] else '응답 없이 종료'), ('사유', found['comment'] or '-')])
             return dict(kind='pairs', pairs=[('만족도', f"{found['rating']}점 / {policies.values(obj, 'request.survey')['scale']}점"), ('의견', found['comment'] or '-')])
         return {'survey': ('만족도 조사', survey), 'workflow': ('적용 워크플로우', workflow), 'answers': ('신청 내용', answers), 'assets': ('자산 지급·반납', assets),
-                'approval': ('승인 정보', approval), 'comments': ('대화', comments), 'history': ('처리 이력', history)}
+                'approval': ('승인 정보', approval), 'comments': ('댓글', comments), 'history': (HISTORY, history)}
 
     def _can_issue(p, obj):
         return _asset_manager(p) and obj.status == 'IN_PROGRESS' and (catalog.request_staff(p, obj) or catalog.asset_step(p, obj))
@@ -641,7 +644,7 @@ def _service_request():
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
         sections=[dict(title='적용 워크플로우', related='workflow'), dict(title='신청 내용', related='answers'), dict(title='자산 지급·반납', related='assets'),
                   dict(title='승인 정보', related='approval'), dict(title='담당 정보', attributes=['group', 'assignee']), dict(title='만족도 조사', related='survey'),
-                  dict(title='대화', related='comments'), dict(title='처리 이력', related='history')],
+                  dict(title='댓글', related='comments'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices, record_links=links,
         actions=dict(url='/api/v1/requests/{id}/actions', field='action', allowed='allowed_actions', label='요청 처리',
                      decision=dict(url='/api/v1/requests/{id}/decision', allowed='can_decide'), blocked={'FULFILL': 'fulfill_blocked'},
@@ -725,11 +728,11 @@ def _incident():
         def history(p, obj, params):
             internal = obj._screen_data['staff']
             rows = StatusHistory.objects.filter(ticket=obj).select_related('actor').order_by('created_at')
-            return dict(kind='timeline', empty='상태 이력이 없습니다.',
+            return dict(kind='timeline', empty='처리 이력이 없습니다.',
                         items=[dict(title=(f'{state_label(h.from_status)} → ' if h.from_status else '') + state_label(h.to_status), at=h.created_at.isoformat(), actor=h.actor.display_name if h.actor_id else None,
                                     text=h.reason if internal else None) for h in rows])
         return {'content': ('장애 내용', content), 'sla': ('서비스 처리 목표', sla), 'resources': ('관련 자산 · CI', resources),
-                'comments': ('대화와 처리 기록', comments), 'history': ('상태 이력', history)}
+                'comments': ('댓글', comments), 'history': (HISTORY, history)}
 
     def resource_options(p):
         return ([dict(value=f'ASSET:{a.id}', label=f'자산 · {a.name}', extra={'resource_type': 'ASSET', 'resource_id': str(a.id)}) for a in s.resources_query(p, Asset)] +
@@ -769,7 +772,7 @@ def _incident():
         heading=dict(eyebrow='number', title='title', subtitle='requester_line', badge='status'),
         sections=[dict(title='장애 내용', related='content'), dict(title='서비스 처리 목표', related='sla'),
                   dict(title='담당 정보', attributes=['group', 'assignee', 'priority']), dict(title='관련 자산 · CI', related='resources'),
-                  dict(title='대화와 처리 기록', related='comments'), dict(title='상태 이력', related='history')],
+                  dict(title='댓글', related='comments'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/incidents/{id}/transitions', field='action', allowed='transition_actions', label='업무 처리',
                      labels={'START': '접수', 'WAIT': '보류', 'RESUME': '보류 해제', 'RESOLVE': '처리완료', 'CLOSE': '종료', 'REOPEN': '재처리 요청'},
@@ -894,7 +897,7 @@ def _change():
                         items=[dict(title=f"{c['ci_no']} · {c['name']}", link=dict(url=f"/cis/{c['id']}", label='CI 보기 →')) for c in obj._screen_data['cis']])
 
         def history(p, obj, params):
-            return dict(kind='timeline', empty='이력이 없습니다.',
+            return dict(kind='timeline', empty='처리 이력이 없습니다.',
                         items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
                                for h in cc.history_rows(p, 'CHANGE', obj)])
 
@@ -930,7 +933,7 @@ def _change():
                         columns=['구성항목', '속성', '현재 값', '변경 값', '상태', '비고'], rows=rows, empty='')
         return {'risk': ('위험 · 일정', risk), 'plan': ('변경 내용 · 계획', plan), 'approvals': ('승인 현황', approvals),
                 'cis': ('대상 구성항목', cis), 'process': ('유형별 프로세스 · 작업지시', process), 'ci_updates': ('구성정보 변경(예정)', ci_updates),
-                'links': ('관련 기록', links), 'history': ('상태 이력', history)}
+                'links': ('관련 기록', links), 'history': (HISTORY, history)}
 
     def choices(p, obj):
         from . import change_work as cw
@@ -1084,7 +1087,7 @@ def _change():
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='위험 · 일정', related='risk'), dict(title='변경 내용 · 계획', related='plan'), dict(title='승인 현황', related='approvals'),
                   dict(title='대상 구성항목', related='cis'), dict(title='유형별 프로세스 · 작업지시', related='process'),
-                  dict(title='구성정보 변경(예정)', related='ci_updates'), dict(title='관련 기록', related='links'), dict(title='상태 이력', related='history')],
+                  dict(title='구성정보 변경(예정)', related='ci_updates'), dict(title='관련 기록', related='links'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/changes/{id}/actions', field='action', allowed='allowed_actions', label='변경 처리',
                      decision=dict(url='/api/v1/changes/{id}/decision', allowed='can_decide'), blocked={'COMPLETE': 'complete_blocked'},
@@ -1194,10 +1197,10 @@ def _problem():
                                     link=dict(url=f"/work/changes/{c['id']}", label='변경 보기 →')) for c in obj._screen_data['changes']])
 
         def history(p, obj, params):
-            return dict(kind='timeline', empty='이력이 없습니다.',
+            return dict(kind='timeline', empty='처리 이력이 없습니다.',
                         items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
                                for h in cc.history_rows(p, 'PROBLEM', obj)])
-        return {'content': ('문제 내용', content), 'incidents': ('관련 장애', incidents), 'changes': ('변경 요청', changes), 'history': ('상태 이력', history)}
+        return {'content': ('문제 내용', content), 'incidents': ('관련 장애', incidents), 'changes': ('변경 요청', changes), 'history': (HISTORY, history)}
 
     def choices(p, obj):
         members = Person.objects.filter(organization=p.organization, membership__group_id=obj.group_id, active=True, user__is_active=True).order_by('profile__full_name').distinct()
@@ -1228,7 +1231,7 @@ def _problem():
         value_labels={'priority': lambda v, d: f'P{v}', 'created_at': lambda v, d: v[:10]},
         heading=dict(eyebrow='number', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='문제 내용', related='content'), dict(title='관련 장애', related='incidents'),
-                  dict(title='변경 요청', related='changes'), dict(title='상태 이력', related='history')],
+                  dict(title='변경 요청', related='changes'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/problems/{id}/actions', field='action', allowed='allowed_actions', label='문제 처리',
                      labels={'START': '접수', 'KNOWN_ERROR': '원인분석완료', 'RESOLVE': '조치완료', 'REOPEN': '다시 분석', 'CLOSE': '종료', 'CANCEL': '문제 취소'},
@@ -1295,7 +1298,7 @@ def _release():
                               for c in obj._screen_data['changes']])
 
         def history(p, obj, params):
-            return dict(kind='timeline', empty='이력이 없습니다.',
+            return dict(kind='timeline', empty='처리 이력이 없습니다.',
                         items=[dict(title=(f"{change_label(h['from'])} → " if h['from'] else '') + change_label(h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
                                for h in cc.history_rows(p, 'RELEASE', obj)])
 
@@ -1312,7 +1315,7 @@ def _release():
             if d['outcome']: pairs.append(('배포 결과', ' · '.join(x for x in [OUTCOMES[d['outcome']], '되돌림 수행' if d['backout_performed'] else '', d['outcome_notes']] if x)))
             if d['review_notes']: pairs.append(('배포 검토', d['review_notes']))
             return dict(kind='pairs', pairs=pairs) if pairs else None
-        return {'results': ('시험 · 배포 결과', results), 'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': ('상태 이력', history)}
+        return {'results': ('시험 · 배포 결과', results), 'description': ('설명', description), 'changes': ('포함 변경', changes), 'links': ('관련 기록', links), 'history': (HISTORY, history)}
 
     def choices(p, obj):
         from . import duties
@@ -1337,7 +1340,7 @@ def _release():
         value_labels={'status': lambda v, d: change_label(v), 'type': lambda v, d: TYPES.get(v, v), 'planned_start': lambda v, d: local_time(v)},
         heading=dict(eyebrow='heading_line', title='name', subtitle='subtitle', badge='status'),
         sections=[dict(title='시험 · 배포 결과', related='results'), dict(title='설명', related='description'), dict(title='포함 변경', related='changes'),
-                  dict(title='관련 기록', related='links'), dict(title='상태 이력', related='history')],
+                  dict(title='관련 기록', related='links'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url='/api/v1/releases/{id}/actions', field='action', allowed='allowed_actions', label='릴리스 처리',
                      labels={'BUILD': '빌드 단계로', 'BUILT': '빌드완료', 'DEPLOY': '배포 단계로', 'TESTED': '시험완료', 'APPROVE': '승인', 'REJECT': '승인 반려', 'DEPLOYED': '배포완료',
@@ -1529,12 +1532,12 @@ def _with_itsm(key, build):
         sc['serialize'] = lambda o, p: itsm.screen_data(p, key, o, serialize(o, p))
         sc['tabs'] = lambda: {**tabs(), 'transfers': itsm.transfers_section(key), 'assignments': itsm.assignments_section(key)}
         sections = list(sc['sections'])
-        sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers'), dict(title='담당 이력', related='assignments')] + sections[-1:]
+        sc['sections'] = sections[:-1] + [dict(title='이관 기록', related='transfers')] + sections[-1:]
         moving = ('itsm_dispatch', 'itsm_assign')  # the record may go to a group whose work this person cannot open
         sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + [dict(c, leave=sc['base']) if c['key'] in moving else c for c in itsm.screen_commands(key)]
         if key == 'INCIDENT':
             links = sc.get('record_links') or (lambda p, d: [])
-            sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청으로 전환 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
+            sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청 이관 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
         sc['actions'] = dict(sc['actions'], leave=sc['base'])  # the buttons stand beside the title (ADR-064)
         if key in itsm.RECEIVING:
             receive = itsm.RECEIVE_ACTION.get(key, 'START')
@@ -1895,7 +1898,7 @@ def _with_recommendations(key, build):
         sc['commands'] = list(sc.get('commands', [])) + [
             dict(key='recommendation', section='recommendations', button='채택 · 부적합', label='추천 판단 저장', title='추천 채택 · 부적합', url='/api/v1/recommendations/{id}', version=True, choices=choices,
                  when=lambda p, d: d.get('can_recommend'),
-                 note='채택한 담당자는 작업그룹을 유지한 채 할당되고 담당 이력에 근거가 남습니다. 부적합은 사유가 필요합니다.',
+                 note='채택한 담당자는 작업그룹을 유지한 채 할당되고 처리 이력에 근거가 남습니다. 부적합은 사유가 필요합니다.',
                  fields=[dict(key='rec_item', label='추천 항목', type='select', choices='rec_items', required=True, extra_only=True),
                          dict(key='outcome', label='판단', type='select', options=outcomes, required=True, no_blank=True),
                          dict(key='note', label='메모 · 부적합 사유', type='textarea')])]
@@ -1959,7 +1962,11 @@ def _knowledge():
             if not d.get('source'): return None
             src = d['source']
             return dict(kind='timeline', empty='', items=[dict(title=f"{src['number']} 에서 등록", link=dict(url=src['url'], label='원 건 보기 →') if src.get('url') else None)])
-        return {'body': ('내용', body), 'compare': ('이전 판과 비교', compare), 'versions': ('판 이력', versions), 'rating': ('유효 기간 · 평가', rating), 'source': ('출처', source)}
+
+        def history(p, obj, params):
+            found = _record_history('KNOWLEDGE', kb.STATUS_LABELS)(p, obj, params)
+            return found if kb.writer(p) else dict(found, items=[dict(h, text='') for h in found['items']])  # what a reviewer wrote stays with the writers
+        return {'history': (HISTORY, history), 'body': ('내용', body), 'compare': ('이전 판과 비교', compare), 'versions': ('판 이력', versions), 'rating': ('유효 기간 · 평가', rating), 'source': ('출처', source)}
     kinds = [dict(value=k, label=v) for k, v in kb.KIND_LABELS.items()]
     audience = [dict(value=k, label=v) for k, v in rules.AUDIENCES.items()]
 
@@ -2102,7 +2109,7 @@ def _sla_contract():
             return dict(kind='table', columns=['서비스', 'KPI', '기간', '현재 값', '목표 / 최소', '점수', '수준', '위험 / 위반', '출처'], rows=rows, empty='',
                         note=f"현재 점수 {snap['score'] or '-'}{'점 · ' + snap['grade'] if snap['score'] else ''} · 이번 측정 기간을 지금까지 계산한 값입니다(저장하지 않음). "
                              f"위험은 해결 기한이 {slm_live.WARN_HOURS}시간 안에 끝나는 미해결 장애, 위반은 기한이 지난 미해결 장애입니다. 전체 계약은 실시간 SLA 현황(/slm/live).")
-        return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'live': ('실시간 현황', live), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees), 'evaluations': ('월 평가', evaluations), 'compare': ('이전 차수와 비교', compare), 'history': ('상태 이력', _record_history('SLA_CONTRACT', slm.STATUS_LABELS))}
+        return {'catalog': ('서비스 카탈로그 · KPI', catalog), 'live': ('실시간 현황', live), 'results': ('월별 실적', results), 'scores': ('종합점수', scores), 'degrees': ('차수 이력', degrees), 'evaluations': ('월 평가', evaluations), 'compare': ('이전 차수와 비교', compare), 'history': (HISTORY, _record_history('SLA_CONTRACT', slm.STATUS_LABELS))}
 
     def choices(p, obj):
         d = obj._screen_data
@@ -2135,7 +2142,7 @@ def _sla_contract():
         detail_labels={'description': '설명'},
         sections=[dict(title='계약 정보', attributes=['code', 'degree', 'customer', 'provider', 'starts_on', 'ends_on', 'description']),
                   dict(title='서비스 카탈로그 · KPI', related='catalog'), dict(title='실시간 현황', related='live'), dict(title='종합점수', related='scores'),
-                  dict(title='월별 실적', related='results'), dict(title='월 평가', related='evaluations'), dict(title='이전 차수와 비교', related='compare'), dict(title='차수 이력', related='degrees'), dict(title='상태 이력', related='history')],
+                  dict(title='월별 실적', related='results'), dict(title='월 평가', related='evaluations'), dict(title='이전 차수와 비교', related='compare'), dict(title='차수 이력', related='degrees'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices,
         actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='계약 처리', leave='/slm/contracts', labels={'CLOSE': '계약 종료', 'CANCEL': '작성 취소'},
                      notes={'ACTIVATE': lambda d: '적용하면 같은 계약 코드의 이전 차수는 종료되고, 적용한 차수는 고칠 수 없습니다.', 'APPLY': lambda d: '작성자가 아닌 서비스 관리자에게 적용을 요청합니다.', 'CANCEL': lambda d: '쓰지 않을 차수를 지우지 않고 취소로 남깁니다. 취소한 차수 번호는 다시 쓰지 않습니다.'},
@@ -2181,7 +2188,7 @@ def _record_history(key, names):
     """Status history of a record that keeps it in the change history."""
     def history(p, obj, params):
         from . import change_control as cc
-        return dict(kind='timeline', empty='이력이 없습니다.', items=[dict(title=(f"{names.get(h['from'], h['from'])} → " if h['from'] else '') + names.get(h['to'], h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
+        return dict(kind='timeline', empty='처리 이력이 없습니다.', items=[dict(title=(f"{names.get(h['from'], h['from'])} → " if h['from'] else '') + names.get(h['to'], h['to']), at=h['at'], actor=h['actor'], text=h['reason'])
                                                              for h in cc.history_rows(p, key, obj)])
     return history
 
@@ -2230,7 +2237,7 @@ def _sla_evaluation():
             return dict(kind='timeline', empty='', items=[dict(title=('최초 평가' if e.revision == 1 else f'정정 {e.revision - 1}차') + f' · {ev.STATUS_LABELS[e.status]}' + (f' · {slm._dec(e.score)}점' if e.score is not None else ''),
                                                                at=e.created_at.isoformat(), text=e.correction_reason, link=dict(url=f'/slm/evaluations/{e.id}', label='보기 →') if e.id != obj.id else None) for e in rows])
         return {'lines': ('KPI 실적', lines), 'improvements': ('개선 조치', improvements), 'opinion': ('총평 · 고객 의견', opinion), 'revisions': ('정정 차수', revisions),
-                'history': ('상태 이력', _record_history('SLA_EVALUATION', ev.STATUS_LABELS))}
+                'history': (HISTORY, _record_history('SLA_EVALUATION', ev.STATUS_LABELS))}
 
     def choices(p, obj):
         d = obj._screen_data
@@ -2256,7 +2263,7 @@ def _sla_evaluation():
         value_labels={'status': lambda v, d: ev.STATUS_LABELS.get(v, v), 'updated_at': lambda v, d: local_time(v)},
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='KPI 실적', related='lines'), dict(title='개선 조치', related='improvements'), dict(title='총평 · 고객 의견', related='opinion'),
-                  dict(title='정정 차수', related='revisions'), dict(title='상태 이력', related='history')],
+                  dict(title='정정 차수', related='revisions'), dict(title=HISTORY, related='history')],
         tabs=tabs, choices=choices, record_links=lambda p, d: [(f"/slm/contracts/{d['contract']['id']}", 'SLA 계약 보기 →'), (f"/slm/evaluations/{d['id']}/report", '월간 보고서 →')],
         actions=dict(url=url + 'actions', field='action', allowed='allowed_actions', label='월 평가 처리', leave='/slm/evaluations',
                      notes={'SUBMIT': lambda d: '자동 집계 지표를 이 달 전체로 다시 계산한 뒤, 입력하지 않은 서비스 관리자에게 승인을 요청합니다.',
@@ -2322,9 +2329,6 @@ def _with_desk(key, build):
 
         def all_tabs():
             t = dict(tabs())
-            if 'comments' in t and key in ('INCIDENT', 'SERVICE_REQUEST'):
-                title, provider = t['comments']
-                t['comments'] = (title, sd.with_stages(provider))
             return {**t, **extra}
         sc['tabs'] = all_tabs
         sections = list(sc['sections'])
@@ -2518,6 +2522,28 @@ def _with_documents(key, build):
     return wrapped
 
 
+def _with_talk(key, build):
+    """댓글 and 처리 이력 on every record (ADR-111). A record without a history of its own reads the audit trail."""
+    def wrapped():
+        from . import record_comments as rc, service_desk as sd
+        sc = build()
+        tabs = sc['tabs']
+
+        def all_tabs():
+            t = dict(tabs())
+            if key in rc.KEYS: t['comments'] = ('댓글', rc.tab(key))
+            if key in sd.STAGES: t['comments'] = ('댓글', sd.with_stages(key, t['comments'][1]))
+            t['comments'] = ('댓글', rc.until_closed(key, t['comments'][1]))
+            t.setdefault('history', (HISTORY, record_history.logged(key)))
+            return t
+        sc['tabs'] = all_tabs
+        if key in rc.KEYS: sc['commands'] = [*sc.get('commands', []), rc.command(key)]
+        there = {x.get('related') for x in sc['sections']}
+        sc['sections'] = [*sc['sections'], *(dict(title=title, related=name) for name, title in (('comments', '댓글'), ('history', HISTORY)) if name not in there)]
+        return sc
+    return wrapped
+
+
 SCREENS = {'ASSET': _with_desk('ASSET', _asset), 'CI': _with_documents('CI', _with_desk('CI', _ci)), 'CONTRACT': _contract, 'PURCHASE_REQUISITION': _requisition, 'PURCHASE_ORDER': _order,
            'SERVICE_REQUEST': _with_documents('SERVICE_REQUEST', _with_line('SERVICE_REQUEST', _with_desk('SERVICE_REQUEST', _with_recommendations('SERVICE_REQUEST', _with_knowledge('SERVICE_REQUEST', _with_work('SERVICE_REQUEST', _with_itsm('SERVICE_REQUEST', _with_marks('SERVICE_REQUEST', _service_request)))))))),
            'INCIDENT': _with_documents('INCIDENT', _with_desk('INCIDENT', _with_recommendations('INCIDENT', _with_standard('INCIDENT', _with_knowledge('INCIDENT', _with_itsm('INCIDENT', _with_marks('INCIDENT', _incident))))))),
@@ -2525,6 +2551,7 @@ SCREENS = {'ASSET': _with_desk('ASSET', _asset), 'CI': _with_documents('CI', _wi
            'PROBLEM': _with_documents('PROBLEM', _with_desk('PROBLEM', _with_standard('PROBLEM', _with_knowledge('PROBLEM', _with_itsm('PROBLEM', _with_marks('PROBLEM', _problem)))))),
            'RELEASE': _with_documents('RELEASE', _with_line('RELEASE', _with_desk('RELEASE', _with_work('RELEASE', _with_transfer('RELEASE', _release))))), 'WORK_ORDER': _work_order, 'KNOWLEDGE': _with_line('KNOWLEDGE', _with_desk('KNOWLEDGE', _knowledge)), 'SLA_CONTRACT': _with_line('SLA_CONTRACT', _with_desk('SLA_CONTRACT', _sla_contract)),
            'SLA_EVALUATION': _with_documents('SLA_EVALUATION', _with_line('SLA_EVALUATION', _with_desk('SLA_EVALUATION', _sla_evaluation))), 'FEEDBACK': _feedback}
+SCREENS = {key: _with_talk(key, build) for key, build in SCREENS.items()}
 
 
 def screen(key):
@@ -2936,6 +2963,9 @@ def _stage_groups(sections, commands, links):
     return [dict(key=k, title=title, items=items[k]) for k, title in STAGE_GROUPS if items[k]]
 
 
+ALWAYS = {'progress': '처리 단계', 'comments': '댓글', 'history': HISTORY}  # on every record that has them, under these names, whatever the designer placed
+
+
 def _action_bar(stage_buttons, commands, edit):
     """The one row of buttons under the title (ADR-108): what completes the stage, the other stage buttons, the other
     commands, 수정, and at the right end sending back and what gives the record up. Only the first of those that move the work on is emphasized."""
@@ -2975,7 +3005,9 @@ def detail_page(person, key, ident, params, mode=None):
     head = sc['heading']
     tabs = sc['tabs']()
     sections = []
-    for section in sections_of(app, sc):
+    placed = sections_of(app, sc)
+    placed += [dict(title=title, related=name) for name, title in ALWAYS.items() if name in tabs and not any(x.get('related') == name for x in placed)]
+    for section in placed:
         if section.get('relationship'):  # R5 (ADR-058): related table from an object relationship
             from .relation_tables import table as relation_table
             content = relation_table(person, key, obj, section)
@@ -2988,7 +3020,7 @@ def detail_page(person, key, ident, params, mode=None):
                 content = contacts.shown(person, obj, provider(person, obj, params))
                 content = record_history.present(person, key, obj, section['related'], content)
             except KeyError: content = None  # the section needs an attribute that is hidden from this reader
-            if content: sections.append(dict(title=section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None, width=section.get('width')))
+            if content: sections.append(dict(title=ALWAYS.get(section['related']) or section.get('title') or title, related=content, key=section['related'], side=section['related'] if section['related'] in SIDE_TABS else None, width=section.get('width')))
         else:
             # values the business serializer left out (not visible to this reader) are not shown at all
             pairs = [(names.get(k, k), _dash(cell(written, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')))) for k in section['attributes'] if k in data or k in ext]
@@ -3036,7 +3068,9 @@ def detail_page(person, key, ident, params, mode=None):
                              inputs=[dict(key='action', label='변경', type='select', required=True, no_blank=True,
                                           options=[dict(value=m['action'], label=m['label']) for m in detail_moves])],
                              blocked=None, note=None, constants='', hidden=[]))
+    from .record_comments import closed
     for command in sc.get('commands', []):
+        if command['key'] == 'comment' and closed(key, obj): continue  # the tab says why (rc.until_closed)
         try:
             built = _command(person, obj, data, command, app_dialogs.entry(app, 'commands', command['key']))
         except KeyError:  # an attribute the command needs is hidden from this reader (data restriction): no dialog
@@ -3045,7 +3079,7 @@ def detail_page(person, key, ident, params, mode=None):
     # Comments and processing history sit beside the record as tabs, where the comment is written.
     comment = next((c for c in commands if c['key'] == 'comment'), None)
     if comment: comment['in_side'] = True  # rendered in the comments side tab, not as its own panel
-    side_tabs = [dict(key=x['side'], label='댓글' if x['side'] == 'comments' else x['title'], related=x['related'],
+    side_tabs = [dict(key=x['side'], label=x['title'], related=x['related'],
                       command=comment if x['side'] == 'comments' else None) for x in sections if x.get('side')]
     if comment and not any(x['key'] == 'comments' for x in side_tabs):
         side_tabs.append(dict(key='comments', label='댓글', related=None, command=comment))

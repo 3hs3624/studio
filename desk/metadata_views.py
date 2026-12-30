@@ -234,7 +234,8 @@ def app_designer(request, code=None):
                           related=[dict(key=k, title=v[0]) for k, v in tabs.items()],
                           default_columns=list(app_runtime.screen(app.object.key)['list_columns']) if generated else [],
                           default_sections=list(app_runtime.screen(app.object.key)['sections']) if generated else [],
-                          dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None, history=history,
+                          dialog_defaults=app_dialogs.defaults(app.object.key) if generated else None,
+                          stage_ends=app_dialogs.stage_ends(p.organization, app.object.key) if generated else None, history=history,
                           relationships=relationship_options(p.organization, app.object.key) if generated else [])
         c.update(editor=editor, apps=apps, app=app, app_json=dict(list_columns=dump(columns), sections=dump(sections), roles=dump(app.roles), layout=dump(app.layout or {}),
                                                    dialogs=json.dumps(app.dialogs or {}, ensure_ascii=False, indent=1)) if app else None,

@@ -13,7 +13,7 @@
    `{"actions": {동작: {label, note, hidden, inputs}}, "commands": {명령 키: {label, title, note, hidden, inputs}}, "create": {title, note, inputs}, "edit": {title, inputs}}`, 입력은 `{key, label, help, required, hidden}`.
 2. 코드에 있는 대화상자와 입력 키만 바꿀 수 있다. 새 입력을 만들어 명령에 보내지 않는다.
 3. 업무 명령이 요구하는 입력은 필수 해제·숨김을 거부한다. 선택 입력은 필수(화면 검증)로 올리거나 숨길 수 있다(보내지 않으면 명령이 기존 값·기본값을 쓴다). 선택 상자는 필수로 지정하지 않는다. Maximo Application Designer의 "입력 필수"와 같은 화면 수준 규칙이며, 업무 필수는 명령이 강제한다.
-4. 동작·명령을 숨기면 화면에서 대화상자만 빠진다. 실행 권한은 업무 명령, 서명 옵션(ObjectSignature), 상태 전이 설정이 정한다.
+4. 동작·명령을 숨기면 화면에서 대화상자만 빠진다. 실행 권한은 업무 명령, 서명 옵션(ObjectSignature), 상태 전이 설정이 정한다. **(2026-12-30 바뀜: 숨긴 동작·명령은 서버도 거부한다. [ADR-113](113-notice-before-hiding-a-button.md))**
 5. `inputs` 순서가 표시 순서다. 지정하지 않은 입력은 기본 순서로 뒤에 붙는다.
 6. 코드 변경으로 사라진 동작·입력이 저장돼 있으면 실행 시 무시하고 디자이너에 경고한다(`app_dialogs.stale`).
 7. 대화상자 정의는 생성 화면을 쓰는 시스템 앱에만 지정한다. 사용자 객체 앱은 대화상자 등록부가 없다.

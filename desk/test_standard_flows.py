@@ -153,6 +153,12 @@ class RequestFlows(FlowBase):
 
     def test_e04_request_becomes_an_incident(self):
         t = self.request(); self.take(t)
+        self.turn(self.manager, 'requests', t, 'INCIDENT', 403, impact=2, urgency=2)  # a group manager is neither the assignee nor a receiver (ADR-110)
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='INTAKE')
+        self.turn(self.manager, 'requests', t, 'CHANGE', 403)
+        second = self.request(); self.take(second)
+        self.turn(self.manager, 'requests', second, 'INCIDENT', impact=2, urgency=2)
+        self.assertEqual(close_kind('SERVICE_REQUEST', second), '이관')
         found = Ticket.objects.get(id=self.turn(self.agent, 'requests', t, 'INCIDENT', impact=2, urgency=2))
         self.assertEqual(close_kind('SERVICE_REQUEST', t), '이관')
         self.assertIn(found.status, ('NEW', 'ASSIGNED'))
@@ -173,6 +179,8 @@ class RequestFlows(FlowBase):
 
     def test_e19_incident_becomes_a_request(self):
         t = self.incident()
+        self.turn(self.manager, 'incidents', t, 'SERVICE_REQUEST', 403, catalog_version_id=self.items['ASKED'], values=VALUES)  # 접수 담당 alone (ADR-110)
+        RoleGrant.objects.create(organization=self.org, person=self.manager, role='INTAKE')
         out = self.turn(self.manager, 'incidents', t, 'SERVICE_REQUEST', catalog_version_id=self.items['ASKED'], values=VALUES)
         self.assertEqual(close_kind('INCIDENT', t), '이관')
         made = Ticket.objects.get(id=out)
@@ -196,6 +204,7 @@ class IncidentFlows(FlowBase):
 
     def test_e10_incident_problem_change(self):
         t = self.incident(); self.receive(t); self.act(self.agent, t, 'RESOLVE', **SOLVED)
+        self.turn(self.manager, 'incidents', t, 'PROBLEM', 403)  # the group manager is not the assignee (ADR-110)
         p = Problem.objects.get(id=self.turn(self.agent, 'incidents', t, 'PROBLEM'))
         self.analysed(p)
         c = ChangeRequest.objects.get(id=self.turn(self.agent, 'problems', p, 'CHANGE'))

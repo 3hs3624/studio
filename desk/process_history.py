@@ -249,7 +249,7 @@ class History:
             from .process_records import Stuck
             if not problem: raise Stuck(f'"{source}" 문제가 없습니다.')
             self.clock.set(problem.updated_at + timedelta(days=1))
-            self.l.call('manager', 'itsm_transfer', {'object': 'PROBLEM', 'to': 'CHANGE', 'title': title, 'change_type': 'NORMAL', 'group_id': str(problem.group_id), 'reason': '원인을 없애려면 설정을 바꿔야 합니다.', 'expected_version': problem.row_version}, problem.id)
+            self.l.call(problem.assignee, 'itsm_transfer', {'object': 'PROBLEM', 'to': 'CHANGE', 'title': title, 'change_type': 'NORMAL', 'group_id': str(problem.group_id), 'reason': '원인을 없애려면 설정을 바꿔야 합니다.', 'expected_version': problem.row_version}, problem.id)
         self.l.each('문제에서 만든 변경', [(f'{r[2]} 해결 작업', r[2]) for r in OPEN_PROBLEMS if r[0] == 'KNOWN_ERROR'], lambda r: ChangeRequest.objects.filter(organization=self.org, title=r[0]).exists(), solve)
 
     # --- changes and releases ---------------------------------------------------------------------------------------------
