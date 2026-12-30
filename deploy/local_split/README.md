@@ -48,10 +48,11 @@ up이 내보낸 deploy/local_split/local-root.crt를 해당 PC의 신뢰할 루�
 Windows는 현재 사용자 인증서 관리자의 신뢰할 수 있는 루트 인증 기관, macOS는 키체인 접근의 신뢰 설정을 사용합니다.
 verify는 이 CA를 명시적으로 신뢰하므로 OS 인증서 등록 전에도 HTTPS 검증을 수행할 수 있습니다.
 
-최초 관리자 계정은 **temp-admin**입니다.
+최초 관리자 계정은 **admin**입니다.
 자동 생성된 비밀번호는 **deploy/local_split/access/accounts.json**에서 확인하십시오.
-나머지 temp-manager, temp-employee, temp-assets, temp-buyer도 이 파일에 각각 다른 비밀번호로 기록됩니다.
-운영 콘솔은 시스템 관리자·개발자·운영자·서비스 관리자 역할만 접근할 수 있으며, 최초 계정 중에는 temp-admin과 temp-manager가 해당합니다. temp-manager에게는 서비스 설정 메뉴만 보입니다.
+나머지 manager, employee, assets, buyer도 이 파일에 각각 다른 비밀번호로 기록됩니다.
+운영 콘솔은 시스템 관리자·개발자·운영자·서비스 관리자 역할만 접근할 수 있으며, 최초 계정 중에는 admin과 manager가 해당합니다. manager에게는 서비스 설정 메뉴만 보입니다.
+`temp-`로 시작하는 이름으로 설치한 곳은 다음 `up`에서 이름과 이 파일이 함께 바뀌고 비밀번호는 그대로입니다([ADR-104](../../docs/adr/104-names-of-the-first-accounts.md)).
 새 로컬 설치이므로 Render 로그인 비밀번호와 같지 않습니다.
 
 .env.ap, .env.db, access/accounts.json, backups는 비공개 파일입니다.
@@ -132,7 +133,7 @@ python3 deploy/local_split/control.py test-accounts
 
 ## 운영 설정
 
-개발·검증·운영 환경은 새로 설치한 뒤 `temp-admin`으로 처음 로그인하면 뜨는 "운영 환경 선택" 창에서 고릅니다. 나중에 바꾸려면 운영 콘솔 > 시스템 관리 > 운영 환경 선택을 씁니다([ADR-102](../../docs/adr/102-environment-choice.md)). `configure`나 `configure-ap`의 `--environment`(development, staging, production)는 그 창에서 미리 골라 둘 값입니다. 화면에서 고른 뒤에는 `.env.ap`의 `STUDIO_ENVIRONMENT`를 고쳐도 바뀌지 않습니다.
+개발·검증·운영 환경은 새로 설치한 뒤 `admin`으로 처음 로그인하면 뜨는 "운영 환경 선택" 창에서 고릅니다. 나중에 바꾸려면 운영 콘솔 > 시스템 관리 > 운영 환경 선택을 씁니다([ADR-102](../../docs/adr/102-environment-choice.md)). `configure`나 `configure-ap`의 `--environment`(development, staging, production)는 그 창에서 미리 골라 둘 값입니다. 화면에서 고른 뒤에는 `.env.ap`의 `STUDIO_ENVIRONMENT`를 고쳐도 바뀌지 않습니다.
 
 아래 이름은 `deploy/local_split/.env.ap`에 한 줄씩 적고 `ap-up`을 실행하면 반영됩니다. `$`나 `#`이 들어간 값은 작은따옴표로 감쌉니다. 서버의 다른 환경변수는 읽지 않습니다.
 

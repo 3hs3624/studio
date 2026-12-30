@@ -28,7 +28,7 @@ def initialize():
     except Exception as error:  # roles for tests must not stop the service
         print(f'Test roles were not set: {error}', file=sys.stderr)
     try:
-        call_command('install_standard_package', code='DASHBOARD_STD', actor='temp-admin', if_present=True)
+        call_command('install_standard_package', code='DASHBOARD_STD', actor='admin', if_present=True)
     except Exception as error:  # the service works without them, with the fixed status pages
         print(f'Standard dashboards were not installed: {error}', file=sys.stderr)
 

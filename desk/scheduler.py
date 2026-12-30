@@ -26,6 +26,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from . import services as s, tenancy
+from .first_accounts import listed
 from .models import ScheduledJob, ScheduledJobRun, WorkerHeartbeat
 
 LEASE = timedelta(minutes=5)
@@ -340,7 +341,7 @@ def tick(worker, force=False):
 # ---- console --------------------------------------------------------------------------------------------
 
 def operator(p):
-    return bool(p and p.user.username in getattr(settings, 'STUDIO_PLATFORM_OPERATORS', []) and s.can_console(p))
+    return bool(p and listed(p.user.username, getattr(settings, 'STUDIO_PLATFORM_OPERATORS', [])) and s.can_console(p))
 
 
 def require(p):

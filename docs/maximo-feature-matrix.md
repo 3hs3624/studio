@@ -269,7 +269,9 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 
 다른 업무로 잇는 단추를 "장애로 전환", "문제 만들기", "변경 만들기"로, 접수 단계의 "작업그룹 변경"을 "담당자 이관"으로 바꿨습니다(2026-12-29, [ADR-099](adr/099-names-of-the-follow-up-buttons.md)). 동작과 데이터는 그대로이고 마이그레이션 없음, 시험 `desk/test_registration_names.py`.
 
-모든 화면의 맨 위 줄에서 모든 계정으로 바로 전환하는 통합테스트 기능(`temp-admin` 로그인, 개발·검증 환경만)을 **구현**했습니다(2026-12-29, [ADR-100](adr/100-test-account-switch.md)). 마이그레이션 없음, 시험 `desk/test_account_switch.py`.
+모든 화면의 맨 위 줄에서 모든 계정으로 바로 전환하는 통합테스트 기능(`admin` 로그인, 개발·검증 환경만)을 **구현**했습니다(2026-12-29, [ADR-100](adr/100-test-account-switch.md)). 마이그레이션 없음, 시험 `desk/test_account_switch.py`.
+
+설치할 때 만드는 계정의 이름에서 `temp-`를 뺐습니다(2026-12-30, [ADR-104](adr/104-names-of-the-first-accounts.md)). 이미 설치한 곳은 업데이트할 때 자동으로 바뀝니다. 마이그레이션 없음, 시험 `desk/test_first_accounts.py`.
 
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능과 역할별 환경 표시를 **구현**했습니다(2026-12-30, [ADR-102](adr/102-environment-choice.md)). 마이그레이션 0101, 시험 `desk/test_environments.py`, `desk/test_e2e_browser.py`의 `test_28`.
 

@@ -1726,13 +1726,13 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         from django.contrib.auth import get_user_model
         from .models import Person, RoleGrant
         organization = Person.objects.get(user__username='employee').organization
-        user = get_user_model().objects.create_user(username='temp-admin', password=DEMO_PASSWORD)
+        user = get_user_model().objects.create_user(username='admin', password=DEMO_PASSWORD)
         tester = Person.objects.create(user=user, organization=organization, display_name='조직 관리자')
         RoleGrant.objects.create(organization=organization, person=tester, role='ORG_ADMIN')
         self.login('orgadmin')
         self.page.goto(self.url('/'))
         expect(self.page.locator('#account-switch')).to_have_count(0)
-        self.login('temp-admin')
+        self.login('admin')
         self.page.goto(self.url('/'))
         launch = self.page.locator('dialog[open]')
         if launch.count(): self.page.keyboard.press('Escape')
@@ -1752,8 +1752,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                 self.assert_account_switch_fits('switched')
                 self.page.goto(self.url('/portal/incidents/new'))
         if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], 'account-switch.png'))
-        with self.page.expect_navigation(): bar.get_by_role('button', name='temp-admin으로 돌아가기').click()
-        expect(bar.locator('p[role=status]')).to_have_text('지금 계정: temp-admin')
+        with self.page.expect_navigation(): bar.get_by_role('button', name='admin으로 돌아가기').click()
+        expect(bar.locator('p[role=status]')).to_have_text('지금 계정: admin')
         self.page.goto(self.url('/console'))
         expect(self.page.locator('main')).to_be_visible()
         self.assert_clean()

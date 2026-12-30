@@ -18,8 +18,8 @@ URL = '/console/environment'
 LABELS = {'development': '개발 환경', 'staging': '검증 환경', 'production': '운영 환경'}
 UNNAMED = '환경 미지정'
 ABOUT = {
-    'development': '기능과 설정을 만들고 시험합니다. temp-admin이 다른 계정으로 바로 전환할 수 있습니다.',
-    'staging': '운영에 올리기 전에 확인합니다. temp-admin이 다른 계정으로 바로 전환할 수 있습니다.',
+    'development': '기능과 설정을 만들고 시험합니다. admin이 다른 계정으로 바로 전환할 수 있습니다.',
+    'staging': '운영에 올리기 전에 확인합니다. admin이 다른 계정으로 바로 전환할 수 있습니다.',
     'production': '실제 업무에 씁니다. 계정 전환을 쓸 수 없고, 건 번호 형식과 고객사 구분을 확정해야 건을 등록할 수 있습니다.',
 }
 
