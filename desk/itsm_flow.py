@@ -496,6 +496,12 @@ def _write_back(p, link, obj):
         body = f'{LABELS[link.target_key]} {obj.number} {change_label(obj.status)}'
     from .record_comments import note as leave
     leave(p, link.source_key, source, f'[이관 결과] {body}')
+    from .my_work import FINAL
+    told = link.source_key == 'PROBLEM' and link.target_key == 'CHANGE' and obj.status == 'CLOSED' and obj.problem_id == source.id  # record_notices says it already
+    who = getattr(source, 'assignee', None) or getattr(source, 'owner', None)
+    if who and not told and source.status not in FINAL.get(link.source_key, ()):  # J-09: a source that is over keeps the comment only
+        from .process_marks import tell
+        tell(link.source_key, source, [who], '이관 결과', body, skip=p.id)
 
 
 # ---------------------------------------------------------------- screens

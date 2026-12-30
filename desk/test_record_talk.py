@@ -158,6 +158,17 @@ class RecordTalkTests(Fixtures, TestCase):
         self.assertTrue(row.body.startswith('[이관 결과] 변경 ' + c['number'])); self.assertEqual(row.visibility, 'INTERNAL')
         link.refresh_from_db(); self.assertIsNotNone(link.finished_at)
 
+    def test_the_assignee_of_the_source_hears_of_the_result_once(self):
+        from .itsm_flow import status_changed
+        told = lambda: Notification.objects.filter(recipient=self.agent, subject__contains='이관 결과').count()
+        for status, expected in (('ANALYSIS', 1), ('CANCELLED', 1)):  # a source that is over keeps the comment only
+            pr, c = self.problem(), self.change()
+            Problem.objects.filter(id=pr['id']).update(status=status, assignee=self.agent)
+            ProcessLink.objects.create(organization=self.org, source_key='PROBLEM', source_id=pr['id'], source_number=pr['number'], target_key='CHANGE', target_id=c['id'], target_number=c['number'], reason='수정', actor=self.agent)
+            ChangeRequest.objects.filter(id=c['id']).update(status='CANCELLED')
+            status_changed(self.manager, 'CHANGE', ChangeRequest.objects.get(id=c['id']))
+            self.assertEqual(told(), expected); self.assertTrue(RecordComment.objects.filter(object_id=pr['id']).exists())
+
     def test_a_layout_of_the_designer_does_not_take_the_tabs_away(self):
         app_runtime.app_for(self.manager, 'PROBLEM')
         MetaApp.objects.filter(organization=self.org, object__key='PROBLEM').update(sections=[dict(title='상태 이력', related='history'), dict(title='내용', related='content')])
