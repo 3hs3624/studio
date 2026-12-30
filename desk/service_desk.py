@@ -148,6 +148,9 @@ def approval_used(key, obj, line):
     return bool(flags(obj)['approval'])  # still ahead: the workflow and the change type decide
 
 
+DRAWN = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')  # records that show the workflow diagram (ADR-103)
+
+
 def steps_section(key):
     def provider(p, obj, params):
         line = moves(key, obj)
@@ -156,7 +159,8 @@ def steps_section(key):
         out = steps(key, obj.status, approval_used(key, obj, line), stage_names(obj, key), mark(key, obj), key == 'CHANGE' and post_used(obj, line), left_out(key, obj, line))
         if key != 'ASSET' or _asset_people(p, obj): stage_people(key, obj, out, line)
         from .stages import open_steps
-        return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj))
+        from .workflow_diagram import for_record
+        return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj), diagram=for_record(key, obj, out) if key in DRAWN else None)
     return provider
 
 

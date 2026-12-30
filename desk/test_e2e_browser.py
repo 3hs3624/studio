@@ -1427,10 +1427,20 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         dialog.locator('[data-simulator-close]').click()
         self.page.locator('[data-process-canvas]').scroll_into_view_if_needed()
         self.shot('workflow-designer')
+        self.check_diagram(picker)
         self.page.fill('#process-editor [name=reason]', 'E2E 병렬 분석 추가')
         with self.saving():
             self.page.click('#process-editor .configuration-savebar button')
         draft = ProcessDefinition.objects.get(code='E2E_PROBLEM_FLOW')
+        self.assertEqual(set(draft.draft['positions']), {n['key'] for n in draft.draft['nodes']})
+        self.page.reload()  # the chosen places are kept, until the drawing is arranged again
+        expect(self.page.locator('[data-diagram-auto]')).to_be_enabled()
+        self.shot('workflow-designer-moved')
+        self.page.click('[data-diagram-auto]')
+        self.page.fill('#process-editor [name=reason]', 'E2E 자동 배치')
+        with self.saving():
+            self.page.click('#process-editor .configuration-savebar button')
+        draft.refresh_from_db(); self.assertEqual(draft.draft['positions'], {})
         self.assertEqual(draft.validation_errors, [])
         version = process_engine.publish_version(operator, draft, draft.draft, process_engine.digest(draft.draft), manager, 'E2E', uuid4())
         ObjectProcessBinding.objects.create(organization=manager.organization, object_key='PROBLEM', version=version, auto_start=True, active=True, updated_by=operator, reason='E2E')
@@ -1453,6 +1463,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.saving():
             steps.locator('dialog[open] button.primary').click()
         expect(steps).to_have_count(2)
+        self.assertEqual(self.diagram(), {'시작': 'done', '접수': 'done', '원인 분석': 'done', '병렬 분기': 'done', '로그 분석': 'now', '병렬 업무 2': 'now', '병렬 합류': 'todo', '해결': 'todo', '종료': 'todo'})
         steps.filter(has_text='로그 분석').locator('[data-dialog-open]').click()
         self.shot('workflow-record')
         with self.saving():
@@ -1518,12 +1529,61 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                 self.page.click('form[data-kind=flow-act] button.primary')
         self.login('manager')
         self.page.goto(self.url(f"/work/changes/{out['id']}"))
+        states = self.diagram('change-progress')
+        self.assertEqual((states['변경계획'], states['승인 필요 여부'], states['CAB 승인'], states['처리']), ('done', 'done', 'now', 'todo'))
         step = self.page.locator('.open-steps li', has_text='CAB 승인')
         step.locator('[data-dialog-open]').click()
         self.shot('change-approval')
         with self.saving():
             step.locator('dialog[open] button.primary').click()
         self.assertEqual(ChangeRequest.objects.get(id=out['id']).status, 'SCHEDULED')
+        self.assert_clean()
+
+    def check_diagram(self, picker):
+        """The cards of the designer: chosen, moved with the mouse and the keys, enlarged and arranged again (ADR-103)."""
+        canvas, auto = self.page.locator('[data-process-canvas]'), self.page.locator('[data-diagram-auto]')
+        card = canvas.locator('[data-node]', has_text='로그 분석')
+        expect(canvas.locator('.fx-tab-text')).to_have_text(['접수', '원인 분석', '해결', '종료'])
+        expect(auto).to_be_disabled()
+        card.click()
+        expect(self.page.locator('.selected-node [data-p=label]')).to_have_value('로그 분석')
+        expect(card).to_have_class(re.compile('selected'))
+        card.scroll_into_view_if_needed()
+        box = card.bounding_box()
+        self.page.mouse.move(box['x'] + 60, box['y'] + 20); self.page.mouse.down()
+        self.page.mouse.move(box['x'] + 100, box['y'] + 60, steps=4); self.page.mouse.up()
+        expect(auto).to_be_enabled()
+        self.assertGreater(card.bounding_box()['x'], box['x'] + 20)
+        auto.click(); expect(auto).to_be_disabled()
+        card.focus(); before = card.get_attribute('transform'); self.page.keyboard.press('ArrowRight'); self.page.keyboard.press('ArrowRight')
+        expect(card).to_be_focused()
+        x = lambda value: float(re.match(r'translate\(([\d.]+)', value)[1])
+        self.assertAlmostEqual(x(card.get_attribute('transform')), x(before) + 40, delta=1)
+        size = self.page.locator('[data-zoom-value]')
+        self.page.click('[data-zoom=out]'); self.page.click('[data-zoom=out]'); smaller = size.inner_text()
+        self.page.click('[data-zoom=in]'); self.assertNotEqual(size.inner_text(), smaller)
+        self.page.click('[data-zoom=fit]')
+
+    def diagram(self, name='workflow-progress'):
+        """States of the cards in the progress diagram of the record on the screen."""
+        self.page.click('[data-dialog-open=workflow-diagram]')
+        cards = self.page.locator('#workflow-diagram [data-node]')
+        expect(cards.first).to_be_visible()
+        self.shot(name)
+        found = cards.evaluate_all("list => list.map(g => [g.querySelector('title').textContent.split('\\n')[0], ['done', 'now', 'todo', 'skip', 'stopped'].find(c => g.classList.contains(c))])")
+        self.page.locator('#workflow-diagram [data-dialog-close]').click()
+        expect(self.page.locator('#workflow-diagram')).to_be_hidden()
+        return dict(found)
+
+    def test_progress_diagram_of_a_record_without_a_workflow(self):
+        incident_id = self.create_incident()
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident_id}'))
+        self.assertEqual(self.diagram('stages-progress'), {'등록': 'done', '접수': 'now', '처리': 'todo', '종료': 'todo'})
+        self.act('START')
+        self.assertEqual(self.diagram(), {'등록': 'done', '접수': 'done', '처리': 'now', '종료': 'todo'})  # after a press the record stays where it is
+        self.page.set_viewport_size({'width': 390, 'height': 800})
+        self.assertEqual(self.diagram('stages-progress-phone')['처리'], 'now')
         self.assert_clean()
 
     def shot(self, name):

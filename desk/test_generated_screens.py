@@ -1,5 +1,6 @@
 """Generated SYSTEM application screens (ADR-017): equivalence with the business layer, designer, actions."""
 import json
+import re
 from django.test import TestCase, override_settings
 from .tests import Fixtures
 from .test_objects import NoCodeHelpers
@@ -434,7 +435,9 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual([r['url'] for r in linked['related']['row_items']], [f"/api/v1/incidents/{t['id']}/resources/{link}"])
         self.assertContains(agent, f'data-dialog-open="dialog-detach-{link}"')
         self.assertFalse({'attach', 'detach'} & {k for keys in groups.values() for k in keys})
-        self.assertNotContains(self.get(self.employee, f"/portal/incidents/{t['id']}"), 'data-dialog-open')
+        # the requester gets no input dialog; the only one is the diagram to look at (ADR-103)
+        opened = re.findall(r'data-dialog-open="([^"]+)"', self.get(self.employee, f"/portal/incidents/{t['id']}").content.decode())
+        self.assertEqual(opened, ['workflow-diagram'])
         # an operator layout without that table keeps the inputs as buttons of the stage
         from .models import MetaApp
         app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')

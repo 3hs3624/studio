@@ -272,3 +272,5 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 통합 홈 맨 위에서 모든 계정으로 바로 전환하는 통합테스트 기능(`temp-admin` 로그인, 개발·검증 환경만)을 **구현**했습니다(2026-12-29, [ADR-100](adr/100-test-account-switch.md)). 마이그레이션 없음, 시험 `desk/test_account_switch.py`.
 
 표준에서 벗어나는 개발과 설정의 신청, 단계별 승인, 기간과 연장, 긴급 먼저 적용, 근거 문서, 환경 사이의 이관과 표준과 다른 곳의 자동 비교를 **구현**했습니다(2026-12-29, [ADR-101](adr/101-standard-exceptions.md), [명세](standard-exceptions.md)). 마이그레이션 0100, 표준 패키지 1.17.0, 시험 `desk/test_standard_exceptions.py`.
+
+워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 보이게 **구현**했습니다(2026-12-30, [ADR-103](adr/103-workflow-diagram.md)). 마이그레이션 없음, 시험 `desk/test_workflow_diagram.py`, `desk/test_e2e_browser.py`.

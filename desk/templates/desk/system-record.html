@@ -14,4 +14,4 @@
 </div>
 {% if side_tabs %}<aside class="record-side" data-side-tabs>{% include 'desk/record-side-rail.html' %}<div class="side-body" id="side-body">{% include 'desk/record-side-tabs.html' %}</div></aside>{% endif %}</div>
 {% if not panel_asks %}{% include 'desk/object-panel.html' %}{% endif %}
-<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/record-stage-groups.js' %}" defer></script><script src="{% static 'desk/record-dialogs.js' %}" defer></script>{% if side_tabs %}<script src="{% static 'desk/record-side-tabs.js' %}" defer></script>{% endif %}{% endblock %}
+<script src="{% static 'desk/config-forms.js' %}" defer></script><script src="{% static 'desk/record-stage-groups.js' %}" defer></script><script src="{% static 'desk/record-dialogs.js' %}" defer></script>{% if side_tabs %}<script src="{% static 'desk/workflow-diagram.js' %}" defer></script><script src="{% static 'desk/record-side-tabs.js' %}" defer></script>{% endif %}{% endblock %}
