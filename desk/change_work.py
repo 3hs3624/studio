@@ -224,14 +224,14 @@ def work_actions(p, w):
     from .statemachine import disabled
     if w.status not in OPEN_WORK:
         return [a for a in ['FOLLOW_UP'] if failed_open(w) and w.parent.status in RUNNING[w.parent_key] and can_manage(p, w.parent_key, w.parent) and a not in disabled(p.organization, 'WORK_ORDER')]
-    from .policies import on
+    from .policies import value
     acts = []
     if can_do(p, w):
         if w.status == 'OPEN':
             if w.assignee_id is None: acts.append('TAKE')
             if startable(w) and not waiting_for(w): acts.append('START')
         else: acts.append('DONE')
-        if w.assignee_id and on(w, 'work.give_back'): acts.append('GIVE_BACK')
+        if w.assignee_id and value(w, 'work.give_back', 'use') in (('ON', 'OPEN') if w.status == 'OPEN' else ('ON',)): acts.append('GIVE_BACK')
     if w.status == 'OPEN' and can_manage(p, w.parent_key, w.parent): acts.append('CANCEL')
     off = disabled(p.organization, 'WORK_ORDER')
     return [a for a in acts if a not in off]
@@ -556,7 +556,7 @@ def plan_ci(p, data, request_id, target):
     """Add or replace a planned CI update, or withdraw one (`remove`)."""
     s.check_fields(data, ['ci_id', 'attribute', 'value', 'remove', 'expected_version'], ['ci_id', 'attribute', 'expected_version'])
     c = _cc().get_change(p, target, True); s.version(c, data)
-    if c.status in ('CLOSED', 'CANCELLED', 'REJECTED', 'POST_APPROVAL', 'REVIEW'): s.fail('INVALID_STATE', '종료·사후 검토 단계의 변경은 구성정보 변경을 바꿀 수 없습니다.', 409)
+    if not _cc().values_open(c): s.fail('INVALID_STATE', '구성 항목의 바꿀 값은 변경계획 단계에서만 입력합니다.' if _cc().plan_only(c) else '종료·사후 검토 단계의 변경은 구성정보 변경을 바꿀 수 없습니다.', 409)
     if not _cc().can_work(p, c): s.fail('FORBIDDEN', '구성정보 변경 권한이 없습니다.', 403)
     ci = s.resources_query(p, ConfigurationItem).filter(id=s.identifier(data['ci_id'])).first()
     if not ci: s.fail('NOT_FOUND', '구성항목을 찾을 수 없습니다.', 404)

@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "ITSM_PROCESS_STD",
- "package_version": "1.19.0",
+ "package_version": "1.20.0",
  "name": "ITSM 표준 프로세스",
  "description": "서비스 요청·장애·문제·변경·릴리스·구성항목·자산·지식·서비스수준의 단계별 입력 항목, 선택 값, 목표 시간, 우선순위 표, 단계 설정, 목록에 보이는 열, 왼쪽 메뉴의 배치, 표준 지표 12개, 운영 정책 값(기한, 한도, 알림 메일), 기준 정보의 코드 규칙. 설치 전에 비교 화면에서 현재 설정과의 차이를 확인하십시오. 설치하면 적용 중인 SLA 계약마다 월 평가가 시작됩니다. 변경 승인에 쓰는 작업그룹 CAB과 보안 그룹은 빈 그룹으로 만들어지므로 구성원을 등록해야 합니다. 대상 서비스는 구성항목 중 종류가 SERVICE인 항목에서 고르므로 먼저 등록하고 요청자에게 보이도록 공개해야 합니다. 설치한 뒤 새로 만드는 코드는 코드 규칙을 따라야 저장됩니다.",
  "components": [
@@ -624,6 +624,20 @@
   },
   {
    "kind": "attribute",
+   "key": "INCIDENT.broadcast_wish",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "broadcast_wish",
+    "label": "전파 희망",
+    "type": "boolean",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30
+   }
+  },
+  {
+   "kind": "attribute",
    "key": "INCIDENT.category",
    "object_key": "INCIDENT",
    "data": {
@@ -633,7 +647,7 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 30,
+    "position": 40,
     "code_group_id": "@code:STD_INC_CATEGORY"
    }
   },
@@ -648,7 +662,7 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 40,
+    "position": 50,
     "code_group_id": "@code:STD_INC_TARGET"
    }
   },
@@ -663,7 +677,7 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 50,
+    "position": 60,
     "code_group_id": "@code:STD_RESOLUTION_CODE"
    }
   },
@@ -678,7 +692,7 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 60,
+    "position": 70,
     "code_group_id": "@code:STD_FIX_KIND"
    }
   },
@@ -693,7 +707,7 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 70
+    "position": 80
    }
   },
   {
@@ -707,7 +721,35 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 80
+    "position": 90
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.work_started_at",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "work_started_at",
+    "label": "실제 시작",
+    "type": "datetime",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 100
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "INCIDENT.work_ended_at",
+   "object_key": "INCIDENT",
+   "data": {
+    "key": "work_ended_at",
+    "label": "실제 종료",
+    "type": "datetime",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 110
    }
   },
   {
@@ -737,6 +779,20 @@
     "active": true,
     "options": {},
     "position": 20
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "SERVICE_REQUEST.work_minutes",
+   "object_key": "SERVICE_REQUEST",
+   "data": {
+    "key": "work_minutes",
+    "label": "작업 시간(분)",
+    "type": "integer",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 30
    }
   },
   {
@@ -797,6 +853,34 @@
     "options": {},
     "position": 40,
     "code_group_id": "@code:STD_CAUSE_CLASS"
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.analysis_from",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "analysis_from",
+    "label": "분석 시작일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "PROBLEM.analysis_until",
+   "object_key": "PROBLEM",
+   "data": {
+    "key": "analysis_until",
+    "label": "분석 종료일",
+    "type": "date",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 60
    }
   },
   {
@@ -875,6 +959,20 @@
   },
   {
    "kind": "attribute",
+   "key": "CHANGE.improvement",
+   "object_key": "CHANGE",
+   "data": {
+    "key": "improvement",
+    "label": "개선 사항",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 60
+   }
+  },
+  {
+   "kind": "attribute",
    "key": "RELEASE.environment",
    "object_key": "RELEASE",
    "data": {
@@ -932,6 +1030,20 @@
   },
   {
    "kind": "attribute",
+   "key": "RELEASE.defects",
+   "object_key": "RELEASE",
+   "data": {
+    "key": "defects",
+    "label": "결함",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50
+   }
+  },
+  {
+   "kind": "attribute",
    "key": "RELEASE.improvement",
    "object_key": "RELEASE",
    "data": {
@@ -941,7 +1053,21 @@
     "required": false,
     "active": true,
     "options": {},
-    "position": 50
+    "position": 60
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "CI.replaced_by",
+   "object_key": "CI",
+   "data": {
+    "key": "replaced_by",
+    "label": "대체 항목",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 10
    }
   },
   {
@@ -985,6 +1111,76 @@
     "active": true,
     "options": {},
     "position": 30
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.stock_note",
+   "object_key": "ASSET",
+   "data": {
+    "key": "stock_note",
+    "label": "상태 메모",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 40
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.damage",
+   "object_key": "ASSET",
+   "data": {
+    "key": "damage",
+    "label": "파손 내용",
+    "type": "textarea",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 50
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.disposal_method",
+   "object_key": "ASSET",
+   "data": {
+    "key": "disposal_method",
+    "label": "폐기 방법",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 60
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "ASSET.disposal_evidence",
+   "object_key": "ASSET",
+   "data": {
+    "key": "disposal_evidence",
+    "label": "폐기 증빙",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 70
+   }
+  },
+  {
+   "kind": "attribute",
+   "key": "KNOWLEDGE.replaced_by",
+   "object_key": "KNOWLEDGE",
+   "data": {
+    "key": "replaced_by",
+    "label": "대체 지식",
+    "type": "text",
+    "required": false,
+    "active": true,
+    "options": {},
+    "position": 10
    }
   },
   {
@@ -1383,15 +1579,19 @@
        "fields": {
         "service": "REQUIRED",
         "occurred_at": "INPUT",
+        "broadcast_wish": "INPUT",
         "category": "INPUT",
         "target_kind": "HIDDEN",
         "resolution_code": "HIDDEN",
         "fix_kind": "HIDDEN",
         "cause": "HIDDEN",
-        "prevention": "HIDDEN"
+        "prevention": "HIDDEN",
+        "work_started_at": "HIDDEN",
+        "work_ended_at": "HIDDEN"
        },
        "settings": {
-        "applies_to": "NEW"
+        "applies_to": "NEW",
+        "files": "ON"
        }
       },
       {
@@ -1448,17 +1648,21 @@
         "button": "접수",
         "assign": "BOTH",
         "levels": "RECEIVE",
-        "broadcast_priority": 2
+        "broadcast_priority": 2,
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "occurred_at": "INPUT",
+        "broadcast_wish": "READ",
         "category": "REQUIRED",
         "target_kind": "INPUT",
         "resolution_code": "HIDDEN",
         "fix_kind": "HIDDEN",
         "cause": "HIDDEN",
-        "prevention": "HIDDEN"
+        "prevention": "HIDDEN",
+        "work_started_at": "HIDDEN",
+        "work_ended_at": "HIDDEN"
        }
       },
       {
@@ -1511,7 +1715,9 @@
          "types": {}
         }
        },
-       "settings": {}
+       "settings": {
+        "files": "ON"
+       }
       },
       {
        "key": "in_progress",
@@ -1576,17 +1782,21 @@
         "button": "처리완료",
         "recovery_notice": "ON",
         "progress_minutes": 60,
-        "escalate_minutes": 240
+        "escalate_minutes": 240,
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "occurred_at": "READ",
+        "broadcast_wish": "READ",
         "category": "INPUT",
         "target_kind": "INPUT",
         "resolution_code": "REQUIRED",
         "fix_kind": "REQUIRED",
         "cause": "INPUT",
-        "prevention": "INPUT"
+        "prevention": "INPUT",
+        "work_started_at": "INPUT",
+        "work_ended_at": "INPUT"
        }
       },
       {
@@ -1625,6 +1835,18 @@
          ],
          "types": {}
         },
+        "BROADCAST": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER",
+          "GROUP_MEMBER"
+         ],
+         "types": {}
+        },
         "KB_SEARCH": {
          "ask": false,
          "default": "",
@@ -1642,7 +1864,8 @@
         "hold_linked_change": "STOP",
         "hold_vendor": "RUN",
         "hold_parts": "RUN",
-        "hold_other": "RUN"
+        "hold_other": "RUN",
+        "files": "ON"
        }
       },
       {
@@ -1672,17 +1895,21 @@
         }
        },
        "settings": {
-        "reopen_days": 7
+        "reopen_days": 7,
+        "files": "OFF"
        },
        "fields": {
         "service": "READ",
         "occurred_at": "READ",
+        "broadcast_wish": "READ",
         "category": "READ",
         "target_kind": "READ",
         "resolution_code": "READ",
         "fix_kind": "READ",
         "cause": "READ",
-        "prevention": "READ"
+        "prevention": "READ",
+        "work_started_at": "READ",
+        "work_ended_at": "READ"
        }
       },
       {
@@ -1719,10 +1946,12 @@
        "next": "pending_approval",
        "fields": {
         "intake_path": "INPUT",
-        "desired_date": "INPUT"
+        "desired_date": "INPUT",
+        "work_minutes": "HIDDEN"
        },
        "settings": {
-        "applies_to": "NEW"
+        "applies_to": "NEW",
+        "files": "ON"
        }
       },
       {
@@ -1734,11 +1963,13 @@
        "stage_actions": {},
        "settings": {
         "button": "승인",
-        "approval": "OPTIONAL"
+        "approval": "OPTIONAL",
+        "files": "OFF"
        },
        "fields": {
         "intake_path": "READ",
-        "desired_date": "READ"
+        "desired_date": "READ",
+        "work_minutes": "HIDDEN"
        }
       },
       {
@@ -1782,11 +2013,13 @@
        },
        "settings": {
         "button": "접수",
-        "assign": "BOTH"
+        "assign": "BOTH",
+        "files": "ON"
        },
        "fields": {
         "intake_path": "READ",
-        "desired_date": "READ"
+        "desired_date": "READ",
+        "work_minutes": "HIDDEN"
        }
       },
       {
@@ -1852,11 +2085,13 @@
        "settings": {
         "button": "처리완료",
         "work_schedule": "REQUIRED",
-        "work_result": "OUTCOME"
+        "work_result": "OUTCOME",
+        "files": "ON"
        },
        "fields": {
         "intake_path": "READ",
-        "desired_date": "READ"
+        "desired_date": "READ",
+        "work_minutes": "INPUT"
        }
       },
       {
@@ -1913,7 +2148,8 @@
         "hold_linked_change": "STOP",
         "hold_vendor": "RUN",
         "hold_parts": "RUN",
-        "hold_other": "RUN"
+        "hold_other": "RUN",
+        "files": "ON"
        }
       },
       {
@@ -1922,25 +2158,17 @@
        "type": "STAGE",
        "next": "closed",
        "status": "FULFILLED",
-       "stage_actions": {
-        "KB_REGISTER": {
-         "ask": false,
-         "default": "",
-         "required": false,
-         "roles": [
-          "ASSIGNEE"
-         ],
-         "types": {}
-        }
-       },
+       "stage_actions": {},
        "settings": {
         "button": "확인 완료",
         "survey_days": 7,
-        "survey_notice_days": 2
+        "survey_notice_days": 2,
+        "files": "ON"
        },
        "fields": {
         "intake_path": "READ",
-        "desired_date": "READ"
+        "desired_date": "READ",
+        "work_minutes": "READ"
        }
       },
       {
@@ -1960,10 +2188,13 @@
          "types": {}
         }
        },
-       "settings": {},
+       "settings": {
+        "files": "OFF"
+       },
        "fields": {
         "intake_path": "READ",
-        "desired_date": "READ"
+        "desired_date": "READ",
+        "work_minutes": "READ"
        }
       },
       {
@@ -2002,10 +2233,13 @@
         "service": "REQUIRED",
         "category": "INPUT",
         "target_date": "HIDDEN",
-        "cause_class": "HIDDEN"
+        "cause_class": "HIDDEN",
+        "analysis_from": "HIDDEN",
+        "analysis_until": "HIDDEN"
        },
        "settings": {
-        "applies_to": "NEW"
+        "applies_to": "NEW",
+        "files": "ON"
        }
       },
       {
@@ -2040,13 +2274,17 @@
        "settings": {
         "button": "접수",
         "assign": "STRICT",
-        "levels": "RECEIVE"
+        "levels": "RECEIVE",
+        "group_at": "RECEIVE",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "category": "INPUT",
         "target_date": "REQUIRED",
-        "cause_class": "HIDDEN"
+        "cause_class": "HIDDEN",
+        "analysis_from": "HIDDEN",
+        "analysis_until": "HIDDEN"
        }
       },
       {
@@ -2089,13 +2327,16 @@
        },
        "settings": {
         "button": "원인분석완료",
-        "known_error": "ASK"
+        "known_error": "ASK",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "category": "READ",
         "target_date": "READ",
-        "cause_class": "REQUIRED"
+        "cause_class": "REQUIRED",
+        "analysis_from": "INPUT",
+        "analysis_until": "INPUT"
        }
       },
       {
@@ -2137,13 +2378,16 @@
         }
        },
        "settings": {
-        "button": "조치완료"
+        "button": "조치완료",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "category": "READ",
         "target_date": "READ",
-        "cause_class": "READ"
+        "cause_class": "READ",
+        "analysis_from": "READ",
+        "analysis_until": "READ"
        }
       },
       {
@@ -2152,10 +2396,42 @@
        "type": "STAGE",
        "next": "closed",
        "status": "RESOLVED",
-       "stage_actions": {},
+       "stage_actions": {
+        "ASSIGN": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER",
+          "RECEIVER"
+         ],
+         "types": {}
+        },
+        "CHANGE": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        },
+        "KB_SEARCH": {
+         "ask": false,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE",
+          "GROUP_MANAGER"
+         ],
+         "types": {}
+        }
+       },
        "settings": {
         "observe_days": 14,
-        "recur_incident": "REQUIRED"
+        "recur_incident": "REQUIRED",
+        "files": "ON"
        }
       },
       {
@@ -2177,13 +2453,16 @@
        },
        "settings": {
         "close_confirm": "ON",
-        "reopen_days": 0
+        "reopen_days": 0,
+        "files": "OFF"
        },
        "fields": {
         "service": "READ",
         "category": "READ",
         "target_date": "READ",
-        "cause_class": "READ"
+        "cause_class": "READ",
+        "analysis_from": "READ",
+        "analysis_until": "READ"
        }
       },
       {
@@ -2223,10 +2502,12 @@
         "desired_date": "REQUIRED",
         "request_class": "INPUT",
         "outage": "HIDDEN",
-        "review_result": "HIDDEN"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
        },
        "settings": {
-        "applies_to": "NEW"
+        "applies_to": "NEW",
+        "files": "ON"
        }
       },
       {
@@ -2252,14 +2533,18 @@
         "button": "접수",
         "assign": "STRICT",
         "type_at": "RECEIVE",
-        "allowed_list": "ON"
+        "group_at": "RECEIVE",
+        "plan_at": "PLAN",
+        "allowed_list": "ON",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "INPUT",
         "outage": "HIDDEN",
-        "review_result": "HIDDEN"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
        }
       },
       {
@@ -2300,14 +2585,16 @@
        "settings": {
         "button": "계획완료",
         "freeze_exception": "MANAGER",
-        "work_schedule": "REQUIRED"
+        "work_schedule": "REQUIRED",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "READ",
         "outage": "INPUT",
-        "review_result": "HIDDEN"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
        }
       },
       {
@@ -2341,14 +2628,16 @@
         "cab_review": "ASK",
         "cab_order": "AFTER",
         "cab_reason": "REQUIRED",
-        "self_approval": "BOTH"
+        "self_approval": "BOTH",
+        "files": "OFF"
        },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "READ",
         "outage": "READ",
-        "review_result": "HIDDEN"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
        }
       },
       {
@@ -2390,14 +2679,16 @@
         "button": "처리완료",
         "replan": "ON",
         "work_result": "OUTCOME",
-        "ci_partial": "PICK"
+        "ci_partial": "PICK",
+        "files": "ON"
        },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "READ",
         "outage": "READ",
-        "review_result": "HIDDEN"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
        }
       },
       {
@@ -2433,56 +2724,6 @@
           "EMERGENCY": "REQUIRED",
           "STANDARD": "OPTIONAL"
          }
-        }
-       },
-       "settings": {}
-      },
-      {
-       "key": "post_approval",
-       "label": "사후 결재",
-       "type": "STAGE",
-       "next": "review",
-       "status": "POST_APPROVAL",
-       "stage_actions": {
-        "INCIDENT": {
-         "ask": true,
-         "default": "",
-         "required": false,
-         "roles": [
-          "ASSIGNEE"
-         ],
-         "types": {}
-        }
-       },
-       "settings": {
-        "post_approval": "EMERGENCY",
-        "post_days": 3
-       },
-       "fields": {
-        "service": "READ",
-        "desired_date": "READ",
-        "request_class": "READ",
-        "outage": "READ",
-        "review_result": "HIDDEN"
-       }
-      },
-      {
-       "key": "review",
-       "label": "사후검토",
-       "type": "STAGE",
-       "next": "closed",
-       "status": "REVIEW",
-       "stage_actions": {
-        "ASSIGN": {
-         "ask": false,
-         "default": "",
-         "required": false,
-         "roles": [
-          "ASSIGNEE",
-          "GROUP_MANAGER",
-          "RECEIVER"
-         ],
-         "types": {}
         },
         "INCIDENT": {
          "ask": true,
@@ -2495,15 +2736,59 @@
         }
        },
        "settings": {
-        "button": "검토완료",
-        "reviewer": "OTHER"
+        "files": "ON"
+       }
+      },
+      {
+       "key": "post_approval",
+       "label": "사후 결재",
+       "type": "STAGE",
+       "next": "review",
+       "status": "POST_APPROVAL",
+       "stage_actions": {},
+       "settings": {
+        "post_approval": "EMERGENCY",
+        "post_days": 3,
+        "files": "OFF"
        },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "READ",
         "outage": "READ",
-        "review_result": "REQUIRED"
+        "review_result": "HIDDEN",
+        "improvement": "HIDDEN"
+       }
+      },
+      {
+       "key": "review",
+       "label": "사후검토",
+       "type": "STAGE",
+       "next": "closed",
+       "status": "REVIEW",
+       "stage_actions": {
+        "INCIDENT": {
+         "ask": true,
+         "default": "",
+         "required": false,
+         "roles": [
+          "ASSIGNEE"
+         ],
+         "types": {}
+        }
+       },
+       "settings": {
+        "button": "검토완료",
+        "reviewer": "OTHER",
+        "files": "ON"
+       },
+       "fields": {
+        "service": "READ",
+        "desired_date": "READ",
+        "request_class": "READ",
+        "outage": "READ",
+        "review_result": "REQUIRED",
+        "improvement": "INPUT"
        }
       },
       {
@@ -2513,13 +2798,16 @@
        "next": "end",
        "status": "CLOSED",
        "stage_actions": {},
-       "settings": {},
+       "settings": {
+        "files": "OFF"
+       },
        "fields": {
         "service": "READ",
         "desired_date": "READ",
         "request_class": "READ",
         "outage": "READ",
-        "review_result": "READ"
+        "review_result": "READ",
+        "improvement": "READ"
        }
       },
       {
@@ -2559,6 +2847,7 @@
         "build_version": "HIDDEN",
         "build_location": "HIDDEN",
         "build_notes": "HIDDEN",
+        "defects": "HIDDEN",
         "improvement": "HIDDEN"
        },
        "settings": {
@@ -2574,13 +2863,16 @@
        "stage_actions": {},
        "settings": {
         "button": "계획완료",
-        "release_window": "REQUIRED"
+        "release_window": "REQUIRED",
+        "plan_edit": "PLANNING",
+        "files": "OFF"
        },
        "fields": {
         "environment": "REQUIRED",
         "build_version": "HIDDEN",
         "build_location": "HIDDEN",
         "build_notes": "HIDDEN",
+        "defects": "HIDDEN",
         "improvement": "HIDDEN"
        }
       },
@@ -2607,13 +2899,15 @@
        "settings": {
         "button": "빌드완료",
         "work_schedule": "REQUIRED",
-        "work_result": "OUTCOME"
+        "work_result": "OUTCOME",
+        "files": "OFF"
        },
        "fields": {
         "environment": "READ",
         "build_version": "REQUIRED",
         "build_location": "REQUIRED",
         "build_notes": "INPUT",
+        "defects": "HIDDEN",
         "improvement": "HIDDEN"
        }
       },
@@ -2639,13 +2933,15 @@
        },
        "settings": {
         "button": "시험완료",
-        "test_stage": "ON"
+        "test_stage": "ON",
+        "files": "ON"
        },
        "fields": {
         "environment": "READ",
         "build_version": "READ",
         "build_location": "READ",
         "build_notes": "READ",
+        "defects": "INPUT",
         "improvement": "HIDDEN"
        }
       },
@@ -2659,13 +2955,15 @@
        "settings": {
         "button": "승인",
         "release_approval": "ON",
-        "release_gate": "PROCESS"
+        "release_gate": "PROCESS",
+        "files": "OFF"
        },
        "fields": {
         "environment": "READ",
         "build_version": "READ",
         "build_location": "READ",
         "build_notes": "READ",
+        "defects": "READ",
         "improvement": "HIDDEN"
        }
       },
@@ -2691,13 +2989,15 @@
        },
        "settings": {
         "button": "배포완료",
-        "change_results": "ON"
+        "change_results": "ON",
+        "files": "OFF"
        },
        "fields": {
         "environment": "READ",
         "build_version": "READ",
         "build_location": "READ",
         "build_notes": "READ",
+        "defects": "READ",
         "improvement": "HIDDEN"
        }
       },
@@ -2721,13 +3021,15 @@
        },
        "settings": {
         "button": "검토완료",
-        "review_stage": "ON"
+        "review_stage": "ON",
+        "files": "OFF"
        },
        "fields": {
         "environment": "READ",
         "build_version": "READ",
         "build_location": "READ",
         "build_notes": "READ",
+        "defects": "READ",
         "improvement": "INPUT"
        }
       },
@@ -2738,12 +3040,15 @@
        "next": "end",
        "status": "CLOSED",
        "stage_actions": {},
-       "settings": {},
+       "settings": {
+        "files": "OFF"
+       },
        "fields": {
         "environment": "READ",
         "build_version": "READ",
         "build_location": "READ",
         "build_notes": "READ",
+        "defects": "READ",
         "improvement": "READ"
        }
       },
@@ -2778,7 +3083,10 @@
        "key": "start",
        "label": "등록",
        "type": "START",
-       "next": "active"
+       "next": "active",
+       "fields": {
+        "replaced_by": "HIDDEN"
+       }
       },
       {
        "key": "active",
@@ -2789,7 +3097,11 @@
        "stage_actions": {},
        "settings": {
         "ci_edit": "CHANGE_ONLY",
-        "asset_link": "ONE"
+        "asset_link": "ONE",
+        "ci_owner": "REQUIRED"
+       },
+       "fields": {
+        "replaced_by": "HIDDEN"
        }
       },
       {
@@ -2811,6 +3123,9 @@
        "settings": {
         "retire_check": "SERVICE",
         "asset_days": 14
+       },
+       "fields": {
+        "replaced_by": "INPUT"
        }
       },
       {
@@ -2848,7 +3163,11 @@
        "fields": {
         "asset_type": "REQUIRED",
         "purchased_on": "INPUT",
-        "warranty_until": "INPUT"
+        "warranty_until": "INPUT",
+        "stock_note": "HIDDEN",
+        "damage": "HIDDEN",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2860,7 +3179,15 @@
        "stage_actions": {},
        "settings": {
         "button": "입고 확인",
-        "receipt": "CHECK"
+        "receipt": "CHECK",
+        "asset_model": "REQUIRED",
+        "asset_edit": "RECEIVE"
+       },
+       "fields": {
+        "stock_note": "HIDDEN",
+        "damage": "HIDDEN",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2873,6 +3200,12 @@
        "settings": {
         "button": "지급",
         "issue_to": "DEPARTMENT"
+       },
+       "fields": {
+        "stock_note": "INPUT",
+        "damage": "READ",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2884,6 +3217,12 @@
        "stage_actions": {},
        "settings": {
         "button": "반납"
+       },
+       "fields": {
+        "stock_note": "READ",
+        "damage": "READ",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2896,6 +3235,12 @@
        "settings": {
         "button": "수리 완료",
         "repair": "ON"
+       },
+       "fields": {
+        "stock_note": "READ",
+        "damage": "READ",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2908,6 +3253,12 @@
        "settings": {
         "button": "반납 확인",
         "return_check": "ON"
+       },
+       "fields": {
+        "stock_note": "READ",
+        "damage": "INPUT",
+        "disposal_method": "HIDDEN",
+        "disposal_evidence": "HIDDEN"
        }
       },
       {
@@ -2919,6 +3270,12 @@
        "stage_actions": {},
        "settings": {
         "asset_retire": "CI"
+       },
+       "fields": {
+        "stock_note": "READ",
+        "damage": "READ",
+        "disposal_method": "INPUT",
+        "disposal_evidence": "INPUT"
        }
       },
       {
@@ -2952,7 +3309,10 @@
        "key": "start",
        "label": "등록",
        "type": "START",
-       "next": "draft"
+       "next": "draft",
+       "fields": {
+        "replaced_by": "HIDDEN"
+       }
       },
       {
        "key": "draft",
@@ -2963,7 +3323,11 @@
        "stage_actions": {},
        "settings": {
         "button": "검토 요청",
-        "kb_symptom": "REQUIRED"
+        "kb_symptom": "REQUIRED",
+        "files": "ON"
+       },
+       "fields": {
+        "replaced_by": "HIDDEN"
        }
       },
       {
@@ -2975,7 +3339,11 @@
        "stage_actions": {},
        "settings": {
         "button": "공개 승인",
-        "kb_review": "ASK"
+        "kb_review": "ASK",
+        "files": "OFF"
+       },
+       "fields": {
+        "replaced_by": "HIDDEN"
        }
       },
       {
@@ -2988,7 +3356,11 @@
        "settings": {
         "kb_revision": "COPY",
         "valid_months": 12,
-        "kb_rating": "ON"
+        "kb_rating": "ON",
+        "files": "OFF"
+       },
+       "fields": {
+        "replaced_by": "HIDDEN"
        }
       },
       {
@@ -2998,7 +3370,12 @@
        "next": "end",
        "status": "RETIRED",
        "stage_actions": {},
-       "settings": {}
+       "settings": {
+        "files": "OFF"
+       },
+       "fields": {
+        "replaced_by": "INPUT"
+       }
       },
       {
        "key": "end",
@@ -3119,7 +3496,8 @@
        "settings": {
         "button": "승인 요청",
         "monthly_evaluation": "ON",
-        "evidence": "REQUIRED"
+        "evidence": "REQUIRED",
+        "files": "ON"
        }
       },
       {
@@ -3130,7 +3508,8 @@
        "status": "RESULT_APPROVAL",
        "stage_actions": {},
        "settings": {
-        "button": "승인"
+        "button": "승인",
+        "files": "ON"
        }
       },
       {
@@ -3142,7 +3521,8 @@
        "stage_actions": {},
        "settings": {
         "button": "확정 요청",
-        "scoring": "RATIO"
+        "scoring": "RATIO",
+        "files": "OFF"
        }
       },
       {
@@ -3153,7 +3533,8 @@
        "status": "FINALIZE",
        "stage_actions": {},
        "settings": {
-        "button": "확정"
+        "button": "확정",
+        "files": "OFF"
        }
       },
       {
@@ -3165,7 +3546,8 @@
        "stage_actions": {},
        "settings": {
         "button": "보고 완료",
-        "improvement": "REQUIRED"
+        "improvement": "REQUIRED",
+        "files": "OFF"
        }
       },
       {
@@ -3175,7 +3557,9 @@
        "next": "end",
        "status": "CLOSED",
        "stage_actions": {},
-       "settings": {}
+       "settings": {
+        "files": "OFF"
+       }
       },
       {
        "key": "end",
@@ -3706,7 +4090,30 @@
    "data": {
     "values": {
      "use": "ON",
-     "by": "LEVELS"
+     "by": "LEVELS",
+     "problem": "OFF"
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "knowledge.register",
+   "object_key": "",
+   "data": {
+    "values": {
+     "stage": "FLOW",
+     "at_done": "OFF",
+     "times": 1
+    }
+   }
+  },
+  {
+   "kind": "policy",
+   "key": "work.give_back",
+   "object_key": "",
+   "data": {
+    "values": {
+     "use": "OPEN"
     }
    }
   },

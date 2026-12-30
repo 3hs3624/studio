@@ -266,6 +266,7 @@ class History:
         ident = self.l.create('manager', 'CHANGE', 'chg_create', values)
 
         def between(row):
+            if self.l.plan(row, values): return True
             if row.status == 'SCHEDULED' and row.planned_start and row.planned_start > timezone.now(): self.clock.on(row.planned_start + timedelta(seconds=1)); return True
             return self.l.do_work(row, title)
 

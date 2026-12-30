@@ -891,7 +891,7 @@ def mutate(p, op, data, request_id, target, subtarget):
                           'broadcast','broadcast_message','broadcast_reason','broadcast_groups','broadcast_people','expected_version'],['action','expected_version'])
         version(t,data)
         from .knowledge import wants
-        register = wants(data)
+        register = wants(data,t)
         action = data['action']
         if not isinstance(action,str) or action not in TRANSITIONS:
             fail('INVALID_ACTION','지원하지 않는 동작입니다.')

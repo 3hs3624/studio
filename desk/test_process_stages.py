@@ -139,7 +139,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
     def test_setting_validation(self):
         for status, bad in (('IN_PROGRESS', {'button': ''}), ('IN_PROGRESS', {'reopen_days': 3}), ('CLOSED', {'reopen_days': 91}), ('CLOSED', {'reopen_days': True}), ('PENDING', {'button': 'x'})):
             with self.subTest(status=status, bad=bad), self.assertRaises(s.BusinessError): sa.validate_settings('INCIDENT', status, bad)
-        self.assertEqual(sa.validate_settings('INCIDENT', 'IN_PROGRESS', {}), {'button': '처리완료', 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0})
+        self.assertEqual(sa.validate_settings('INCIDENT', 'IN_PROGRESS', {}), {'button': '처리완료', 'recovery_notice': 'OFF', 'progress_minutes': 0, 'escalate_minutes': 0, 'files': 'ON'})
 
     def test_draft_of_an_earlier_version_opens_with_the_current_stages(self):
         d = self.workflow('INCIDENT')
@@ -151,7 +151,7 @@ class ProcessStageTests(CatalogFixtures, TestCase):
         d.draft = old
         shown = {n['key']: n for n in sa.current_draft(d)['nodes']}
         self.assertEqual((list(shown), shown['in_progress']['next'], shown['in_progress']['label'], shown['closed']['settings']),
-                         (['start', 'in_progress', 'pending', 'closed', 'end'], 'pending', '처리', {'reopen_days': 3}))
+                         (['start', 'in_progress', 'pending', 'closed', 'end'], 'pending', '처리', {'reopen_days': 3, 'files': 'OFF'}))
         self.assertEqual(sa.current_draft(d)['positions'], {})
         # an untouched copy keeps following the built-in standard
         d.refresh_from_db()

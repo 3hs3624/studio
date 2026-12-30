@@ -40,6 +40,7 @@ from .slm_evaluation import IMPROVE as SLM_IMPROVE, SWITCH as SLM_SWITCH
 from .work_groups import MODES as ASSIGN_MODES
 from .access_cache import read_cached
 from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
+from .service_desk import status_order as _order
 from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
@@ -72,15 +73,15 @@ SPEC = {
         'KB_REGISTER': (['IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED'], ['FULFILLED', 'CLOSED']),
     },
     'PROBLEM': {
-        'ASSIGN': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
-        'CHANGE': (['NEW', 'ANALYSIS', 'KNOWN_ERROR'], ['ANALYSIS', 'KNOWN_ERROR']),
-        'KB_SEARCH': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
+        'ASSIGN': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
+        'CHANGE': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'], ['ANALYSIS', 'KNOWN_ERROR']),
+        'KB_SEARCH': (['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED', 'CLOSED'], ['NEW', 'ANALYSIS', 'KNOWN_ERROR']),
         'KB_REGISTER': (['KNOWN_ERROR', 'CLOSED'], ['CLOSED']),
     },
     'CHANGE': {
         'ASSIGN': (['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW'], ['DRAFT', 'ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW']),
         'WORK_ORDER': (['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING'], ['ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING']),
-        'INCIDENT': (['POST_APPROVAL', 'REVIEW', 'CLOSED'], ['POST_APPROVAL', 'REVIEW']),  # offered when the change failed
+        'INCIDENT': (['IMPLEMENTING', 'POST_APPROVAL', 'REVIEW', 'CLOSED'], ['POST_APPROVAL', 'REVIEW']),  # offered when the change failed
     },
     'RELEASE': {
         'WORK_ORDER': (['BUILD', 'TESTING', 'DEPLOYMENT'], []),
@@ -99,32 +100,36 @@ SETTINGS = {
     'SERVICE_REQUEST': {'PENDING_APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL'}, 'APPROVED': {'button': ('START', '접수'), 'assign': 'BOTH'},
                         'IN_PROGRESS': {'button': ('FULFILL', '처리완료'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'}, 'PENDING': dict(HOLD_SETTINGS),
                         'FULFILLED': {'button': ('CLOSE', '확인 완료'), 'survey_days': 7, 'survey_notice_days': 2}},
-    'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
+    'PROBLEM': {'NEW': {'button': ('START', '접수'), 'assign': 'BOTH', 'levels': 'REGISTER', 'group_at': 'REGISTER'}, 'ANALYSIS': {'button': ('KNOWN_ERROR', '원인분석완료'), 'known_error': 'OFF'},
                 'KNOWN_ERROR': {'button': ('RESOLVE', '조치완료')}, 'RESOLVED': {'observe_days': 0, 'recur_incident': 'OPTIONAL'}, 'CLOSED': {'close_confirm': 'OFF', 'reopen_days': 3}},
-    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'allowed_list': 'OFF'},
+    'CHANGE': {'DRAFT': {'button': ('SUBMIT', '접수'), 'assign': 'BOTH', 'type_at': 'REGISTER', 'group_at': 'REGISTER', 'plan_at': 'REGISTER', 'allowed_list': 'OFF'},
                'ASSESSMENT': {'button': (('REQUEST_APPROVAL', 'SCHEDULE'), '계획완료'), 'freeze_exception': 'EMERGENCY', 'work_schedule': 'OPTIONAL'},
                'APPROVAL': {'button': ('APPROVE', '승인'), 'approval': 'OPTIONAL', 'approval_line': 'NAMED', 'cab_review': 'AUTO', 'cab_order': 'TOGETHER', 'cab_reason': 'OPTIONAL', 'self_approval': 'REQUESTER'},
                'SCHEDULED': {'button': ('COMPLETE', '처리완료'), 'replan': 'OFF', 'work_result': 'TEXT', 'ci_partial': 'ALL'}, 'POST_APPROVAL': {'post_approval': 'OFF', 'post_days': 3},
                'REVIEW': {'button': ('CLOSE', '검토완료'), 'reviewer': 'ANY'}},
-    'RELEASE': {'PLANNING': {'button': ('BUILD', '계획완료'), 'release_window': 'OPTIONAL'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '빌드완료'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'},
+    'RELEASE': {'PLANNING': {'button': ('BUILD', '계획완료'), 'release_window': 'OPTIONAL', 'plan_edit': 'TESTING'}, 'BUILD': {'button': (('BUILT', 'DEPLOY'), '빌드완료'), 'work_schedule': 'OPTIONAL', 'work_result': 'TEXT'},
                 'TESTING': {'button': ('TESTED', '시험완료'), 'test_stage': 'OFF'}, 'DEPLOY_APPROVAL': {'button': ('APPROVE', '승인'), 'release_approval': 'OFF', 'release_gate': 'APPROVED'},
                 'DEPLOYMENT': {'button': (('DEPLOYED', 'CLOSE'), '배포완료'), 'change_results': 'OFF'}, 'DEPLOY_REVIEW': {'button': ('FINISH', '검토완료'), 'review_stage': 'OFF'}},
     'KNOWLEDGE': {'DRAFT': {'button': ('SUBMIT', '검토 요청'), 'kb_symptom': 'OPTIONAL'}, 'REVIEW': {'button': ('APPROVE', '공개 승인'), 'kb_review': 'OFF'},
                   'PUBLISHED': {'kb_revision': 'DRAFT', 'valid_months': 0, 'kb_rating': 'OFF'}},
-    'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인'), 'receipt': 'DIRECT'}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
+    'ASSET': {'UNVERIFIED': {'button': ('VERIFY', '입고 확인'), 'receipt': 'DIRECT', 'asset_model': 'OPTIONAL', 'asset_edit': 'OPEN'}, 'STOCK': {'button': ('ISSUE', '지급'), 'issue_to': 'PERSON'}, 'IN_USE': {'button': ('RETURN', '반납')},
               'IN_REPAIR': {'button': ('REPAIRED', '수리 완료'), 'repair': 'OFF'}, 'RETURNED': {'button': ('CHECK', '반납 확인'), 'return_check': 'OFF'},
               'RETIRED': {'asset_retire': 'OFF'}},
-    'CI': {'ACTIVE': {'ci_edit': 'OPEN', 'asset_link': 'MANY'}, 'RETIRED': {'retire_check': 'OFF', 'asset_days': 0}},
+    'CI': {'ACTIVE': {'ci_edit': 'OPEN', 'asset_link': 'MANY', 'ci_owner': 'OPTIONAL'}, 'RETIRED': {'retire_check': 'OFF', 'asset_days': 0}},
     'SLA_CONTRACT': {'DRAFT': {'button': ('APPLY', '적용 요청')}, 'APPLYING': {'button': ('ACTIVATE', '적용'), 'apply_approval': 'OFF'}, 'ACTIVE': {'expiry_days': 0}},
     'SLA_EVALUATION': {'COLLECT': {'button': ('SUBMIT', '승인 요청'), 'monthly_evaluation': 'OFF', 'evidence': 'OPTIONAL'}, 'RESULT_APPROVAL': {'button': ('APPROVE', '승인')},
                        'EVALUATE': {'button': ('REQUEST', '확정 요청'), 'scoring': 'LEVEL'}, 'FINALIZE': {'button': ('FINALIZE', '확정')},
                        'REPORT': {'button': ('COMPLETE', '보고 완료'), 'improvement': 'OPTIONAL'}},
 }
+# In which stages files are added (C-19, ADR-115): everywhere until the record is over, unless the workflow turns a stage off.
+for _key in ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'KNOWLEDGE', 'SLA_EVALUATION'):
+    for _status in (*(('REGISTER',) if _key in ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE') else ()), *_order(_key)):
+        SETTINGS[_key].setdefault(_status, {})['files'] = 'OFF' if _status in ('CLOSED', 'RETIRED') else 'ON'
 # When a published version applies (등록 node). Master records have no end, so a new version always applies to all of them.
 REGISTER = 'REGISTER'
 APPLIES = {'ALL': '진행 중인 건에도 바로', 'NEW': '새로 등록하는 건부터 · 진행 중인 건은 시작한 버전으로 끝까지'}
 ENDING = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE')
-for _key in ENDING: SETTINGS[_key] = {REGISTER: {'applies_to': 'ALL'}, **SETTINGS[_key]}
+for _key in ENDING: SETTINGS[_key] = {**SETTINGS[_key], REGISTER: {'applies_to': 'ALL', **SETTINGS[_key].get(REGISTER, {})}}
 ADDED = {'PENDING', 'RESOLVED', 'POST_APPROVAL'}  # statuses that joined a process later (보류 of service requests, 재발 관찰, 사후 결재, ADR-070)
 PERIODS = {'asset_days': '구성항목을 폐기한 뒤 자산 관리자가 연결된 자산을 처리할 기한(일) · 0이면 할 일을 만들지 않음', 'expiry_days': '계약이 끝나기 며칠 전에 서비스 관리자에게 알림(일) · 0이면 알리지 않음', 'valid_months': '유효 기간(개월) · 지나면 검토자에게 확인을 요청, 0이면 요청하지 않음', 'post_days': '사후 결재 기한(업무일) · 넘으면 변경 관리자에게 알림, 0이면 기한 없음', 'observe_days': '재발 관찰 기간(일) · 0이면 해결 즉시 종료', 'broadcast_priority': '접수할 때 전파 여부를 묻고 이 우선순위(1~5)까지는 전파가 기본 · 0이면 묻지 않음',
            'progress_minutes': 'P1 진행 안내 요청 간격(분) · 0이면 요청하지 않음', 'escalate_minutes': '목표 초과 뒤 서비스 관리자에게 알릴 때까지(분) · 0이면 초과 즉시 함께 알림',
@@ -133,7 +138,11 @@ PERIODS = {'asset_days': '구성항목을 폐기한 뒤 자산 관리자가 연�
 APPROVAL_LABEL = {'SERVICE_REQUEST': '승인 단계 사용 · 선택은 서비스 항목의 승인 설정을 따름', 'CHANGE': '승인 단계 사용 · 선택은 변경 유형의 승인 설정을 따름'}
 MAX_DAYS = 90
 LIMITS = {'expiry_days': 365, 'valid_months': 36, 'observe_days': 180, 'broadcast_priority': 5, 'progress_minutes': 1440, 'escalate_minutes': 1440}  # the others: MAX_DAYS
-PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK), 'recur_incident': ('재발 장애 번호', {'OPTIONAL': '선택', 'REQUIRED': '필수'}), 'close_confirm': ('문제 관리자의 종료 확인 · 해결 구분을 확인한 뒤 종료', SWITCH),
+ASSET_EDIT = {'OPEN': '사용 중이 아닐 때', 'RECEIVE': '입고 단계에서만'}
+NEED = {'OPTIONAL': '선택', 'REQUIRED': '필수'}
+PICKS = {'files': ('파일 첨부', USED), 'group_at': ('담당 그룹을 정하는 때 · 접수할 때면 등록한 건은 기본 접수 그룹으로 감', {'REGISTER': '등록할 때', 'RECEIVE': '접수할 때'}),
+         'plan_at': ('작업 계획, 변경 등급, 구성 항목의 바꿀 값을 입력하는 단계', {'REGISTER': '등록할 때부터', 'PLAN': '변경계획에서만'}), 'plan_edit': ('이름, 유형, 설명, 배포 일정을 고칠 수 있는 단계', {'TESTING': '시험 단계까지', 'PLANNING': '계획 단계에서만'}),
+         'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), 'levels': ('영향도·긴급도', LEVELS_AT), 'recovery_notice': ('처리완료 때 전파 대상에게 복구 안내', SWITCH), 'known_error': ('알려진 오류 여부', ASK), 'recur_incident': ('재발 장애 번호', {'OPTIONAL': '선택', 'REQUIRED': '필수'}), 'close_confirm': ('문제 관리자의 종료 확인 · 해결 구분을 확인한 뒤 종료', SWITCH),
          'type_at': ('변경 유형을 정하는 때', TYPE_AT), 'allowed_list': ('단순 변경', ALLOWED_LIST), 'freeze_exception': ('변경 동결 기간에 진행할 수 있는 변경', FREEZE),
          'approval_line': ('승인선', LINE), 'cab_review': ('CAB 심의 여부', CAB_REVIEW), 'self_approval': ('승인할 수 없는 사람', NO_SELF), 'post_approval': ('사후 결재', POST), 'reviewer': ('사후검토를 하는 사람', REVIEWER),
          'cab_order': ('CAB 심의 순서', CAB_ORDER), 'cab_reason': ('CAB 심의를 "아니오"로 고르는 사유', CAB_REASON), 'replan': ('승인 뒤 [계획 변경] · 작업을 시작하기 전까지', USED),
@@ -143,7 +152,7 @@ PICKS = {'applies_to': ('이 흐름을 게시할 때 적용 대상', APPLIES), '
          'release_approval': ('배포 승인 단계 · 책임자가 아닌 변경 관리자가 승인', USED), 'review_stage': ('배포 검토 단계', USED),
          'kb_symptom': ('증상 입력', SYMPTOM), 'kb_review': ('검토 단계 · 작성자와 마지막 수정자가 아닌 관리자가 승인', REVIEW), 'kb_revision': ('공개한 지식을 고치는 방식', REVISION), 'kb_rating': ('평가와 조회수', USED),
          'issue_to': ('지급 대상', ISSUE_TO), 'repair': ('수리 단계', USED), 'return_check': ('반납 확인 단계 · 상태를 확인한 뒤 재고로', USED),
-         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK), 'asset_link': ('자산 연결', ASSET_LINK), 'asset_retire': ('폐기 조건', ASSET_RETIRE), 'receipt': ('자산 등록', RECEIPT),
+         'ci_edit': ('구성 관리자가 직접 고칠 수 있는 항목', CI_EDIT), 'retire_check': ('폐기 조건', RETIRE_CHECK), 'asset_link': ('자산 연결', ASSET_LINK), 'asset_retire': ('폐기 조건', ASSET_RETIRE), 'receipt': ('자산 등록 · 입고 확인을 거치면 보관 위치는 입고 확인에서 입력', RECEIPT), 'asset_model': ('등록할 때 모델', NEED), 'asset_edit': ('모델·제조사·일련번호를 고치는 때', ASSET_EDIT), 'ci_owner': ('등록할 때 담당 그룹', NEED),
          'apply_approval': ('계약 적용 단계 · 작성자가 아닌 서비스 관리자가 적용', USED), 'monthly_evaluation': ('월 평가', SLM_SWITCH), 'evidence': ('수기 실적의 증빙', SLM_EVIDENCE),
          'scoring': ('점수 계산 · 구간표가 있는 지표는 구간표를 따름', SLM_SCORING), 'improvement': ('개선 조치', SLM_IMPROVE)}
 ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당자: 담당자를 비우면 그룹 작업함)'
@@ -249,7 +258,7 @@ def _direct(organization, key, found):
     from .policies import value
     for action, wanted in ((('KB_REGISTER', value(organization, 'knowledge.register', 'stage')),) if 'KB_REGISTER' in SPEC[key] else (('INCIDENT', value(organization, 'change.failure', 'incident')),) if key == 'CHANGE' else ()):
         if wanted == 'FLOW': continue
-        ends = ('FULFILLED', 'CLOSED')
+        ends = ('CLOSED',)
         stages = [st for st in SPEC[key][action][0] if wanted in ('ON', 'WORK') or wanted == 'CLOSED' and st in ends]
         rule = next((rules_[action] for rules_ in found.values() if action in rules_), None) or standard(action)
         found = {st: {**{a: r for a, r in rules_.items() if a != action}, **({action: rule} if st in stages else {})} for st, rules_ in found.items()}
@@ -302,6 +311,7 @@ def _profile(organization, key, version):
             if name == 'button':
                 actions = SETTINGS[key][st]['button'][0]
                 out['buttons'].update({a: value for a in ((actions,) if isinstance(actions, str) else actions)})
+            elif name == 'files': out.setdefault('files', {})[st] = value  # a value of every stage
             else: out[name] = value
     return out
 

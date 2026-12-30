@@ -263,7 +263,7 @@ class SettingChangeTests(TestCase):
     def test_two_settings_of_the_workflow_change_without_publishing(self):
         def stages(key, action): return [st for st, found in stage_actions.rules(self.org, key).items() if action in found]
         self.assertEqual((stages('INCIDENT', 'KB_REGISTER'), stages('CHANGE', 'INCIDENT')), (['CLOSED'], ['POST_APPROVAL', 'REVIEW']))
-        in_force(self.org, self.admin, 'knowledge.register', stage='WORK', times=2)
+        in_force(self.org, self.admin, 'knowledge.register', stage='WORK', at_done='ON', times=2)
         in_force(self.org, self.admin, 'change.failure', incident='OFF')
         self.assertEqual((set(stages('INCIDENT', 'KB_REGISTER')), stages('CHANGE', 'INCIDENT')), ({'IN_PROGRESS', 'PENDING', 'CLOSED'}, []))
 

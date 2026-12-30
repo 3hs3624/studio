@@ -54,7 +54,7 @@ def attach(request):
     from django.http import JsonResponse
     given = request.POST
     result, status = docs.attach(request.actor, given.get('kind'), given.get('object_id'), request.FILES.get('file'), given.get('folder_id'),
-                                 request.headers.get('Idempotency-Key'), getattr(request, 'request_id', None))
+                                 request.headers.get('Idempotency-Key'), getattr(request, 'request_id', None), given.get('registering') == '1')
     return JsonResponse(result, status=status)
 
 

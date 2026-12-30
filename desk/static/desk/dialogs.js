@@ -221,7 +221,7 @@ async function done(form,{message,link,button,result}={}){
   const box=await page(wait,'setting-change');
   box?.addEventListener('close',()=>{if(!box.dataset.sent)say('바꾼 내용을 아직 적용하지 않았습니다.',{url:wait,text:'이어서 하기'});});
 }
-document.addEventListener('configuration-saved',event=>{const box=event.detail.closest('dialog');if(box)box.dataset.sent='1';});
+document.addEventListener('configuration-saved',event=>{typed.delete(event.detail);const box=event.detail.closest('dialog');if(box)box.dataset.sent='1';});
 // a page of its own that was opened over a list ([data-stay]): the list stays, with a link to the new entry
 const go=(form,url,button,result)=>{const to=new URL(url,location.origin);if('stay' in form.dataset&&form.closest('dialog'))done(form,{button,result,link:{url,text:'등록한 내용 열기',fresh:true}});else if(!held&&(to.pathname!==location.pathname||to.search!==location.search)){saved(form);location.assign(url);}else done(form,{button,result});};
 

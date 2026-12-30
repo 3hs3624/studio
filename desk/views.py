@@ -227,6 +227,8 @@ def catalog_detail(request,id):
         from .stage_fields import REGISTER,inputs
         c['stage_fields']=inputs(c['actor'],'SERVICE_REQUEST',REGISTER)
         if catalog.proxy(c['actor']) and not source:c['requesters']=lookups.options(c['actor'],'person',exclude=str(c['actor'].id))
+        from . import documents, record_files
+        c.update(file_limits=documents.limits(v.item.organization) if record_files.at_registration(v.item.organization, 'SERVICE_REQUEST') else None)
         c.update(offering=catalog.catalog_data(v),form_fields=fields,resubmission_of=str(previous.id) if previous else '')
         if v.workflow_version_id:
             from .screen_layout import visible_groups

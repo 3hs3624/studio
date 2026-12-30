@@ -429,10 +429,15 @@ def how_set(key, obj):
     return ' (직접 조정)' if last and 'impact' not in (last.after_data or {}) else ' (자동 · 영향도와 긴급도로 계산)'
 
 
+def values_of(obj):
+    from .policies import values
+    return values(obj, 'priority.adjust')
+
+
 def can_adjust(p, key, obj):
     from .itsm_flow import ASSIGNABLE, _can_work, group_manager
-    from .policies import on
-    return key != 'CHANGE' and on(obj, 'priority.adjust') and obj.status in ASSIGNABLE[key] and not levels_pending(key, obj) and _can_work(p, key, obj) and group_manager(p, key, obj)
+    given = values_of(obj)
+    return key != 'CHANGE' and given['use'] == 'ON' and (key != 'PROBLEM' or given['problem'] == 'ON') and obj.status in ASSIGNABLE[key] and not levels_pending(key, obj) and _can_work(p, key, obj) and group_manager(p, key, obj)
 
 
 def missed(key, obj):
