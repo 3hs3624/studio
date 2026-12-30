@@ -53,6 +53,26 @@ def people(organization, duty):
     return list(found.values())
 
 
+WORK = {'PROBLEM': ('PROBLEM_MANAGER', '문제의 접수와 배정, 취소, 관찰 종료, 종료 확인'), 'RELEASE': ('RELEASE_MANAGER', '릴리스 계획과 배포 검토'),
+        'KNOWLEDGE': ('KNOWLEDGE_REVIEWER', '지식의 공개 승인, 승인 반려, 유효 확인, 폐기'), 'SLA_CONFIRM': ('SERVICE_OWNER', 'SLA 계약 적용과 평가 확정')}
+
+
+def notice(organization, role):
+    """What giving this role changes for others: the people who stood in stop doing the duty. None for the other roles."""
+    from .admin_access import permitted_only
+    from .permissions import people_with
+    duty = next((duty for duty, (key, _) in WORK.items() if key == role), None)
+    if not duty: return None
+    own, wider = DUTIES[duty]
+    holders = {x.id for x in people_with(organization, own) if not permitted_only(x, own)}
+    others = {x.id: x for code in wider for x in people_with(organization, code) if x.id not in holders and not permitted_only(x, own)}
+    others = [x for x in others.values() if not may(x, duty) or not holders]
+    names = ', '.join(x.display_name for x in others[:5]) + (f' 외 {len(others) - 5}명' if len(others) > 5 else '')
+    if not others: return None
+    if holders: return dict(taken=True, text=f'이 업무는 역할을 가진 사람만 합니다: {WORK[duty][1]}. 역할이 없어 할 수 없는 관리자: {names}')
+    return dict(taken=False, text=f'지금은 이 역할을 가진 사람이 없어 다음 관리자가 대신합니다: {names}. 역할을 주면 받은 사람만 할 수 있으므로, 계속할 사람에게도 함께 주십시오. 업무: {WORK[duty][1]}')
+
+
 def process_manager(person):
     from .permissions import allowed
     return any(allowed(person, code) for code in PROCESS_MANAGERS)

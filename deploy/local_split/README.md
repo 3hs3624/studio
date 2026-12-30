@@ -125,7 +125,7 @@ python3 deploy/local_split/control.py verify
 
 ## 통합테스트 준비
 
-개발·검증 환경에서 시험용 계정, 역할, 그룹을 한 번에 만듭니다. 없는 것만 더하고, 새 계정은 비밀번호 없이 통합 홈의 계정 전환으로 들어갑니다([ADR-100](../../docs/adr/100-test-account-switch.md)).
+개발·검증 환경에서 시험용 계정, 역할, 그룹과 통합시험 시나리오에 나오는 서비스 항목, 구성항목을 한 번에 만듭니다. 없는 것만 더하고, 새 계정은 비밀번호 없이 통합 홈의 계정 전환으로 들어갑니다([ADR-100](../../docs/adr/100-test-account-switch.md)).
 
 ```bash
 python3 deploy/local_split/control.py test-accounts
