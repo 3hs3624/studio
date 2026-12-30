@@ -397,6 +397,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident()
         expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
         self.login('manager')
+        mine = self.page.locator(f'main a[href*="{incident_id}"]')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).not_to_have_count(0)  # nobody has taken it yet: it waits with the people who receive for its group
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         from desk.models import Membership
         member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
@@ -404,7 +407,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
         with self.saving(): self.page.click('dialog[data-action=START] button.primary')
         expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).to_have_count(0)  # received and handed over: off the receiver's list, on the appointed person's
         self.login('agent')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).not_to_have_count(0)
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         self.page.locator('dialog:has(.knowledge-query)').evaluate('dialog => dialog.showModal()')
         self.assert_search_bars_aligned()

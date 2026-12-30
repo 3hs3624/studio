@@ -126,11 +126,11 @@ def todo(p, scope=''):
 
 
 def _people(qs, p, who, path):
-    """Rows whose `path` names me, an active person of my department, or any active person."""
-    if who == 'mine': return qs.filter(**{path: p})
-    if who == 'department' and not p.department_id: return qs.none()
-    qs = qs.filter(**{path + '__active': True, path + '__user__is_active': True})
-    return qs.filter(**{path + '__department_id': p.department_id}) if who == 'department' else qs
+    """Rows whose `path` names me, me or an active person of my department, or any active person. The department always
+    holds my own rows, so it never shows fewer than mine, also when no department is registered for me."""
+    own, active = Q(**{path: p}), Q(**{path + '__active': True, path + '__user__is_active': True})
+    if who == 'mine' or who == 'department' and not p.department_id: return qs.filter(own)
+    return qs.filter(own | active & Q(**{path + '__department_id': p.department_id}) if who == 'department' else active)
 
 
 def _widen(p, who, key, own, waiting, named=None):
@@ -140,7 +140,6 @@ def _widen(p, who, key, own, waiting, named=None):
     from .approval_lines import running, waiting_in
     if who == 'mine': return own
     if who == 'all': return waiting
-    if not p.department_id: return waiting.none()
     out = Q(id__in=own.values('id')) | Q(id__in=_people(waiting_in(p.organization, key), p, who, 'person').values('round__object_id'))
     if named is not None: out |= Q(id__in=named.values('id')) & ~Q(id__in=running(key))
     return waiting.filter(out)
