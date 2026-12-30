@@ -1070,6 +1070,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('manager')
         self.page.goto(self.url(f"/work/changes/{made['id']}"))
         self.act('SUBMIT')
+        # the title of a table stays on one line beside its buttons, and no button is cut off at a usual laptop width
+        self.page.set_viewport_size({'width': 1360, 'height': 860})
+        head = self.page.locator('[data-section="대상 구성항목"] .section-head')
+        self.assertEqual(head.evaluate('''e=>{const r=e.getBoundingClientRect(),b=[...e.querySelectorAll('button')].filter(x=>!x.closest('dialog'));
+            return[b.length>1,e.querySelector('h3').getBoundingClientRect().height<30,b.every(x=>x.getBoundingClientRect().right<=r.right+1)]}'''), [True, True, True])
         self.page.click('[data-dialog-open=stage-REQUEST_APPROVAL]')
         form = self.page.locator('dialog[data-action=REQUEST_APPROVAL] form')
         self.assertEqual(form.locator('[data-field=approver_ids]').count(), 0)
