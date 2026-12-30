@@ -2169,6 +2169,86 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(page.locator('.stage-steps')).to_be_visible(); expect(page.locator('[data-dialog-open=workflow-diagram]')).to_have_count(0)
         self.assert_clean()
 
+    def test_32_a_started_change_is_not_cancelled_and_a_role_says_what_it_takes_over(self):
+        """ADR-109: [변경 취소] goes with the first work order; giving the role of a duty warns, and the others lose its buttons."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from desk import change_control
+        from desk.models import ChangeWorkOrder, Membership, Person, Problem, RoleGrant
+        manager = Person.objects.get(user__username='manager')
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).select_related('person').first()
+        start = timezone.now() + timedelta(days=30)
+        out, _ = change_control.create_change(manager, dict(title='E2E 시작한 변경', description='설명', group_id=str(member.group_id), assignee_id=str(member.person_id), planned_start=start.isoformat(),
+                                                            planned_end=(start + timedelta(hours=2)).isoformat()), uuid4(), None)
+        change = change_control.ChangeRequest.objects.get(id=out['id'])
+        change_control.move(manager, 'CHANGE', change, 'SCHEDULED', uuid4())
+        work = ChangeWorkOrder.objects.create(organization=manager.organization, change=change, number='WO-E2E-32', title='정책 추가', group=member.group, status='OPEN', created_by=manager)
+        self.login('manager')
+        cancel = self.page.locator('dialog[data-action=CANCEL]')
+        self.page.goto(self.url(f'/work/changes/{change.id}'))
+        expect(cancel).to_have_count(1)
+        self.login('agent')
+        self.page.goto(self.url(f'/work/change-tasks/{work.id}'))
+        self.act('START')
+        work.refresh_from_db(); change.refresh_from_db()
+        self.assertEqual((work.status, change.status), ('IN_PROGRESS', 'SCHEDULED'))  # before the planned time
+        self.login('manager')
+        self.page.goto(self.url(f'/work/changes/{change.id}'))
+        expect(self.page.locator('main')).to_contain_text('E2E 시작한 변경')
+        expect(cancel).to_have_count(0)
+        self.shot('change-work-begun')
+
+        problem = Problem.objects.create(organization=manager.organization, number='PRB-E2E-32', title='E2E 반복 장애', description='설명', created_by=manager, group=member.group, status='NEW')
+        def problem_buttons():
+            self.login('manager')
+            self.page.goto(self.url(f'/work/problems/{problem.id}'))
+            expect(self.page.locator('main')).to_contain_text('E2E 반복 장애')
+            return self.page.locator('dialog[data-action=CANCEL]').count()  # the group may receive it as well; this one is the duty's
+        self.assertEqual(problem_buttons(), 1)
+        for line in self.page.locator('ol.timeline>li.muted:only-child').all():  # "없음" is not a first entry
+            self.assertEqual(line.evaluate('e => getComputedStyle(e).listStyleType'), 'none')
+        self.assertGreater(self.page.locator('ol.timeline>li.muted:only-child').count(), 0)
+        self.shot('problem-empty-lists')
+        self.login('orgadmin')
+        role = self.url('/console/access?tab=roles&selected=PROBLEM_MANAGER')
+        self.page.goto(role)
+        notice = self.page.locator('[data-duty-notice]')
+        expect(notice).to_contain_text('다음 관리자가 대신합니다')
+        expect(notice).to_contain_text(manager.display_name)
+        self.page.goto(self.url(f"/console/users/{Person.objects.get(user__username='employee').id}?tab=roles"))
+        self.page.click('[data-dialog-open=person-add-roles]')
+        self.page.fill('#person-add-roles [data-option-filter]', '문제')
+        expect(self.page.locator('#person-add-roles label:visible', has_text='문제 관리자')).to_contain_text('대신하는 관리자는 이 업무를 할 수 없습니다')
+        self.page.locator('#person-add-roles [data-dialog-close]').click()
+
+        def give(username):
+            self.page.goto(role)
+            self.page.click('[data-dialog-open=role-give]')
+            dialog = self.page.locator('#role-give')
+            dialog.locator('[data-picker-query]').fill(username)
+            expect(dialog.locator('[data-picker-results] label')).to_have_count(1)
+            expect(dialog.locator('[data-picker-results]')).to_contain_text(username)
+            dialog.locator('[data-picker-results] input').check()
+            dialog.locator('button.primary').click()  # without a reason nothing is sent
+            expect(dialog).to_be_visible()
+            self.assertFalse(RoleGrant.objects.filter(person__user__username=username, role='PROBLEM_MANAGER').exists())
+            dialog.locator('[name=reason]').fill('E2E 시험')
+            with self.saving(): dialog.locator('button.primary').click()
+        give('agent')
+        self.assertTrue(RoleGrant.objects.filter(person=member.person, role='PROBLEM_MANAGER').exists())
+        self.page.goto(role)
+        expect(notice).to_contain_text('역할이 없어 할 수 없는 관리자')
+        self.shot('role-duty-taken')
+        self.assertEqual(problem_buttons(), 0)
+        self.login('orgadmin')
+        give('manager')
+        self.assertEqual(problem_buttons(), 1)
+        self.act('CANCEL', reason='중복 등록')
+        problem.refresh_from_db()
+        self.assertEqual(problem.status, 'CANCELLED')
+        self.assert_clean()
+
     def test_31_knowledge_has_the_same_names_everywhere(self):
         """KB-01, KB-02: the kinds and audiences on the knowledge screen and in the conditions of an approval line (D-42)."""
         kinds, audiences = ['사용 방법', '자주 묻는 질문', '작업 안내', '알려진 오류'], ['담당자용', '지정 그룹', '전체']
