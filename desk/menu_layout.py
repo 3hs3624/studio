@@ -1,8 +1,8 @@
 """Left menu as configuration (ADR-062).
 
 ITEMS is the catalogue of menu entries the product ships: label, address and who can use it. DEFAULTS arranges them
-into groups per area. An organization can store its own arrangement (MenuLayout: group titles, order, labels, entries
-left out, links to its own apps and lists) in the console; without one it gets DEFAULTS, so upgrades keep reaching it.
+into groups per area. An organization can store its own arrangement (MenuLayout: group titles, icons, order, labels,
+entries left out, links to its own apps and lists) in the console; without one it gets DEFAULTS, so upgrades keep reaching it.
 
 A layout only arranges. Whether a person sees an entry is always decided by the entry's own rule and the role menus
 (menu_access.path_allowed), and the pages check access again, so a layout can never open a screen.
@@ -10,6 +10,7 @@ A layout only arranges. Whether a person sees an entry is always decided by the 
 import re
 
 from . import services as s
+from .menu_icons import ICONS, group_icon
 
 PATH = re.compile(r'/[A-Za-z0-9_\-/]{0,199}')
 AREAS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스', 'ASSET': 'IT자산', 'RESOURCE': 'IT자원'}
@@ -136,7 +137,7 @@ def _matches(path, prefix):
 
 
 def build(area, path, c):
-    """Menu groups for the reader: [{title, links: [{label, url, active, counter}]}]; exactly one active link at most."""
+    """Menu groups for the reader: [{title, icon, links: [{label, url, active, counter}]}]; exactly one active link at most."""
     from .menu_access import path_allowed
     groups, best = [], None
     for group in groups_of(c['org'], area):
@@ -160,7 +161,7 @@ def build(area, path, c):
                 if (path == prefix) if prefix.startswith('/systems/') else _matches(path, prefix):
                     score = (len(prefix.rstrip('/')), path == prefix or prefix.endswith('/'))
                     if best is None or score >= best[0]: best = (score, link)
-        if links: groups.append(dict(title=group['title'], links=links))
+        if links: groups.append(dict(title=group['title'], icon=group_icon(group), links=links))
     if best: best[1]['active'] = True
     return groups
 
@@ -182,10 +183,12 @@ def validate(raw):
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_GROUPS: s.fail('INVALID_MENU', f'메뉴 그룹은 1~{MAX_GROUPS}개입니다.')
     out, used, titles = [], set(), set()
     for group in raw:
-        if not isinstance(group, dict) or set(group) != {'title', 'items'}: s.fail('INVALID_MENU', '메뉴 그룹은 이름(title)과 메뉴(items)로 구성합니다.')
+        if not isinstance(group, dict) or set(group) - {'icon'} != {'title', 'items'}: s.fail('INVALID_MENU', '메뉴 그룹은 이름(title), 메뉴(items), 아이콘(icon, 선택)으로 구성합니다.')
         title = _text(group['title'], 40, '그룹 이름은 1~40자입니다.')
         if title in titles: s.fail('INVALID_MENU', f'그룹 이름이 중복되었습니다: {title}')
         titles.add(title)
+        icon = group.get('icon')  # none: the icon of the first entry
+        if icon is not None and (not isinstance(icon, str) or icon not in ICONS): s.fail('INVALID_MENU', f'{title}: 목록에 있는 아이콘을 고르십시오.')
         if not isinstance(group['items'], list) or len(group['items']) > MAX_ITEMS: s.fail('INVALID_MENU', f'{title}: 메뉴는 {MAX_ITEMS}개 이하입니다.')
         items = []
         for item in group['items']:
@@ -205,7 +208,7 @@ def validate(raw):
             else: s.fail('INVALID_MENU', f'{title}: 메뉴는 key(·label) 또는 path·label입니다.')
             if ident in used: s.fail('INVALID_MENU', f'{title}: 같은 메뉴가 두 번 배치되었습니다.')
             used.add(ident); items.append(clean)
-        out.append(dict(title=title, items=items))
+        out.append(dict(title=title, items=items, **({'icon': icon} if icon else {})))
     return out
 
 

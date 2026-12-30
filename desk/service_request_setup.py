@@ -13,6 +13,21 @@ from .access_cache import clear
 USERNAMES=['user1','user_auth1','worker1','worker2','worker3']
 MARKER='SR_STANDARD_PROVISIONED'
 
+def standard_flow(org,actor,group,approver,reason):
+    """The screen, the approval line and the workflow SR_STANDARD. Returns its fields, screen and workflow."""
+    def publish(code,name,kind,graph):
+        normalized=engine.validate(actor,kind,graph)
+        definition=ProcessDefinition.objects.create(organization=org,code=code,name=name,kind=kind,draft=normalized,draft_author=actor)
+        version=ProcessVersion.objects.create(organization=org,definition=definition,version=1,graph=normalized,digest=engine.digest(normalized),published_by=actor,reviewed_by=actor,reason=reason)
+        definition.published=version;definition.save(update_fields=['published']);s.record(actor,definition,'PROCESS_PRESET_PUBLISHED',uuid.uuid4(),after={'version_id':str(version.id),'automatic_validation':True,'reason':reason});return version
+    fields=[dict(key='title',label='요청 제목',type='text',required=True),dict(key='description',label='요청 내용',type='text',required=True),dict(key='assignee',label='조치 담당자',type='person',required=False,group_id=str(group.id)),dict(key='receipt_note',label='접수 의견',type='text',required=False),dict(key='resolution',label='조치 내용',type='text',required=False),dict(key='confirmed',label='조치 결과 확인',type='boolean',required=False),dict(key='feedback',label='사용자 확인 의견',type='text',required=False)]
+    screen=publish('SR_STANDARD_SCREEN','서비스요청 공통 화면','SCREEN',dict(fields=fields,read_only=[],columns=2))
+    approval=publish('SR_STANDARD_APPROVAL','요청부서 결재선','APPROVAL',dict(stages=[dict(key='department_approve',label='요청부서 결재자 승인',selector=dict(kind='USER',ids=[str(approver.id)]),mode='ALL')]))
+    def modes(read,edit=()):return {f['key']:'EDIT' if f['key'] in edit else 'READ' if f['key'] in read else 'HIDDEN' for f in fields}
+    nodes=[dict(key='register',label='서비스 요청 등록',type='START',next='department_approve'),dict(key='department_approve',label='요청부서 결재자 승인',type='APPROVAL',version_id=str(approval.id),field_modes=modes(['title','description']),next='receive'),dict(key='receive',label='접수 및 담당자 배정',type='TASK',selector=dict(kind='GROUP',ids=[str(group.id)]),mode='ANY',field_modes=modes(['title','description'],['assignee','receipt_note']),required_fields=['assignee'],next='action'),dict(key='action',label='조치',type='TASK',selector=dict(kind='FIELD_USER',ids=['assignee']),mode='ANY',field_modes=modes(['title','description','assignee','receipt_note'],['resolution']),required_fields=['resolution'],next='confirm'),dict(key='confirm',label='사용자 확인',type='TASK',selector=dict(kind='STARTER',ids=[]),mode='ANY',field_modes=modes(['title','description','resolution'],['confirmed','feedback']),required_fields=['confirmed'],next='confirmation_result'),dict(key='confirmation_result',label='사용자 확인 결과',type='CONDITION',condition=dict(field='confirmed',op='eq',value=True),true='close',false='action'),dict(key='close',label='종료',type='END')]
+    workflow=publish('SR_STANDARD','서비스요청 표준 프로세스','WORKFLOW',dict(start='register',catalog_only=True,fields=fields,nodes=nodes,screen_version_id=str(screen.id),close_on_complete=True,ticket_assignee_field='assignee'))
+    return fields,screen,workflow
+
 def configure(organization_id,passwords,force_change=True):
     with transaction.atomic():
         org=Organization.objects.select_for_update().get(id=organization_id)
@@ -38,17 +53,7 @@ def configure(organization_id,passwords,force_change=True):
         Membership.objects.create(organization=org,person=people['user1'],group=audience)
         clear()
         reason='사용자 요청에 따른 초기 구성 · 자동 검증(수동 독립 검토 아님)'
-        def publish(code,name,kind,graph):
-            normalized=engine.validate(actor,kind,graph)
-            definition=ProcessDefinition.objects.create(organization=org,code=code,name=name,kind=kind,draft=normalized,draft_author=actor)
-            version=ProcessVersion.objects.create(organization=org,definition=definition,version=1,graph=normalized,digest=engine.digest(normalized),published_by=actor,reviewed_by=actor,reason=reason)
-            definition.published=version;definition.save(update_fields=['published']);s.record(actor,definition,'PROCESS_PRESET_PUBLISHED',uuid.uuid4(),after={'version_id':str(version.id),'automatic_validation':True,'reason':reason});return version
-        fields=[dict(key='title',label='요청 제목',type='text',required=True),dict(key='description',label='요청 내용',type='text',required=True),dict(key='assignee',label='조치 담당자',type='person',required=False,group_id=str(group.id)),dict(key='receipt_note',label='접수 의견',type='text',required=False),dict(key='resolution',label='조치 내용',type='text',required=False),dict(key='confirmed',label='조치 결과 확인',type='boolean',required=False),dict(key='feedback',label='사용자 확인 의견',type='text',required=False)]
-        screen=publish('SR_STANDARD_SCREEN','서비스요청 공통 화면','SCREEN',dict(fields=fields,read_only=[],columns=2))
-        approval=publish('SR_STANDARD_APPROVAL','요청부서 결재선','APPROVAL',dict(stages=[dict(key='department_approve',label='요청부서 결재자 승인',selector=dict(kind='USER',ids=[str(people['user_auth1'].id)]),mode='ALL')]))
-        def modes(read,edit=()):return {f['key']:'EDIT' if f['key'] in edit else 'READ' if f['key'] in read else 'HIDDEN' for f in fields}
-        nodes=[dict(key='register',label='서비스 요청 등록',type='START',next='department_approve'),dict(key='department_approve',label='요청부서 결재자 승인',type='APPROVAL',version_id=str(approval.id),field_modes=modes(['title','description']),next='receive'),dict(key='receive',label='접수 및 담당자 배정',type='TASK',selector=dict(kind='GROUP',ids=[str(group.id)]),mode='ANY',field_modes=modes(['title','description'],['assignee','receipt_note']),required_fields=['assignee'],next='action'),dict(key='action',label='조치',type='TASK',selector=dict(kind='FIELD_USER',ids=['assignee']),mode='ANY',field_modes=modes(['title','description','assignee','receipt_note'],['resolution']),required_fields=['resolution'],next='confirm'),dict(key='confirm',label='사용자 확인',type='TASK',selector=dict(kind='STARTER',ids=[]),mode='ANY',field_modes=modes(['title','description','resolution'],['confirmed','feedback']),required_fields=['confirmed'],next='confirmation_result'),dict(key='confirmation_result',label='사용자 확인 결과',type='CONDITION',condition=dict(field='confirmed',op='eq',value=True),true='close',false='action'),dict(key='close',label='종료',type='END')]
-        workflow=publish('SR_STANDARD','서비스요청 표준 프로세스','WORKFLOW',dict(start='register',catalog_only=True,fields=fields,nodes=nodes,screen_version_id=str(screen.id),close_on_complete=True,ticket_assignee_field='assignee'))
+        fields,screen,workflow=standard_flow(org,actor,group,people['user_auth1'],reason)
         ProcessBinding.objects.create(organization=org,menu_key='service-request',version=workflow,updated_by=actor,reason=reason)
         # This initial catalogue publication is trusted provisioning. No service
         # management role is added to the system administrator as a side effect.

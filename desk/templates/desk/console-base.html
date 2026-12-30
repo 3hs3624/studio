@@ -1,10 +1,10 @@
-{% extends 'desk/base.html' %}
+{% extends 'desk/base.html' %}{% load desk_tags %}
 {% block body_class %}console-mode{% endblock %}
 {% block sidebar %}
-<aside class="sidebar console-sidebar" id="primary-navigation"><a class="brand" href="/console">운영 콘솔</a><p class="brand-caption">구성 · 설정 관리</p>
-<div class="nav-area"><span class="nav-area-mark">CONSOLE</span><strong>운영 콘솔</strong><small>구성 · 설정 · 시스템 관리</small></div>
-<nav aria-label="운영 콘솔 메뉴"><div class="nav-group"><p class="nav-label">콘솔</p><a href="/console" {% if request.path == '/console' %}aria-current="page"{% endif %}>콘솔 홈<span aria-hidden="true">›</span></a></div>
-{% for group in console_groups %}<div class="nav-group"><p class="nav-label">{{ group.title }}</p>{% for link in group.links %}<a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %}>{{ link.label }}<span aria-hidden="true">›</span></a>{% endfor %}</div>{% endfor %}</nav>
+<aside class="sidebar console-sidebar" id="primary-navigation"><div class="sidebar-head"><div class="nav-area"><span class="nav-area-mark">CONSOLE</span><strong>운영 콘솔</strong><small>구성 · 설정 · 시스템 관리</small></div>{% include 'desk/sidebar-toggle.html' %}</div>
+<a class="nav-home" href="/console" {% if request.path == '/console' %}aria-current="page"{% endif %}>{% menu_icon 'home' %}<span class="nav-group-title">콘솔 홈</span></a>
+<div class="nav-accordion-tools"><button type="button" class="link-button" data-nav-all="collapse">모두 접기</button><button type="button" class="link-button" data-nav-all="expand">모두 펼치기</button></div>
+<nav aria-label="운영 콘솔 메뉴">{% for group in console_groups %}{% include 'desk/nav-group.html' with key='console' name=group.title icon=group.icon links=group.links number=forloop.counter %}{% endfor %}</nav>
 <div class="sidebar-bottom"><span class="live-dot"></span>{{ org.name }}<small>{% if console_environment_label %}{{ console_environment_label }} · {% endif %}현재 조직의 설정 관리</small></div></aside>
 {% endblock %}
 {% block header_navigation %}<div class="console-heading"><strong>운영 콘솔</strong>{% if console_environment_label %}<span class="environment-badge {{ console_environment_key }}">{{ console_environment_label }}</span>{% endif %}</div>{% endblock %}

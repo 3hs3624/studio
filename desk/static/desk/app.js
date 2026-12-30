@@ -418,21 +418,22 @@ if (shellMenu && navigationBackdrop) {
     navigationBackdrop.hidden = true;
     if (restoreFocus) shellMenu.focus();
   }
+  // what can be reached in the menu: links and the headings that fold their group
+  const menuStops = () => [...document.querySelectorAll('#primary-navigation :is(a[href], button)')].filter(el => el.getClientRects().length > 0);
   shellMenu.addEventListener('click', () => {
     if (document.body.classList.contains('navigation-open')) {closeNavigation(); return;}
     document.body.classList.add('navigation-open');
     shellMenu.setAttribute('aria-expanded', 'true');
     shellMenu.setAttribute('aria-label', '메뉴 닫기');
     navigationBackdrop.hidden = false;
-    document.querySelector('#primary-navigation a')?.focus();
+    menuStops()[0]?.focus();
   });
   navigationBackdrop.addEventListener('click', () => closeNavigation());
   document.addEventListener('keydown', event => {
     if (!document.body.classList.contains('navigation-open')) return;
     if (event.key === 'Escape') {closeNavigation(); return;}
     if (event.key === 'Tab') {
-      const links = Array.from(document.querySelectorAll('#primary-navigation a[href]'))
-        .filter(link => link.getClientRects().length > 0);
+      const links = menuStops();
       const first = links[0], last = links[links.length - 1];
       if (!first) return;
       if (document.activeElement === shellMenu) {

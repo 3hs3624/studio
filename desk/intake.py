@@ -217,9 +217,10 @@ def _email(c, data, request_id):
     person = matches[0] if len(matches) == 1 else None
     log = dict(sender=sender, subject=subject[:200])
     found = INCIDENT.search(subject)
+    from .record_comments import closed
     if found and person:
         t = Ticket.objects.filter(organization=c.organization, type='INCIDENT', number=found.group(0)).first()
-        if t and t.status not in ('CLOSED', 'CANCELLED'):
+        if t and not closed('INCIDENT', t):
             try:
                 _comment(c, person, t, external_id, f'[메일 회신] {subject[:200]}\n\n{body}'.strip(), request_id)
                 return _log(c, external_id, 'COMMENTED', t, '보낸 사람의 기존 장애에 댓글로 추가', **log), 201

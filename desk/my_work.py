@@ -10,7 +10,7 @@ no longer something its assignee has to do (AWAITING, left out of 내 할 일).
 """
 from urllib.parse import urlencode
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 
 from django.utils import timezone
 
@@ -125,33 +125,56 @@ def todo(p, scope=''):
     return parts
 
 
-def approvals(p):
-    from . import change_control as cc
+def _people(qs, p, who, path):
+    """Rows whose `path` names me, me or an active person of my department, or any active person. The department always
+    holds my own rows, so it never shows fewer than mine, also when no department is registered for me."""
+    own, active = Q(**{path: p}), Q(**{path + '__active': True, path + '__user__is_active': True})
+    if who == 'mine' or who == 'department' and not p.department_id: return qs.filter(own)
+    return qs.filter(own | active & Q(**{path + '__department_id': p.department_id}) if who == 'department' else active)
+
+
+def _widen(p, who, key, own, waiting, named=None):
+    """Approvals beyond my own: `waiting` is every record in approval that I can see, `named` those of them whose
+    approver (outside an approval line) is in my department. An approval given by a role names nobody, so the
+    department sees it only when I can give it myself."""
+    from .approval_lines import running, waiting_in
+    if who == 'mine': return own
+    if who == 'all': return waiting
+    out = Q(id__in=own.values('id')) | Q(id__in=_people(waiting_in(p.organization, key), p, who, 'person').values('round__object_id'))
+    if named is not None: out |= Q(id__in=named.values('id')) & ~Q(id__in=running(key))
+    return waiting.filter(out)
+
+
+def approvals(p, who='mine'):
+    from . import change_control as cc, standard_exceptions as exceptions
     from .approval_lines import mine
     from .catalog import request_query, to_decide
     from .dashboard_tasks import in_workflow, workflow_tasks
-    from .models import ChangeApproval
+    from .models import ChangeApproval, RequestApproval
     flows = in_workflow(p)
-    parts = [(workflow_tasks(p, 'mine').filter(kind='APPROVAL').select_related('run'), _task(p))]
+    parts = [(workflow_tasks(p, who).filter(kind='APPROVAL').select_related('run'), _task(p))]
     if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
-        rows = request_query(p).filter(to_decide(p), process_run__isnull=True).exclude(requested_by=p).exclude(pk__in=flows)
-        parts.append((rows, _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
+        rows = request_query(p).filter(status='PENDING_APPROVAL', process_run__isnull=True).exclude(pk__in=flows)
+        asked = _people(RequestApproval.objects.filter(status='PENDING').exclude(ticket__requested_by_id=F('approver_id')), p, who, 'approver')
+        parts.append((_widen(p, who, 'SERVICE_REQUEST', rows.filter(to_decide(p)).exclude(requested_by=p), rows, rows.filter(id__in=asked.values('ticket_id'))),
+                      _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
     if path_allowed(p, '/work/changes'):
-        pending = ChangeApproval.objects.filter(change_id=OuterRef('pk'), approver=p, decision='PENDING')
-        rows = cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL'])
-        parts.append((mine(p, 'CHANGE', rows, rows.filter(Exists(pending))).exclude(pk__in=flows), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+        rows = cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL']).exclude(pk__in=flows)
+        asked = lambda scope: rows.filter(Exists(_people(ChangeApproval.objects.filter(change_id=OuterRef('pk'), decision='PENDING'), p, scope, 'approver')))
+        parts.append((_widen(p, who, 'CHANGE', mine(p, 'CHANGE', rows, asked('mine')), rows, asked(who)), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
     if path_allowed(p, '/work/releases'):
         from .release_rules import waiting
-        parts.append((waiting(p), _record(p, 'RELEASE', '/work/releases', '승인 대기')))
+        parts.append((_widen(p, who, 'RELEASE', waiting(p), cc.release_query(p).filter(status='DEPLOY_APPROVAL')), _record(p, 'RELEASE', '/work/releases', '승인 대기')))
     if path_allowed(p, '/knowledge'):
+        from .knowledge import query
         from .knowledge_rules import waiting as reviews
-        parts.append((reviews(p), _record(p, 'KNOWLEDGE', '/knowledge', '검토 대기')))
+        parts.append((_widen(p, who, 'KNOWLEDGE', reviews(p), query(p).filter(status='REVIEW')), _record(p, 'KNOWLEDGE', '/knowledge', '검토 대기')))
     if path_allowed(p, '/slm/contracts'):
-        from . import slm, slm_evaluation
-        parts.append((slm.waiting(p), _record(p, 'SLA_CONTRACT', '/slm/contracts', '계약 적용')))
-        parts.append((slm_evaluation.waiting(p), _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
-    from . import standard_exceptions as exceptions
-    parts.append((exceptions.waiting(p), _exception(p, '승인 대기')))
+        from . import slm, slm_evaluation as evaluation
+        parts.append((_widen(p, who, 'SLA_CONTRACT', slm.waiting(p), slm.query(p).filter(status='APPLYING')), _record(p, 'SLA_CONTRACT', '/slm/contracts', '계약 적용')))
+        parts.append((_widen(p, who, evaluation.KEY, evaluation.waiting(p), evaluation.query(p).filter(status__in=['RESULT_APPROVAL', 'FINALIZE'])),
+                      _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
+    parts.append((_widen(p, who, exceptions.KEY, exceptions.waiting(p), exceptions.visible(p).filter(status__in=('REVIEW', 'EXTENDING'))), _exception(p, '승인 대기')))
     return parts
 
 
@@ -164,14 +187,30 @@ def requests(p, scope='OPEN'):
     return parts
 
 
-def handled(p, scope='OPEN'):
-    """Records I am the assignee of, plus tickets of other requesters whose status I moved before they went to someone else.
-    A step of a workflow that waits for me is work in progress too, unless its record is in the list already."""
+def _queue(p, key, owner, who):
+    """Records of my work groups that nobody took yet (U-10). Approval waits belong to the approvers, a record moved by
+    a workflow is represented by its open step, and a group given to admin automatically does not count (ADR-107)."""
+    if owner != 'assignee': return Q(pk__in=[])
+    from .admin_access import added
+    from .dashboard_tasks import in_workflow
+    given = {g for person, g in added(p.organization)[2] if person == p.id}
+    groups = Q(group_id__in=[g for g in s.group_ids(p) if g not in given]) if who != 'all' else Q(group__isnull=False)
+    out = groups & Q(assignee__isnull=True) & ~Q(pk__in=in_workflow(p))
+    if key == 'SERVICE_REQUEST': out &= Q(process_run__isnull=True) & ~Q(status__in=['PENDING_APPROVAL', AWAITING[key]])
+    return out
+
+
+def handled(p, scope='OPEN', who='mine'):
+    """Records I am the assignee of or that wait in my work groups (open work), plus tickets of other requesters whose
+    status I moved before they went to someone else.
+    A step of a workflow that waits for me is work in progress too, unless its record is in the list already.
+    `who` widens the open work to the assignees of my department, or to everybody's, among the records I can see."""
     from .dashboard_tasks import workflow_tasks
     from .models import StatusHistory
-    parts, steps = [], workflow_tasks(p, 'mine').filter(kind='TASK').select_related('run')
+    parts, steps = [], workflow_tasks(p, who).filter(kind='TASK').select_related('run')
     for key, qs, base, owner in _sources(p):
-        mine = Q(**{owner: p})
+        mine = Q(**{owner: p}) if who == 'mine' else Q(pk__in=_people(qs.order_by(), p, who, owner).values('pk'))
+        if scope == 'OPEN': mine |= _queue(p, key, owner, who)
         if key in ('INCIDENT', 'SERVICE_REQUEST') and scope != 'OPEN':
             mine |= Exists(StatusHistory.objects.filter(ticket_id=OuterRef('pk'), actor=p)) & ~Q(requested_by=p)
         qs = qs.filter(mine)
@@ -192,9 +231,22 @@ VIEWS = {
     'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 등록한 장애의 진행 상황입니다.',
                      build=requests, scopes=[('OPEN', '진행 중'), ('ALL', '전체')], empty='표시할 요청이 없습니다.',
                      links=[('/catalog', '+ 요청 신청'), ('/portal/incidents/new', '+ 장애 등록')]),
-    'work': dict(title='내 처리 현황', description='내가 담당자로 처리 중이거나 처리한 건과, 나에게 온 워크플로우 업무입니다.',
+    'work': dict(title='내 처리 현황', description='내가 담당하거나 내 작업그룹에서 담당자를 기다리는 건과, 나에게 온 워크플로우 업무입니다. 처리 중인 건은 기한이 가까운 순서로 나옵니다.',
                  build=handled, scopes=[('OPEN', '처리 중'), ('DONE', '완료'), ('ALL', '전체')], empty='표시할 처리 건이 없습니다.', links=[]),
 }
+
+
+def home_tasks(p, who='mine'):
+    """내가 할 일 on the start centers: the open work of 내 처리 현황 and the approvals of 결재함. The numbers beside
+    those two menu entries come from the same readers, so the block is always their sum (ADR-112)."""
+    return dict(work=handled(p, 'OPEN', who), approvals=approvals(p, who))
+
+
+def newest(parts, size):
+    """The `size` rows created last."""
+    found = [(obj.created_at, str(obj.id), obj, build) for qs, build in parts for obj in _by_due(qs).order_by('-created_at', '-id')[:size]]
+    found.sort(key=lambda x: x[:2], reverse=True)
+    return [build(obj) for _, _, obj, build in found[:size]]
 
 
 def count(p, name):
@@ -214,7 +266,7 @@ def page(p, name, params):
     raw = params.get('page', '1')
     number = min(max(int(raw), 1), pages) if raw.isascii() and raw.isdigit() and len(raw) < 7 else 1
     # Each source is sorted by the database; the newest number*PAGE of each are enough to build this page.
-    dated = name in ('todo', 'approvals')  # work to do: by date; the lists of my requests and my work: the newest first
+    dated = name in ('todo', 'approvals') or (name == 'work' and scope == 'OPEN')  # work to do: by date (U-10); what is done and my requests: the newest first
     merged = [(obj.created_at, str(obj.id), obj, build) for qs, build in parts for obj in (_by_due(qs) if dated else qs.order_by('-created_at', '-id'))[:number * PAGE]]
     merged.sort(key=lambda x: x[:2], reverse=True)
     if dated: merged.sort(key=lambda x: (due_of(x[2]) is None, due_of(x[2]).timestamp() if due_of(x[2]) else 0))

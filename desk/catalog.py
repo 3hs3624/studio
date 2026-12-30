@@ -383,6 +383,8 @@ def mutate(p,op,data,request_id,target):
     t=get_request(p,target,True)
     if op=='req_comment':
         s.check_fields(data,['body','visibility','expected_version'],['body','visibility','expected_version'])
+        from .record_comments import check_open
+        check_open('SERVICE_REQUEST',t)
         s.version(t,data)
         visibility=data['visibility']
         if visibility not in ('PUBLIC','INTERNAL'):

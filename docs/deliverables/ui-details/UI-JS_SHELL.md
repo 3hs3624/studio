@@ -17,9 +17,9 @@
 | UI-JS_SHELL-E001 · 모바일 사이드바 열기/닫기 | 버튼 / data-key=mobile.open | 편집기 열림·해당 대상 선택 시 | 680px 이하에서 메뉴 버튼 표시. aria-expanded 갱신; 열면 첫 링크로 포커스 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
 | UI-JS_SHELL-E002 · 메뉴 배경 클릭 | 버튼 / data-key=mobile.backdrop | 편집기 열림·해당 대상 선택 시 | 배경 클릭 시 메뉴 닫고 버튼 포커스 복원 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
 | UI-JS_SHELL-E003 · Escape 메뉴 닫기 | 키보드 / data-key=mobile.escape | 편집기 열림·해당 대상 선택 시 | 메뉴 열린 상태에서만 닫기 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
-| UI-JS_SHELL-E004 · 메뉴 포커스 순환 | Tab/Shift+Tab / data-key=mobile.focus | 편집기 열림·해당 대상 선택 시 | 열린 메뉴 링크 안에서 키보드 순환 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
+| UI-JS_SHELL-E004 · 메뉴 포커스 순환 | Tab/Shift+Tab / data-key=mobile.focus | 편집기 열림·해당 대상 선택 시 | 열린 메뉴의 링크와 버튼 안에서 키보드 순환 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
 | UI-JS_SHELL-E005 · 모바일 너비 이탈 | 반응형 / data-key=mobile.breakpoint | 편집기 열림·해당 대상 선택 시 | 680px 초과로 전환 시 메뉴 닫기 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |
-| UI-JS_SHELL-E006 · 데스크톱 사이드바 접기 | 버튼 / data-sidebar-toggle | 로그인 후 681px 이상 | 상단 버튼으로 접기/펼치기. 접으면 메뉴 inert·숨김 및 본문 확장. aria-expanded 갱신. 브라우저에 상태 저장 | `desk/static/desk/sidebar.js` |
+| UI-JS_SHELL-E006 · 데스크톱 사이드바 접기 | 버튼 / data-sidebar-toggle | 로그인 후 681px 이상 | 메뉴 첫 줄 오른쪽 끝의 버튼으로 접기/펼치기. 접으면 52px 아이콘 메뉴와 본문 확장(ADR-114). aria-expanded 갱신. 브라우저에 상태 저장 | `desk/static/desk/sidebar.js` |
 | UI-JS_SHELL-E007 · 사이드바 폭 드래그 조절 | 드래그/키보드 / data-sidebar-resizer | 데스크톱에서 펼침 상태 | 220~min(480, 화면너비45%)px. 기본256px. 좌우10·Shift50px, Home/End, 두 번 클릭 초기화, Escape 드래그 취소 | `desk/static/desk/sidebar.js` |
 | UI-JS_SHELL-E008 · 사이드바 상태 저장 | 브라우저 설정 / studio.sidebar.v1 | 브라우저 저장소 허용 시 | width·collapsed만 localStorage에 저장. 새로고침/포털·콘솔/다른 탭 복원. 손상·차단 시 기본값/현재 동작 유지. 서버/다른 장치 동기화 없음 | `desk/static/desk/sidebar.js` |
 | UI-JS_SHELL-E009 · 장문 입력 높이 조절 | 드래그 / data-key=textarea.resize | 편집기 열림·해당 대상 선택 시 | textarea의 기본 세로 resize 허용; 데이터 자동 저장은 아님 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/app.js / desk/static/desk/carbon-ui.css` |

@@ -11,9 +11,10 @@
  function apply(){
   const effective=clamp(width),hidden=desktop.matches&&collapsed;
   document.body.style.setProperty('--sidebar-preferred-width',effective+'px');
-  document.body.classList.toggle('sidebar-collapsed',hidden);nav.inert=hidden;
-  toggle.setAttribute('aria-expanded',String(!hidden));toggle.setAttribute('aria-label',hidden?'사이드바 펼치기':'사이드바 접기');
+  const turned=document.body.classList.contains('sidebar-collapsed')!==hidden;document.body.classList.toggle('sidebar-collapsed',hidden);
+  toggle.setAttribute('aria-expanded',String(!hidden));toggle.setAttribute('aria-label',hidden?'사이드바 펼치기':'사이드바 접기');toggle.title=hidden?'메뉴 펼치기':'메뉴 접기';
   handle.setAttribute('aria-valuemax',String(maximum()));handle.setAttribute('aria-valuenow',String(effective));handle.setAttribute('aria-valuetext',effective+'px');
+  if(turned)document.dispatchEvent(new CustomEvent('desk:sidebar')); // nav-accordion.js: the groups change between a list and icons
  }
  function finish(cancel=false){if(!drag)return;const old=drag;drag=null;if(cancel)width=old.width;else save();document.body.classList.remove('sidebar-resizing');apply();if(handle.hasPointerCapture(old.id))handle.releasePointerCapture(old.id);}
  toggle.addEventListener('click',()=>{if(!desktop.matches)return;collapsed=!collapsed;save();apply();});
