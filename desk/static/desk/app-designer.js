@@ -294,18 +294,19 @@
   }
 
   // What to know before a button is hidden: said when it is hidden, and in the (?) beside the choice.
-  const RIGHTS = '버튼만 보이지 않게 합니다. 처리할 권한은 그대로 남습니다. 권한까지 막으려면 콘솔의 [역할 관리]에서 역할의 권한을 빼십시오.';
+  const BLOCKED = '버튼이 보이지 않고 서버도 처리를 막습니다. 결재함 같은 다른 화면의 같은 버튼과 사람이 보내는 API 요청도 막히며, 관리자도 예외가 아닙니다.';
+  const GOES_ON = '예약 작업, 워크플로우, 외부 연계의 자동 처리는 계속됩니다. 일부 역할만 막으려면 숨기지 말고 콘솔의 [역할 관리]에서 역할의 권한을 빼십시오.';
   const FIXED = {
     edit: '수정 버튼에는 숨기기 설정이 없습니다. 수정 권한이 있는 사람에게, 고칠 수 있는 단계에서만 보입니다.',
     create: '등록 버튼에는 숨기기 설정이 없습니다. 등록할 수 있는 사람에게만 보입니다.'};
   const endsStage = m => ((data.stage_ends || {})[m.group] || {})[m.name];
   const stuck = m => {
     const stages = endsStage(m).map(x => `'${x}'`).join(', ');
-    return `${stages ? stages + ' 단계를' : '단계를'} 끝내는 버튼입니다. 숨기면 상세 화면에서 건을 다음 단계로 넘기지 못합니다.`;
+    return `${stages ? stages + ' 단계를' : '단계를'} 끝내는 버튼입니다. 숨기면 사람이 건을 다음 단계로 넘기지 못합니다.`;
   };
   const buttonName = m => m.label.trim() || m.base.label;
   async function askHide(m, box) {
-    const lines = [RIGHTS, '체크를 풀면 다시 보입니다. [앱 저장]을 눌러야 적용됩니다.'];
+    const lines = [BLOCKED, GOES_ON, '체크를 풀면 다시 보입니다. [앱 저장]을 눌러야 적용됩니다.'];
     if (endsStage(m)) lines.unshift(stuck(m));
     box.checked = false;  // stays as it was until the answer
     if (!await desk.ask({title: `[${buttonName(m)}] 버튼을 숨기시겠습니까?`, text: lines.join('\n'), verb: '숨기기'})) return;
@@ -316,7 +317,7 @@
     const fixed = FIXED[m.group];
     const box = el('input', {type: 'checkbox', checked: m.hidden, disabled: !!fixed, 'data-dialog-field': 'hidden'});
     box.addEventListener('change', () => { if (box.checked) askHide(m, box); else { m.hidden = false; changed(); } });
-    const help = fixed || (endsStage(m) ? stuck(m) + ' ' : '') + RIGHTS;
+    const help = fixed || (endsStage(m) ? stuck(m) + ' ' : '') + BLOCKED + ' ' + GOES_ON;
     return el('div', {class: 'app-editor-hide'}, el('label', {class: 'check'}, box, '화면에서 숨김'),
       el('span', {'data-help-text': help, 'data-help-title': '화면에서 숨김', 'data-help-plain': true, 'data-help-key': `${m.group}.${m.name}`}));
   }
