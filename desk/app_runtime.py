@@ -2833,6 +2833,12 @@ def _opener(command, over):
     return over.get('title') or command.get('title') or over.get('label') or command['label']
 
 
+def _verb(command, over):
+    """The name on the button that sends the dialog: the label where the opener says something shorter, else the title."""
+    label = over.get('label') or command['label']
+    return label if _opener(command, over) != label else over.get('title') or command.get('title') or label
+
+
 def _command(person, obj, data, command, over=None):
     over = over or {}
     if over.get('hidden') or not command['when'](person, data): return None
@@ -2848,7 +2854,7 @@ def _command(person, obj, data, command, over=None):
     return dict(command, url=command['url'].format(id=obj.id), url_template=(command.get('url_template') or '').replace('{ticket}', str(obj.id)),
                 panel=command['panel'](person, obj) if command.get('panel') else None, **_asked(command, data),
                 inputs=[] if blocked else fields, blocked=blocked, label=over.get('label') or command.get('label'), title=over.get('title') or command.get('title'),
-                opener=_opener(command, over),
+                opener=_opener(command, over), verb=_verb(command, over),
                 note=over['note'] if 'note' in over else (command['note'](person, data) if callable(command.get('note')) else command.get('note')),
                 constants=json.dumps(constants) if constants else '',
                 hidden=[(k, v.format(id=obj.id)) for k, v in command.get('hidden', {}).items()])
