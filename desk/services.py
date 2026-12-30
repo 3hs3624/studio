@@ -953,6 +953,8 @@ def mutate(p, op, data, request_id, target, subtarget):
 
     if op == 'comment':
         check_fields(data,['body','visibility','expected_version'],['body','visibility','expected_version'])
+        from .record_comments import check_open
+        check_open('INCIDENT',t)
         version(t,data)
         visibility=data['visibility']
         if visibility not in ('PUBLIC','INTERNAL'):

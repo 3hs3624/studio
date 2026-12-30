@@ -9,8 +9,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import app_runtime, record_comments as rc
-from .models import (ChangeApproval, ChangeHistory, ChangeRequest, ChangeWorkOrder, Contract, Feedback, KnowledgeArticle, Notification, Problem, MetaApp, ProcessLink, PurchaseOrder, PurchaseRequisition, RecordComment, Release,
-                     RoleGrant, StockItem, Supplier, SlaContract, SlaEvaluation, WorkAssignment)
+from .models import (ChangeApproval, ChangeHistory, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Contract, Feedback, KnowledgeArticle, Notification, Problem, MetaApp, ProcessLink, PurchaseOrder, PurchaseRequisition, RecordComment, Release,
+                     RoleGrant, StockItem, Supplier, SlaContract, SlaEvaluation, Ticket, WorkAssignment)
 from .tests import Fixtures
 
 TABS = ['댓글', '처리 이력']
@@ -119,6 +119,35 @@ class RecordTalkTests(Fixtures, TestCase):
         row = RecordComment.objects.get()
         with self.assertRaises(Exception), transaction.atomic(): RecordComment.objects.filter(id=row.id).update(body='고침')
         with self.assertRaises(Exception), transaction.atomic(): row.delete()
+
+    def test_a_record_that_is_over_takes_no_more_comments(self):
+        found = self.records()
+        models = dict(PROBLEM=(Problem, 'CANCELLED'), CHANGE=(ChangeRequest, 'CANCELLED'), RELEASE=(Release, 'CANCELLED'), WORK_ORDER=(ChangeWorkOrder, 'CANCELLED'), KNOWLEDGE=(KnowledgeArticle, 'RETIRED'),
+                      SLA_CONTRACT=(SlaContract, 'CANCELLED'), SLA_EVALUATION=(SlaEvaluation, 'CLOSED'), CI=(ConfigurationItem, 'RETIRED'), PURCHASE_REQUISITION=(PurchaseRequisition, 'CANCELLED'),
+                      PURCHASE_ORDER=(PurchaseOrder, 'CANCELLED'), FEEDBACK=(Feedback, 'DONE'))
+        for key, (model, status) in models.items():
+            with self.subTest(key=key):
+                self.comment(self.manager, key, found[key], '진행 중에 쓴 글')
+                model.objects.filter(id=found[key]).update(status=status, **({'finalized_at': timezone.now()} if key == 'SLA_EVALUATION' else {}))
+                answer = self.comment(self.manager, key, found[key], '끝난 뒤의 글', 'PUBLIC', 409)
+                self.assertEqual(answer['error']['code'], 'RECORD_CLOSED')
+                shown = self.tab(self.manager, key, found[key], 'comments')
+                self.assertIsNone(shown['command']); self.assertIn('종료된 건에는 댓글을 쓸 수 없습니다.', shown['related']['notice'])
+                self.assertEqual([c['text'] for c in shown['related']['items']], ['진행 중에 쓴 글'])
+        rc.note(self.manager, 'PROBLEM', Problem.objects.get(id=found['PROBLEM']), '[이관 결과] 변경 종료')  # the product still leaves its own notes
+        self.assertEqual(RecordComment.objects.filter(object_id=found['PROBLEM']).count(), 2)
+
+    def test_a_closed_incident_takes_no_comments_until_it_is_reopened(self):
+        ident = self.records()['INCIDENT']
+        say = lambda expected: self.call(self.employee, f'/api/v1/incidents/{ident}/comments', dict(body='아직 안 됩니다', visibility='PUBLIC', expected_version=Ticket.objects.get(id=ident).row_version), expected)
+        say(201)
+        for status in ('CLOSED', 'CANCELLED', 'TRANSFERRED'):
+            Ticket.objects.filter(id=ident).update(status=status)
+            self.assertEqual(say(409)['error']['code'], 'RECORD_CLOSED')
+            self.assertEqual('재처리' in self.tab(self.employee, 'INCIDENT', ident, 'comments')['related']['notice'], status == 'CLOSED')
+        Ticket.objects.filter(id=ident).update(status='IN_PROGRESS')
+        say(201)
+        self.assertIsNotNone(self.tab(self.employee, 'INCIDENT', ident, 'comments')['command'])
 
     def test_a_public_comment_is_told_to_the_other_side(self):
         pr = self.problem()

@@ -2533,6 +2533,7 @@ def _with_talk(key, build):
             t = dict(tabs())
             if key in rc.KEYS: t['comments'] = ('댓글', rc.tab(key))
             if key in sd.STAGES: t['comments'] = ('댓글', sd.with_stages(key, t['comments'][1]))
+            t['comments'] = ('댓글', rc.until_closed(key, t['comments'][1]))
             t.setdefault('history', (HISTORY, record_history.logged(key)))
             return t
         sc['tabs'] = all_tabs
@@ -3067,7 +3068,9 @@ def detail_page(person, key, ident, params, mode=None):
                              inputs=[dict(key='action', label='변경', type='select', required=True, no_blank=True,
                                           options=[dict(value=m['action'], label=m['label']) for m in detail_moves])],
                              blocked=None, note=None, constants='', hidden=[]))
+    from .record_comments import closed
     for command in sc.get('commands', []):
+        if command['key'] == 'comment' and closed(key, obj): continue  # the tab says why (rc.until_closed)
         try:
             built = _command(person, obj, data, command, app_dialogs.entry(app, 'commands', command['key']))
         except KeyError:  # an attribute the command needs is hidden from this reader (data restriction): no dialog

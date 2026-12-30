@@ -649,6 +649,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
                 self.page.locator('#side-tab-history').click()
                 expect(self.page.locator('#side-panel-history')).to_be_visible()
                 self.shot(f'history-{key.lower()}')
+        from .models import Problem
+        Problem.objects.filter(id=found['PROBLEM']).update(status='CANCELLED')
+        self.page.goto(self.url(url('PROBLEM', found['PROBLEM'])))  # over: what was written stays, the form is gone
+        self.page.locator('#side-tab-comments').click()
+        expect(self.page.locator('#side-panel-comments')).to_contain_text('종료된 건에는 댓글을 쓸 수 없습니다.')
+        expect(self.page.locator('#side-panel-comments')).to_contain_text('PROBLEM 내부 메모')
+        expect(self.page.locator('[data-command=comment]')).to_have_count(0)
+        self.shot('talk-closed')
         self.login('employee')  # sees and writes public comments only
         for key in ('KNOWLEDGE', 'FEEDBACK'):
             self.page.goto(self.url(url(key, found[key])))

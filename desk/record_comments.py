@@ -5,7 +5,8 @@ other record uses `RecordComment`, which names the record by object_key and obje
 
 Whoever may open a record may comment on it. INTERNAL is read and written only by those who handle records of its kind
 (`handles`); a reader who does not, such as the requester of a purchase or an employee reading an article, sees and
-writes PUBLIC comments only. A comment changes nothing on the record: its version stays, and nobody who has a form open
+writes PUBLIC comments only. A record that is over takes no more of them (`closed`); what the product itself notes, such as
+the result of a transferred record, still comes in through `note`. A comment changes nothing on the record: its version stays, and nobody who has a form open
 is refused because of it.
 """
 from . import contacts, services as s
@@ -14,6 +15,8 @@ from .models import RecordComment, Ticket
 TICKETS = ('INCIDENT', 'SERVICE_REQUEST')
 KEYS = ('PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION', 'ASSET', 'CI', 'CONTRACT', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER', 'FEEDBACK')
 NOTICED = ('PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION', 'ASSET')  # a notice names these records itself
+OVER = {'KNOWLEDGE': ('RETIRED',), 'SLA_CONTRACT': ('CLOSED', 'CANCELLED'), 'SLA_EVALUATION': ('CLOSED',), 'ASSET': ('RETIRED', 'CANCELLED'), 'CI': ('RETIRED', 'MERGED'),
+        'PURCHASE_REQUISITION': ('REJECTED', 'CANCELLED'), 'PURCHASE_ORDER': ('RECEIVED', 'CANCELLED'), 'FEEDBACK': ('DONE', 'REJECTED')}  # the processes: my_work.FINAL; a purchase contract has no end state
 PEOPLE = ('requested_by', 'created_by', 'requester', 'assignee', 'owner', 'custodian')
 
 
@@ -38,6 +41,21 @@ def handles(p, key, obj):
     return True  # work orders, service level contracts, their evaluations and purchase contracts open only for those who handle them
 
 
+def closed(key, obj):
+    """Why the record takes no more comments, or None while it is open (C-18: none at the 종료 stage)."""
+    from .my_work import FINAL
+    if getattr(obj, 'status', None) not in (FINAL.get(key) or OVER.get(key, ())): return None
+    if key in TICKETS and obj.status == 'CLOSED': more = ' 남길 내용이 있으면 재처리를 요청하거나 새로 등록하십시오.'
+    elif key in FINAL and key != 'WORK_ORDER': more = ' 남길 내용이 있으면 새로 등록하십시오.'
+    else: more = ''
+    return '종료된 건에는 댓글을 쓸 수 없습니다.' + more
+
+
+def check_open(key, obj):
+    why = closed(key, obj)
+    if why: s.fail('RECORD_CLOSED', why, 409)
+
+
 def record(p, key, ident):
     """The record, when this person may open its page: the menu, the application and the record itself."""
     if key not in KEYS: s.fail('NOT_FOUND', '댓글을 쓸 수 있는 기록이 아닙니다.', 404)
@@ -59,6 +77,15 @@ def tab(key):
         return dict(kind='timeline', empty='아직 댓글이 없습니다.',
                     items=[dict(title=c.author.display_name, at=c.created_at.isoformat(), actor=None, internal=c.visibility == 'INTERNAL', text=c.body) for c in rows(p, key, obj).order_by('created_at', 'id')])
     return provider
+
+
+def until_closed(key, provider):
+    """The 댓글 tab of a record that is over says why there is no form."""
+    def wrapped(p, obj, params):
+        out, why = provider(p, obj, params), closed(key, obj)
+        if out and why: out['notice'] = why
+        return out
+    return wrapped
 
 
 def command(key):
@@ -87,6 +114,7 @@ def mutate(p, op, data, request_id, target):
     key = op.removeprefix('cmt_')
     s.check_fields(data, ['body', 'visibility'], ['body', 'visibility'])
     obj = record(p, key, target)
+    check_open(key, obj)
     visibility = data['visibility']
     if visibility not in ('PUBLIC', 'INTERNAL'): s.fail('INVALID_VISIBILITY', '댓글 공개 범위를 확인하십시오.')
     if visibility == 'INTERNAL' and not handles(p, key, obj): s.fail('FORBIDDEN', '내부 댓글 작성 권한이 없습니다.', 403)
