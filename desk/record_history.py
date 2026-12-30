@@ -2,7 +2,7 @@
 before and after, all in the words of the screen.
 
 The status changes come from the business history, or from the audit trail for records that keep none (`logged`). For
-those who handle the record, 처리 이력 also holds what leaves the status as it is (ADR-110): assignments with their reason,
+those who handle the record, 처리 이력 also holds what leaves the status as it is (ADR-111): assignments with their reason,
 every vote of an approval, records it was transferred to or from, and the changes of priority, title and planned times.
 An attribute hidden from the reader stays out.
 """

@@ -611,7 +611,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_03b_every_record_takes_comments_and_shows_its_history(self):
-        """댓글 and 처리 이력 stand on every kind of record, in one order; the button is pressed on each (ADR-110)."""
+        """댓글 and 처리 이력 stand on every kind of record, in one order; the button is pressed on each (ADR-111)."""
         from .models import Asset, ConfigurationItem, Group, Person, RoleGrant
         from .test_record_talk import every_record
         self.login('agent')

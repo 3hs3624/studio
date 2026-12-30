@@ -214,7 +214,7 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능, 역할별 환경 표시(2026-12-30): 구현, [ADR-102](adr/102-environment-choice.md).
 
-모든 기록의 댓글과 처리 이력 탭(2026-12-30): 구현, [ADR-110](adr/110-comments-and-history-on-every-record.md).
+모든 기록의 댓글과 처리 이력 탭(2026-12-30): 구현, [ADR-111](adr/111-comments-and-history-on-every-record.md).
 
 `admin`을 모든 역할과 작업 그룹에 자동 배정(2026-12-30): 구현, [ADR-107](adr/107-admin-in-every-role-and-group.md).
 

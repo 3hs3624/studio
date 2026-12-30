@@ -1,4 +1,4 @@
-"""Comments on every record (C-18, G-53, ADR-110).
+"""Comments on every record (C-18, G-53, ADR-111).
 
 Incidents and service requests keep theirs in `Comment`, because an answer of the requester also moves their clock; every
 other record uses `RecordComment`, which names the record by object_key and object_id. Both are append-only.

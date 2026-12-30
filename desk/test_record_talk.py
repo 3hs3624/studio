@@ -1,4 +1,4 @@
-"""댓글 and 처리 이력 on every record (ADR-110)."""
+"""댓글 and 처리 이력 on every record (ADR-111)."""
 import json
 import uuid
 from datetime import timedelta
