@@ -3225,7 +3225,7 @@ class DiscoveryCollector(Base):
                        models.CheckConstraint(condition=Q(rate_limit__range=(1, 600)), name='discovery_collector_rate')]
 
 
-DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI', 'RELEASE', 'SLA_EVALUATION']
+DOCUMENT_LINK_KINDS = ['INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'CI', 'RELEASE', 'SLA_EVALUATION', 'WORK_ORDER', 'KNOWLEDGE']
 
 
 class DocumentFolder(Base):
@@ -3234,11 +3234,13 @@ class DocumentFolder(Base):
     name = models.CharField(max_length=100)
     group = models.ForeignKey(Group, null=True, on_delete=models.PROTECT, related_name='+')
     portal = models.BooleanField(default=False)
+    system = models.BooleanField(default=False, db_default=False)  # files added on records (ADR-115): not a folder of the box
     active = models.BooleanField(default=True)
     updated_by = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
     row_version = models.PositiveIntegerField(default=1)
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['organization', 'name'], name='document_folder_name')]
+        constraints = [models.UniqueConstraint(fields=['organization', 'name'], name='document_folder_name'),
+                       models.UniqueConstraint(fields=['organization'], condition=Q(system=True), name='document_folder_system')]
 
 
 class Document(Base):

@@ -164,24 +164,26 @@ class ScreenRuleTests(CatalogFixtures, TestCase):
     # files
     def attach(self, person, target, name, content, expected=201, key=None, folder=None):
         self.client.force_login(person.user)
-        r = self.client.post('/api/v1/documents/attach', {'kind': 'INCIDENT', 'object_id': str(target.id), 'folder_id': folder, 'file': SimpleUploadedFile(name, content)}, HTTP_IDEMPOTENCY_KEY=key or uuid.uuid4().hex)
+        r = self.client.post('/api/v1/documents/attach', {'kind': 'INCIDENT', 'object_id': str(target.id), **({'folder_id': folder} if folder else {}), 'file': SimpleUploadedFile(name, content)}, HTTP_IDEMPOTENCY_KEY=key or uuid.uuid4().hex)
         self.assertEqual(r.status_code, expected, r.content.decode()[:300])
         return r.json()
 
     def test_a_file_is_put_on_a_record_from_its_screen(self):
         t = self.incident('첨부', assignee=self.agent)
-        self.assertNotContains(self.get(self.agent, f'/work/incidents/{t.id}'), 'data-attach ')
-        folder = self.send(self.manager, '/api/v1/document-folders', {'name': '업무 첨부', 'expected_version': 0}, 201)['id']
-        page = self.get(self.agent, f'/work/incidents/{t.id}')
+        page = self.get(self.agent, f'/work/incidents/{t.id}')  # no folder of the document box is needed (ADR-115)
         self.assertContains(page, 'data-attach '); self.assertContains(page, '파일당 10MB 이하')
         key = uuid.uuid4().hex
-        self.attach(self.agent, t, '보고서.txt', b'hello', folder=folder, key=key); self.attach(self.agent, t, '보고서.txt', b'hello', 200, folder=folder, key=key)
+        self.attach(self.agent, t, '보고서.txt', b'hello', key=key); self.attach(self.agent, t, '보고서.txt', b'hello', 200, key=key)
         self.assertEqual(Document.objects.count(), 1)
         page = self.get(self.agent, f'/work/incidents/{t.id}')
         self.assertContains(page, '보고서.txt'); self.assertContains(page, people_names.full(self.agent))
-        self.attach(self.agent, t, 'run.exe', b'MZ', 422, folder=folder)
+        self.attach(self.agent, t, 'run.exe', b'MZ', 422)
         self.assertEqual(Document.objects.count(), 1)  # a refused file leaves nothing behind
-        self.attach(self.employee, t, 'a.txt', b'a', 403, folder=folder)
+        self.attach(self.employee, t, 'a.txt', b'a')  # who registered it
+        folder = self.send(self.manager, '/api/v1/document-folders', {'name': '업무 첨부', 'expected_version': 0}, 201)['id']
+        self.attach(self.agent, t, '절차.txt', b'x', folder=folder); self.attach(self.employee, t, 'b.txt', b'a', 403, folder=folder)
+        hers = self.get(self.employee, f'/portal/incidents/{t.id}')
+        self.assertContains(hers, '보고서.txt'); self.assertNotContains(hers, '절차.txt')  # a document of the box keeps the rights of its folder
         self.assertEqual(documents.limits(self.org)['size'], 10 * 1024 * 1024)
 
     # search, notices, session, refusals

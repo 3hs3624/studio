@@ -9,8 +9,10 @@
   page, images and PDFs are served inline under a sandbox CSP. Anything else (Office files, archives, HTML,
   SVG) is download-only as application/octet-stream. The type is detected from the bytes, never taken from the
   client.
-- Links: a document can be linked to incidents, service requests, problems, changes and CIs the person can
-  see; the linked object's screen lists the documents the viewer may read.
+- Links: a document can be linked to the records and CIs the person can see; the linked object's screen lists
+  the documents the viewer may read.
+- Files added on a record (record_files.py, ADR-115) are documents too, in a folder the box does not show: whoever
+  sees the record reads them.
 """
 import hashlib
 import re
@@ -18,7 +20,7 @@ import re
 from django.db import transaction
 from django.db.models import Q
 
-from . import numbers, services as s, tenancy
+from . import numbers, record_files, services as s, tenancy
 from .models import DOCUMENT_LINK_KINDS, Document, DocumentFolder, DocumentLink, DocumentVersion, Group
 
 # never stored, whatever the policy says: programs and scripts Windows, macOS and Linux start by a click
@@ -31,7 +33,7 @@ OFFICE = {'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingm
           'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
           'hwp': 'application/x-hwp', 'hwpx': 'application/hwp+zip', 'zip': 'application/zip'}
 INLINE = {'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain'}
-KIND_LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'CI': '구성항목', 'RELEASE': '릴리스', 'SLA_EVALUATION': '월 평가'}
+KIND_LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스 요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'CI': '구성항목', 'RELEASE': '릴리스', 'SLA_EVALUATION': '월 평가', 'WORK_ORDER': '작업지시', 'KNOWLEDGE': '지식'}
 STATUS_LABELS = {'ACTIVE': '사용', 'ARCHIVED': '보관'}
 
 
@@ -46,7 +48,7 @@ def folder_manager(p): return s.manager(p)
 
 
 def folders(p, write=False):
-    qs = DocumentFolder.objects.filter(organization=p.organization, active=True)
+    qs = DocumentFolder.objects.filter(organization=p.organization, active=True, system=False)
     if folder_manager(p): return qs
     if staff(p):
         from .access_graph import group_ids
@@ -64,12 +66,23 @@ def get_document(p, ident, write=False, lock=False):
     if lock: qs = qs.select_for_update(of=('self',))
     d = qs.filter(id=s.identifier(ident)).first()
     if not d:
+        added = _added(p, ident, lock)
+        if added and (not write or record_files.changeable(p, added)): return added
+        if added: s.fail('FORBIDDEN', '파일은 올린 사람과 담당자가 파일을 올릴 수 있는 단계에서만 바꿉니다.', 403)
         if write and document_query(p).filter(id=s.identifier(ident)).exists(): s.fail('FORBIDDEN', '이 문서를 수정할 권한이 없습니다.', 403)
         s.fail('NOT_FOUND', '문서를 찾을 수 없습니다.', 404)
     return d
 
 
-def can_write(p, d): return folders(p, True).filter(id=d.folder_id).exists()
+def _added(p, ident, lock=False):
+    """A file somebody added on a record this person sees."""
+    qs = Document.objects.filter(organization=p.organization, folder__system=True).select_related('folder', 'current', 'created_by').defer('current__content')
+    if lock: qs = qs.select_for_update(of=('self',))
+    d = qs.filter(id=s.identifier(ident)).first()
+    return d if d and record_files.readable(p, d) else None
+
+
+def can_write(p, d): return record_files.changeable(p, d) if d.folder.system else folders(p, True).filter(id=d.folder_id).exists()
 
 
 # ---- data -----------------------------------------------------------------------------------------------
@@ -91,7 +104,7 @@ def folder_data(f):
 def document_data(p, d, detail=False):
     out = dict(id=str(d.id), number=d.number, title=d.title, folder={'id': str(d.folder_id), 'name': d.folder.name}, status=d.status,
                status_label=STATUS_LABELS[d.status], current=version_data(d.current) if d.current_id else None,
-               created_by=s.person_data(d.created_by), updated_at=d.updated_at.isoformat(), version=d.row_version, can_write=can_write(p, d))
+               created_by=s.person_data(d.created_by), updated_at=d.updated_at.isoformat(), version=d.row_version, can_write=can_write(p, d), on_record=d.folder.system)
     if detail:
         out.update(description=d.description,
                    versions=[version_data(v) for v in d.versions.select_related('uploaded_by').defer('content').order_by('-number')],
@@ -103,15 +116,15 @@ def document_data(p, d, detail=False):
 
 def _target(p, kind, ident):
     """The linked object if this person can see it, else BusinessError 404."""
-    from . import catalog, change_control as cc, cmdb, slm_evaluation
+    from . import catalog, change_control as cc, change_work, cmdb, knowledge, slm_evaluation
     getter = {'INCIDENT': s.get_ticket, 'SERVICE_REQUEST': catalog.get_request, 'PROBLEM': cc.get_problem,
-              'CHANGE': cc.get_change, 'CI': cmdb.get_ci, 'RELEASE': cc.get_release, 'SLA_EVALUATION': slm_evaluation.get}[kind]
+              'CHANGE': cc.get_change, 'CI': cmdb.get_ci, 'RELEASE': cc.get_release, 'SLA_EVALUATION': slm_evaluation.get, 'WORK_ORDER': change_work.get_work, 'KNOWLEDGE': knowledge.get}[kind]
     return getter(p, ident)
 
 
 def _url(kind, obj):
-    return {'INCIDENT': f'/work/incidents/{obj.id}', 'SERVICE_REQUEST': f'/portal/requests/{obj.id}', 'PROBLEM': f'/work/problems/{obj.id}',
-            'CHANGE': f'/work/changes/{obj.id}', 'CI': f'/cis/{obj.id}', 'RELEASE': f'/work/releases/{obj.id}', 'SLA_EVALUATION': f'/slm/evaluations/{obj.id}'}[kind]  # generated CI screen shows related documents
+    from .itsm_flow import url
+    return url(kind, obj.id)
 
 
 def _label(kind, obj):
@@ -131,7 +144,8 @@ def visible_links(p, d):
 def documents_for(p, kind, obj):
     """Active documents linked to an object that this person may read (object screens)."""
     ids = DocumentLink.objects.filter(organization=p.organization, kind=kind, object_id=obj.id).values('document_id')
-    return list(document_query(p).filter(id__in=ids, status='ACTIVE').order_by('-updated_at')[:50])
+    rows = Document.objects.filter(organization=p.organization, id__in=ids, status='ACTIVE').filter(Q(folder__system=True) | Q(folder__in=folders(p)))
+    return list(rows.select_related('folder', 'current', 'current__uploaded_by', 'created_by').defer('current__content').order_by('-updated_at')[:50])
 
 
 # ---- commands -------------------------------------------------------------------------------------------
@@ -182,6 +196,7 @@ def update(p, data, request_id, target):
     if 'title' in data: d.title = s.text(data, 'title', 200)
     if 'description' in data: d.description = s.text(data, 'description', 5000, False) or ''
     if 'folder_id' in data:
+        if d.folder.system: s.fail('INVALID_FOLDER', '건에 올린 파일은 문서함 폴더로 옮기지 않습니다.')
         folder = folders(p, True).filter(id=s.identifier(data['folder_id'])).first()
         if not folder: s.fail('INVALID_FOLDER', '옮길 수 있는 폴더를 지정하십시오.')
         d.folder = folder
@@ -193,6 +208,19 @@ def update(p, data, request_id, target):
     return document_data(p, d, True), 200
 
 
+def _connect(p, d, kind, obj):
+    from .policies import value
+    most = value(p.organization, 'attachment', 'count')
+    linked = DocumentLink.objects.filter(organization=p.organization, kind=kind, object_id=obj.id, document__status='ACTIVE')
+    if most and linked.count() >= most and not linked.filter(document=d).exists(): s.fail('TOO_MANY_FILES', f'한 건에는 문서를 {most}개까지 연결합니다.', 409)
+    owner = tenancy.of(obj)
+    if owner and owner != tenancy.of(d):  # a document written for a record belongs to the customer of that record
+        if DocumentLink._base_manager.filter(document=d).exists(): s.fail('TENANT_MIXED', '다른 고객사의 자료에 이미 연결한 문서입니다. 문서를 새로 등록하십시오.', 409)
+        d.tenant_id = owner
+        d.save(update_fields=['tenant'])
+    DocumentLink.objects.get_or_create(organization=p.organization, document=d, kind=kind, object_id=obj.id, defaults={'created_by': p})
+
+
 def link(p, data, request_id, target):
     s.check_fields(data, ['kind', 'object_id', 'remove'], ['kind', 'object_id'])
     d = get_document(p, target, write=True, lock=True)
@@ -200,18 +228,11 @@ def link(p, data, request_id, target):
     obj = _target(p, data['kind'], data['object_id'])
     remove = data.get('remove', False)
     if type(remove) is not bool: s.fail('INVALID_FLAG', 'remove는 참/거짓입니다.')
+    if d.folder.system: s.fail('INVALID_STATE', '건에 올린 파일은 다른 건에 연결하거나 연결을 해제하지 않습니다. 내리려면 상태를 보관으로 바꾸십시오.', 409)
+    record_files.check(p, data['kind'], obj)
     if remove:
         DocumentLink.objects.filter(document=d, kind=data['kind'], object_id=obj.id).delete()
-    else:
-        from .policies import value
-        most, linked = value(p.organization, 'attachment', 'count'), DocumentLink.objects.filter(organization=p.organization, kind=data['kind'], object_id=obj.id)
-        if most and linked.count() >= most and not linked.filter(document=d).exists(): s.fail('TOO_MANY_FILES', f'한 건에는 문서를 {most}개까지 연결합니다.', 409)
-        owner = tenancy.of(obj)
-        if owner and owner != tenancy.of(d):  # a document written for a record belongs to the customer of that record
-            if DocumentLink._base_manager.filter(document=d).exists(): s.fail('TENANT_MIXED', '다른 고객사의 자료에 이미 연결한 문서입니다. 문서를 새로 등록하십시오.', 409)
-            d.tenant_id = owner
-            d.save(update_fields=['tenant'])
-        DocumentLink.objects.get_or_create(organization=p.organization, document=d, kind=data['kind'], object_id=obj.id, defaults={'created_by': p})
+    else: _connect(p, d, data['kind'], obj)
     s.record(p, d, 'DOCUMENT_UNLINKED' if remove else 'DOCUMENT_LINKED', request_id, after={'kind': data['kind'], 'object': _label(data['kind'], obj)})
     return document_data(p, d, True), 200
 
@@ -281,26 +302,31 @@ def upload(p, ident, upload_file, note, key, request_id):
         if done:
             if done.document_id != d.id: s.fail('IDEMPOTENCY_CONFLICT', '같은 키로 다른 문서에 올린 기록이 있습니다.', 409)
             return version_data(done), 200
-        if upload_file is None: s.fail('FILE_REQUIRED', '파일을 선택하십시오.')
-        from .policies import values
-        given = values(p.organization, 'attachment')  # C-19
-        limit = given['size'] * 1024 * 1024
-        if upload_file.size > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
-        if d.status != 'ACTIVE': s.fail('INVALID_STATE', '보관된 문서에는 올릴 수 없습니다. 먼저 사용으로 바꾸십시오.', 409)
-        content = upload_file.read(limit + 1)
-        if not content: s.fail('FILE_REQUIRED', '빈 파일은 올릴 수 없습니다.')
-        if len(content) > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
-        name = clean_name(upload_file.name)
-        check_type(name, content[:4096], given['types'])
-        if note is not None and (not isinstance(note, str) or len(note) > 500): s.fail('INVALID_NOTE', '메모는 500자 이내입니다.')
-        number = (d.versions.order_by('-number').values_list('number', flat=True).first() or 0) + 1
-        v = DocumentVersion.objects.create(organization=p.organization, document=d, number=number, filename=name, content_type=detect(name, content[:4096]),
-                                           size=len(content), sha256=hashlib.sha256(content).hexdigest(), content=content, note=(note or '').strip(),
-                                           uploaded_by=p, upload_key=scoped)
-        d.current = v
-        s.bump(d); d.save()
-        s.record(p, d, 'DOCUMENT_VERSION_UPLOADED', request_id, after={'version': number, 'filename': name, 'size': v.size, 'sha256': v.sha256})
-    return version_data(v), 201
+        return _store(p, d, upload_file, note, scoped, request_id), 201
+
+
+def _store(p, d, upload_file, note, scoped, request_id):
+    """The next version of a document this person may write, inside the transaction of the caller."""
+    if upload_file is None: s.fail('FILE_REQUIRED', '파일을 선택하십시오.')
+    from .policies import values
+    given = values(p.organization, 'attachment')  # C-19
+    limit = given['size'] * 1024 * 1024
+    if upload_file.size > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
+    if d.status != 'ACTIVE': s.fail('INVALID_STATE', '보관된 문서에는 올릴 수 없습니다. 먼저 사용으로 바꾸십시오.', 409)
+    content = upload_file.read(limit + 1)
+    if not content: s.fail('FILE_REQUIRED', '빈 파일은 올릴 수 없습니다.')
+    if len(content) > limit: s.fail('FILE_TOO_LARGE', f"파일은 {given['size']}MB 이하입니다.", 413)
+    name = clean_name(upload_file.name)
+    check_type(name, content[:4096], given['types'])
+    if note is not None and (not isinstance(note, str) or len(note) > 500): s.fail('INVALID_NOTE', '메모는 500자 이내입니다.')
+    number = (d.versions.order_by('-number').values_list('number', flat=True).first() or 0) + 1
+    v = DocumentVersion.objects.create(organization=p.organization, document=d, number=number, filename=name, content_type=detect(name, content[:4096]),
+                                       size=len(content), sha256=hashlib.sha256(content).hexdigest(), content=content, note=(note or '').strip(),
+                                       uploaded_by=p, upload_key=scoped)
+    d.current = v
+    s.bump(d); d.save()
+    s.record(p, d, 'DOCUMENT_VERSION_UPLOADED', request_id, after={'version': number, 'filename': name, 'size': v.size, 'sha256': v.sha256})
+    return version_data(v)
 
 
 def limits(organization):
@@ -312,14 +338,11 @@ def limits(organization):
     return dict(size=given['size'] * 1024 * 1024, count=given['count'], text=text)
 
 
-def attach_folders(p):
-    return list(folders(p, True).order_by('name')) if staff(p) else []
-
-
-def attach(p, kind, ident, upload_file, folder_id, key, request_id):
-    """One file on a record: a new document with the file as its first version, linked to the record (G-52)."""
+def attach(p, kind, ident, upload_file, folder_id, key, request_id, registering=False):
+    """One file on a record: a new document with the file as its first version, linked to the record (G-52, ADR-115). With a folder of
+    the document box the document lies there and follows the rights of that folder."""
     if kind not in DOCUMENT_LINK_KINDS: s.fail('INVALID_KIND', '연결 대상 종류를 확인하십시오.')
-    if not staff(p): s.fail('FORBIDDEN', '문서 등록은 서비스 담당자가 합니다.', 403)
+    if folder_id and not staff(p): s.fail('FORBIDDEN', '문서함에는 서비스 담당자가 등록합니다.', 403)
     if not isinstance(key, str) or not 8 <= len(key) <= 100: s.fail('IDEMPOTENCY_KEY_REQUIRED', 'Idempotency-Key 헤더가 필요합니다.', 400)
     if upload_file is None: s.fail('FILE_REQUIRED', '파일을 선택하십시오.')
     scoped = hashlib.sha256(f'{p.id}:{key}'.encode()).hexdigest()
@@ -327,10 +350,15 @@ def attach(p, kind, ident, upload_file, folder_id, key, request_id):
         obj = _target(p, kind, ident)
         done = DocumentVersion.objects.filter(organization=p.organization, upload_key=scoped).defer('content').select_related('uploaded_by').first()
         if done: return version_data(done), 200
-        given = {'folder_id': folder_id, 'title': clean_name(upload_file.name)}
-        document = create(p, given, request_id, None)[0]
-        link(p, {'kind': kind, 'object_id': str(obj.id)}, request_id, document['id'])
-        return upload(p, document['id'], upload_file, None, key, request_id)
+        record_files.check(p, kind, obj, registering)
+        title = clean_name(upload_file.name)
+        if folder_id: d = document_query(p, True).get(id=create(p, {'folder_id': folder_id, 'title': title}, request_id, None)[0]['id'])
+        else:
+            d = Document.objects.create(organization=p.organization, number=numbers.new(p.organization, 'DOC'), folder=record_files.folder(p), title=title, created_by=p)
+            s.record(p, d, 'DOCUMENT_CREATED', request_id, after={'number': d.number, 'record': _label(kind, obj)})
+        _connect(p, d, kind, obj)
+        s.record(p, d, 'DOCUMENT_LINKED', request_id, after={'kind': kind, 'object': _label(kind, obj)})
+        return _store(p, d, upload_file, None, scoped, request_id), 201
 
 
 def content(p, ident, version_id):

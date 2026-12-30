@@ -21,7 +21,7 @@ class DataTypeTests(SimpleTestCase):
         with self.assertRaises(BusinessError):scalar(dict(type='entityset'),{})
         with self.assertRaises(BusinessError):scalar(dict(type='json'),{'text':'a'*65536})
     def test_date_and_timezone_validation(self):
-        for kind,value in [('date','2026-02-30'),('datetime','2026-11-15T10:00:00'),('time','25:00'),('month','2026-13'),('year','0000')]:
+        for kind,value in [('date','2026-02-30'),('datetime','2026-11-15T25:00'),('time','25:00'),('month','2026-13'),('year','0000')]:
             with self.subTest(kind=kind),self.assertRaises(BusinessError):scalar(dict(type=kind),value)
         self.assertEqual(scalar(dict(type='datetime'),'2026-11-15T10:00:00+09:00'),'2026-11-15T10:00:00+09:00')
     def test_workflow_shares_contract_without_float_conversion(self):

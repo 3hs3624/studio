@@ -67,7 +67,7 @@ def actions(p, a, writer, publisher):
     return [x for x, ok in {
         'SUBMIT': a.status == 'DRAFT' and writer and mode != 'OFF', 'PUBLISH': a.status == 'DRAFT' and direct,
         'APPROVE': a.status == 'REVIEW' and reviews(p, a), 'REJECT': a.status == 'REVIEW' and reviews(p, a),
-        'REVISE': a.status == 'PUBLISHED' and writer and not pending,
+        'REVISE': writer and (a.status == 'PUBLISHED' and not pending or a.status == 'RETIRED' and bool(a.published_at) and not a.revises_id),
         'CONFIRM': a.status == 'PUBLISHED' and publisher and (valid_until(a) is not None or unchecked(a) and not mine),
         'RETIRE': a.status == 'PUBLISHED' and publisher and not pending or a.status == 'DRAFT' and (publisher or mine),
     }.items() if ok]

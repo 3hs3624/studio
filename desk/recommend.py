@@ -272,11 +272,31 @@ def drafts(p, key, t, found, articles):
     return [x for x in out if x['id'] not in off][:1]
 
 
+def _problem_hints(p, text, words):
+    """The same for a problem: earlier problems the person may open and published knowledge."""
+    from .change_control import problem_query, staff
+    from .models import Problem
+    from .templatetags.desk_tags import state_label
+    if not staff(p): s.fail('FORBIDDEN', '문제를 등록하는 사람이 씁니다.', 403)
+    cond, rows = Q(), []
+    for w in sorted(words, key=len, reverse=True)[:6]: cond |= Q(title__icontains=w)
+    for c in problem_query(p).filter(cond, created_at__gte=timezone.now() - timedelta(days=WINDOW_DAYS)).order_by('-created_at')[:CANDIDATES]:
+        if 'title' in _hidden(p, 'PROBLEM', c): continue
+        score = round(100 * len(words & tokens(c.title)) / len(words))
+        if score >= 50: rows.append((score, c))
+    rows.sort(key=lambda x: (-x[0], -x[1].created_at.timestamp()))
+    from .knowledge import suggest
+    found = suggest(p, 'PROBLEM', Problem(organization=p.organization, title=text[:300], description=''), LIMIT)
+    return dict(similar=[dict(label=f'{c.number} · {c.title}', status=state_label(c.status), url=f'/work/problems/{c.id}') for _, c in rows[:LIMIT]],
+                knowledge=[dict(label=f"{a['number']} · {a['title']}", url=a['url']) for a in found])
+
+
 def at_registration(p, key, text):
     """What the person who registers sees while writing: earlier records of their own and published knowledge (U-04)."""
-    if key not in KEYS: s.fail('INVALID_OBJECT', '장애나 서비스 요청의 등록 화면에서 씁니다.')
+    if key not in KEYS + ('PROBLEM',): s.fail('INVALID_OBJECT', '장애, 서비스 요청, 문제의 등록 화면에서 씁니다.')
     words = tokens(text)
     if len(text) > 2000 or not words: return dict(similar=[], knowledge=[])
+    if key == 'PROBLEM': return _problem_hints(p, text, words)
     draft = Ticket(organization=p.organization, type=key, title=text[:300], description='')
     since, cond = timezone.now() - timedelta(days=WINDOW_DAYS), Q()
     for w in sorted(words, key=len, reverse=True)[:6]: cond |= Q(title__icontains=w)

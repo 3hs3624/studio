@@ -11,6 +11,7 @@
 {% elif f.options %}<select data-value="{{ f.key }}" data-type="{{ f.type }}" {% if f.required %}required{% endif %}><option value="">-</option>{% for o in f.options %}<option value="{{ o }}" {% if o == f.value %}selected{% endif %}>{{ o }}</option>{% endfor %}</select>
 {% elif f.type == 'textarea' %}<textarea data-value="{{ f.key }}" data-type="text" rows="3" {% if f.required %}required{% endif %}>{{ f.value|default_if_none:'' }}</textarea>
 {% elif f.type == 'integer' or f.type == 'number' %}<input type="number" step="any" data-value="{{ f.key }}" data-type="{{ f.type }}" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
+{% elif f.type == 'datetime' %}<input type="datetime-local" data-value="{{ f.key }}" data-type="text" value="{{ f.value|local_input }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'date' %}<input type="date" data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>
 {% elif f.type == 'json' or f.type == 'entityset' %}<textarea data-value="{{ f.key }}" data-type="json" rows="2">{{ f.raw }}</textarea>
 {% else %}<input data-value="{{ f.key }}" data-type="text" value="{{ f.value|default_if_none:'' }}" {% if f.required %}required{% endif %}>{% endif %}

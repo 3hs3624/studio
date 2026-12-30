@@ -62,6 +62,7 @@ class DecisionTableTests(CatalogFixtures, TestCase):
         self.assertEqual(Incident.objects.get(ticket_id=miss['id']).priority, 3)  # 2 + 2 - 1 from the built-in matrix
         self.table('PRIORITY', 'SERVICE_REQUEST', [{'label': '노트북 항목은 낮게', 'when': {'field': 'catalog_item', 'op': 'not_empty'}, 'then': {'priority': 5}}])
         r = self.request_in_progress()
+        Ticket.objects.filter(id=r['id']).update(status='APPROVED')  # 접수: later only [우선순위 조정] changes it
         self.client.force_login(self.agent.user)
         out = self.client.post(f"/api/v1/requests/{r['id']}/priority", data=json.dumps({'impact': 1, 'urgency': 1, 'expected_version': r['version']}),
                                content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex).json()

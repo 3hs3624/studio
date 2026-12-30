@@ -21,10 +21,7 @@ class FailedUpdateTests(StepBase):
     def closed(self, value='RETIRED', attribute='status', break_=None):
         """A change with two planned values; the one on the server cannot be written when it closes."""
         web = ConfigurationItem.objects.create(organization=self.org, ci_no='C8', name='Web', type='SERVER', portal_visible=True)
-        c = self.approved()
-        for ci, name, new in ((self.server, attribute, value), (web, 'name', 'Web 2')):
-            c.refresh_from_db()
-            self.ok(self.post(self.agent, f'/api/v1/changes/{c.id}/ci-updates', dict(ci_id=str(ci.id), attribute=name, value=new, expected_version=c.row_version)))
+        c = self.approved([(self.server, attribute, value), (web, 'name', 'Web 2')])
         self.finish(self.order(self.agent, 'changes', c))
         self.do(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')
         (break_ or self.depend)()
@@ -75,9 +72,7 @@ class FailedUpdateTests(StepBase):
         self.assertEqual(self.client.get(FAILED).json()['items'], [])
 
     def test_a_database_error_is_kept_as_a_failure(self):
-        c = self.approved()
-        c.refresh_from_db()
-        self.ok(self.post(self.agent, f'/api/v1/changes/{c.id}/ci-updates', dict(ci_id=str(self.server.id), attribute='name', value='Mail 2', expected_version=c.row_version)))
+        c = self.approved([(self.server, 'name', 'Mail 2')])
         self.finish(self.order(self.agent, 'changes', c))
         self.do(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')
         with patch('desk.cmdb._set', side_effect=DatabaseError('disk')): self.do(self.boss, c, 'CLOSE', review_notes='정상')

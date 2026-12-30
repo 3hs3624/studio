@@ -347,6 +347,13 @@ def priority_of(t):
     return dict(impact=row.impact, urgency=row.urgency, priority=row.priority, version=row.row_version) if row else None
 
 
+def can_prioritize(p, t):
+    """Who sets the priority of a request without a reason: its people at 접수, and in 처리 where nobody adjusts it by hand (C-13)."""
+    from .incident_rules import can_adjust, values_of
+    if t.status not in ('APPROVED', 'IN_PROGRESS', 'PENDING') or not (s.staff(p, t) or s.manager(p)): return False
+    return t.status == 'APPROVED' and not can_adjust(p, 'SERVICE_REQUEST', t) or values_of(t)['use'] != 'ON'
+
+
 def set_priority(p, data, request_id, target):
     s.check_fields(data, ['impact', 'urgency', 'expected_version'], ['impact', 'urgency', 'expected_version'])
     from .catalog import get_request
@@ -355,7 +362,7 @@ def set_priority(p, data, request_id, target):
     s.version(t, data)
     if not (s.staff(p, t) or s.manager(p)) or not can_write(p, 'requests', t, 'requested_by', 'assignee_id'):
         s.fail('FORBIDDEN', '우선순위 지정 권한이 없습니다.', 403)
-    if t.status in DONE: s.fail('INVALID_STATE', '완료·종료된 요청의 우선순위는 바꿀 수 없습니다.', 409)
+    if not can_prioritize(p, t): s.fail('INVALID_STATE', '우선순위는 접수와 처리 단계에서 정합니다. 그룹 매니저는 [우선순위 조정]을 사용하십시오.', 409)
     impact, urgency = data['impact'], data['urgency']
     if type(impact) is not int or type(urgency) is not int or impact not in (1, 2, 3) or urgency not in (1, 2, 3):
         s.fail('INVALID_PRIORITY', '영향도와 긴급도는 1~3입니다.')

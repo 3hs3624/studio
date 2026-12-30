@@ -39,7 +39,7 @@ def home(request):
         c.update(reviews=[steps.review_data(x) for x in reviews], review_on=policies.value(p.organization, 'ci.review', 'months') != '0')
         if reviews and not reviews[0].closed_at: c.update(review=c['reviews'][0], unchecked=steps.unchecked(reviews[0]).order_by('ci_no')[:50])
         if c['is_cmdb_manager']:
-            c.update(asset_options=lookups.options(p, 'asset'), ci_types=cmdb.type_choices(p.organization))
+            c.update(asset_options=lookups.options(p, 'asset'), ci_types=cmdb.type_choices(p.organization), owner_needed=resource_rules.owner_needed(p.organization), **cmdb.registration(p))
             c.update(change_only=resource_rules.change_only(p.organization), conflicts=[dict(cmdb.conflict_data(x), changes=resource_rules.running_changes(p, x.ci) if x.ci_id and x.kind in ('ATTRIBUTE', 'RELATION') else []) for x in ReconciliationConflict.objects.filter(organization=p.organization, status='OPEN').select_related('source', 'ci').order_by('created_at')[:50]],
                      runs=ReconciliationRun.objects.filter(organization=p.organization).select_related('source', 'actor').order_by('-created_at')[:10])
             from . import discovery

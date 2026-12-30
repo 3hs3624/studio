@@ -6,6 +6,8 @@
 (()=>{
 const here=select=>!('lookup' in select.dataset);
 const wide=select=>!select.closest('.search-bar,.filter,[data-plain-selects]')&&(select.multiple||[...select.options].filter(o=>o.value).length>20);
+let pressing=false;
+document.addEventListener('mousedown',()=>{pressing=true;},true);document.addEventListener('mouseup',()=>{pressing=false;},true);
 desk.ready(root=>desk.all(root,'select').forEach(select=>{
  if(select.classList.contains('lookup-value')||here(select)&&!wide(select))return;
  const own=here(select);
@@ -79,7 +81,8 @@ desk.ready(root=>desk.all(root,'select').forEach(select=>{
  // Inside a <label> a click would go to the search box as well.
  box.addEventListener('click',event=>{if(event.target!==input)event.preventDefault();});
  panel.addEventListener('mousedown',event=>event.preventDefault());
- box.addEventListener('focusout',event=>{if(!box.contains(event.relatedTarget))open(false);});
+ // A list that closes while a button below it is being pressed would move the button away from under the pointer.
+ box.addEventListener('focusout',event=>{if(box.contains(event.relatedTarget))return;const shut=()=>{if(!box.contains(document.activeElement))open(false);};if(pressing)document.addEventListener('mouseup',()=>setTimeout(shut),{once:true});else shut();});
  more.addEventListener('click',()=>{if(next)load(next);});
  clear.addEventListener('click',()=>{const now=picked()[0];if(now)drop(now.value);select.value='';sync();});
  select.addEventListener('focus',()=>input.focus());

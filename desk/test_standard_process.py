@@ -57,10 +57,21 @@ class StandardProcessTests(NoCodeHelpers, Fixtures, TestCase):
         definition = sa.workflow(self.org, 'INCIDENT').definition
         self.assertContains(self.client.get(f'/console/workflows/{definition.id}'), 'resolution_code')
 
+    def test_a_problem_under_observation_may_still_be_moved(self):
+        self.install()
+        pr = Problem.objects.get(id=self.ok(self.post(self.agent, '/api/v1/problems', dict(title='메일 큐 정지', description='y', fields={'service': '메일 서비스'})), 201)['id'])
+        Problem.objects.filter(id=pr.id).update(status='RESOLVED', group=self.group, assignee=self.agent)
+        self.client.force_login(self.agent.user)
+        page = self.client.get(f'/work/problems/{pr.id}')
+        for label in ('담당자 이관', '변경 이관', '지식 검색'): self.assertTrue(f'>{label}</button>' in page.content.decode(), label)
+        self.ok(self.post(self.agent, f'/api/v1/itsm/problems/{pr.id}/assign', dict(group_id=str(self.group.id), assignee_id=None, reason='휴가', expected_version=Problem.objects.get(id=pr.id).row_version)))
+        pr.refresh_from_db()
+        self.assertEqual((pr.status, pr.assignee), ('RESOLVED', None))
+
     def test_asset_registration_asks_for_the_type(self):
         self.install()
         RoleGrant.objects.get_or_create(organization=self.org, person=self.admin, role='ASSET_MANAGER')
-        body = dict(asset_no='PC-901', name='노트북', manufacturer='', serial_number='', model='', location='창고', portal_visible=False, reason='입고')
+        body = dict(asset_no='PC-901', name='노트북', manufacturer='', serial_number='', model='gram 16', location='창고', portal_visible=False, reason='입고')
         self.assertEqual(self.ok(self.post(self.admin, '/api/v1/assets', body), 422)['error']['code'], 'REQUIRED_FIELD')
         a = self.ok(self.post(self.admin, '/api/v1/assets', dict(body, fields={'asset_type': 'LAPTOP'})), 201)
         self.assertEqual(ObjectExtension.objects.get(object_id=a['id']).values['asset_type'], 'LAPTOP')

@@ -36,9 +36,9 @@ SHEETS = {
                           ('starts_on', True, '시작일 YYYY-MM-DD(텍스트)'), ('ends_on', True, '종료일 YYYY-MM-DD(텍스트)'),
                           ('currency', False, '통화(기본 KRW)'), ('amount', True, '금액'), ('notes', False, '비고')]),
     'ASSETS': ('자산', [('asset_no', True, '자산 번호'), ('name', True, '자산명'), ('model', False, '모델'),
-                       ('manufacturer', False, '제조사'), ('serial_number', False, '일련번호'), ('location', True, '위치'),
+                       ('manufacturer', False, '제조사'), ('serial_number', False, '일련번호'), ('location', False, '위치(입고 확인을 쓰지 않으면 필수)'),
                        ('portal_visible', False, '포털 공개 Y/N(기본 N)')]),
-    'CIS': ('구성항목', [('ci_no', True, 'CI 번호'), ('name', True, 'CI 이름'), ('type', True, 'CI 유형'),
+    'CIS': ('구성항목', [('ci_no', True, 'CI 번호'), ('name', True, 'CI 이름'), ('type', True, 'CI 유형'), ('owner_group', False, '담당 그룹 이름'),
                         ('status', False, '상태(기본 ACTIVE)'), ('serial_number', False, '일련번호'),
                         ('asset_no', False, '연결 자산 번호'), ('portal_visible', False, '포털 공개 Y/N(기본 N)')]),
     'CI_RELATIONS': ('CI 관계', [('source_ci_no', True, '원본 CI 번호'), ('target_ci_no', True, '대상 CI 번호'),
@@ -280,10 +280,10 @@ class Loader:
         return True
 
     def asset(self, v):
-        self.need(v, 'asset_no', 'name', 'location')
+        self.need(v, 'asset_no', 'name')
         if Asset.objects.filter(organization=self.actor.organization, asset_no=v['asset_no']).exclude(status='CANCELLED').exists(): return False
         self.call('asset_create', {'asset_no': v['asset_no'], 'name': v['name'], 'model': v.get('model', ''), 'manufacturer': v.get('manufacturer', ''),
-                                   'serial_number': v.get('serial_number', ''), 'location': v['location'],
+                                   'serial_number': v.get('serial_number', ''), 'location': v.get('location', ''),
                                    'portal_visible': self.flag(v.get('portal_visible')), 'reason': self.reason})
         return True
 
@@ -297,6 +297,10 @@ class Loader:
             asset = Asset.objects.filter(organization=org, asset_no=v['asset_no']).exclude(status='CANCELLED').first()
             if not asset: s.fail('NOT_FOUND', f'자산 {v["asset_no"]}가 없습니다.')
             data['asset_id'] = str(asset.id)
+        if v.get('owner_group'):
+            group = Group.objects.filter(organization=org, name=v['owner_group'], active=True).first()
+            if not group: s.fail('NOT_FOUND', f'작업그룹 {v["owner_group"]}이(가) 없습니다.')
+            data['owner_group_id'] = str(group.id)
         self.call('cmdb_ci_create', data)
         return True
 

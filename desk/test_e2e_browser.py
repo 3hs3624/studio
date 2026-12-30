@@ -2521,6 +2521,162 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             page.goto(self.url('/work/problems')); expect(page.locator('#main')).to_contain_text(made.number)
         self.assert_clean()
 
+    def install_standard(self):
+        """The package of the standard process, reviewed by one person and installed by another."""
+        import json
+        from uuid import uuid4
+        from . import standard_packages, standard_process
+        from .models import Person, RoleGrant
+        one, two = (Person.objects.get(user__username=u) for u in ('manager', 'orgadmin'))
+        for person in (one, two):
+            for role in ('SOLUTION_OPERATOR', 'SERVICE_MANAGER', 'ORG_ADMIN'): RoleGrant.objects.get_or_create(organization=person.organization, person=person, role=role)
+        def post(person, op, **more):
+            self.client.force_login(person.user)
+            r = self.client.post(f'/api/v1/metadata/standard-packages/{op}', data=json.dumps(dict(code=standard_process.CODE, reason='표준 적용', **more)), content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid4().hex)
+            self.assertIn(r.status_code, (200, 201), r.content.decode()[:300]); return r.json()
+        post(one, 'review')
+        out = post(two, 'install', expected_version=0)
+        self.assertTrue(out['applied'], [x for x in out['results'] if x['status'] == 'FAILED'])
+
+    def attach(self, scope, name, text='시험'):
+        scope.locator('[data-attach-files]').set_input_files([dict(name=name, mimeType='text/plain', buffer=text.encode())])
+
+    def test_36_each_stage_takes_what_the_standard_says(self):
+        """ADR-115: files at registration and until the end, a change without plan at registration, the place of an asset at 입고 확인, the owner of an item."""
+        from .models import Asset, ChangeRequest, CIRelation, ConfigurationItem, Group, Membership, Person, RoleGrant, Ticket
+        page, service = self.page, None
+        self.install_standard()
+        manager, agent = (Person.objects.get(user__username=u) for u in ('manager', 'agent'))
+        org = manager.organization
+        service = ConfigurationItem.objects.create(organization=org, ci_no='SVC-E2E', name='E2E 메일 서비스', type='SERVICE', portal_visible=True)
+        team = Membership.objects.filter(person=agent).first().group
+        for role in ('CONFIGURATION_MANAGER', 'CHANGE_MANAGER'): RoleGrant.objects.get_or_create(organization=org, person=manager, role=role)
+
+        # 1. an incident is registered with a file; the requester adds another one, and nobody after 종료
+        self.login('employee'); page.goto(self.url('/portal/incidents/new'))
+        form = page.locator('main form[data-config-form]').first
+        form.locator('[name=title]').fill('E2E 첨부 장애'); form.locator('[name=description]').fill('화면 사진을 붙입니다.')
+        form.locator('[data-value=service]').select_option(index=1)
+        form.locator('[data-value=occurred_at]').fill('2026-12-30 03:10')  # a date and time that the package asks for
+        self.attach(form, 'screen.txt'); self.attach(form, 'wrong.txt')
+        form.locator('[data-attach-result] li', has_text='wrong.txt').get_by_role('button', name='빼기').click()
+        with page.expect_navigation(url='**/portal/incidents/*-*'): form.locator('button.primary').click()
+        address = page.url
+        expect(page.locator('#main')).to_contain_text('screen.txt'); expect(page.locator('#main')).not_to_contain_text('wrong.txt')
+        with page.expect_response(lambda r: '/documents/attach' in r.url): self.attach(page.locator('[data-attach]'), 'more.txt')
+        expect(page.locator('#main')).to_contain_text('more.txt')
+        t = Ticket.objects.get(title='E2E 첨부 장애')
+        expect(page.locator('#main')).to_contain_text('2026-12-30 03:10')
+        Ticket.objects.filter(id=t.id).update(status='IN_PROGRESS', assignee=agent, group=team)
+        self.login('agent'); page.goto(self.url(f'/work/incidents/{t.id}'))
+        done = self.opened('dialog:has([data-value=work_started_at]) form')
+        done.locator('[data-value=work_started_at]').fill('2026-12-30 03:20')
+        done.locator('[data-value=work_started_at]').press('Tab')
+        self.assertTrue(done.locator('[data-value=work_started_at]').evaluate('el => el.checkValidity()'))
+        self.shot('36-1-date-and-time-in-a-dialog')
+        self.login('employee')
+        Ticket.objects.filter(id=t.id).update(status='CLOSED')
+        page.goto(address)
+        expect(page.locator('#main')).to_contain_text('screen.txt'); expect(page.locator('[data-attach]')).to_have_count(0)
+        self.shot('36-1-file-of-a-closed-incident')
+
+        # 2. a change: neither group nor plan nor grade at registration, all of it in 변경계획
+        self.login('agent'); page.goto(self.url('/work/changes/new'))
+        form = page.locator('main form[data-config-form]').first
+        for name in ('group_id', 'impact', 'likelihood', 'implementation_plan', 'planned_start'): expect(form.locator(f'[data-field={name}]')).to_have_count(0)
+        form.locator('button.primary').click()  # nothing filled in: the browser keeps it
+        self.assertFalse(ChangeRequest.objects.filter(title__startswith='E2E').exists())
+        form.locator('[data-field=title]').fill('E2E 메일 서버 증설'); form.locator('[data-field=description]').fill('사용자 증가')
+        form.locator('[data-value=service]').select_option(index=1); form.locator('[data-value=desired_date]').fill('2031-01-10')
+        self.attach(form, 'a.exe')  # refused after the registration: the record is there and its link opens without a question
+        # the list of a search box is still open when the button below it is pressed: one press is enough
+        box = form.locator('.lookup:has(+ select[multiple])').last
+        box.locator('input[type=search]').click(); box.locator('.lookup-list > *').first.click()
+        expect(box.locator('.lookup-chip')).to_have_count(1); expect(box.locator('.lookup-panel')).to_be_visible()
+        self.shot('36-2-change-registration')
+        button = form.locator('button.primary'); button.scroll_into_view_if_needed(); at = button.bounding_box()
+        page.mouse.move(at['x'] + at['width'] / 2, at['y'] + at['height'] / 2); page.mouse.down(); page.wait_for_timeout(80); page.mouse.up()
+        expect(form.locator('.form-error')).to_contain_text('올리지 못한 파일이 있습니다. a.exe')
+        with page.expect_navigation(url='**/work/changes/*-*'): form.get_by_role('link', name='등록한 건 열기').click()
+        self.problems = [x for x in self.problems if 'status of 422' not in x]  # the refused file
+        address, c = page.url, ChangeRequest.objects.get(title='E2E 메일 서버 증설')
+        self.assertTrue(c.group.triage)
+        page.goto(self.url('/work/changes')); expect(page.locator('#main')).to_contain_text(c.number)
+        self.login('manager'); page.goto(address)
+        expect(page.locator('#main')).to_contain_text('변경계획에서 정합니다.')
+        self.opened('dialog[data-action=SUBMIT] form')
+        form = page.locator('dialog[data-action=SUBMIT] form')
+        form.locator('[name=type]').select_option('NORMAL'); form.locator('[name=group_id]').select_option(str(team.id)); form.locator('[name=assignee_id]').select_option(str(agent.id))
+        with self.saving(): form.locator('button.primary').click()
+        expect(page.locator('.page-heading .badge')).to_have_text('변경계획')
+        self.login('agent'); page.goto(address)
+        edit = self.opened('form[data-method=PUT], dialog[data-edit] form, form[data-url$="/update"]')
+        edit.locator('[data-field=impact]').select_option('2'); edit.locator('[data-field=likelihood]').select_option('2')
+        edit.locator('[data-field=implementation_plan]').fill('서버 추가'); edit.locator('[data-field=backout_plan]').fill('서버 제외')
+        self.shot('36-3-change-plan')
+        with self.saving(): edit.locator('button.primary, button[type=submit]').first.click()
+        c.refresh_from_db(); self.assertEqual((c.impact, c.implementation_plan), (2, '서버 추가'))
+        expect(page.locator('#main')).not_to_contain_text('변경계획에서 정합니다.')
+
+        # 3. an asset: the model is needed, the place comes with 입고 확인, the note of the stock in its own stage
+        self.login('assetadmin'); page.goto(self.url('/assets/new'))
+        form = page.locator('main form').first
+        expect(form.locator('[name=location]')).to_have_count(0)
+        form.locator('[name=asset_no]').fill('E2E-36'); form.locator('[name=name]').fill('E2E 노트북'); form.locator('[name=reason]').fill('구입')
+        form.locator('[data-value=asset_type]').select_option('LAPTOP')
+        form.locator('button.primary').click()
+        self.assertFalse(Asset.objects.filter(asset_no='E2E-36').exists())
+        form.locator('[name=model]').fill('gram 16')
+        with page.expect_navigation(url='**/assets/*-*'): form.locator('button.primary').click()
+        self.act('VERIFY', location='IT 창고', reason='실물 확인')
+        expect(page.locator('.page-heading .badge')).to_contain_text('재고'); expect(page.locator('#main')).to_contain_text('IT 창고')
+        expect(page.locator('#main')).to_contain_text('상태 메모')
+        expect(page.locator('#main')).not_to_contain_text('폐기 방법')
+        self.shot('36-4-asset-in-stock')
+        edit = self.opened('form[data-method=PUT], dialog[data-edit] form')
+        for name in ('model', 'manufacturer', 'serial_number'): self.assertFalse(edit.locator(f'[data-field={name}]').is_editable(), name)  # as it was received
+        edit.locator('[data-field=name]').fill('E2E 노트북 2'); edit.locator('[data-field=reason]').fill('이름 정정')
+        with self.saving(): edit.locator('button.primary, button[type=submit]').first.click()
+        expect(page.locator('h1')).to_have_text('E2E 노트북 2')
+        self.act('RETIRE', reason='고장')
+        expect(page.locator('#main')).to_contain_text('폐기 방법')
+
+        # who registers a problem sees the knowledge that fits, and can move a problem under observation
+        from django.utils import timezone
+        from .models import KnowledgeArticle, Problem
+        KnowledgeArticle.objects.create(organization=org, number='KB-E2E', title='메일 큐 정지 조치', symptom='s', resolution='r', status='PUBLISHED', published_at=timezone.now(), created_by=agent, edited_by=agent)
+        self.login('agent'); page.goto(self.url('/work/problems/new'))
+        form = page.locator('main form[data-config-form]').first
+        form.locator('[name=title]').type('메일 큐 정지'); form.locator('[name=description]').fill('매주 멈춤'); form.locator('[data-value=service]').select_option(index=1)
+        expect(page.locator('[data-registration-hints]')).to_contain_text('메일 큐 정지 조치')
+        self.shot('36-6-problem-hints')
+        with page.expect_navigation(url='**/work/problems/*-*'): form.locator('button.primary').click()
+        pr = Problem.objects.get(title='메일 큐 정지')
+        Problem.objects.filter(id=pr.id).update(status='RESOLVED', group=team, assignee=agent)
+        page.reload()
+        for label in ('담당자 이관', '지식 검색'): expect(page.locator('.record-actions').get_by_role('button', name=label, exact=True)).to_be_visible()
+        expect(page.locator('#main')).to_contain_text('변경 이관 여부')
+        form = self.opened('form[data-url$="/assign"]')
+        form.locator('select').first.select_option(index=1); form.locator('textarea').first.fill('휴가')
+        self.shot('36-7-problem-moved')
+        with self.saving(): form.locator('button.primary').click()
+        pr.refresh_from_db(); self.assertEqual(pr.status, 'RESOLVED'); self.assertNotEqual((pr.group_id, pr.assignee_id), (team.id, agent.id))
+
+        # 4. an item: the owner is needed, the service that uses it is connected, the fields follow the type
+        self.login('manager'); page.goto(self.url('/work/cmdb'))
+        form = self.opened('form[data-url="/api/v1/cmdb/cis"]')
+        form.locator('[data-field=ci_no]').fill('CI-E2E'); form.locator('[data-field=name]').fill('E2E 메일 WAS'); form.locator('[data-field=type]').fill('SERVER'); form.locator('[data-field=reason]').fill('신규')
+        form.locator('button.primary').click()
+        self.assertFalse(ConfigurationItem.objects.filter(ci_no='CI-E2E').exists())
+        form.locator('[data-field=owner_group_id]').select_option(str(team.id)); form.locator('[data-field=service_id]').select_option(str(service.id)); form.locator('[data-value=location]').fill('전산실 A열')
+        self.shot('36-5-item-registration')
+        with self.saving(): form.locator('button.primary').click()
+        item = ConfigurationItem.objects.get(ci_no='CI-E2E')
+        self.assertEqual((item.owner_group_id, item.attributes), (team.id, {'location': '전산실 A열'}))
+        self.assertTrue(CIRelation.objects.filter(source=service, target=item).exists())
+        page.goto(self.url('/cis')); expect(page.locator('#main')).to_contain_text('CI-E2E')
+        self.assert_clean()
+
     def test_35_a_security_incident_under_way_goes_on_in_the_security_group(self):
         """INC-19: sent from 처리 the stage stays, nobody receives it again; the security group takes it over and it leaves the sight of the sender."""
         from datetime import timedelta

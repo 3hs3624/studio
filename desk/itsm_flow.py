@@ -29,7 +29,7 @@ ROUTES = {'SERVICE_REQUEST': ['INCIDENT', 'CHANGE'], 'INCIDENT': ['CHANGE', 'PRO
 # statuses in which the owner may change at all; the stages of reassignment and transfers are operator settings
 # (stage_actions, ADR-063)
 ASSIGNABLE = {'INCIDENT': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING'], 'SERVICE_REQUEST': ['APPROVED', 'IN_PROGRESS', 'PENDING'],
-              'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR'],
+              'PROBLEM': ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'],
               'CHANGE': ['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW']}
 # statuses of the receiving stage: its button ([접수]) settles the assignee
 RECEIVING = {'INCIDENT': ['NEW', 'ASSIGNED'], 'SERVICE_REQUEST': ['APPROVED'], 'PROBLEM': ['NEW'], 'CHANGE': ['DRAFT']}

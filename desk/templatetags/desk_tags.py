@@ -38,6 +38,12 @@ def local_time(value):
     return f'{moment:%Y-%m-%d %H:%M}'+(f' ({moment:%Z})' if elsewhere() else '')
 
 @register.filter
+def local_input(value):
+    """The value of a datetime-local input: 2026-12-28T21:05."""
+    moment=_moment(value)
+    return f'{moment:%Y-%m-%dT%H:%M}' if moment else ''
+
+@register.filter
 def local_date(value):
     if isinstance(value,str) and len(value)==10:return value
     moment=_moment(value)

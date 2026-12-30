@@ -21,9 +21,14 @@ class StepBase(ReleaseBase):
 
     def later(self, **delta): return patch('django.utils.timezone.now', return_value=timezone.now() + timedelta(**delta))
 
-    def approved(self, **data):
-        """A change of the lowest grade in 처리."""
-        c = self.asked(cab='N', impact=1, likelihood=1, **data)
+    def approved(self, values=(), start=-1, **data):
+        """A change of the lowest grade in 처리; `values`: (item, attribute, value) written in 변경계획."""
+        c = self.received(impact=1, likelihood=1, **data)
+        for ci, name, value in values:
+            c.refresh_from_db()
+            self.ok(self.post(self.agent, f'/api/v1/changes/{c.id}/ci-updates', dict(ci_id=str(ci.id), attribute=name, value=value, expected_version=c.row_version)))
+        c.refresh_from_db()
+        self.do(self.agent, c, 'REQUEST_APPROVAL', cab_review='N', planned_start=iso(start), planned_end=iso(start + 4))
         self.vote(self.boss, c)
         self.assertEqual(c.status, 'SCHEDULED')
         return c
@@ -271,10 +276,7 @@ class WorkResultTests(StepBase):
 class ResultTests(StepBase):
     def test_a_partial_change_updates_only_the_chosen_items(self):
         web = ConfigurationItem.objects.create(organization=self.org, ci_no='C8', name='Web', type='SERVER', portal_visible=True)
-        c = self.approved()
-        for ci in (self.server, web):
-            c.refresh_from_db()
-            self.ok(self.post(self.agent, f'/api/v1/changes/{c.id}/ci-updates', dict(ci_id=str(ci.id), attribute='name', value=f'{ci.name} 2', expected_version=c.row_version)))
+        c = self.approved([(ci, 'name', f'{ci.name} 2') for ci in (self.server, web)])
         self.finish(self.order(self.agent, 'changes', c))
         self.assertIn('값을 반영할 구성항목', self.page(self.agent, f'/work/changes/{c.id}'))
         given = dict(outcome='PARTIAL', outcome_notes='웹은 미완료')

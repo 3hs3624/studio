@@ -13,7 +13,7 @@ import json
 from .service_desk import STAGES, codes
 from .stage_actions import CODES, ENDING, SPEC, _node_defaults, register_settings, standard, statuses
 
-CODE, VERSION = 'ITSM_PROCESS_STD', '1.19.0'
+CODE, VERSION = 'ITSM_PROCESS_STD', '1.20.0'
 NAMES = {'INCIDENT': '장애 표준 워크플로우', 'SERVICE_REQUEST': '서비스 요청 표준 워크플로우', 'PROBLEM': '문제 표준 워크플로우', 'CHANGE': '변경 표준 워크플로우', 'RELEASE': '릴리스 표준 워크플로우',
          'CI': '구성항목 표준 워크플로우', 'ASSET': '자산 표준 워크플로우', 'KNOWLEDGE': '지식 표준 워크플로우', 'SLA_CONTRACT': 'SLA 계약 표준 워크플로우', 'SLA_EVALUATION': 'SLA 월 평가 표준 워크플로우'}
 
@@ -39,27 +39,33 @@ SERVICE = 'STD_SERVICE'
 
 # process -> [(attribute, label, type, code group or domain, {stage code: rule})]. A stage without a rule shows the
 # attribute read-only once it is behind the stage that asks for it, and hides it before (see _spread).
-R, I = 'REQUIRED', 'INPUT'
+R, I, H, READ = 'REQUIRED', 'INPUT', 'HIDDEN', 'READ'
 FIELDS = {
     'INCIDENT': [
         ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
         ('occurred_at', '발생 일시', 'datetime', None, {'REGISTER': I, 'RECEIVE': I}),
+        ('broadcast_wish', '전파 희망', 'boolean', None, {'REGISTER': I}),
         ('category', '분류', 'text', 'STD_INC_CATEGORY', {'REGISTER': I, 'RECEIVE': R, 'PROCESS': I}),
         ('target_kind', '대상 구분', 'text', 'STD_INC_TARGET', {'RECEIVE': I, 'PROCESS': I}),
         ('resolution_code', '해결 코드', 'text', 'STD_RESOLUTION_CODE', {'PROCESS': R}),
         ('fix_kind', '임시·영구 구분', 'text', 'STD_FIX_KIND', {'PROCESS': R}),
         ('cause', '원인', 'textarea', None, {'PROCESS': I}),
         ('prevention', '재발 방지', 'textarea', None, {'PROCESS': I}),
+        ('work_started_at', '실제 시작', 'datetime', None, {'PROCESS': I}),
+        ('work_ended_at', '실제 종료', 'datetime', None, {'PROCESS': I}),
     ],
     'SERVICE_REQUEST': [
         ('intake_path', '접수 경로', 'text', 'STD_INTAKE_PATH', {'REGISTER': I}),
         ('desired_date', '희망 완료일', 'date', None, {'REGISTER': I}),
+        ('work_minutes', '작업 시간(분)', 'integer', None, {'PROCESS': I}),
     ],
     'PROBLEM': [
         ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
         ('category', '문제 범주', 'text', 'STD_PROBLEM_CATEGORY', {'REGISTER': I, 'RECEIVE': I}),
         ('target_date', '목표일', 'date', None, {'RECEIVE': R}),
         ('cause_class', '원인 분류', 'text', 'STD_CAUSE_CLASS', {'ANALYSE': R}),
+        ('analysis_from', '분석 시작일', 'date', None, {'ANALYSE': I}),
+        ('analysis_until', '분석 종료일', 'date', None, {'ANALYSE': I}),
     ],
     'CHANGE': [
         ('service', '대상 서비스', 'text', SERVICE, {'REGISTER': R}),
@@ -67,17 +73,22 @@ FIELDS = {
         ('request_class', '요청분류', 'text', 'STD_CHANGE_CLASS', {'REGISTER': I, 'RECEIVE': I}),
         ('outage', '서비스 중단 여부', 'boolean', None, {'PLAN': I}),
         ('review_result', '검토 결과', 'text', 'STD_REVIEW_RESULT', {'REVIEW': R}),
+        ('improvement', '개선 사항', 'textarea', None, {'REVIEW': I}),
     ],
     'RELEASE': [
         ('environment', '배포 환경', 'text', 'STD_RELEASE_ENV', {'PLAN': R}),
         ('build_version', '배포본 버전', 'text', None, {'BUILD': R}),
         ('build_location', '배포본 보관 위치', 'text', None, {'BUILD': R}),
         ('build_notes', '빌드 기록', 'textarea', None, {'BUILD': I}),
+        ('defects', '결함', 'textarea', None, {'TEST': I}),
         ('improvement', '개선 사항', 'textarea', None, {'REVIEW': I}),
     ],
-    'CI': [],
-    'ASSET': [('asset_type', '자산 유형', 'text', 'STD_ASSET_TYPE', {'REGISTER': R}), ('purchased_on', '구입일', 'date', None, {'REGISTER': I}), ('warranty_until', '보증 만료일', 'date', None, {'REGISTER': I})],
-    'KNOWLEDGE': [],
+    'CI': [('replaced_by', '대체 항목', 'text', None, {'REGISTER': H, 'OPERATE': H, 'RETIRE': I})],
+    'ASSET': [('asset_type', '자산 유형', 'text', 'STD_ASSET_TYPE', {'REGISTER': R}), ('purchased_on', '구입일', 'date', None, {'REGISTER': I}), ('warranty_until', '보증 만료일', 'date', None, {'REGISTER': I}),
+              ('stock_note', '상태 메모', 'textarea', None, {'REGISTER': H, 'RECEIVE': H, 'STOCK': I, 'USE': READ, 'REPAIR': READ, 'RETURN': READ, 'DISPOSE': READ}),
+              ('damage', '파손 내용', 'textarea', None, {'REGISTER': H, 'RECEIVE': H, 'STOCK': READ, 'USE': READ, 'REPAIR': READ, 'RETURN': I, 'DISPOSE': READ}),
+              *((name, label, 'text', None, {'REGISTER': H, 'RECEIVE': H, 'STOCK': H, 'USE': H, 'REPAIR': H, 'RETURN': H, 'DISPOSE': I}) for name, label in (('disposal_method', '폐기 방법'), ('disposal_evidence', '폐기 증빙')))],
+    'KNOWLEDGE': [('replaced_by', '대체 지식', 'text', None, {'REGISTER': H, 'WRITE': H, 'REVIEW': H, 'PUBLISH': H, 'RETIRE': I})],
     'SLA_CONTRACT': [], 'SLA_EVALUATION': [],
 }
 OPEN = ('CI', 'ASSET', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION')  # records without an end: what registration asks for stays editable afterwards
@@ -85,18 +96,23 @@ OPEN = ('CI', 'ASSET', 'KNOWLEDGE', 'SLA_CONTRACT', 'SLA_EVALUATION')  # records
 SETTINGS = {
     'INCIDENT': {'NEW': {'levels': 'RECEIVE', 'broadcast_priority': 2}, 'IN_PROGRESS': {'recovery_notice': 'ON', 'progress_minutes': 60, 'escalate_minutes': 240},
                  'CLOSED': {'reopen_days': 7}},
-    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14, 'recur_incident': 'REQUIRED'}, 'CLOSED': {'close_confirm': 'ON', 'reopen_days': 0}},
-    'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
+    'PROBLEM': {'NEW': {'levels': 'RECEIVE', 'assign': 'STRICT', 'group_at': 'RECEIVE'}, 'ANALYSIS': {'known_error': 'ASK'}, 'KNOWN_ERROR': {'button': '조치완료'}, 'RESOLVED': {'observe_days': 14, 'recur_incident': 'REQUIRED'}, 'CLOSED': {'close_confirm': 'ON', 'reopen_days': 0}},
+    'CHANGE': {'DRAFT': {'assign': 'STRICT', 'type_at': 'RECEIVE', 'group_at': 'RECEIVE', 'plan_at': 'PLAN', 'allowed_list': 'ON'}, 'ASSESSMENT': {'freeze_exception': 'MANAGER', 'work_schedule': 'REQUIRED'},
                'APPROVAL': {'approval_line': 'RISK', 'cab_review': 'ASK', 'cab_order': 'AFTER', 'cab_reason': 'REQUIRED', 'self_approval': 'BOTH'}, 'SCHEDULED': {'replan': 'ON', 'work_result': 'OUTCOME', 'ci_partial': 'PICK'}, 'POST_APPROVAL': {'post_approval': 'EMERGENCY', 'post_days': 3}, 'REVIEW': {'reviewer': 'OTHER'}},
     'SERVICE_REQUEST': {'IN_PROGRESS': {'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'FULFILLED': {'button': '확인 완료'}},
-    'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'TESTING': {'test_stage': 'ON'},
+    'RELEASE': {'PLANNING': {'button': '계획완료', 'release_window': 'REQUIRED', 'plan_edit': 'PLANNING'}, 'BUILD': {'button': '빌드완료', 'work_schedule': 'REQUIRED', 'work_result': 'OUTCOME'}, 'TESTING': {'test_stage': 'ON'},
                 'DEPLOY_APPROVAL': {'release_approval': 'ON', 'release_gate': 'PROCESS'}, 'DEPLOYMENT': {'button': '배포완료', 'change_results': 'ON'}, 'DEPLOY_REVIEW': {'review_stage': 'ON'}},
-    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY', 'asset_link': 'ONE'}, 'RETIRED': {'retire_check': 'SERVICE', 'asset_days': 14}},
-    'ASSET': {'UNVERIFIED': {'receipt': 'CHECK'}, 'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}, 'RETIRED': {'asset_retire': 'CI'}},
+    'CI': {'ACTIVE': {'ci_edit': 'CHANGE_ONLY', 'asset_link': 'ONE', 'ci_owner': 'REQUIRED'}, 'RETIRED': {'retire_check': 'SERVICE', 'asset_days': 14}},
+    'ASSET': {'UNVERIFIED': {'receipt': 'CHECK', 'asset_model': 'REQUIRED', 'asset_edit': 'RECEIVE'}, 'STOCK': {'issue_to': 'DEPARTMENT'}, 'IN_REPAIR': {'repair': 'ON'}, 'RETURNED': {'return_check': 'ON'}, 'RETIRED': {'asset_retire': 'CI'}},
     'KNOWLEDGE': {'DRAFT': {'kb_symptom': 'REQUIRED'}, 'REVIEW': {'kb_review': 'ASK'}, 'PUBLISHED': {'kb_revision': 'COPY', 'valid_months': 12, 'kb_rating': 'ON'}},
     'SLA_CONTRACT': {'APPLYING': {'apply_approval': 'ON'}, 'ACTIVE': {'expiry_days': 60}},
     'SLA_EVALUATION': {'COLLECT': {'monthly_evaluation': 'ON', 'evidence': 'REQUIRED'}, 'EVALUATE': {'scoring': 'RATIO'}, 'REPORT': {'improvement': 'REQUIRED'}},
 }
+# stages in which files are added, where the product allows more (C-19): the matrices of the processes, stage by stage
+NO_FILES = {'SERVICE_REQUEST': ['PENDING_APPROVAL'], 'CHANGE': ['APPROVAL', 'POST_APPROVAL'], 'RELEASE': [st for st in statuses('RELEASE') if st != 'TESTING'],
+            'KNOWLEDGE': ['REVIEW', 'PUBLISHED'], 'SLA_EVALUATION': ['EVALUATE', 'FINALIZE', 'REPORT']}
+for _key, _given in NO_FILES.items():
+    for _status in _given: SETTINGS[_key].setdefault(_status, {})['files'] = 'OFF'
 # list columns of the standard: the common ones around the columns of each process (process_lists.columns)
 COLUMNS = {
     'INCIDENT': ('장애', 'title', ['group', 'assignee'], ['priority', 'service', 'remaining']),
@@ -112,7 +128,10 @@ EMERGENCY = dict(name='긴급', description='승인 없이 먼저 처리 → 사
 SECURITY = dict(name='보안 그룹', description='보안 사고로 분류한 장애를 보고 처리하는 사람들. 설치한 뒤 구성원을 등록', active=True, security=True)
 CAB = dict(name='변경자문위원회(CAB)', description='위험도 중·상 변경을 승인하는 사람들. 설치한 뒤 구성원을 2명 이상 등록', active=True)
 # process -> action -> statuses in which the standard offers it, where that differs from the product's own standard
-OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED'], 'SERVICE_REQUEST': ['NEW', 'ASSIGNED']}, 'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
+OFFERED = {'INCIDENT': {'PROBLEM': ['IN_PROGRESS', 'PENDING', 'CLOSED'], 'SERVICE_REQUEST': ['NEW', 'ASSIGNED'], 'BROADCAST': ['NEW', 'ASSIGNED', 'IN_PROGRESS', 'PENDING']},
+           'SERVICE_REQUEST': {'WORK_ORDER': ['IN_PROGRESS'], 'KB_REGISTER': ['CLOSED']},
+           'PROBLEM': {'ASSIGN': ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'], 'CHANGE': ['ANALYSIS', 'KNOWN_ERROR', 'RESOLVED'], 'KB_SEARCH': ['NEW', 'ANALYSIS', 'KNOWN_ERROR', 'RESOLVED']},
+           'CHANGE': {'ASSIGN': ['DRAFT', 'ASSESSMENT', 'SCHEDULED', 'IMPLEMENTING'], 'INCIDENT': ['IMPLEMENTING', 'REVIEW']}, 'RELEASE': {'WORK_ORDER': ['BUILD', 'TESTING', 'DEPLOYMENT']}}
 # who moves a record to another group or person, before and after it is received
 MOVERS = ['ASSIGNEE', 'GROUP_MANAGER', 'RECEIVER']
 # who hands work over to another process (SR-11, SR-12, INC-12, INC-13, INC-17, PRB-06, CHG-21, ADR-110); the standard names nobody for a release
@@ -177,7 +196,9 @@ POLICY_VALUES = {
     'record.correction': dict(stage='ON', close_kind='ON', assignee='ON'),
     'notice.mail': dict(attempts=4, bundle_minutes=10, after_hours='URGENT'),  # the first mail and three retries
     'record.rework': dict(notice_from=2, cause_from=3),
-    'priority.adjust': dict(use='ON', by='LEVELS'),
+    'priority.adjust': dict(use='ON', by='LEVELS', problem='OFF'),
+    'knowledge.register': dict(stage='FLOW', at_done='OFF', times=1),
+    'work.give_back': dict(use='OPEN'),
     'assist.recommend': dict(use='OFF'),
     'catalog.review': dict(use='ON'),
     'request.self': dict(use='ON', device='OFF', network='OFF', software='OFF', inquiry='OFF'),
