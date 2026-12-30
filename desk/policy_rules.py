@@ -390,7 +390,7 @@ POLICIES = {
                                ready=lambda o, v: _second_approver(o) if v.get('use') == 'ON' else None),
     'knowledge.register': dict(no='INC-14', area='장애', label='지식 등록', control='NOW', effect='즉시', note='장애, 서비스 요청, 문제에서 [지식 등록]을 보이는 단계와 한 건에서 등록할 수 있는 횟수입니다. 워크플로우를 다시 게시하지 않고 바꿉니다.',
                                fields={'stage': dict(label='보이는 단계', options={'FLOW': '워크플로우 설정을 따름', 'CLOSED': '종료 단계', 'WORK': '처리와 종료 단계', 'OFF': '사용 안 함'}, default='FLOW'), 'times': _number('한 건에서 등록하는 횟수', 1, 10, 1, '회')}, count=lambda o: Ticket.objects.filter(organization=o, status__in=LIVE).count()),
-    'change.failure': dict(no='CHG-21', area='변경', label='실패 뒤 처리', control='NOW', effect='즉시', note='처리 결과가 실패인 변경에서 [장애 등록]를 보일지 정합니다. 재작업은 새 변경으로 등록합니다. 워크플로우를 다시 게시하지 않고 바꿉니다.', owner='change.manage',
+    'change.failure': dict(no='CHG-21', area='변경', label='실패 뒤 처리', control='NOW', effect='즉시', note='처리 결과가 실패인 변경에서 [장애 등록]을 보일지 정합니다. 재작업은 새 변경으로 등록합니다. 워크플로우를 다시 게시하지 않고 바꿉니다.', owner='change.manage',
                            fields={'incident': dict(label='장애 등록', options={'FLOW': '워크플로우 설정을 따름', 'ON': '보임', 'OFF': '보이지 않음'}, default='FLOW')}, count=lambda o: ChangeRequest.objects.filter(organization=o, status__in=['POST_APPROVAL', 'REVIEW'], outcome='FAILED').count()),
     'asset.lost': dict(no='AST-10', area='자산', label='분실 신고', control='NOW', effect='즉시', note='사용자나 자산 관리자가 분실을 신고합니다. 기한이 지나도 찾지 못하면 자산 관리자가 폐기 여부를 정하며 자동으로 폐기하지 않습니다.', owner='asset.manage',
                        fields={'use': dict(_switch(), default='OFF'), 'days': _number('폐기 여부를 정할 기한', 1, 90, 30, '일')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE', lost_at__isnull=False).count()),
