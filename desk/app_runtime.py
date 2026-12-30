@@ -1792,7 +1792,7 @@ def _with_standard(key, build):
                 return {'child_candidates': [dict(value=str(t.id), label=f'{t.number} · {t.title}') for t in rows[:inc.MAX_CHILDREN] if s.staff(p, t)]}
             sc['commands'] = list(sc['commands']) + [
                 dict(key='itsm_security', label='보안 사고로 보내기', title='보안 사고로 보내기', dialog=True, url='/api/v1/itsm/incidents/{id}/security', version=True, leave=sc['base'],
-                     when=lambda p, d: d.get('can_mark_security'), note='보안 그룹의 접수 대기로 보냅니다. 보내고 나면 보안 그룹과 등록한 사람만 이 장애를 볼 수 있습니다.',
+                     when=lambda p, d: d.get('can_mark_security'), note='보안 그룹으로 보내고 지금 담당자를 비웁니다. 접수 단계이면 보안 그룹이 [접수]를 누르고, 처리 단계이면 단계는 그대로이고 보안 그룹이 [내가 담당하기]로 이어서 처리합니다. 보내고 나면 보안 그룹과 등록한 사람만 이 장애를 볼 수 있습니다.',
                      fields=[dict(key='reason', label='사유 (필수)', type='textarea', required=True)]),
                 dict(key='major_declare', label='주요 장애 지정', title='주요 장애 지정', dialog=True, url='/api/v1/itsm/incidents/{id}/major', version=True, choices=leads,
                      when=lambda p, d: d.get('can_declare_major'), constants=lambda p, d: {'action': 'DECLARE'}, note='책임자를 정하고 서비스 관리자에게 알립니다. 처리완료 뒤 사후 검토를 적어 끝냅니다.',
@@ -1954,7 +1954,8 @@ def _knowledge():
             pairs = [('유효 확인 기한', d['valid_until'][:10])] if d['valid_until'] else []
             if d['rating']:
                 r = d['rating']
-                pairs += [('도움됨', f"{r['helpful']}명"), ('도움 안 됨', f"{r['unhelpful']}명"), ('조회', f"{r['views']}회"), ('내 평가', {True: '도움됨', False: '도움 안 됨'}.get(r['mine'], '-'))]
+                pairs += [('도움됨', f"{r['helpful']}명"), ('도움 안 됨', f"{r['unhelpful']}명"), ('조회', f"{r['views']}회")]
+                if d.get('can_rate') or r['mine'] is not None: pairs.append(('내 평가', {True: '도움됨', False: '도움 안 됨'}.get(r['mine'], '-')))  # the author does not rate
             return dict(kind='pairs', pairs=pairs) if pairs and obj.status == 'PUBLISHED' else None
 
         def source(p, obj, params):
