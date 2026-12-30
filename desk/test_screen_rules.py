@@ -3,8 +3,11 @@ the end of a session and what a refused page says."""
 import json
 import uuid
 from datetime import date, datetime, timedelta, timezone as utc
+from unittest.mock import patch
+from urllib.parse import parse_qs
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.http import QueryDict
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
@@ -38,6 +41,14 @@ class WrittenValuesTests(SimpleTestCase):
         self.assertEqual(list_view.between({'from': '20261201'}), (date(2026, 12, 1), None))
         for wrong in ({'from': '2026-02-30'}, {'from': '2026-12-02', 'to': '2026-12-01'}):
             with self.assertRaises(s.BusinessError): list_view.between(wrong)
+
+    def test_an_address_names_the_page_and_the_size_once(self):
+        _, pages = list_view.paged(list(range(260)), {'page': '2', 'limit': '50'}, 260)
+        foot = list_view.turns([('q', ''), ('limit', 50)], pages)
+        self.assertEqual((foot['previous'], foot['next'], foot['steps'][2]['url']), ('?limit=50&page=1', '?limit=50&page=3', '?limit=50&page=3'))
+        self.assertEqual([x['url'] for x in foot['sizes']], ['?limit=25', '?limit=50', '?limit=100'])
+        # an address kept from before still opens: the last page counts, the values of one condition add up
+        self.assertEqual(list_view.given(QueryDict('page=1&page=2&limit=50&limit=100&status=NEW&status=&status=PENDING')), {'page': '2', 'limit': '100', 'status': 'NEW,PENDING'})
 
     def test_a_state_and_a_priority_have_one_colour(self):
         self.assertEqual([list_view.tone('INCIDENT', x) for x in ('IN_PROGRESS', 'CLOSED', 'PENDING', 'CANCELLED')], ['blue', 'green', 'yellow', 'gray'])
@@ -83,6 +94,27 @@ class ScreenRuleTests(CatalogFixtures, TestCase):
         self.assertEqual(r.context['total'], 1); self.assertContains(r, '조건 지우기')
         self.assertEqual(numbers('?status=PENDING,CLOSED'), [])
         self.get(self.agent, '/work/incidents?from=2026-02-30', 400)
+
+    def test_every_address_at_the_foot_of_every_list_opens(self):
+        from config.urls import urlpatterns
+        from .metadata_views import system_list
+        lists = ['/' + str(x.pattern) for x in urlpatterns if getattr(x, 'callback', None) is system_list]
+        self.assertGreater(len(lists), 20)
+        for n in range(4): self.incident(f'쪽 {n}', assignee=self.agent)
+        for role in ('SERVICE_MANAGER', 'ASSET_MANAGER', 'PROCUREMENT_MANAGER', 'CONFIGURATION_MANAGER', 'STOCK_MANAGER'): RoleGrant.objects.get_or_create(organization=self.org, person=self.manager, role=role)
+        turned = 0
+        with patch.object(list_view, 'SIZES', (1, 2, 3)):
+            for path in lists:
+                for query in ('', '?limit=2', '?q=쪽', '?sort=-number', '?page=2'):
+                    foot = self.get(self.manager, path + query).context['turns']
+                    for url in {x['url'] for x in foot['steps'] + foot['sizes']} | {foot['previous'], foot['next']} - {0, None}:
+                        with self.subTest(path=path, query=query, url=url):
+                            self.assertTrue(all(len(v) == 1 for v in parse_qs(url[1:]).values()), url)
+                            shown = self.get(self.manager, path + url).context['pages']
+                            asked = parse_qs(url[1:])
+                            self.assertEqual((str(shown['number']), str(shown['size'])), (asked.get('page', ['1'])[0], asked.get('limit', ['1'])[0]))
+                            turned += shown['number'] > 1
+        self.assertGreater(turned, 5)
 
     # several records at once
     def test_chosen_records_move_and_the_refused_ones_say_why(self):

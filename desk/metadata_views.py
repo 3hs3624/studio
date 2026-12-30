@@ -358,7 +358,7 @@ def standard_package_console(request, code):
 def system_list(request, key, mode=None, open_only=False):
     from . import app_runtime
     def build(c, p):
-        asked = {k: ','.join(v for v in values if v) for k, values in request.GET.lists()}  # several values of one condition
+        asked = app_runtime.list_view.given(request.GET)
         if request.GET.get('export') == 'xlsx':
             from urllib.parse import quote
             title, count, content = app_runtime.list_export(p, key, asked, mode, open_only)

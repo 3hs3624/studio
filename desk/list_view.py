@@ -133,6 +133,21 @@ def within(qs, start, end):
 
 # ---------------------------------------------------------------- conditions
 
+ONE_VALUE = ('q', 'page', 'limit', 'sort', 'from', 'to', 'export')
+
+
+def given(query):
+    """The address of a list as plain values. A condition named more than once has several values, joined by commas; for the rest the
+    last one counts, so an address like ?page=1&page=2 opens page 2."""
+    return {k: values[-1] if k in ONE_VALUE else ','.join(v for v in values if v) for k, values in query.lists() if values}
+
+
+def turns(pairs, pages):
+    """The addresses at the foot of the list: each page, the one before and after, and each number of rows (from the first page again)."""
+    return dict(steps=[dict(number=n, url=link(pairs, page=n)) for n in pages['steps']], previous=pages['previous'] and link(pairs, page=pages['previous']),
+                next=pages['next'] and link(pairs, page=pages['next']), sizes=[dict(number=n, url=link(pairs, limit=n)) for n in pages['sizes']])
+
+
 def link(pairs, **changes):
     """The query of this list with some of its values replaced (None removes one). It is never empty, so more can follow."""
     return '?' + (urlencode([(k, v) for k, v in [*((k, v) for k, v in pairs if k not in changes), *changes.items()] if v not in ('', None)]) or 'page=1')
