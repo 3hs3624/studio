@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from desk import first_accounts
 from desk.models import Organization,Person,Group,Membership,RoleGrant,SecurityEvent
 
 class Command(BaseCommand):
@@ -21,9 +22,13 @@ class Command(BaseCommand):
         if prefix and (not prefix.replace('_','').isalnum() or not prefix.isupper()):
             raise CommandError('Use an uppercase environment variable prefix.')
         target=Path(options['credential_file']).expanduser().resolve() if options.get('credential_file') else None
-        usernames=['temp-admin','temp-manager','temp-employee','temp-assets','temp-buyer']
-        existing=Person.objects.filter(user__username__in=usernames).count()
+        usernames=first_accounts.NAMES
+        existing=Person.objects.filter(user__username__in=[first_accounts.current(n) for n in usernames]).count()
         if existing==len(usernames) and (prefix or target.is_file()):
+            try:
+                for line in first_accounts.rename(target):self.stdout.write(line)
+            except (OSError,ValueError,KeyError,TypeError) as error:  # an unwritable or edited file must not stop the service
+                self.stderr.write(f'The accounts keep their old names: {type(error).__name__}.')
             self.stdout.write('Existing local accounts and credential file retained.')
             return
         if Organization.objects.exists() or (target and target.exists()):
@@ -31,7 +36,7 @@ class Command(BaseCommand):
         if target:target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
         passwords={}
         for username in usernames:
-            value=os.environ.get(prefix+username.upper().replace('-','_')+'_PASSWORD','') if prefix else secrets.token_urlsafe(24)
+            value=os.environ.get(prefix+first_accounts.variable(username),'') if prefix else secrets.token_urlsafe(24)
             if not value:raise CommandError('A required local account password variable is missing; no accounts created.')
             validate_password(value)
             passwords[username]=value
@@ -41,11 +46,11 @@ class Command(BaseCommand):
             org=Organization.objects.create(name='Studio 임시 접속 조직')
             group=Group.objects.create(organization=org,code='IT_SERVICE_DESK',name='IT 서비스 데스크',triage=True)
             for username,name,roles in [
-                ('temp-admin','조직 관리자',['ORG_ADMIN']),
-                ('temp-manager','서비스 담당자',['SERVICE_MANAGER','AGENT','RESOURCE_READER']),
-                ('temp-employee','요청 사용자',[]),
-                ('temp-assets','자산·재고 담당자',['ASSET_MANAGER','STOCK_MANAGER','RESOURCE_READER']),
-                ('temp-buyer','구매 담당자',['PROCUREMENT_MANAGER']),
+                ('admin','조직 관리자',['ORG_ADMIN']),
+                ('manager','서비스 담당자',['SERVICE_MANAGER','AGENT','RESOURCE_READER']),
+                ('employee','요청 사용자',[]),
+                ('assets','자산·재고 담당자',['ASSET_MANAGER','STOCK_MANAGER','RESOURCE_READER']),
+                ('buyer','구매 담당자',['PROCUREMENT_MANAGER']),
             ]:
                 password=passwords[username]
                 validate_password(password)

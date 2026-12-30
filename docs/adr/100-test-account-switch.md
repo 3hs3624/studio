@@ -2,6 +2,7 @@
 
 - 상태: 채택 (2026-12-29, 사용자 요청)
 - 관련: [사용자·조직권한·보안 관리](../identity-security.md), [ADR-089 본인 확인](089-reauth-dialog.md)
+- 이 문서의 `temp-admin`, `temp-assets` 등은 [ADR-104](104-names-of-the-first-accounts.md)부터 `admin`, `assets`이다.
 
 ## 배경
 

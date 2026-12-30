@@ -13,10 +13,10 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import services as s, tenancy
+from .first_accounts import ADMIN, current, old
 from .models import LoginSession, Person
 from .permissions import allowed
 
-ADMIN = 'temp-admin'
 KEY = 'account_switch'  # session: who signed in, and with which authorization
 ENVIRONMENTS = ('development', 'staging')
 
@@ -26,7 +26,7 @@ def enabled():
     return current() in ENVIRONMENTS and not used_in_production()
 
 
-def may(person): return enabled() and person.user.username == ADMIN and allowed(person, 'account.switch')
+def may(person): return enabled() and person.user.username in (ADMIN, old(ADMIN)) and person.user.username == current(ADMIN) and allowed(person, 'account.switch')
 
 
 def signed_in(request):
@@ -50,7 +50,7 @@ def _usable(person): return person.active and person.user.is_active and not (per
 
 def choices(request, actor):
     """What the top bar of every screen shows, or None."""
-    if KEY not in request.session and actor.user.username != ADMIN: return None  # nearly every request
+    if KEY not in request.session and actor.user.username not in (ADMIN, old(ADMIN)): return None  # nearly every request
     origin = signed_in(request)
     if not origin: return None
     people = Person.objects.filter(organization=origin.organization).select_related('user', 'profile').order_by('user__username')

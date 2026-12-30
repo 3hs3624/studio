@@ -15,12 +15,12 @@ python manage.py bootstrap_local_access --password-prefix STUDIO_LOCAL_
 python manage.py setup_test_accounts --start || echo 'Test roles were not set; the service continues.' >&2
 if [ "${STUDIO_STD_DASHBOARDS:-1}" = '1' ]; then
     # Standard dashboards as start centers (ADR-060 D3). Installs once; later upgrades go through the console.
-    python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin --if-present || echo 'Standard dashboards install failed; classic pages stay.' >&2
+    python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present || echo 'Standard dashboards install failed; classic pages stay.' >&2
 fi
 if [ "${STUDIO_SAMPLE_DATA:-1}" = '1' ]; then
     # Synthetic sample records for the preview (ADR-054). Atomic, runs once (skips when already loaded or when the
     # preview accounts are absent) and must not stop the web service. Set STUDIO_SAMPLE_DATA=0 to turn it off.
-    python manage.py setup_sample_data --operator temp-manager --requester temp-employee --if-present || echo 'Sample data setup failed; existing service continues.' >&2
+    python manage.py setup_sample_data --operator manager --requester employee --if-present || echo 'Sample data setup failed; existing service continues.' >&2
 fi
 if [ "${VERIFY_HOSTED_ACCESS:-0}" = '1' ]; then
     python manage.py check_hosted_access
