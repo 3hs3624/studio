@@ -1770,6 +1770,59 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.environment-badge')).to_have_count(0); shot('employee')
         self.assert_clean()
 
+    def test_29_admin_works_in_every_process_through_roles_and_groups(self):
+        """ADR-107: the first administrator is in every role and group: every menu opens, work that others registered is
+        taken and approved with the buttons, and a group taken away on the screen stays away."""
+        from datetime import timedelta
+        from uuid import uuid4
+        from django.utils import timezone
+        from . import admin_access, change_control
+        from .models import ChangeApproval, ChangeRequest, ConfigurationItem, Group, Membership, Person, Ticket
+        incident = self.create_incident('admin이 처리할 장애')
+        admin, agent = (Person.objects.get(user__username=u) for u in ('orgadmin', 'agent'))
+        admin.user.username = 'admin'; admin.user.save()
+        self.assertTrue(admin_access.enroll())
+        self.login('admin')
+        links = set()
+        for start in ('/', '/systems/service', '/systems/asset', '/systems/resource', '/console'):
+            self.page.goto(self.url(start))
+            links |= set(self.page.eval_on_selector_all('.sidebar nav a[href^="/"]', 'e=>e.map(x=>x.getAttribute("href").split("#")[0])'))
+        self.assertGreater(len(links), 60)
+        closed = [path for path in sorted(links) if self.page.goto(self.url(path)).status != 200]
+        self.assertEqual(closed, [])
+
+        self.page.goto(self.url('/work/incidents'))
+        expect(self.page.locator('#main')).to_contain_text('admin이 처리할 장애')
+        self.page.goto(self.url(f'/work/incidents/{incident}'))
+        self.act('START')
+        self.assertEqual(Ticket.objects.get(id=incident).assignee_id, admin.id)
+        self.act('RESOLVE', resolution='다시 시작해 복구했습니다.')
+        self.assertIn(Ticket.objects.get(id=incident).status, ('RESOLVED', 'CLOSED'))
+
+        start, group = timezone.now() + timedelta(days=40), Membership.objects.filter(person=agent, group__active=True).first().group_id
+        ci = ConfigurationItem.objects.filter(organization=admin.organization).first()
+        out, _ = change_control.create_change(agent, dict(title='admin이 승인할 변경', description='설명', group_id=str(group), assignee_id=str(agent.id), impact=1, likelihood=1, implementation_plan='작업', backout_plan='복구', test_plan='시험',
+                                                          planned_start=start.isoformat(), planned_end=(start + timedelta(hours=1)).isoformat(), ci_ids=[str(ci.id)]), uuid4(), None)
+        for action in ('SUBMIT', 'REQUEST_APPROVAL'):
+            c = ChangeRequest.objects.get(id=out['id'])
+            data = {'approver_ids': [str(admin.id)]} if action == 'REQUEST_APPROVAL' else {}
+            change_control.change_action(agent, {'action': action, 'expected_version': c.row_version, **data}, uuid4(), c.id)
+        self.page.goto(self.url(f"/work/changes/{out['id']}"))
+        self.act('APPROVE')
+        self.assertEqual(ChangeRequest.objects.get(id=out['id']).status, 'SCHEDULED')
+        self.assertTrue(ChangeApproval.objects.filter(change_id=out['id'], approver=admin, decision='APPROVED').exists())
+
+        self.page.goto(self.url(f'/console/access?tab=groups&selected={group}'))
+        row = self.page.locator('tr', has_text='자동 배정')
+        self.shot('admin-group')
+        row.get_by_role('button', name=f'{admin.display_name} 빼기').click()
+        dialog = self.page.locator('dialog[open]')
+        dialog.locator('[name=reason],[data-field=reason]').fill('운영 전 정리')
+        with self.saving(): dialog.locator('button.primary').click()
+        self.assertFalse(Membership.objects.filter(person=admin, group_id=group).exists())
+        self.assertEqual(admin_access.enroll(), [])
+        self.assert_clean()
+
     def test_27_the_test_administrator_goes_on_as_another_account(self):
         """ADR-100: chosen in the top bar of any screen, pressed, on to the next account and back; nobody else has it."""
         from django.contrib.auth import get_user_model

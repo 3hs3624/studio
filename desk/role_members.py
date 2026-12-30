@@ -107,7 +107,9 @@ class Holders:
             dates.update(direct_grants(self.organization, self.key).filter(person_id__in=part).values_list('person_id', 'created_at'))
             for person_id, group_id in Membership.objects.filter(organization=self.organization, group_id__in=self.groups, person_id__in=part).values_list('person_id', 'group_id'):
                 inside.setdefault(person_id, set()).add(group_id)
-        return [dict(person=p, direct=p.id in dates, since=dates.get(p.id), paths=self._paths(p, p.id in dates, inside.get(p.id, ()))) for p in persons]
+        from .admin_access import added
+        automatic = {person_id for person_id, key in added(self.organization)[1] if key == str(self.key)}
+        return [dict(person=p, direct=p.id in dates, automatic=p.id in automatic, since=dates.get(p.id), paths=self._paths(p, p.id in dates, inside.get(p.id, ()))) for p in persons]
 
     def _paths(self, person, direct, member_of):
         if not self.grouped: return ['직접 배정'] if direct else []
@@ -176,7 +178,9 @@ def person_screen(actor, person):
     def allowed(key):
         try: delegation(actor, key); return True
         except s.BusinessError: return False
-    held = [dict(row, direct=row['key'] in since, since=since.get(row['key']), removable=row['key'] in since and allowed(row['key'])) for row in role_rows(person)]
+    from .admin_access import added
+    automatic = {key for person_id, key in added(actor.organization)[1] if person_id == person.id}
+    held = [dict(row, automatic=row['key'] in automatic, direct=row['key'] in since, since=since.get(row['key']), removable=row['key'] in since and allowed(row['key'])) for row in role_rows(person)]
     return dict(held_roles=held, addable_roles=[dict(key=k, name=name) for k, name in role_names(actor.organization).items() if k not in since and k != 'EVERYONE' and allowed(k)])
 
 
@@ -216,6 +220,9 @@ def change(actor, key, add, remove, reason, request_id):
     held = direct_grants(org, key)
     add -= set(held.filter(person_id__in=add).values_list('person_id', flat=True))
     held.filter(person_id__in=remove).delete() if key in BUILTIN else held.filter(person_id__in=remove).update(active=False)
+    if key not in BUILTIN and remove:
+        from .admin_access import custom_role_changed
+        custom_role_changed(key, remove)
     if key in BUILTIN: RoleGrant.objects.bulk_create([RoleGrant(organization=org, person_id=i, role=key) for i in add])
     else:
         role = role_object(actor, key)

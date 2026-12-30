@@ -17,6 +17,12 @@ class Command(BaseCommand):
         group=parser.add_mutually_exclusive_group(required=True)
         group.add_argument('--credential-file')
         group.add_argument('--password-prefix')
+    def join(self):
+        """admin gets the roles, groups and customers it was not offered yet (ADR-107). It must not stop the service."""
+        from desk.admin_access import enroll
+        try:got=enroll()
+        except Exception as error:self.stderr.write(f'admin was not added to roles and groups: {type(error).__name__}: {error}');return
+        if got:self.stdout.write('admin now has: '+', '.join(got))
     def handle(self,*args,**options):
         prefix=options.get('password_prefix')
         if prefix and (not prefix.replace('_','').isalnum() or not prefix.isupper()):
@@ -30,6 +36,7 @@ class Command(BaseCommand):
             except (OSError,ValueError,KeyError,TypeError) as error:  # an unwritable or edited file must not stop the service
                 self.stderr.write(f'The accounts keep their old names: {type(error).__name__}.')
             self.stdout.write('Existing local accounts and credential file retained.')
+            self.join()
             return
         if Organization.objects.exists() or (target and target.exists()):
             raise CommandError('Refusing to alter an existing installation or credential file.')
@@ -67,4 +74,5 @@ class Command(BaseCommand):
                 except BaseException:
                     target.unlink(missing_ok=True)
                     raise
+        self.join()
         self.stdout.write('Local accounts created; credentials remain in the private file or provider environment. No defaults or bypass enabled.')

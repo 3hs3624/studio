@@ -290,7 +290,8 @@ def configure(organization_id, passwords, seed=True):
     for i, (code, label) in enumerate(CATEGORIES):
         CommonCodeItem.objects.get_or_create(organization=org, group=cg, code=code, defaults={'label': label, 'sort_order': i + 1})
     from .permissions import people_with
-    manager = people_with(org, 'service.manage').exclude(id=people['designer1'].id).order_by('created_at').first() or people['designer1']
+    from .admin_access import without
+    manager = next(iter(without(people_with(org, 'service.manage').exclude(id=people['designer1'].id).order_by('created_at'), permission='service.manage')), people['designer1'])
     baseline_service_settings(org, manager, admin)
 
     designer, developer = people['designer1'], people['developer1']

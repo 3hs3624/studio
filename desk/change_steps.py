@@ -318,7 +318,8 @@ def may_confirm(p, c):
     """A change manager other than the assignee and the requester, unless there is nobody else."""
     if not unconfirmed(c) or not _cc().change_manager(p): return False
     others = _managers(c)
-    return any(x.id == p.id for x in others) or not others
+    from .admin_access import permitted_only
+    return any(x.id == p.id for x in others) or all(permitted_only(x, 'change.manage') for x in others)  # nobody waits for admin (ADR-107)
 
 
 def decide(p, c, data, request_id):

@@ -285,7 +285,8 @@ def mode(source, key):
 
 def check_queue(group):
     """A record without a person waits in the queue of the group, so somebody has to be there."""
-    if not Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).exists() and not GroupDepartment.objects.filter(group=group).exists():
+    from .admin_access import regular
+    if not regular(Membership.objects.filter(group=group, person__active=True, person__user__is_active=True)).exists() and not GroupDepartment.objects.filter(group=group).exists():
         s.fail('EMPTY_GROUP', f'"{group.name}" 그룹에 담당자가 없습니다. 담당자를 넣거나 다른 그룹을 선택하십시오.')
 
 

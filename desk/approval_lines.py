@@ -209,6 +209,14 @@ def people_of(key, status, obj, spec):
     return [x for x in tenancy.handlers(found, obj) if str(x.id) not in out and able(key, x)]
 
 
+def _without_added(obj, spec, people):
+    """A step of everybody or of the majority does not wait for the automatic assignments of admin (ADR-107)."""
+    from .admin_access import without
+    if spec['kind'] == 'ROLE': return without(people, roles=spec['ids'])
+    if spec['kind'] == 'GROUP': return without(people, groups=spec['ids'])
+    return without(people, groups=[getattr(obj, 'group_id', None)]) if spec['kind'] == 'RECORD' and spec['ids'][0] in ('GROUP', 'GROUP_MANAGER', 'assignee') else people
+
+
 def _deputies(people):
     """{person id: [delegates now]}"""
     now, out = timezone.now(), {}
@@ -284,6 +292,7 @@ def start(p, key, obj, version):
     needed = 0
     for n, step in enumerate(version.graph['stages']):
         people = people_of(key, obj.status, obj, step['selector'])
+        if step['mode'] != 'ANY': people = _without_added(obj, step['selector'], people)
         if not people and step['kind'] != 'REFER':
             s.fail('NO_APPROVER', f'결재선 "{version.definition.name}"의 "{step["label"]}" 단계에 결정할 사람이 없습니다. 요청한 사람과 담당자는 결재할 수 없습니다. 결재선이나 사람을 확인하십시오.', 409)
         ApprovalSeat.objects.bulk_create([ApprovalSeat(organization=obj.organization, round=found, step=n, label=step['label'], kind=step['kind'], mode=step['mode'], refuse=step['refuse'], source=step['selector']['kind'], person=x) for x in people])
