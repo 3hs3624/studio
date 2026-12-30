@@ -2869,7 +2869,7 @@ def _links(person, sc, data):
 # so a stage's information and its work sit together in one compact block instead of one long column of panels.
 SATISFACTION = [dict(value='5', label='5점 · 매우 만족'), dict(value='4', label='4점 · 만족'), dict(value='3', label='3점 · 보통'), dict(value='2', label='2점 · 불만족'), dict(value='1', label='1점 · 매우 불만족')]
 SATISFACTION_3 = [dict(value='3', label='3점 · 만족'), dict(value='2', label='2점 · 보통'), dict(value='1', label='1점 · 불만족')]
-BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'REANALYSE', 'REPLAN', 'GIVE_BACK')  # sending back stands at the right end, before giving up
+BACK_ACTIONS = ('RETURN', 'REJECT', 'SEND_BACK', 'GIVE_BACK')  # sending back stands at the right end, before giving up
 END_ACTIONS = ('CANCEL', 'RETIRE')  # giving a record up stands last of all buttons (ADR-108)
 SIDE_ACTIONS = {'WAIT', 'RESUME', 'REOPEN', 'RESCHEDULE', 'EXPIRE', 'RECUR', 'GIVE_UP', 'ACCEPT_RISK', 'REANALYSE', 'REPLAN', 'DECIDE', 'CONFIRM_CONTINUE', 'FOLLOW_UP', 'TAKE', *BACK_ACTIONS, *END_ACTIONS}  # buttons that do not complete the current stage
 # where an object uses one of these names for something else: whether it completes the stage, stands beside, sends back or ends

@@ -20,6 +20,9 @@ class ActionBarTests(SimpleTestCase):
         bar = r._action_bar([stage('CANCEL'), stage('REJECT'), stage('WAIT'), stage('RESOLVE')],
                             [command('retire', ends=True), command('assign')], dict(title='수정'))
         self.assertEqual(self.names(bar), ['RESOLVE', 'WAIT', 'assign', 'edit', 'REJECT', 'CANCEL', 'retire'])
+        # 계획 변경 is not sending back: nothing stands between 승인 반려 and 변경 취소
+        bar = r._action_bar([stage(x, 'CHANGE') for x in ('APPROVE', 'REJECT', 'REPLAN', 'CANCEL')], [], None)
+        self.assertEqual(self.names(bar), ['APPROVE', 'REPLAN', 'REJECT', 'CANCEL'])
 
     def test_one_button_is_emphasized(self):
         """강조한 버튼은 하나다. 지금 누를 수 없는 버튼은 강조하지 않는다."""
