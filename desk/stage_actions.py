@@ -43,7 +43,7 @@ from .process_marks import CLOCK, HOLD_REASONS, HOLD_SETTINGS
 from .models import (IncidentBroadcast, KnowledgeLink, Organization, ProcessDefinition, ProcessLink, ProcessRetirement, ProcessVersion,
                      RecordDecision, TransferRoute)
 
-LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애로 전환', 'CHANGE': '변경 만들기', 'PROBLEM': '문제 만들기', 'SERVICE_REQUEST': '서비스 요청으로 전환',
+LABELS = {'ASSIGN': '담당자 이관', 'INCIDENT': '장애 이관', 'CHANGE': '변경 이관', 'PROBLEM': '문제 이관', 'SERVICE_REQUEST': '서비스 요청 이관',
           'KB_SEARCH': '지식 검색', 'KB_REGISTER': '지식 등록', 'BROADCAST': '장애 전파', 'WORK_ORDER': '작업 지시'}
 TRANSFERS = ('INCIDENT', 'CHANGE', 'PROBLEM', 'SERVICE_REQUEST')
 CODES = {'INCIDENT': 'ITSM_INCIDENT', 'SERVICE_REQUEST': 'ITSM_REQUEST', 'PROBLEM': 'ITSM_PROBLEM', 'CHANGE': 'ITSM_CHANGE', 'RELEASE': 'ITSM_RELEASE', 'KNOWLEDGE': 'ITSM_KNOWLEDGE', 'ASSET': 'ITAM_ASSET', 'CI': 'CMDB_CI', 'SLA_CONTRACT': 'ITSM_SLA', 'SLA_EVALUATION': 'ITSM_SLA_EVALUATION'}
@@ -150,9 +150,9 @@ ASSIGN_LABEL = '배정 방식 · 접수할 때 고르는 것 (그룹과 담당�
 
 
 def label_of(key, action):
-    """Button name of an action on a record of process `key` (ADR-099). A request becomes an incident (장애로 전환) and ends;
-    a failed change or release stays and gets a new incident (장애 만들기)."""
-    return '장애 만들기' if action == 'INCIDENT' and key in ('CHANGE', 'RELEASE') else LABELS[action]
+    """Button name of an action on a record of process `key` (ADR-110). A request goes over to an incident (장애 이관) and ends;
+    a failed change or release stays and gets a new incident (장애 등록)."""
+    return '장애 등록' if action == 'INCIDENT' and key in ('CHANGE', 'RELEASE') else LABELS[action]
 
 
 def options_of(key, name):
@@ -179,7 +179,7 @@ def standard_settings(key, status):
 def standard(action):
     """Built-in rule of one action: transfers, broadcast and work orders ask Y/N first; reassignment and the knowledge
     buttons do not."""
-    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES), 'SERVICE_REQUEST': list(ROLES)}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
+    roles = {'KB_REGISTER': ['ASSIGNEE'], 'BROADCAST': list(ROLES), 'WORK_ORDER': list(ROLES), 'SERVICE_REQUEST': ['RECEIVER']}.get(action, ['ASSIGNEE', 'GROUP_MANAGER'])
     return dict(ask=action not in ('ASSIGN', 'SERVICE_REQUEST') and not action.startswith('KB_'), default='', required=False, roles=roles, types={})
 
 

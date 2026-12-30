@@ -161,7 +161,7 @@ class TestRoleTests(TestCase):
         self.assertEqual({'admin' in found['groups'][g] for g in found['groups']}, {True})
         for people in found['groups'].values(): people.discard('admin')
         self.assertEqual(found['roles'], {
-            'manager': {'SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'},
+            'manager': {'SERVICE_MANAGER', 'AGENT', 'INTAKE', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER', 'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'KNOWLEDGE_REVIEWER'},
             'assets': {'ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'}, 'buyer': {'PROCUREMENT_MANAGER'}, 'worker1': {'AGENT'}, 'worker2': {'AGENT'}, 'worker3': {'AGENT'},
             'user1': set(), 'user_auth1': set(), 'employee': set()})
         self.assertEqual(found['groups'], {'서비스요청 접수그룹': {'manager', 'worker1', 'worker2', 'worker3'}, '변경자문위원회(CAB)': {'manager', 'worker1', 'worker2'},

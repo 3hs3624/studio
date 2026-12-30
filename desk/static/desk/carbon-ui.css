@@ -581,7 +581,7 @@ input:is([readonly],:disabled),textarea:is([readonly],:disabled){background:#e0e
 /* Heads take fewer rows: the number or area stands beside the title */
 .workspace-crumb{margin-bottom:12px}.back{margin-bottom:8px}.page-heading{margin-bottom:16px}main .page-heading h1{font-size:26px;margin:0}
 .page-heading>div:first-child:has(>.eyebrow){display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.page-heading>div:first-child:has(>.eyebrow)>*{margin:0;flex:0 1 100%}.page-heading>div:first-child>h1{order:-2;flex:0 1 auto!important}.page-heading>div:first-child>.eyebrow{order:-1;flex:none!important}.page-heading>div:first-child>.eyebrow:empty{display:none}
-.record-actions{margin:0 0 8px}
+.record-actions{margin:0 0 8px}.record-command{display:contents}
 /* The menu of a start center in columns */
 .start-center-menu{columns:220px;column-gap:24px}.start-center-menu .task-group{break-inside:avoid;padding:4px 0 8px}.start-center-menu .task-group a{padding:5px 0}
 @media print{.stage-flow,.stage-flow .stage-grid,.block-flow{display:block}}
@@ -624,3 +624,6 @@ td.nowrap{white-space:nowrap}
 .fx-card.todo .fx-box,.fx-card.skip .fx-box{fill:#ffffffa6;filter:none;stroke-dasharray:3 3}.fx-card.todo .fx-icon,.fx-card.skip .fx-icon{opacity:.6}.fx-card.todo .fx-name,.fx-card.skip .fx-name{fill:#6f6f6f}.fx-card.todo .fx-sub,.fx-card.skip .fx-sub{fill:#6f6f6f}.fx-card.stopped .fx-box{stroke:#da1e28}
 .fx-badge-text{font-size:11.5px}.fx-badge.plan{fill:#fff;stroke:#a8a8a8}.fx-badge-text.plan{fill:#525252}.fx-badge.good{fill:#defbe6}.fx-badge-text.good{fill:#0e6027}.fx-badge.info{fill:#d0e2ff}.fx-badge-text.info{fill:#0043ce}.fx-badge.bad{fill:#fff1f1}.fx-badge-text.bad{fill:#a2191f}.fx-badge.warn{fill:#fcf4d6}.fx-badge-text.warn{fill:#684e00}.fx-badge.none{fill:#e0e0e0}.fx-badge-text.none{fill:#393939}
 .record-dialog.full{width:min(1160px,calc(100vw - 32px))}.workflow-diagram .process-canvas{max-height:calc(100vh - 260px);margin:12px 0 0}.stage-steps+[data-dialog-open=workflow-diagram]{margin-top:12px}
+
+/* the line of an empty numbered list is not a first entry */
+ol>li.muted:only-child{list-style:none;margin-inline-start:-20px}

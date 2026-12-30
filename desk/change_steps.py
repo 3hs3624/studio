@@ -230,10 +230,15 @@ def save_member(p, data, request_id, target):
 
 # ---------------------------------------------------------------- 계획 변경
 
+def begun(c):
+    """A work order was started, also when that was before the planned time and the change does not show 작업 중 yet."""
+    return c.work_orders.filter(status__in=['IN_PROGRESS', 'DONE']).exists()
+
+
 def can_replan(c):
     """While the approval runs or before the first work order starts; a plan run by a workflow follows the workflow."""
     if c.status not in ('APPROVAL', 'SCHEDULED') or setting(c, 'replan') != 'ON' or _staged(c): return False
-    return not c.work_orders.filter(status__in=['IN_PROGRESS', 'DONE']).exists()
+    return not begun(c)
 
 
 def replan(c):

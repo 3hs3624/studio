@@ -438,12 +438,12 @@ class GeneratedIncidentScreenTests(NoCodeHelpers, Fixtures, TestCase):
         # the requester gets no input dialog; the only one is the diagram to look at (ADR-103)
         opened = re.findall(r'data-dialog-open="([^"]+)"', self.get(self.employee, f"/portal/incidents/{t['id']}").content.decode())
         self.assertEqual(opened, ['workflow-diagram'])
-        # an operator layout without that table keeps the inputs as buttons of the stage
+        # an operator layout without that table keeps the inputs, in the row under the title (ADR-108)
         from .models import MetaApp
         app = MetaApp.objects.get(organization=self.manager.organization, object__key='INCIDENT', kind='SYSTEM')
         app.sections = [dict(title='장애 내용', related='content')]; app.save()
-        cards = [c['key'] for g in self.get(self.agent, f"/work/incidents/{t['id']}").context['stage_groups'] for i in g['items'] for c in i.get('cmds', [])]
-        self.assertLessEqual({'attach', 'detach'}, set(cards))
+        bar = [b['cmd']['key'] for b in self.get(self.agent, f"/work/incidents/{t['id']}").context['action_bar'] if b['kind'] == 'command']
+        self.assertLessEqual({'attach', 'detach'}, set(bar))
         app.sections = []; app.save()
         requester = self.get(self.employee, f"/portal/incidents/{t['id']}")
         self.assertEqual([c['key'] for c in requester.context['commands']], ['comment'])

@@ -55,7 +55,7 @@ PostgreSQL 환경은 DEBUG=1, DB_ENGINE=postgresql, DB_NAME, DB_USER, DB_PASSWOR
 
 ## SLA 평가와 알림함
 
-새 데모 데이터에는 평일 09:00~18:00 Asia/Seoul 달력과 P1~P5 정책이 포함됩니다. 기존 DB에는 정책을 자동 소급 생성하지 않으므로 서비스 관리자로 /work/sla에서 게시하십시오. /notifications에서 본인 알림을 확인할 수 있습니다. 매분 evaluate_sla를 실행하도록 환경 스케줄러를 설정해야 하며 runserver 자체에는 타이머가 없습니다. 이메일·메신저 발송은 미구현입니다.
+새 데모 데이터에는 평일 09:00~18:00 Asia/Seoul 달력과 P1~P5 정책이 포함됩니다. 기존 DB에는 정책을 자동 소급 생성하지 않으므로 서비스 관리자로 /work/sla에서 게시하십시오. /notifications에서 본인 알림을 확인할 수 있습니다. 목표 시간의 임박·초과 알림은 워커(`run_platform_worker`)가 1분마다 점검하며, runserver만 띄웠을 때는 `evaluate_sla`를 직접 실행합니다. 이메일·메신저 발송은 미구현입니다.
 
 ## 카탈로그·서비스 요청·승인
 

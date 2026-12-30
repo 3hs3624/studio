@@ -277,6 +277,17 @@ def change_balance(p,room,item,delta):
 def movement(p,item,kind,qty,reason,source=None,target=None,**extra):
     return StockMovement.objects.create(organization=p.organization,item=item,kind=kind,quantity=qty,reason=reason,actor=p,source=source,target=target,**extra)
 
+def tell_received(p,order,receipt):
+    """The goods of a service request arrived: whoever works on it hears so, or its group while nobody does."""
+    from .models import Membership
+    from .process_marks import tell
+    from .admin_access import regular
+    ticket=order.requisition.source_request
+    if not ticket or ticket.status in ('CLOSED','CANCELLED','REJECTED','TRANSFERRED'): return
+    people=[ticket.assignee] if ticket.assignee_id else [m.person for m in regular(Membership.objects.filter(group=ticket.group_id)).select_related('person__user')]
+    left=order.quantity-order.received_quantity
+    tell(ticket.type,ticket,people,'구매 입고',f"발주 {order.number} · {order.requisition.item.name} {receipt.quantity}개가 {receipt.stockroom.name}에 입고됐습니다. "+(f'남은 수량은 {left}개입니다.' if left else '모두 입고됐습니다.'),skip=p.id)
+
 def receive(p,data,request_id,target):
     s.check_fields(data,['stockroom_id','reference','quantity','serials','reason','expected_version','fields'],['stockroom_id','reference','quantity','serials','reason','expected_version'])
     order=get_order(p,target);s.version(order,data)
@@ -308,6 +319,7 @@ def receive(p,data,request_id,target):
     change_balance(p,room,item,qty)
     movement(p,item,'RECEIPT',qty,reason,target=room,receipt=receipt,asset_ids=[str(x) for x in receipt.stockasset_set.values_list('asset_id',flat=True)])
     order.received_quantity+=qty;order.status='RECEIVED' if order.received_quantity==order.quantity else 'PART_RECEIVED';s.bump(order)
+    tell_received(p,order,receipt)
     s.record(p,receipt,'GOODS_RECEIVED',request_id,after={'quantity':qty,'order_id':str(order.id),'order_version':order.row_version})
     return receipt_data(receipt),201
 
