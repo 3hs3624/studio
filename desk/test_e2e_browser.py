@@ -1701,8 +1701,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
     def assert_account_switch_fits(self, name):
         """In the top bar while there is room, on top of the page below that; nothing overlaps and one line keeps one middle."""
         for width in (1920, 1600, 1440, 1280, 1024, 390):
-            self.page.set_viewport_size({'width': width, 'height': 800})
-            self.page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            self.resize(width, 800)
             seen = self.page.evaluate('''() => {
                 const at = e => e.getBoundingClientRect(), box = document.getElementById('account-switch'), top = !!box.closest('.topbar');
                 const parts = [...box.querySelectorAll('select:not(.lookup-value),.lookup input,button.primary,button.secondary')].filter(e => e.offsetWidth);
@@ -1715,7 +1714,14 @@ class BrowserFlowTests(StaticLiveServerTestCase):
             if width >= 1280: self.assertTrue(seen['top'], (name, width, seen))
             if width == 390: self.assertFalse(seen['top'], (name, width, seen))
             if seen['top']: self.assertEqual(len(set(seen['middles'])), 1, (name, width, seen)); self.assertEqual(set(seen['size']), {'13px'})
-        self.page.set_viewport_size({'width': 1280, 'height': 720})
+        self.resize(1280, 720)
+
+    def resize(self, width, height):
+        """Returns when the page has the size and has been drawn with it: scripts move things in the frame after the resize."""
+        self.page.set_viewport_size({'width': width, 'height': height})
+        self.page.evaluate('''width => new Promise(done => {
+            const look = () => innerWidth === width ? requestAnimationFrame(() => requestAnimationFrame(done)) : requestAnimationFrame(look); look();
+        })''', width)
 
     def choose_account(self, username):
         """The list is a plain one, or a search box when there are more than 20 accounts."""
