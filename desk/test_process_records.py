@@ -6,10 +6,12 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from . import process_history as history
 from . import process_records as records
-from .models import (Asset, CatalogItem, ChangeRequest, CIRelation, CommonCodeItem, ConfigurationItem, Group, InstalledPackage, KnowledgeArticle, Organization, Person, Problem, Release, RoleGrant, SlaContract,
-                     SlaEvaluation, Ticket)
+from .models import (Asset, AuditEvent, CatalogItem, ChangeRequest, CIRelation, CommonCodeItem, ConfigurationItem, Group, InstalledPackage, KnowledgeArticle, Organization, Person, Problem, ProcessLink, Release, RoleGrant,
+                     SLAInstance, SlaContract, SlaEvaluation, StatusHistory, Ticket)
 
 
 def shorter():
@@ -19,6 +21,17 @@ def shorter():
                            RELATIONS=records.RELATIONS[:2], REQUESTS=[r for r in records.REQUESTS if r[0] in ('REQ-002', 'REQ-003', 'REQ-006')][:3], INCIDENTS=[records.INCIDENTS[0], ('ERP 조회 화면 지연', 'ERP', 1, 1, 'IN_PROGRESS')],
                            PROBLEMS=records.PROBLEMS[:1], CHANGES=[records.CHANGES[0], records.CHANGES[5]], RELEASES=records.RELEASES[:1], KNOWLEDGE=records.KNOWLEDGE[:2], CONTRACTS=records.CONTRACTS[:1]).items():
         stack.enter_context(mock.patch.object(records, name, rows))
+    stack.enter_context(mock.patch.object(history.History, 'run'))
+    return stack
+
+
+def shorter_history():
+    """One or two of each kind that desk/process_history.py adds, in every stage it leaves records in."""
+    stack, first = ExitStack(), lambda rows: list({r[0]: r for r in reversed(rows)}.values())
+    for name, rows in dict(SYMPTOMS=history.SYMPTOMS[:1], OPEN_INCIDENTS=[*first(history.OPEN_INCIDENTS), *(r for r in history.OPEN_INCIDENTS if r[1] in (.9, 1.5))], WISHES=history.WISHES[-1:] + history.WISHES[:1],
+                           TEAMS=history.TEAMS[:1], OPEN_REQUESTS=first(history.OPEN_REQUESTS), OPEN_PROBLEMS=first(history.OPEN_PROBLEMS), MORE_CHANGES=[r for r in first(history.MORE_CHANGES) if r[0] != 'CLOSED'] + [history.MORE_CHANGES[3]],
+                           MORE_RELEASES=first(history.MORE_RELEASES), MORE_KNOWLEDGE=first(history.MORE_KNOWLEDGE)).items():
+        stack.enter_context(mock.patch.object(history, name, rows))
     return stack
 
 
@@ -68,14 +81,43 @@ class ProcessRecordsTest(TestCase):
     def test_duties_that_belong_to_other_people(self):
         """A role of its own takes a duty from the service managers (ADR-077): releases and SLA to somebody outside the test accounts, knowledge to the usual writer."""
         other = Person.objects.create(organization=self.org, user=get_user_model().objects.create_user('hong'), display_name='홍길동')
+        ConfigurationItem.objects.create(organization=self.org, ci_no='SVC-001', name='VPN 서비스', type='SERVICE')  # a number that somebody has used
         for role in ('RELEASE_MANAGER', 'SERVICE_OWNER'): RoleGrant.objects.create(organization=self.org, person=other, role=role)
         RoleGrant.objects.create(organization=self.org, person=Person.objects.get(user__username='manager'), role='KNOWLEDGE_REVIEWER')
         roles = set(RoleGrant.objects.filter(person=other).values_list('role', flat=True))
         with mock.patch.object(records.Loader, 'incidents'), mock.patch.object(records.Loader, 'requests'), mock.patch.object(records.Loader, 'problem_records'): self.run_it()
         self.assertEqual(Release.objects.get().owner, other)
+        self.assertEqual(ConfigurationItem.objects.get(name='ERP 서비스').ci_no, 'SVC-101')
+        self.assertEqual(ConfigurationItem.objects.get(ci_no='SVC-001').name, 'VPN 서비스')
         self.assertEqual((Release.objects.get().status, SlaContract.objects.get().status, SlaEvaluation.objects.get().status), ('CLOSED', 'ACTIVE', 'CLOSED'))
         self.assertEqual(list(KnowledgeArticle.objects.values_list('status', flat=True)), ['PUBLISHED'] * 2)
         self.assertEqual(set(RoleGrant.objects.filter(person=other).values_list('role', flat=True)), roles)
+
+    def test_records_in_every_stage_over_four_months(self):
+        real, cis, out = history.History.run, records.CIS, StringIO()
+        with shorter(), shorter_history(), mock.patch.object(history.History, 'run', real), mock.patch.object(records, 'CIS', cis), mock.patch.object(records.Loader, 'incidents'), mock.patch.object(records.Loader, 'requests'), \
+                mock.patch.object(records.Loader, 'problem_records'), mock.patch.object(records.Loader, 'changes'), mock.patch.object(records.Loader, 'releases'), mock.patch.object(records.Loader, 'knowledge'), mock.patch.object(records.Loader, 'contracts'):
+            before = timezone.now
+            try: call_command('setup_process_records', stdout=out)
+            except CommandError: self.fail(out.getvalue()[-6000:])
+        self.assertIs(timezone.now, before)  # the clock of the process runs normally again
+        incidents = Ticket.objects.filter(type='INCIDENT')
+        self.assertLessEqual({'NEW', 'IN_PROGRESS', 'PENDING', 'CLOSED', 'CANCELLED'}, set(incidents.values_list('status', flat=True)))
+        self.assertLessEqual({'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'PENDING', 'FULFILLED', 'CLOSED', 'CANCELLED'}, set(Ticket.objects.filter(type='SERVICE_REQUEST').values_list('status', flat=True)))
+        self.assertLessEqual({'NEW', 'ANALYSIS', 'KNOWN_ERROR', 'CLOSED'}, set(Problem.objects.values_list('status', flat=True)))
+        self.assertLessEqual({'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'REVIEW', 'CLOSED', 'CANCELLED'}, set(ChangeRequest.objects.values_list('status', flat=True)))
+        self.assertEqual(set(Release.objects.values_list('status', flat=True)), {'PLANNING', 'BUILD'})
+        self.assertLessEqual({'DRAFT', 'REVIEW', 'PUBLISHED'}, set(KnowledgeArticle.objects.values_list('status', flat=True)))
+        self.assertEqual(sorted(SlaEvaluation.objects.order_by('month').values_list('status', flat=True)), ['CLOSED', 'CLOSED', 'EVALUATE'])
+        self.assertEqual(set(ProcessLink.objects.values_list('source_key', 'target_key')), {('INCIDENT', 'PROBLEM'), ('PROBLEM', 'CHANGE')})
+        self.assertGreater(len({f'{x:%Y-%m}' for x in Ticket.objects.values_list('created_at', flat=True)}), 1)
+        self.assertFalse(AuditEvent.objects.filter(created_at__gt=timezone.now()).exists())
+        late = SLAInstance.objects.get(ticket__title='ERP 재고 수량 불일치')
+        self.assertLess(late.resolution_due_at, timezone.now())
+        self.assertGreater(SLAInstance.objects.get(ticket__status='NEW').resolution_due_at, timezone.now())
+        for ticket in Ticket.objects.all():
+            steps = list(StatusHistory.objects.filter(ticket=ticket).order_by('created_at').values_list('from_status', 'to_status'))
+            with self.subTest(ticket.title): self.assertTrue(all(a[1] == b[0] for a, b in zip(steps, steps[1:])), steps)
 
     @override_settings(STUDIO_ENVIRONMENT='production')
     def test_not_in_production(self):
