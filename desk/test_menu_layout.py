@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from . import menu_layout as ml, my_work, packages, services as s
 from .menu_access import MENUS
+from .menu_icons import ICONS, ITEM_ICONS, group_icon
 from .models import AuditEvent, BusinessCalendar, ChangeApproval, ChangeRequest, MenuLayout, Person, Problem, RoleGrant, RoleMenuPolicy, SLAInstance, SLAPolicy, Ticket
 from .test_catalog import CatalogFixtures, VALUES
 
@@ -219,3 +220,37 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         self.assertEqual(self.menu(self.employee), {'x': ['서비스 카탈로그']})
         self.assertNotEqual(self.menu(self.foreign), {'x': ['서비스 카탈로그']})
         self.assertIn('menus', MENUS)
+
+    def test_icons_of_the_folded_menu(self):  # ADR-114
+        from .standard_process import MENUS as STANDARD, menu_groups
+        self.assertEqual(set(ITEM_ICONS), set(ml.ITEMS))
+        self.assertLessEqual(set(ITEM_ICONS.values()), set(ICONS))
+        for area in ml.DEFAULTS:  # nothing to set by hand: every shipped group has an icon, and no two of one menu share it
+            for groups in [ml.default_groups(area)] + ([menu_groups(area)] if area in STANDARD else []):
+                icons = [group_icon(g) for g in groups]
+                self.assertNotIn('folder', icons)
+                self.assertEqual(len(icons), len(set(icons)), (area, icons))
+        groups = [{'title': '운영', 'icon': 'people', 'items': [{'key': 'incident-all'}]}, {'title': '앱', 'items': [{'path': '/apps', 'label': '우리 앱'}]}]
+        for bad in ('nope', '', 3, ['people']): self.save(self.admin, [dict(groups[0], icon=bad)], expected=422)
+        self.assertEqual(self.save(self.admin, groups)['groups'], groups)
+        page = self.get(self.manager, '/catalog')
+        self.assertEqual([g['icon'] for g in page.context['nav_groups']], ['people', 'apps'])
+        self.assertContains(page, ICONS['people'][1])
+        manifest = packages.export(self.org)
+        self.assertEqual([c['data']['groups'] for c in manifest['components'] if c['kind'] == 'menu_layout'], [groups])
+
+    def test_home_row_is_a_setting_hidden_by_default(self):  # ADR-114
+        def set_row(value, version, expected=200, by=None):
+            self.client.force_login((by or self.admin).user)
+            r = self.client.post('/api/v1/system-properties/nav.home_link', data=json.dumps({'value': value, 'expected_version': version, 'reason': '홈 줄'}),
+                                 content_type='application/json', HTTP_IDEMPOTENCY_KEY=uuid.uuid4().hex)
+            self.assertEqual(r.status_code, expected, r.content.decode()[:300])
+        self.assertNotContains(self.get(self.manager, '/catalog'), 'class="nav-home portal-link"')
+        self.assertContains(self.get(self.admin, '/console/menus'), '통합 홈 줄 · 숨김')
+        set_row('true', 0, 403, self.manager)
+        set_row('true', 0)
+        for path in ('/', '/catalog', '/assets'): self.assertContains(self.get(self.manager, path), 'class="nav-home portal-link" href="/"')
+        self.assertContains(self.get(self.admin, '/console/menus'), '통합 홈 줄 · 보임')
+        set_row('false', 1)
+        self.assertNotContains(self.get(self.manager, '/catalog'), 'class="nav-home portal-link"')
+        self.assertContains(self.get(self.manager, '/catalog'), 'class="shell-title" href="/"')

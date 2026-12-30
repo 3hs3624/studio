@@ -81,6 +81,8 @@ def context(request):
     c['console_mode'] = console_path
     c['base_template'] = 'desk/console-base.html' if c['console_mode'] else 'desk/base.html'
     c['console_groups'] = console_navigation(request.path,c) if c['can_console'] else []
+    from .metadata import prop
+    c['show_home_link'] = not console_path and prop(p.organization,'nav.home_link')
     from . import environments
     c['console_environment_key'] = environments.current()
     c['console_environment_label'] = environments.shown(p)  # empty: this person is not told (ADR-102)
