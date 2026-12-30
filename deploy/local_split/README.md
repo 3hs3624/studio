@@ -131,7 +131,7 @@ python3 deploy/local_split/control.py verify
 python3 deploy/local_split/control.py test-accounts
 ```
 
-기준 데이터(표준 프로세스 패키지, 부서, 작업그룹, 카탈로그)와 자산, 구성항목, 프로세스별 10건 이상의 건을 함께 등록하려면 아래를 실행합니다. 위 명령도 안에서 실행하며 3~4분 걸립니다. 이미 있는 것은 바꾸지 않습니다([ADR-105](../../docs/adr/105-process-records.md)). 지우는 명령은 없으므로 먼저 `backup`을 실행합니다.
+기준 데이터(표준 프로세스 패키지, 부서, 작업그룹, 카탈로그)와 자산, 구성항목, 프로세스별 건을 함께 등록하려면 아래를 실행합니다. 종료된 건뿐 아니라 최근 넉 달에 걸쳐 단계마다 진행 중인 건도 넣습니다. 위 명령도 안에서 실행하며 7~10분 걸립니다. 이미 있는 것은 바꾸지 않습니다([ADR-105](../../docs/adr/105-process-records.md)). 지우는 명령은 없으므로 먼저 `backup`을 실행합니다.
 
 ```bash
 python3 deploy/local_split/control.py backup

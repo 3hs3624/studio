@@ -13,7 +13,7 @@
 ## Google Drive의 Word 문서
 
 - [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/16CUx8NrPGShL5t7NZ2OkpO3hc4MGrbdV/view) (`framework-manual.md`에서 변환, 2.24판 2026-12-30)
-- [운영자 매뉴얼](https://drive.google.com/file/d/1fxZEiNvR9AcSraKtZZSY96qqwyAkArVt/view) (2.22판 2026-12-30)
+- [운영자 매뉴얼](https://drive.google.com/file/d/15HSWJgqnLCKE-WZySxXpIJWtgqCjGk5W/view) (2.23판 2026-12-30)
 - [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1k4AG_WLd8MyB9GfwFpmP9rl3j8w5a9RM/view) (2.16판 2026-12-30)
 - [설치 매뉴얼](https://drive.google.com/file/d/1NYl2NEIBvey_hWN1g_G3P6T4mEYQ1Axo/view) (`installation-manual.md`에서 변환, 1.11판 2026-12-30)
 - [사용자 매뉴얼](https://drive.google.com/file/d/1yCi9tmvrXmczZ8c3qXPwaZaebm2HFX9-/view) (2.12판 2026-12-30)
