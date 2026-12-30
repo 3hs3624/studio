@@ -232,6 +232,15 @@ class ConversionTests(Case):
         found = rules(self.org, 'INCIDENT')
         self.assertEqual({st: r['SERVICE_REQUEST']['roles'] for st, r in found.items() if 'SERVICE_REQUEST' in r}, {'NEW': ['RECEIVER'], 'ASSIGNED': ['RECEIVER']})
 
+    def test_the_package_gives_the_other_transfers_to_the_assignee(self):
+        """An incident from a request may also be made by the receivers; a release is not named by the standard and keeps the default."""
+        self.install()
+        from .stage_actions import rules
+        found = {(kind, target): roles['roles'] for kind in ('SERVICE_REQUEST', 'INCIDENT', 'PROBLEM', 'CHANGE') for row in rules(self.org, kind).values()
+                 for target, roles in row.items() if target in ('INCIDENT', 'PROBLEM', 'CHANGE')}
+        self.assertEqual(found, {('SERVICE_REQUEST', 'INCIDENT'): ['ASSIGNEE', 'RECEIVER'], ('SERVICE_REQUEST', 'CHANGE'): ['ASSIGNEE'], ('INCIDENT', 'PROBLEM'): ['ASSIGNEE'],
+                                 ('INCIDENT', 'CHANGE'): ['ASSIGNEE'], ('PROBLEM', 'CHANGE'): ['ASSIGNEE'], ('CHANGE', 'INCIDENT'): ['ASSIGNEE']})
+
 
 class ChannelTests(Case):
     def channel(self, kind):

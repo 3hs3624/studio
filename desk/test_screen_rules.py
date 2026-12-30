@@ -158,6 +158,7 @@ class ScreenRuleTests(CatalogFixtures, TestCase):
         t = self.incident('이력', assignee=self.agent)
         self.send(self.manager, f'/api/v1/itsm/incidents/{t.id}/assign', {'group_id': str(self.second.id), 'assignee_id': None, 'reason': '이관', 'expected_version': t.row_version})
         page = self.get(self.manager, f'/work/incidents/{t.id}?tab=history')
+        # one line for the group and the assignee, with both values of each (ADR-111)
         self.assertContains(page, f'작업그룹 할당: {self.group.name} / {self.agent.display_name} → 네트워크팀 (담당자 미지정)')
 
     # files

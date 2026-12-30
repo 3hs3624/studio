@@ -2477,6 +2477,45 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('#main')).to_contain_text(made.number)
         self.assert_clean()
 
+    def test_34_transfers_follow_the_roles_of_the_standard(self):
+        """ADR-110: with the roles of the package a group manager who is not the assignee has no 문제 이관; the assignee makes the problem and finds it."""
+        from uuid import uuid4
+        from unittest.mock import patch
+        from . import itsm_flow, stage_actions
+        from .models import Membership, Person, ProcessLink, Problem, Ticket, TransferRoute
+        agent, manager = (Person.objects.get(user__username=u) for u in ('agent', 'manager'))
+        group = Membership.objects.get(person=agent).group
+        Membership.objects.get_or_create(organization=agent.organization, person=manager, group=group)
+        Membership.objects.filter(person=manager).update(manager=True)
+        TransferRoute.objects.create(organization=agent.organization, source_key='INCIDENT', target_key='PROBLEM', active=True, from_statuses=['ASSIGNED'], updated_by=manager)
+        ident = self.create_incident('메일이 반복해서 멈춥니다')
+        t = Ticket.objects.get(id=ident)
+        itsm_flow.assign(manager, 'INCIDENT', dict(group_id=str(group.id), assignee_id=str(agent.id), expected_version=t.row_version, reason='확인'), uuid4(), t.id)
+        real = stage_actions.rule
+        def standard(key, obj, action):
+            found = real(key, obj, action)
+            return dict(found, roles=['ASSIGNEE']) if found and action == 'PROBLEM' else found
+        address, page = self.url(f'/work/incidents/{ident}'), self.page
+        with patch.object(stage_actions, 'rule', standard):
+            self.login('manager'); page.goto(address)
+            expect(page.locator('#main')).to_contain_text('메일이 반복해서 멈춥니다')
+            expect(page.locator('[data-choice=PROBLEM]')).to_have_count(0)
+            self.login('agent'); page.goto(address)
+            choice = page.locator('[data-choice=PROBLEM]')
+            expect(choice).to_contain_text('문제 이관 여부')
+            choice.locator('input[value=Y]').check()
+            choice.locator('[data-dialog-open]').click()
+            form = page.locator('dialog[open] form')
+            form.locator('button.primary').click()  # without a reason nothing is sent
+            self.assertFalse(ProcessLink.objects.filter(source_id=t.id).exists())
+            form.locator('[data-field=reason]').fill('반복되어 원인을 찾아야 함')
+            form.locator('[data-field=group_id]').select_option(str(group.id))
+            with self.saving(): form.locator('button.primary').click()
+            made = Problem.objects.get(id=ProcessLink.objects.get(source_id=t.id, target_key='PROBLEM').target_id)
+            page.goto(address); expect(page.locator('#main')).to_contain_text(made.number)
+            page.goto(self.url('/work/problems')); expect(page.locator('#main')).to_contain_text(made.number)
+        self.assert_clean()
+
     def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
         """U-15: 완료, 진행 중 and 예정 as words, who and when as in the history; an operator switches it off."""
         from django.utils import timezone

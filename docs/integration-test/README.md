@@ -145,9 +145,9 @@ admin은 권한이 없는 경우를 확인하는 시험에 쓰지 않습니다. 
 | 구분 | 문서 | 시나리오 |
 |---|---|---|
 | IT-ENV | [환경과 기준정보](environment.md) | 16건 |
-| IT-SR | [서비스요청(단계형)](service-request.md) | 31건 |
+| IT-SR | [서비스요청(단계형)](service-request.md) | 32건 |
 | IT-SF | [서비스요청(자체 흐름형)](service-request-flow.md) | 9건 |
-| IT-IN | [장애](incident.md) | 33건 |
+| IT-IN | [장애](incident.md) | 34건 |
 | IT-PB | [문제](problem.md) | 15건 |
 | IT-CH | [변경](change.md) | 34건 |
 | IT-WO | [작업지시](work-order.md) | 14건 |
@@ -160,4 +160,4 @@ admin은 권한이 없는 경우를 확인하는 시험에 쓰지 않습니다. 
 | IT-EX | [표준 예외](standard-exception.md) | 15건 |
 | IT-CM | [공통 기능](common.md) | 22건 |
 | IT-XP | [프로세스 연계](cross-process.md) | 4건 |
-| 합계 |  | 262건 |
+| 합계 |  | 264건 |
