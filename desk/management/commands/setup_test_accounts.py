@@ -1,9 +1,10 @@
-"""Accounts, roles and groups of the integration test on an installation (ADR-100): `python manage.py setup_test_accounts`.
+"""Accounts, roles, groups, catalog items and configuration items of the integration test on an installation (ADR-100): `python manage.py setup_test_accounts`.
 
 Adds what is missing and never removes or renames anything, so it may be run again. New accounts have no password: they
 are entered through the account switcher until an administrator sets one. Development and staging only.
 
---start is what every start of an installation runs: only the role that the assets account needs, given once. An administrator
+--start is what every start of an installation runs: only the role that the assets account needs, and the roles of the duties
+that manager cannot do any more because somebody else was given their role (ADR-109). Each is given once: an administrator
 who takes it away later is not overruled by the next start."""
 import uuid
 
@@ -23,8 +24,9 @@ START = ('assets', 'CONFIGURATION_MANAGER')
 DONE = 'TEST_ROLE_SET'
 REASON = '통합테스트 계정 준비'
 ACCOUNTS = {'user1': '요청자', 'user_auth1': '요청부서 승인자', 'worker1': '운영자1', 'worker2': '운영자2', 'worker3': '운영자3'}
+MANAGER = {'PROBLEM': 'PROBLEM_MANAGER', 'RELEASE': 'RELEASE_MANAGER', 'KNOWLEDGE': 'KNOWLEDGE_REVIEWER'}  # duty -> its role; the scenarios have manager do them
 ROLES = {'admin': ['ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'],
-         'manager': ['SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'],
+         'manager': ['SERVICE_MANAGER', 'AGENT', 'INTAKE', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER', *MANAGER.values()],
          'assets': ['ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'],
          'buyer': ['PROCUREMENT_MANAGER'], 'worker1': ['AGENT'], 'worker2': ['AGENT'], 'worker3': ['AGENT']}
 DEPARTMENT = ('SR_REQUEST_DEPT', '요청부서', ['user1', 'user_auth1', 'employee'])
@@ -40,10 +42,10 @@ def groups(organization):
 
 
 class Command(BaseCommand):
-    help = 'Prepare the accounts, roles and groups of the integration test; development and staging only.'
+    help = 'Prepare the accounts, roles, groups, catalog items and configuration items of the integration test; development and staging only.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--start', action='store_true', help='only the role the assets account needs, once; run at every start')
+        parser.add_argument('--start', action='store_true', help='only the roles that the accounts assets and manager need, once; run at every start')
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -63,12 +65,22 @@ class Command(BaseCommand):
             if username in people: self.roles(people[username], keys)
         for given in groups(self.org): self.group(people, *given)
         clear()
-        self.stdout.write('통합테스트 계정, 역할, 그룹이 준비됐습니다.' if self.lines else '이미 모두 준비되어 있어 바꾼 것이 없습니다.')
+        from desk.scenario_data import prepare
+        prepare(self.admin, self.say, lambda text: self.stdout.write(f'주의: {text}'))
+        self.stdout.write('통합테스트 계정, 역할, 그룹, 서비스 항목, 구성항목이 준비됐습니다.' if self.lines else '이미 모두 준비되어 있어 바꾼 것이 없습니다.')
 
     def start(self):
         username, role = START
         person = Person.objects.filter(organization=self.org, user__username=current(username)).first()
-        if person and not SecurityEvent.objects.filter(person=person, action=DONE, detail=role).exists(): self.roles(person, [role])
+        if person and not self.given(person, role): self.roles(person, [role])
+        from desk.duties import may
+        manager = Person.objects.filter(organization=self.org, user__username=current('manager'), active=True, user__is_active=True, rolegrant__role='SERVICE_MANAGER').first()
+        for duty, role in MANAGER.items():
+            if manager and not may(manager, duty) and not self.given(manager, role):
+                self.roles(manager, [role])
+                clear()
+
+    def given(self, person, role): return SecurityEvent.objects.filter(person=person, action=DONE, detail=role).exists()
 
     def say(self, text):
         self.lines += 1
@@ -122,7 +134,9 @@ class Command(BaseCommand):
             self.changed(person)
             self.record(person, 'ROLES_CHANGED', {'roles': sorted(before)}, {'roles': sorted(before | set(missing))})
             self.say(f'역할 추가: {person.user.username} → ' + ', '.join(role_label(key) for key in missing))
-        if person.user.username == current(START[0]) and START[1] in keys and not SecurityEvent.objects.filter(person=person, action=DONE, detail=START[1]).exists(): evidence(DONE, person, detail=START[1])
+        once = [START[1]] if person.user.username == current(START[0]) else list(MANAGER.values()) if person.user.username == current('manager') else []
+        for key in once:
+            if key in keys and not self.given(person, key): evidence(DONE, person, detail=key)
 
     def group(self, people, codes, values, members, managers):
         live = Group.objects.filter(organization=self.org, deleted_at__isnull=True)

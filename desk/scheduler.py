@@ -51,6 +51,11 @@ def _notifications():
     return drain(20)
 
 
+def _sla_clocks():
+    from .sla import evaluate_due
+    return evaluate_due()
+
+
 def _escalations():
     from .automation import run_due
     return run_due()
@@ -201,6 +206,7 @@ JOBS = {
     'INTEGRATION_JOBS': ('API·데이터 연계 실행 큐', _integration_jobs, 2),
     'OUTBOX': ('내부 이벤트 처리·발행 채널', _outbox, 2),
     'NOTIFICATIONS': ('알림 발송', _notifications, 2),
+    'SLA_CLOCKS': ('장애 목표 시간 임박·초과 점검', _sla_clocks, 60),
     'ESCALATIONS': ('에스컬레이션', _escalations, 2),
     'WORKFLOW_TIMEOUTS': ('워크플로우 태스크 기한', _workflow_timeouts, 2),
     'WORKFLOW_WAITS': ('워크플로우 시간 대기', _workflow_waits, 2),

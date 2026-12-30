@@ -6,9 +6,9 @@ from datetime import timedelta
 from django.test import Client, override_settings
 from django.utils import timezone
 
-from . import catalog, incident_rules, services as s, standard_process
+from . import catalog, incident_rules, itsm_flow, services as s, standard_process
 from .models import (AuditEvent, CatalogProposal, CatalogVersion, CommonCodeGroup, CommonCodeItem, ConfigurationItem, Group, Incident, IncidentParent, IntakeMessage, MajorIncident, Membership,
-                     Notification, ObjectAttribute, ProcessLink, RecommendationFeedback, RequestPriority, RoleGrant, SecurityIncident, Ticket, TimelinessPolicy, TimelinessTarget, TransferRoute)
+                     Notification, ObjectAttribute, Problem, ProcessLink, RecommendationFeedback, RequestPriority, RoleGrant, SecurityIncident, Ticket, TimelinessPolicy, TimelinessTarget, TransferRoute)
 from .test_common_procedures import CommonCase
 
 
@@ -159,7 +159,7 @@ class ConversionTests(Case):
         t = self.incident()
         page = self.get(self.agent, f'/work/incidents/{t.id}')
         self.assertContains(page, f'/catalog?from_incident={t.id}')
-        self.assertContains(self.get(self.agent, f'/catalog/items/{self.plain.item_id}?from_incident={t.id}'), '전환 사유')
+        self.assertContains(self.get(self.agent, f'/catalog/items/{self.plain.item_id}?from_incident={t.id}'), '이관 사유')
         self.convert(t, self.plain)
         self.assertEqual(t.status, 'TRANSFERRED')
         from .process_marks import close_kind
@@ -167,7 +167,7 @@ class ConversionTests(Case):
         made = Ticket.objects.get(id=ProcessLink.objects.get(source_id=t.id).target_id)
         self.assertEqual((made.status, made.requested_by_id, made.title), ('APPROVED', self.employee.id, t.title))
         self.assertIn(t.number, made.description)
-        self.assertEqual(self.told(self.employee, '서비스 요청으로 전환'), 1)
+        self.assertEqual(self.told(self.employee, '서비스 요청 이관'), 1)
         self.assertContains(self.get(self.agent, f'/work/incidents/{t.id}'), '이관')
         self.assertContains(self.get(self.employee, f'/portal/incidents/{t.id}'), '이관')
         self.convert(t, self.plain, 'INVALID_STATE')
@@ -182,6 +182,55 @@ class ConversionTests(Case):
         started = self.working()
         self.convert(started, self.plain, 'INVALID_STATE')
         self.assertEqual(self.get(self.agent, f'/catalog?from_incident={started.id}').status_code, 409)
+
+    def offered(self, person, t): return f'/catalog?from_incident={t.id}' in self.get(person, f'/work/incidents/{t.id}').content.decode()
+
+    def test_only_who_receives_incidents_may_do_it(self):
+        """INC-17, ADR-110: neither the assignee nor the group manager nor a member without the role 접수 담당."""
+        Membership.objects.filter(person=self.peer).update(manager=True)
+        t = self.incident()
+        self.command(self.lead, t, 'assign', group_id=str(self.group.id), assignee_id=str(self.peer.id), reason='확인')
+        self.assertEqual((t.status, t.assignee_id), ('ASSIGNED', self.peer.id))
+        self.assertFalse(self.offered(self.peer, t))
+        self.assertEqual(self.get(self.peer, f'/catalog?from_incident={t.id}').status_code, 409)
+        self.convert(t, self.plain, 'FORBIDDEN', self.peer)
+        self.assertTrue(self.offered(self.agent, t))
+        self.convert(t, self.plain)
+        self.assertEqual(t.status, 'TRANSFERRED')
+
+    def test_a_problem_that_goes_on_does_not_keep_the_incident(self):
+        TransferRoute.objects.create(organization=self.org, source_key='INCIDENT', target_key='PROBLEM', active=True, from_statuses=['ASSIGNED'], updated_by=self.admin)
+        t = self.incident()
+        self.command(self.lead, t, 'assign', group_id=str(self.group.id), assignee_id=str(self.agent.id), reason='확인')
+        self.command(self.agent, t, 'transfer', 201, to='PROBLEM', group_id=str(self.group.id), reason='원인 확인')
+        link = ProcessLink.objects.get(source_id=t.id, target_key='PROBLEM')
+        self.assertTrue(self.offered(self.agent, t))
+        self.convert(t, self.plain)
+        self.assertEqual(t.status, 'TRANSFERRED')
+        problem = Problem.objects.get(id=link.target_id)
+        self.assertNotIn(problem.status, ('CLOSED', 'CANCELLED'))
+        problem.status = 'CLOSED'; problem.save(update_fields=['status'])
+        itsm_flow.status_changed(self.agent, 'PROBLEM', problem)  # its result still comes back, the incident stays finished
+        link.refresh_from_db(); t.refresh_from_db()
+        self.assertIsNotNone(link.finished_at)
+        self.assertEqual(t.status, 'TRANSFERRED')
+        page = self.get(self.agent, f'/work/incidents/{t.id}').content.decode()
+        self.assertIn(f'[이관 결과] 문제 {problem.number} 종료', page)
+        self.assertIn(f'문제 {problem.number}(으)로 이관 · 종료', page)
+        self.assertNotIn('CLOSED', page.split('이관 기록')[1][:600])
+
+    def test_a_security_incident_stays_one(self):
+        t = self.incident()
+        SecurityIncident.objects.create(organization=self.org, ticket=t, marked_by=self.admin)
+        Group.objects.filter(id=self.group.id).update(security=True)
+        self.assertFalse(self.offered(self.agent, t))
+        self.convert(t, self.plain, 'SECURITY_INCIDENT')
+
+    def test_the_package_gives_it_to_the_receivers(self):
+        self.install()
+        from .stage_actions import rules
+        found = rules(self.org, 'INCIDENT')
+        self.assertEqual({st: r['SERVICE_REQUEST']['roles'] for st, r in found.items() if 'SERVICE_REQUEST' in r}, {'NEW': ['RECEIVER'], 'ASSIGNED': ['RECEIVER']})
 
 
 class ChannelTests(Case):

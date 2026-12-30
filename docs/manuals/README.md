@@ -1,22 +1,22 @@
 # 통합 ITSM 운영·사용 매뉴얼
 
-2026-12-30 기준(마이그레이션 0103, 표준 프로세스 패키지 1.18.0). 11월 18일 판의 사용자·운영자 매뉴얼을 현재 화면과 표준 프로세스 기준으로 다시 썼습니다.
+2026-12-30 기준(마이그레이션 0103, 표준 프로세스 패키지 1.19.0). 11월 18일 판의 사용자·운영자 매뉴얼을 현재 화면과 표준 프로세스 기준으로 다시 썼습니다.
 
-- [설치 매뉴얼](installation-manual.md): PC·Linux 서버 직접 설치, Docker 설치(PC, AP·DB 분리, HTTPS 서버), Render 설치와 백업·업데이트, 고려사항, 문제 해결(1.11판).
+- [설치 매뉴얼](installation-manual.md): PC·Linux 서버 직접 설치, Docker 설치(PC, AP·DB 분리, HTTPS 서버), Render 설치와 백업·업데이트, 고려사항, 문제 해결(1.12판).
 - [사용자 매뉴얼](user-manual.md): 등록부터 확인까지, 요청자·처리 담당자·관리자의 업무별 화면과 활용 예.
 - [운영자 매뉴얼](operator-manual.md): 접속, 운영 시작 순서와 기준정보 예시값, 권한, 워크플로우, 정책 설정, 연계, 보관과 파기, 정기 점검.
-- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.16판).
-- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.24판).
+- [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.19판).
+- [프레임워크 개발 매뉴얼](framework-manual.md): 메타데이터 엔진, 화면·워크플로우 구성, 규칙, 연계, 구성 이관, 설치와 확장 방법(2.27판).
 
 표준 프로세스를 설치하지 않은 조직은 제품 기본값으로 동작합니다. 두 경우가 다르면 매뉴얼에 함께 적었습니다.
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/16CUx8NrPGShL5t7NZ2OkpO3hc4MGrbdV/view) (`framework-manual.md`에서 변환, 2.24판 2026-12-30)
-- [운영자 매뉴얼](https://drive.google.com/file/d/15HSWJgqnLCKE-WZySxXpIJWtgqCjGk5W/view) (2.23판 2026-12-30)
-- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1k4AG_WLd8MyB9GfwFpmP9rl3j8w5a9RM/view) (2.16판 2026-12-30)
-- [설치 매뉴얼](https://drive.google.com/file/d/1NYl2NEIBvey_hWN1g_G3P6T4mEYQ1Axo/view) (`installation-manual.md`에서 변환, 1.11판 2026-12-30)
-- [사용자 매뉴얼](https://drive.google.com/file/d/1yCi9tmvrXmczZ8c3qXPwaZaebm2HFX9-/view) (2.12판 2026-12-30)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1wBxNGg-Qf_uzcgqadMcvrmd8L5ejX_g2/view) (`framework-manual.md`에서 변환, 2.27판 2026-12-30)
+- [운영자 매뉴얼](https://drive.google.com/file/d/1zt1nuc1t37BksxIG-x5kahjepy4MRWCZ/view) (2.25판 2026-12-30)
+- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1VIWil3ZkRoH1qF6usS-fHn1vWp7XqUwC/view) (2.19판 2026-12-30)
+- [설치 매뉴얼](https://drive.google.com/file/d/1CNF8rC95QM3QykRIhLels0S3ms3x6WgO/view) (`installation-manual.md`에서 변환, 1.12판 2026-12-30)
+- [사용자 매뉴얼](https://drive.google.com/file/d/1qc1jpu12FrXAf-hUMyoy9z1vVT-1Wm8S/view) (2.14판 2026-12-30)
 
 위 문서는 표준 Word 양식(A형)으로 만든 `.docx` 파일입니다. 표지, 문서 변경 이력, 목차, 머리글(사업명·문서명), 바닥글(쪽 번호·회사명)을 갖추고 장 번호는 로마 숫자, 글꼴은 함초롬바탕입니다. 이전 Google 문서는 제목에 `[이전본]`이 붙어 있습니다. 새 산출물도 표준 양식으로 만든 실제 파일(문서 `.docx`, 표 `.xlsx`, 발표 자료 `.pptx`)로 만들고 Google 형식으로 변환하지 않습니다.
 

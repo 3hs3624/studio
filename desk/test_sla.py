@@ -169,6 +169,13 @@ class SLATests(Fixtures,TestCase):
         self.assertEqual(visible_notifications(self.foreign).count(),0)
         self.assertEqual(visible_notifications(self.agent).filter(kind='SLA').count(),2)
 
+    def test_the_scheduler_runs_the_evaluation(self):
+        from .scheduler import JOBS
+        t=self.create(); self.assign(t)
+        with patch('django.utils.timezone.now',return_value=MONDAY+timedelta(minutes=50)):
+            self.assertEqual(JOBS['SLA_CLOCKS'][1](),1)
+        self.assertEqual(SLAAlert.objects.filter(goal='RESPONSE',level='WARNING').count(),1)
+
     def test_wait_cannot_hide_already_missed_deadline(self):
         t=self.create(); self.assign(t)
         self.transition(t,'START',MONDAY+timedelta(minutes=10))

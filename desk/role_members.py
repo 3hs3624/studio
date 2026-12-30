@@ -139,7 +139,9 @@ def screen(actor, key, params):
     for group_id, other in ScopedRoleGrant.objects.filter(organization=org, group__isnull=False).values_list('group_id', 'role_key'): taken.setdefault(group_id, other)
     scoped = {g.id for g in Group.objects.filter(organization=org, active=True, scopedrolegrant__role_key=key)}
     names = role_names(org)
+    from .duties import notice
     return dict(
+        duty_notice=notice(org, key),
         may_change=may_change, scopable=key != 'ORG_ADMIN', role_grouped=holders.grouped, holder_page=page, holder_rows=holders.rows(page.object_list), holder_q=text, holder_route=route, routes=ROUTES.items(),
         counts=[('전체', holders.people().count())] + [(label, holders.people(r).count()) for r, label in ROUTES.items()],
         role_groups=[dict(id=g.id, name=g.name, active=g.active, people=holders.in_group(g.id), removable=g.id in scoped) for g in sorted(holders.groups.values(), key=lambda g: g.name)],
@@ -149,6 +151,13 @@ def screen(actor, key, params):
         group_choices=[dict(id=g.id, name=g.name, other=names.get(taken.get(g.id), '') if g.id in taken else '') for g in Group.objects.filter(organization=org, active=True).order_by('name') if g.id not in scoped],
         department_taken=set(holders.by_department),
         copy_targets=[dict(key=k, name=name) for k, name in names.items() if k not in (key, 'EVERYONE')])
+
+
+def duty_note(organization, key):
+    """Beside a role in the list of a person: that the first holder takes the work from the managers who do it now."""
+    from .duties import notice
+    found = notice(organization, key)
+    return '처음 주면 지금 대신하는 관리자는 이 업무를 할 수 없습니다' if found and not found['taken'] else ''
 
 
 def role_names(organization):
@@ -181,7 +190,7 @@ def person_screen(actor, person):
     from .admin_access import added
     automatic = {key for person_id, key in added(actor.organization)[1] if person_id == person.id}
     held = [dict(row, automatic=row['key'] in automatic, direct=row['key'] in since, since=since.get(row['key']), removable=row['key'] in since and allowed(row['key'])) for row in role_rows(person)]
-    return dict(held_roles=held, addable_roles=[dict(key=k, name=name) for k, name in role_names(actor.organization).items() if k not in since and k != 'EVERYONE' and allowed(k)])
+    return dict(held_roles=held, addable_roles=[dict(key=k, name=name, note=duty_note(actor.organization, k)) for k, name in role_names(actor.organization).items() if k not in since and k != 'EVERYONE' and allowed(k)])
 
 
 def find(actor, key, params):
