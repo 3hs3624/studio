@@ -232,6 +232,8 @@ class Loader(Walker):
         self.assets(); self.cis(); self.catalog()
         self.team = Group.objects.filter(organization=self.org, name=GROUPS[0][0], active=True, deleted_at__isnull=True).first() or Group.objects.get(organization=self.org, triage=True)
         self.relations(); self.incidents(); self.requests(); self.problem_records(); self.changes(); self.releases(); self.knowledge(); self.contracts()
+        from .process_history import History
+        History(self).run()
 
     def standard(self):
         """The standard process package: codes, policies, targets, KPIs, workflows and approval lines. A part that was changed here is left as it is."""
@@ -287,22 +289,31 @@ class Loader(Walker):
         self.each('하드웨어 자산', HARDWARE, there, make)
         self.each('소프트웨어 자산', rows[len(HARDWARE):], there, make)
 
-    def ci(self, number): return ConfigurationItem.objects.get(organization=self.org, ci_no=number)
+    def ci(self, number):
+        """The item of CIS with this number. It is known by its name: the number may have been taken by an item of somebody else, or changed."""
+        found = ConfigurationItem.objects.filter(organization=self.org, name=next(row[1] for row in CIS if row[0] == number)).order_by('created_at').first()
+        if not found: raise Stuck(f'구성항목 {number}이(가) 없습니다.')
+        return found
+
+    def free_number(self, number):
+        used = set(ConfigurationItem.objects.filter(organization=self.org).values_list('ci_no', flat=True))
+        head = number.rpartition('-')[0]
+        return number if number not in used else next(f'{head}-{n}' for n in range(101, 10000) if f'{head}-{n}' not in used)
 
     def cis(self):
         def make(row):
             no, name, kind, asset = row
             found = asset and Asset.objects.filter(organization=self.org, asset_no=asset).first()
-            self.call('assets', 'cmdb_ci_create', {'ci_no': no, 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
+            self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
 
         def relate(row, change=None): self.call('assets', 'cmdb_relation', {'action': 'ADD', 'source_id': str(self.ci(row[0]).id), 'target_id': str(self.ci(row[2]).id), 'type': row[1], 'reason': REASON, **({'change_id': str(change)} if change else {})})
-        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, ci_no=r[0]).exists(), make)
+        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, name=r[1]).exists(), make)
         self.relate = relate
 
     def relations(self):
         """Where the CMDB is changed only by a change, the relations are written during one, as the standard process asks."""
         from .resource_rules import change_only
-        there = lambda r: CIRelation.objects.filter(source__organization=self.org, source__ci_no=r[0], target__ci_no=r[2], type=r[1]).exists()
+        there = lambda r: CIRelation.objects.filter(source=self.ci(r[0]), target=self.ci(r[2]), type=r[1]).exists()
         if not change_only(self.org) or all(map(there, RELATIONS)): self.each('구성항목 관계', RELATIONS, there, self.relate); return
         try:
             with transaction.atomic(): self.change('서버·MW·DB 관계 등록', 'ERP', 2, 1, 'NORMAL', None, during=lambda ident: self.each('구성항목 관계', RELATIONS, there, lambda r: self.relate(r, ident)))
@@ -371,8 +382,8 @@ class Loader(Walker):
             self.walk('PROBLEM', self.create('manager', 'PROBLEM', 'prb_create', values), Problem, self.everyone, values, ('CLOSED',))
         self.each('문제', PROBLEMS, lambda r: Problem.objects.filter(organization=self.org, title=r[0]).exists(), make)
 
-    def do_work(self, record, title, during=None, key='CHANGE'):
-        """A work order for the change or the release, taken from its start to its end."""
+    def do_work(self, record, title, during=None, key='CHANGE', last='DONE'):
+        """A work order for the change or the release, taken from its start to its end (or to its start only: `last`)."""
         tasks = ChangeWorkOrder.objects.filter(**{key.lower(): record})
         if not tasks.exists():
             for who in self.everyone:
@@ -387,6 +398,7 @@ class Loader(Walker):
             for until in ('IN_PROGRESS', 'DONE'):
                 self.walk('WORK_ORDER', task.id, ChangeWorkOrder, ['worker1', *self.everyone], {'outcome': 'SUCCESS', 'result': '절차대로 끝냈습니다.', 'reason': '확인했습니다.'}, (until, 'DONE'))
                 if during and until == 'IN_PROGRESS': during(record.id)
+                if until == last: break
         return bool(open_)
 
     def change(self, title, service, impact, likelihood, kind, ci, until='CLOSED', during=None):
@@ -438,6 +450,29 @@ class Loader(Walker):
             self.walk('KNOWLEDGE', self.create(writer, 'KNOWLEDGE', 'kb_create', values), KnowledgeArticle, self.everyone, values, ('PUBLISHED',))
         self.each('지식', KNOWLEDGE, lambda r: KnowledgeArticle.objects.filter(organization=self.org, title=r[0]).exists(), make)
 
+    def evaluate(self, writer, code, month, until='CLOSED'):
+        """The evaluation of one month of a contract. What nobody measures (a satisfaction by quarter) is entered in the month in which its period ends."""
+        from .slm import period_for
+        from .slm_evaluation import period_of
+        contract = SlaContract.objects.filter(organization=self.org, code=code).order_by('-degree').first()
+        if not contract: raise Stuck('SLA 계약이 없습니다.')
+        ident = s.identifier(self.call(writer, 'slm_eval_start', {'month': f'{month:%Y-%m}', 'expected_version': contract.row_version}, contract.id)['id'])
+        evaluation = lambda: SlaEvaluation.objects.get(id=ident)
+        for line in contract.kpis.filter(kpi__measure='MANUAL').select_related('kpi'):
+            if period_for(line.kpi, *period_of(evaluation())): self.call(writer, 'slm_eval_result', {'line_id': str(line.id), 'value': str(line.target), 'note': '분기 설문 결과', 'evidence': '분기 만족도 조사 결과서(문서함)', 'expected_version': evaluation().row_version}, ident)
+
+        def improve(row):
+            """A target that was missed asks for an improvement before the report ends."""
+            from .slm import managers
+            from .slm_evaluation import missed
+            covered = {str(x) for x in row.improvements.values_list('contract_kpi_id', flat=True)}
+            left = [line for line in missed(row.lines or []) if line['line_id'] not in covered] if row.status == 'REPORT' else []
+            for line in left:
+                self.call(writer, 'slm_eval_improve', {'line_id': line['line_id'], 'plan': f'{line["kpi"]}: 늦어진 건의 원인을 확인하고 담당자별 처리 현황을 주마다 점검합니다.', 'owner_id': str(managers(self.org)[0].id),
+                                                       'due_on': (timezone.localdate() + timedelta(days=30)).isoformat(), 'expected_version': evaluation().row_version}, ident)
+            return bool(left)
+        self.walk('SLA_EVALUATION', ident, SlaEvaluation, [writer, *self.everyone], self.wanted(summary=f'{month.month}월 실적을 확인했습니다.', customer_opinion='의견 없음'), (until,), improve)
+
     def contracts(self):
         from . import slm
         writer = self.writer(slm.can_manage, 'SLA_CONFIRM', ['admin', 'manager'])
@@ -461,10 +496,6 @@ class Loader(Walker):
                 if found: self.call(writer, 'slm_kpi', {'service_id': str(service.id), 'kpi_id': str(found.id), 'target': target, 'minimum': minimum, 'weight': weight, 'expected_version': version()}, ident)
             self.walk('SLA_CONTRACT', ident, SlaContract, [writer, *self.everyone], self.wanted(), ('ACTIVE',))
 
-        def evaluate(row):
-            contract = SlaContract.objects.filter(organization=self.org, code=f'SLA_{row[0]}').order_by('-degree').first()
-            if not contract: raise Stuck('SLA 계약이 없습니다.')
-            made = self.call(writer, 'slm_eval_start', {'month': f'{start:%Y-%m}', 'expected_version': contract.row_version}, contract.id)
-            self.walk('SLA_EVALUATION', s.identifier(made['id']), SlaEvaluation, [writer, *self.everyone], self.wanted(summary=f'{start.month}월 실적을 확인했습니다.', customer_opinion='의견 없음'), ('CLOSED',))
+        def evaluate(row): self.evaluate(writer, f'SLA_{row[0]}', start)
         self.each('SLA 계약', CONTRACTS, lambda r: SlaContract.objects.filter(organization=self.org, code=f'SLA_{r[0]}').exists(), make)
         self.each(f'SLA 월 평가({start:%Y-%m})', CONTRACTS, lambda r: SlaEvaluation.objects.filter(contract__organization=self.org, contract__code=f'SLA_{r[0]}', month=start).exists(), evaluate)
