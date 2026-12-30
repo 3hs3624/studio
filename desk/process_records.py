@@ -176,6 +176,23 @@ class Loader(Walker):
         self.admin, self.org, self.write, self.counts, self.problems = admin, admin.organization, write, {}, []
         found = {p.user.username: p for p in Person.objects.filter(organization=self.org, active=True, user__is_active=True).select_related('user', 'organization')}
         super().__init__({name: found[current(name)] for name in PEOPLE if current(name) in found})
+        # A duty that has a role of its own belongs to the people of that role alone (ADR-077): they do that work here too.
+        from .duties import DUTIES, people
+        known = {p.id for p in self.people.values()}
+        for duty in DUTIES:
+            for person in people(self.org, duty):
+                if person.id not in known and person.user.username in found: known.add(person.id); self.people[person.user.username] = found[person.user.username]
+        self.everyone = list(self.people)
+
+    def writer(self, may, duty, order):
+        """Who writes something that somebody else has to confirm."""
+        from .duties import may as does
+        confirmers = {p.id for p in self.people.values() if does(p, duty)}
+        return self.first(lambda p: may(p) and confirmers - {p.id}, order)
+
+    def first(self, may, order=()):
+        """The first person who may do something; None when nobody may."""
+        return next((name for name in [*order, *self.everyone] if name in self.people and may(self.people[name])), None)
 
     # --- one record at a time -------------------------------------------------------------------------------------------
     def each(self, label, rows, there, make):
@@ -310,7 +327,7 @@ class Loader(Walker):
             if not version: raise Stuck(f'서비스 카탈로그 {code} 항목이 없습니다.')
             made = self.call('user1', 'req_create', {'catalog_version_id': str(version.id), 'values': {'title': title, **values}})
             ident = s.identifier(made['id'])
-            self.walk('SERVICE_REQUEST', ident, Ticket, ['user_auth1', *PEOPLE], self.wanted(reason='처리했습니다.', resolution='신청한 대로 처리했습니다.', rating='5', comment='만족합니다.'), ('CLOSED',),
+            self.walk('SERVICE_REQUEST', ident, Ticket, ['user_auth1', *self.everyone], self.wanted(reason='처리했습니다.', resolution='신청한 대로 처리했습니다.', rating='5', comment='만족합니다.'), ('CLOSED',),
                       lambda t: self.hand_over(t, version.asset_action))
         self.each('서비스 요청', REQUESTS, lambda r: Ticket.objects.filter(organization=self.org, type='SERVICE_REQUEST', title=r[1]).exists(), make)
 
@@ -344,21 +361,21 @@ class Loader(Walker):
             title, service, impact, urgency, until = row
             values = self.wanted(title=title, description=f'{title} 현상이 발생했습니다.', service=SERVICE_CI[service], impact=impact, urgency=urgency)
             ident = self.create('user1', 'INCIDENT', 'create', values)
-            self.walk('INCIDENT', ident, Ticket, PEOPLE, values, (until or 'CLOSED',))
+            self.walk('INCIDENT', ident, Ticket, self.everyone, values, (until or 'CLOSED',))
         self.each('장애', INCIDENTS, lambda r: Ticket.objects.filter(organization=self.org, type='INCIDENT', title=r[0]).exists(), make)
 
     def problem_records(self):
         def make(row):
             title, service = row
             values = self.wanted(title=title, description=f'{title}을 분석합니다.', service=SERVICE_CI[service], priority=3)
-            self.walk('PROBLEM', self.create('manager', 'PROBLEM', 'prb_create', values), Problem, PEOPLE, values, ('CLOSED',))
+            self.walk('PROBLEM', self.create('manager', 'PROBLEM', 'prb_create', values), Problem, self.everyone, values, ('CLOSED',))
         self.each('문제', PROBLEMS, lambda r: Problem.objects.filter(organization=self.org, title=r[0]).exists(), make)
 
     def do_work(self, record, title, during=None, key='CHANGE'):
         """A work order for the change or the release, taken from its start to its end."""
         tasks = ChangeWorkOrder.objects.filter(**{key.lower(): record})
         if not tasks.exists():
-            for who in PEOPLE:
+            for who in self.everyone:
                 page = self.page(who, key, record.id) if who in self.people else None
                 if page and any(c['key'] == 'wo_create' for c in [*page['commands'], *page['record_buttons']]):
                     self.call(who, 'wo_create' if key == 'CHANGE' else 'wo_release', {'title': f'{title} 작업', 'instructions': '절차서대로 수행합니다.', 'group_id': str(self.team.id), 'assignee_ids': [str(self.people['worker1'].id)], 'position': 1,
@@ -368,7 +385,7 @@ class Loader(Walker):
         open_ = [t for t in tasks if t.status not in ('DONE', 'CANCELLED')]
         for task in open_:
             for until in ('IN_PROGRESS', 'DONE'):
-                self.walk('WORK_ORDER', task.id, ChangeWorkOrder, ['worker1', *PEOPLE], {'outcome': 'SUCCESS', 'result': '절차대로 끝냈습니다.', 'reason': '확인했습니다.'}, (until, 'DONE'))
+                self.walk('WORK_ORDER', task.id, ChangeWorkOrder, ['worker1', *self.everyone], {'outcome': 'SUCCESS', 'result': '절차대로 끝냈습니다.', 'reason': '확인했습니다.'}, (until, 'DONE'))
                 if during and until == 'IN_PROGRESS': during(record.id)
         return bool(open_)
 
@@ -382,7 +399,7 @@ class Loader(Walker):
         def between(row):
             if row.planned_start and 0 < (row.planned_start - timezone.now()).total_seconds() < 10: time.sleep(1); return True
             return self.do_work(row, title, during)
-        def go(until): self.walk('CHANGE', ident, ChangeRequest, PEOPLE, values, (until, 'CLOSED'), between)
+        def go(until): self.walk('CHANGE', ident, ChangeRequest, self.everyone, values, (until, 'CLOSED'), between)
         go(until)
         return ident, go
 
@@ -394,9 +411,12 @@ class Loader(Walker):
             change, go_on = self.change(f'{title} 변경', service, 1, 1, 'NORMAL', ci, until='SCHEDULED')
             values = self.wanted(name=title, description=f'{title}입니다.', type='EMERGENCY' if '긴급' in title else 'REGULAR', planned_start=self.near(3), planned_end=self.near(hours=2), test_result='PASS',
                                  test_notes='시험 환경에서 주요 기능이 정상입니다.', outcome='SUCCESSFUL', tester_id=str(self.people['worker2'].id))
-            ident = self.create('manager', 'RELEASE', 'rel_create', values)
+            from .change_control import release_manager
+            owner = self.first(release_manager, ['manager'])
+            if not owner: raise Stuck('릴리스를 등록할 권한이 있는 사람이 없습니다.')
+            ident = self.create(owner, 'RELEASE', 'rel_create', values)
             version = lambda: Release.objects.get(id=ident).row_version
-            self.call('manager', 'rel_change', {'change_id': str(change), 'expected_version': version()}, ident)
+            self.call(owner, 'rel_change', {'change_id': str(change), 'expected_version': version()}, ident)
 
             def between(row):
                 if row.planned_start and 0 < (row.planned_start - timezone.now()).total_seconds() < 10: time.sleep(1); return True
@@ -404,41 +424,47 @@ class Loader(Walker):
                 if ChangeRequest.objects.get(id=change).status in ('CLOSED', 'CANCELLED'): return False
                 go_on('CLOSED')
                 return True
-            self.walk('RELEASE', ident, Release, PEOPLE, values, ('CLOSED',), between)
+            self.walk('RELEASE', ident, Release, self.everyone, values, ('CLOSED',), between)
         self.each('릴리스', RELEASES, lambda r: Release.objects.filter(organization=self.org, name=r[0]).exists(), make)
 
     # --- knowledge and SLA ------------------------------------------------------------------------------------------------
     def knowledge(self):
+        from .knowledge import writer as writes
+        writer = self.writer(writes, 'KNOWLEDGE', ['manager', 'worker1']) or 'manager'
+
         def make(row):
             title, kind, audience = row
             values = self.wanted(title=title, kind=kind, audience=audience, symptom=title, cause='설정이나 사용 방법을 확인해야 합니다.', resolution='1. 상태 확인 2. 안내에 따라 조치 3. 정상 동작 확인', keywords=title.split()[0])
-            self.walk('KNOWLEDGE', self.create('manager', 'KNOWLEDGE', 'kb_create', values), KnowledgeArticle, PEOPLE, values, ('PUBLISHED',))
+            self.walk('KNOWLEDGE', self.create(writer, 'KNOWLEDGE', 'kb_create', values), KnowledgeArticle, self.everyone, values, ('PUBLISHED',))
         self.each('지식', KNOWLEDGE, lambda r: KnowledgeArticle.objects.filter(organization=self.org, title=r[0]).exists(), make)
 
     def contracts(self):
+        from . import slm
+        writer = self.writer(slm.can_manage, 'SLA_CONFIRM', ['admin', 'manager'])
+        if not writer: self.problems.append('SLA 계약: 작성하는 서비스 관리자와 확정하는 사람이 서로 다른 두 사람이어야 합니다.'); return
         last = timezone.localdate().replace(day=1) - timedelta(days=1)  # the month to evaluate: the last one that is over
         start = last.replace(day=1)
         end = start.replace(year=start.year + 1) - timedelta(days=1)
 
         def make(row):
             code, name = f'SLA_{row[0]}', row[1]
-            made = self.call('admin', 'slm_create', {'code': code, 'name': f'{name} 서비스 SLA', 'customer': '영업팀', 'provider': 'IT운영팀', 'starts_on': start.isoformat(), 'ends_on': end.isoformat(), 'description': '표준 지표로 월마다 평가합니다.'})
+            made = self.call(writer, 'slm_create', {'code': code, 'name': f'{name} 서비스 SLA', 'customer': '영업팀', 'provider': 'IT운영팀', 'starts_on': start.isoformat(), 'ends_on': end.isoformat(), 'description': '표준 지표로 월마다 평가합니다.'})
             ident = s.identifier(made['id'])
             version = lambda: SlaContract.objects.get(id=ident).row_version
-            node = lambda level, title, parent: self.call('admin', 'slm_node', {'level': level, 'name': title, 'expected_version': version(), **({'parent_id': parent} if parent else {})}, ident)
+            node = lambda level, title, parent: self.call(writer, 'slm_node', {'level': level, 'name': title, 'expected_version': version(), **({'parent_id': parent} if parent else {})}, ident)
             from .models import SlaServiceNode
             node('GROUP', '응용 서비스', None)
             node('SERVICE', f'{name} 운영', str(SlaServiceNode.objects.get(contract_id=ident, name='응용 서비스').id))
             service = SlaServiceNode.objects.get(contract_id=ident, name=f'{name} 운영')
             for kpi, target, minimum, weight in KPIS:
                 found = SlaKpiDefinition.objects.filter(organization=self.org, code=kpi, active=True).first()
-                if found: self.call('admin', 'slm_kpi', {'service_id': str(service.id), 'kpi_id': str(found.id), 'target': target, 'minimum': minimum, 'weight': weight, 'expected_version': version()}, ident)
-            self.walk('SLA_CONTRACT', ident, SlaContract, ['admin', *PEOPLE], self.wanted(), ('ACTIVE',))
+                if found: self.call(writer, 'slm_kpi', {'service_id': str(service.id), 'kpi_id': str(found.id), 'target': target, 'minimum': minimum, 'weight': weight, 'expected_version': version()}, ident)
+            self.walk('SLA_CONTRACT', ident, SlaContract, [writer, *self.everyone], self.wanted(), ('ACTIVE',))
 
         def evaluate(row):
             contract = SlaContract.objects.filter(organization=self.org, code=f'SLA_{row[0]}').order_by('-degree').first()
             if not contract: raise Stuck('SLA 계약이 없습니다.')
-            made = self.call('admin', 'slm_eval_start', {'month': f'{start:%Y-%m}', 'expected_version': contract.row_version}, contract.id)
-            self.walk('SLA_EVALUATION', s.identifier(made['id']), SlaEvaluation, ['admin', *PEOPLE], self.wanted(summary=f'{start.month}월 실적을 확인했습니다.', customer_opinion='의견 없음'), ('CLOSED',))
+            made = self.call(writer, 'slm_eval_start', {'month': f'{start:%Y-%m}', 'expected_version': contract.row_version}, contract.id)
+            self.walk('SLA_EVALUATION', s.identifier(made['id']), SlaEvaluation, [writer, *self.everyone], self.wanted(summary=f'{start.month}월 실적을 확인했습니다.', customer_opinion='의견 없음'), ('CLOSED',))
         self.each('SLA 계약', CONTRACTS, lambda r: SlaContract.objects.filter(organization=self.org, code=f'SLA_{r[0]}').exists(), make)
         self.each(f'SLA 월 평가({start:%Y-%m})', CONTRACTS, lambda r: SlaEvaluation.objects.filter(contract__organization=self.org, contract__code=f'SLA_{r[0]}', month=start).exists(), evaluate)
