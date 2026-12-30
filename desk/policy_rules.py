@@ -14,7 +14,8 @@ count, as the screen writes it), note, fields, and
 - range: what the list says about the possible values when the fields say too much,
 - owner: the permission of the people who hear about a new value (standard: service.manage).
 
-A field: label and options (one), choices (several), text (the longest length), or min, max and unit; help; default is the value without a version or a workflow setting.
+A field: label and options (one; `apart`: those that need an approved 표준 예외), choices (several; `gone`: earlier ones that stored values and packages may still name), text (the longest length), or min, max and unit; help; default is the value without a version or a workflow setting
+(it may lie outside the range: such a value stays in force until somebody saves the policy again).
 """
 from django.db.models import Count, F, OuterRef, Subquery
 
@@ -259,8 +260,8 @@ POLICIES = {
                        count=lambda o: _changes(o).filter(status__in=('DRAFT', 'ASSESSMENT')).count()),
     'change.cab_members': dict(no='CHG-25', area='변경', label='CAB 위원 변경의 승인', control='REVIEW', effect='즉시', note='서비스별 CAB 위원과 대리자는 변경 관리 목록에서 등록합니다. 사용하면 다른 변경 관리자가 승인해야 바뀝니다. 심의 기한은 결재 기한(C-30)에서 정합니다.', owner='change.manage',
                                fields={'review': dict(_switch('다른 변경 관리자의 승인'), default='OFF')}, count=lambda o: CabMember.objects.filter(organization=o, active=True).count()),
-    'change.emergency': dict(no='CHG-24', area='변경', label='긴급 변경의 기준', control='REVIEW', effect='새 건부터', note='긴급 변경은 고른 기준 가운데 하나와 근거가 있어야 접수합니다. 이달에 접수한 변경 가운데 긴급의 비율이 기준을 넘으면 변경 관리자에게 알립니다. 0이면 알리지 않습니다.', owner='change.manage',
-                             fields={'use': dict(_switch('기준 확인'), default='OFF'), 'incident': _switch('P1·P2 장애 복구'), 'security': _switch('보안 취약점 조치'), 'legal': _switch('법규 기한'), 'percent': _number('비율 경고', 0, 50, 0, '%')},
+    'change.emergency': dict(no='CHG-24', area='변경', label='긴급 변경의 기준', control='REVIEW', effect='새 건부터', note='긴급 변경은 고른 기준 가운데 하나와 근거가 있어야 접수합니다. 이달에 접수한 변경 가운데 긴급의 비율이 기준을 넘으면 변경 관리자에게 알립니다. 기준 확인이나 비율 경고를 끄려면 표준 예외를 승인받습니다.', owner='change.manage',
+                             fields={'use': dict(_switch('기준 확인'), default='OFF', apart=('OFF',)), 'incident': _switch('P1·P2 장애 복구'), 'security': _switch('보안 취약점 조치'), 'legal': _switch('법규 기한'), 'percent': _number('비율 경고', 1, 50, 0, '%')},
                              at=registered, count=lambda o: _changes(o).filter(status='DRAFT').count(), check=_one_ground, replay=replay_emergency),
     'change.backout': dict(no='CHG-26', area='변경', label='되돌리기 결정 시각', control='REVIEW', effect='새 건부터', note='계획에 결정 시각을 적습니다. 그 시각이 지나도 끝나지 않으면 담당자가 계속이나 복구를 고르고, 계속은 변경 관리자가 확인해야 처리완료할 수 있습니다.', owner='change.manage',
                            fields={'use': dict(label='결정 시각', options={'OFF': '사용 안 함', 'OPTIONAL': '선택', 'REQUIRED': '1·2등급 필수'}, default='OFF')}, at=registered, count=lambda o: _changes(o).count()),
@@ -287,11 +288,11 @@ POLICIES = {
     'record.return': dict(no='C-29', area='공통', label='반려된 건의 기한', control='NOW', effect='새로 반려되는 건부터', note='반려된 뒤 다시 등록하지 않으면 등록한 사람에게 알리고, 기한이 지나면 "미응답"으로 취소합니다. 0이면 하지 않습니다.',
                           fields={'notice_days': _number('알림(반려 뒤)', 0, 30, 0, '일'), 'cancel_days': _number('자동 취소(반려 뒤)', 0, 90, 0, '일')}, at=registered,
                           count=lambda o: RecordReturn.objects.filter(organization=o, ended_at__isnull=True, to_status='RETURNED').count(), check=_return_notice_first),
-    'approval.deadline': dict(no='C-30', area='공통', label='결재 기한과 다시 알림', control='NOW', effect='다음 상신부터', note='서비스 요청 승인과 변경 승인에 적용합니다. 기한을 넘겨도 자동으로 승인하지 않고, 승인자의 부서장과 업무 관리자에게 알립니다. 0이면 알리지 않습니다.',
-                              fields={'days': _number('결재 기한', 0, 20, 0, '영업일'), 'cab_days': _number('CAB 심의 기한', 0, 20, 0, '영업일'), 'remind_days': _number('다시 알리는 간격', 0, 20, 0, '영업일'),
-                                      'return_late': dict(label='예정 시작까지 승인되지 않은 변경', options={'ON': '변경계획으로 되돌림', 'OFF': '그대로 둠'}, default='OFF')}, at=registered, count=_waiting_approvals),
-    'record.hold': dict(no='C-31', area='공통', label='보류 한도', control='REVIEW', effect='새 보류부터', note='시계가 멈추는 보류의 한 번 최대 기간입니다. 넘기려면 그룹 매니저가 사유를 적습니다. 요청자 답변을 기다리는 보류는 간격마다 다시 알리고, 횟수를 채우면 담당자에게 처리 방법을 묻습니다. 0이면 하지 않습니다.',
-                        fields={'max_days': _number('최대 기간', 0, 60, 0, '영업일'), 'ask_days': _number('답변 요청 간격', 0, 20, 0, '영업일'), 'ask_times': _number('답변 요청 횟수', 1, 10, 3, '회')}, at=registered,
+    'approval.deadline': dict(no='C-30', area='공통', label='결재 기한과 다시 알림', control='NOW', effect='다음 상신부터', note='서비스 요청 승인과 변경 승인에 적용합니다. 기한을 넘겨도 자동으로 승인하지 않고, 승인자의 부서장과 업무 관리자에게 알립니다. 0(사용 안 함)으로 두려면 표준 예외를 승인받습니다.',
+                              fields={'days': _number('결재 기한', 1, 20, 0, '영업일'), 'cab_days': _number('CAB 심의 기한', 1, 20, 0, '영업일'), 'remind_days': _number('다시 알리는 간격', 1, 20, 0, '영업일'),
+                                      'return_late': dict(label='예정 시작까지 승인되지 않은 변경', options={'ON': '변경계획으로 되돌림', 'OFF': '그대로 둠'}, default='OFF', apart=('OFF',))}, at=registered, count=_waiting_approvals),
+    'record.hold': dict(no='C-31', area='공통', label='보류 한도', control='REVIEW', effect='새 보류부터', note='시계가 멈추는 보류의 한 번 최대 기간입니다. 넘기려면 그룹 매니저가 사유를 적습니다. 요청자 답변을 기다리는 보류는 간격마다 다시 알리고, 횟수를 채우면 담당자에게 처리 방법을 묻습니다. 0(사용 안 함)으로 두려면 표준 예외를 승인받습니다.',
+                        fields={'max_days': _number('최대 기간', 1, 60, 0, '영업일'), 'ask_days': _number('답변 요청 간격', 1, 20, 0, '영업일'), 'ask_times': _number('답변 요청 횟수', 1, 10, 3, '회')}, at=registered,
                         count=lambda o: RecordHold.objects.filter(organization=o, ended_at__isnull=True).count(), owner='service.manage'),
     'person.leave': dict(no='C-32', area='공통', label='퇴직·부서 이동 인계', control='NOW', effect='즉시', note='인사 연동으로 계정이 꺼질 때 열린 건과 결재를 넘기는 곳입니다. 손으로 계정을 끌 때는 이 설정과 관계없이 인계를 먼저 마쳐야 합니다.',
                          fields={'records': dict(label='열린 건', options={'KEEP': '그대로 두고 경고', 'GROUP': '그룹 작업함으로'}, default='KEEP'),
@@ -380,10 +381,10 @@ POLICIES = {
                              fields={'setting_months': _number('설정 예외의 최대 기간', 1, 24, 6, '개월'), 'develop_months': _number('개발 예외의 최대 기간', 1, 24, 12, '개월'), 'notice_days': _number('만료 예고', 7, 90, 30, '일 전'),
                                      'after': dict(label='만료 뒤 처리', options={'KEEP': '알리고 유지', 'REVERT': '표준값으로 되돌림'}, default='KEEP'), 'review_from': _number('표준 개정을 함께 검토할 연장 횟수', 1, 10, 2, '번째부터')},
                              at=registered, count=lambda o: StandardException.objects.filter(organization=o).exclude(status='CLOSED').count()),
-    'exception.check': dict(no='C-52', area='공통', label='표준에서 벗어난 곳 자동 확인', control='REVIEW', effect='즉시', shared=True, owner='config.manage', note='설치한 표준 패키지와 지금 설정을 비교합니다. 저장할 때 확인하면 표준에서 벗어나는 저장을 막고 벗어난 표준 번호를 보여 줍니다. 승인된 표준 예외가 있으면 저장됩니다. 이미 벗어나 있던 곳은 막지 않고 표준 예외 관리의 "표준과 다른 곳"에 보여 줍니다. 정책 값의 범위는 이 설정과 관계없이 항상 지킵니다.',
+    'exception.check': dict(no='C-53', area='공통', label='흐름·결재선·화면·코드의 자동 비교', control='REVIEW', effect='즉시', shared=True, owner='config.manage', note='설치한 표준 패키지와 지금 설정을 비교합니다. 저장할 때 확인하면 표준에서 벗어나는 저장을 막고 벗어난 표준 번호를 보여 줍니다. 승인된 표준 예외가 있으면 저장됩니다. 이미 벗어나 있던 곳은 막지 않고 표준 예외 관리의 "표준과 다른 곳"에 보여 줍니다. 정책 값의 범위는 이 설정과 관계없이 항상 지킵니다.',
                             range='확인할 때, 확인할 대상(여러 개)',
                             fields={'when': dict(label='확인할 때', choices={'SAVE': '저장할 때', 'PACKAGE': '설정 이관 때', 'MONTHLY': '매월'}, default=[]),
-                                    'targets': dict(label='확인할 대상', choices={'POLICY': '정책 값', 'FLOW': '흐름과 버튼', 'LINE': '결재선', 'SCREEN': '화면·양식', 'CODE': '코드'}, default=[])}, count=lambda o: 0),
+                                    'targets': dict(label='확인할 대상', choices={'FLOW': '흐름과 버튼', 'LINE': '결재선', 'SCREEN': '화면·양식', 'CODE': '코드'}, default=[], gone=('POLICY',))}, count=lambda o: 0),
     'settings.approval': dict(no='P-04', area='공통', label='설정 변경의 승인', control='REVIEW', effect='즉시', note='화면·양식, 코드·분류, SLA, KPI, 권한의 설정을 바꾸면 바로 적용하지 않고 다른 사람(정책 승인자)이 승인한 뒤 적용합니다. 바뀌는 내용과 영향 건수를 먼저 보여 주고, 적용 시각을 정하거나 되돌릴 수 있습니다. 워크플로우와 결재선은 검토를 마친 초안을 게시할 때 같은 화면에서 확인합니다.', owner='config.manage',
                                fields={'use': dict(_switch(), default='OFF')}, count=lambda o: 0,
                                ready=lambda o, v: _second_approver(o) if v.get('use') == 'ON' else None),
@@ -393,6 +394,8 @@ POLICIES = {
                            fields={'incident': dict(label='장애 만들기', options={'FLOW': '워크플로우 설정을 따름', 'ON': '보임', 'OFF': '보이지 않음'}, default='FLOW')}, count=lambda o: ChangeRequest.objects.filter(organization=o, status__in=['POST_APPROVAL', 'REVIEW'], outcome='FAILED').count()),
     'asset.lost': dict(no='AST-10', area='자산', label='분실 신고', control='NOW', effect='즉시', note='사용자나 자산 관리자가 분실을 신고합니다. 기한이 지나도 찾지 못하면 자산 관리자가 폐기 여부를 정하며 자동으로 폐기하지 않습니다.', owner='asset.manage',
                        fields={'use': dict(_switch(), default='OFF'), 'days': _number('폐기 여부를 정할 기한', 1, 90, 30, '일')}, count=lambda o: Asset.objects.filter(organization=o, status='IN_USE', lost_at__isnull=False).count()),
+    'screen.progress': dict(no='U-15', area='화면', label='건별 진행 흐름도', control='NOW', effect='즉시', note='서비스 요청, 장애, 문제, 변경, 릴리스의 상세 화면에서 [진행 흐름도]를 보일지 정합니다. 그 건이 지나온 단계와 남은 단계를 처리한 사람, 일시, 기한과 함께 그림으로 보입니다. 쓰지 않아도 단계 막대는 보이고, 흐름과 데이터는 바뀌지 않습니다.', owner='config.manage',
+                            fields={'use': _switch()}, count=lambda o: 0),
 }
 PROCESS_POLICIES = {}
 
@@ -435,6 +438,7 @@ FIXED = [
     _fixed('C-44', '공통', '운영 시작 전 확인', '첫 건을 등록하면 잠기는 설정을 사람이 먼저 확정합니다. 확정과 잠금은 끄지 않습니다.'),
     _fixed('C-48', '공통', '되돌릴 수 없는 동작의 확인', '실수로 삭제, 취소, 폐기하는 일을 막습니다.'),
     _fixed('C-49', '공통', '표준 예외의 승인과 이력', '표준을 벗어난 개발과 설정은 승인받은 뒤에만 적용합니다. 예외를 다루는 절차에는 예외를 두지 않습니다.'),
+    _fixed('C-52', '공통', '정책 값의 표준 비교와 표시', '범위를 벗어난 정책 값은 표준 예외를 승인받은 뒤에만 저장합니다. 비교를 끄면 표준을 벗어난 값이 기록 없이 쌓입니다.'),
     _fixed('INC-10', '장애', '처리완료 뒤 가는 단계', '장애는 바로 끝나고 재처리 요청으로 다시 엽니다.'),
     _fixed('PRB-09', '문제', '해결 구분', '구분마다 다음 단계가 다르고, 문제 관리자가 확인해야 끝납니다.', _stage('PROBLEM', 'close_confirm', 'ON')),
     _fixed('PRB-10', '문제', '종료 뒤 재발', '새 문제로 등록해 앞 문제의 기록을 보존합니다.', _stage('PROBLEM', 'reopen_days', 0)),

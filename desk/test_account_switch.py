@@ -157,7 +157,7 @@ class TestRoleTests(TestCase):
         from .models import Group, Membership
         self.run_command('setup_test_accounts')
         found = self.table()
-        self.assertGreater(found['roles'].pop('admin'), {'ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'})  # every role and group (ADR-106)
+        self.assertGreater(found['roles'].pop('admin'), {'ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'})  # every role and group (ADR-107)
         self.assertEqual({'admin' in found['groups'][g] for g in found['groups']}, {True})
         for people in found['groups'].values(): people.discard('admin')
         self.assertEqual(found['roles'], {
@@ -192,4 +192,4 @@ class TestRoleTests(TestCase):
         worker.refresh_from_db()
         self.assertEqual((worker.department, worker.display_name, worker.user.has_usable_password()), (elsewhere, '김요청', True))
         self.assertFalse(Group.objects.filter(code='SR_INTAKE').exists())
-        self.assertEqual(set(old.membership_set.values_list('person__user__username', flat=True)), {'manager', 'worker1', 'worker2', 'worker3', 'admin'})  # admin: ADR-106
+        self.assertEqual(set(old.membership_set.values_list('person__user__username', flat=True)), {'manager', 'worker1', 'worker2', 'worker3', 'admin'})  # admin: ADR-107

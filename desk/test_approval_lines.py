@@ -114,7 +114,7 @@ class ChangeLineTests(StepBase):
         self.assertEqual((c.status, ApprovalSeat.objects.get(round__object_id=c.id, person=self.cab[1]).decided_by), ('SCHEDULED', self.cab[2]))
 
     def test_reminders_and_the_overdue_notice(self):
-        self.policy('approval.deadline', days=2, cab_days=3, remind_days=1, return_late='OFF')
+        self.policy('approval.deadline', days=2, cab_days=3, remind_days=1, return_late='OFF', stored=True)
         self.line(step('승인', self.boss))
         c = self.submit(impact=1, likelihood=1)
         with self.later(days=6): record_deadlines.approvals()

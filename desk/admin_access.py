@@ -1,4 +1,4 @@
-"""admin 역할·그룹 자동 배정 (ADR-106): the first administrator account holds every role, work group and customer.
+"""admin 역할·그룹 자동 배정 (ADR-107): the first administrator account holds every role, work group and customer.
 
 It gets them as ordinary assignments, so the normal rules decide what it may do and the role and group screens show and
 remove them. `enroll` runs at every start of an installation and gives what the account was never offered before; groups,

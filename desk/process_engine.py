@@ -92,7 +92,7 @@ def barred(run):
 
 
 def _without_added(spec,run,ids):
-    """Where everybody or the majority decides, the automatic assignments of admin (ADR-106) are not waited for."""
+    """Where everybody or the majority decides, the automatic assignments of admin (ADR-107) are not waited for."""
     from .admin_access import added,without
     if len(ids)<2 or not added(run.organization)[0]&set(ids):return ids
     by=dict(roles=spec['ids']) if spec['kind']=='ROLE' else dict(groups=spec['ids']) if spec['kind']=='GROUP' else None

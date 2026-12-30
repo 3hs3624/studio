@@ -137,7 +137,7 @@ class RoleGrant(Base):
                        models.CheckConstraint(condition=Q(role__in=ROLES), name='role_allowlist')]
 
 class AdminAccess(Base):
-    """A role, group or customer the first administrator account got automatically (ADR-106). `kept` is false once an
+    """A role, group or customer the first administrator account got automatically (ADR-107). `kept` is false once an
     administrator took it away; the row stays, so it is not given again."""
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     person = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')

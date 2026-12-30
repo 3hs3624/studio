@@ -661,6 +661,8 @@ python3 deploy/local_split/control.py ap-up
 | 동작 확인 | `verify` |
 | 백업 | `backup` |
 | 복원 | `restore 백업파일` |
+| 시험 계정 준비(개발·검증 환경) | `test-accounts` |
+| 시험 데이터 등록(개발·검증 환경, 먼저 백업) | `sample-data` |
 
 두 대일 때 `backup`과 `restore`는 DB서버에서, `verify`는 AP서버에서 실행합니다. `.env.ap`, `.env.db`, `access` 폴더를 잃어버리면 기존 DB에 접속할 수 없습니다. `configure`를 다시 실행해도 비밀번호가 새로 만들어져 맞지 않으므로 이 파일들을 백업해 두십시오.
 

@@ -28,7 +28,7 @@ desk.ready(root=>{
 
  for(const panel of desk.all(root,'[data-knowledge-search]')){
   const list=panel.querySelector('[data-knowledge-results]'),empty=panel.querySelector('[data-knowledge-empty]'),heading=panel.querySelector('[data-knowledge-heading]'),error=panel.querySelector('.form-error');
-  const kinds={FAQ:'FAQ',KEDB:'알려진 오류(KEDB)',GUIDE:'처리 가이드'};
+  const kinds={HOWTO:'사용 방법',FAQ:'자주 묻는 질문',GUIDE:'작업 안내',KEDB:'알려진 오류'};
   const row=a=>{
    const li=document.createElement('li'),div=document.createElement('div'),link=document.createElement('a'),note=document.createElement('small'),button=document.createElement('button');
    link.href=`/knowledge/${a.id}`;link.target='_blank';link.rel='noopener';link.textContent=`${a.number} · ${a.title}`;

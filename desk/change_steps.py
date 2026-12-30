@@ -319,7 +319,7 @@ def may_confirm(p, c):
     if not unconfirmed(c) or not _cc().change_manager(p): return False
     others = _managers(c)
     from .admin_access import permitted_only
-    return any(x.id == p.id for x in others) or all(permitted_only(x, 'change.manage') for x in others)  # nobody waits for admin (ADR-106)
+    return any(x.id == p.id for x in others) or all(permitted_only(x, 'change.manage') for x in others)  # nobody waits for admin (ADR-107)
 
 
 def decide(p, c, data, request_id):

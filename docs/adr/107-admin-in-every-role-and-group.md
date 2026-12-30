@@ -1,4 +1,4 @@
-# ADR-106 admin을 모든 역할과 작업 그룹에 넣는다
+# ADR-107 admin을 모든 역할과 작업 그룹에 넣는다
 
 - 상태: 채택 (2026-12-30, 사용자 요청)
 - 관련: [ADR-069 역할·그룹·담당자](069-work-groups.md), [ADR-100 통합테스트 계정 전환](100-test-account-switch.md), [ADR-104 처음 만드는 계정의 이름](104-names-of-the-first-accounts.md)
@@ -30,4 +30,4 @@
 - 보안 그룹에도 들어가므로 보안 사고 건을 볼 수 있다.
 - 배정하기 전에 이미 사람에게 나눠 준 워크플로우 업무에는 들어가지 않는다. 재지정해서 받는다.
 - 운영에서는 한 계정이 모든 권한을 갖는 것이 위험하다. 실제 관리자 계정을 만든 뒤 `admin`을 중지하거나, 속성을 끄고 필요 없는 역할과 그룹을 뺀다.
-- 마이그레이션 0102는 새 표 하나를 만든다. 시험은 `desk/test_admin_access.py`와 `desk/test_e2e_browser.py`의 `test_29`다.
+- 마이그레이션 0103는 새 표 하나를 만든다. 시험은 `desk/test_admin_access.py`와 `desk/test_e2e_browser.py`의 `test_29`다.

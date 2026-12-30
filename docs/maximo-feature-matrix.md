@@ -273,10 +273,14 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 
 설치할 때 만드는 계정의 이름에서 `temp-`를 뺐습니다(2026-12-30, [ADR-104](adr/104-names-of-the-first-accounts.md)). 이미 설치한 곳은 업데이트할 때 자동으로 바뀝니다. 마이그레이션 없음, 시험 `desk/test_first_accounts.py`.
 
-설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-106](adr/106-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0102, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
+시험하는 설치본에 기준 데이터(표준 패키지, 부서, 그룹, 카탈로그)와 자산 40건, 구성항목 24건, 프로세스별 10건 이상의 건과 SLA 월 평가를 한 번에 등록하는 명령을 **구현**했습니다(2026-12-30, [ADR-105](adr/105-process-records.md)). 개발·검증 환경만, 마이그레이션 없음, 시험 `desk/test_process_records.py`.
+
+설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-107](adr/107-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0103, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
 
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능과 역할별 환경 표시를 **구현**했습니다(2026-12-30, [ADR-102](adr/102-environment-choice.md)). 마이그레이션 0101, 시험 `desk/test_environments.py`, `desk/test_e2e_browser.py`의 `test_28`.
 
 표준에서 벗어나는 개발과 설정의 신청, 단계별 승인, 기간과 연장, 긴급 먼저 적용, 근거 문서, 환경 사이의 이관과 표준과 다른 곳의 자동 비교를 **구현**했습니다(2026-12-29, [ADR-101](adr/101-standard-exceptions.md), [명세](standard-exceptions.md)). 마이그레이션 0100, 표준 패키지 1.17.0, 시험 `desk/test_standard_exceptions.py`.
 
 워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 보이게 **구현**했습니다(2026-12-30, [ADR-103](adr/103-workflow-diagram.md)). 마이그레이션 없음, 시험 `desk/test_workflow_diagram.py`, `desk/test_e2e_browser.py`.
+
+표준 예외를 승인받아야만 끌 수 있는 기한과 한도, 진행 흐름도의 일시·기한·예정 표시와 사용 설정, 표준의 이름으로 맞춘 지식 종류·공개 범위·자산 유형·배포 환경을 **구현**했습니다(2026-12-30, [ADR-106](adr/106-exceptions-and-names-of-the-standard.md)). 마이그레이션 0102, 표준 패키지 1.18.0, 시험 `desk/test_policies.py`, `desk/test_e2e_browser.py`의 `test_29`~`test_31`.

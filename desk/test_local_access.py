@@ -30,7 +30,7 @@ class LocalAccessTests(TestCase):
                 self.assertEqual(self.client.get('/api/v1/me').status_code,200)
                 self.client.logout()
             admin=Person.objects.get(user__username='admin')
-            self.assertEqual(set(RoleGrant.objects.filter(person=admin).values_list('role',flat=True)),set(BUILTIN)-{'EVERYONE'})  # ADR-106
+            self.assertEqual(set(RoleGrant.objects.filter(person=admin).values_list('role',flat=True)),set(BUILTIN)-{'EVERYONE'})  # ADR-107
             self.assertTrue(Membership.objects.filter(person=admin,group__code='IT_SERVICE_DESK').exists())
             employee=Person.objects.get(user__username='employee')
             self.assertFalse(RoleGrant.objects.filter(person=employee).exists())

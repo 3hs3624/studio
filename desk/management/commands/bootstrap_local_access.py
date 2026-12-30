@@ -18,7 +18,7 @@ class Command(BaseCommand):
         group.add_argument('--credential-file')
         group.add_argument('--password-prefix')
     def join(self):
-        """admin gets the roles, groups and customers it was not offered yet (ADR-106). It must not stop the service."""
+        """admin gets the roles, groups and customers it was not offered yet (ADR-107). It must not stop the service."""
         from desk.admin_access import enroll
         try:got=enroll()
         except Exception as error:self.stderr.write(f'admin was not added to roles and groups: {type(error).__name__}: {error}');return

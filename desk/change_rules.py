@@ -275,7 +275,7 @@ def line(c):
     if in_turn(c): return [(x, 'MANAGER') for x in managers.values()]
     from .admin_access import without
     regular = {x.id for x in without(managers.values(), permission='change.manage')}
-    extra = [(x, 'MANAGER') for i, x in managers.items() if i not in regular and i not in cab]  # admin may decide, and nobody waits for it (ADR-106)
+    extra = [(x, 'MANAGER') for i, x in managers.items() if i not in regular and i not in cab]  # admin may decide, and nobody waits for it (ADR-107)
     managers = {i: x for i, x in managers.items() if i in regular or i in cab}
     if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
         return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()] + extra
@@ -297,7 +297,7 @@ def cab_group(c):
     from .admin_access import without
     found = _members([group.id], c) if group else []
     regular = without(found, groups=[group.id]) if found else []
-    return {x.id: x for x in (regular if len(regular) >= MIN_CAB else found)}  # admin sits on it only where the others are too few (ADR-106)
+    return {x.id: x for x in (regular if len(regular) >= MIN_CAB else found)}  # admin sits on it only where the others are too few (ADR-107)
 
 
 def result(c, rows):

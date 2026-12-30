@@ -155,7 +155,7 @@ ChangeCIUpdate.status:FAILED=반영 실패;SlaContract.status:CANCELLED=작성 �
 StandardException.status:DRAFT=작성 중;StandardException.status:REVIEW=승인 대기;StandardException.status:APPROVED=적용 준비;StandardException.status:APPLIED=진행 중;StandardException.status:EXTENDING=연장 승인 대기;StandardException.status:EXPIRED=기한 초과;StandardException.status:CLOSED=종료;StandardException.kind:DEV=개발;StandardException.kind:SET=설정;StandardException.grade:NORMAL=일반;StandardException.grade:MAJOR=중요;StandardException.result:=종료하지 않음;StandardException.result:RETURNED=표준 복귀;StandardException.result:REVISED=표준 개정;StandardException.result:CANCELLED=신청 취소;STD_EXCEPTION=표준 예외;
 LaunchCheck.action:CONFIRMED=확정;LaunchCheck.action:STARTED=첫 건 등록으로 정해짐;SettingChange.status:APPROVED=적용 예약;SettingChange.status:DRAFT=확인 전;SettingChange.status:REVIEW=승인 대기;SettingChange.status:APPLIED=적용;SettingChange.status:PAST=되돌림;SettingChange.status:FAILED=적용 실패;PolicyValue.status:APPROVED=적용 예약;PAST=지난 값;PolicyValue.status:FAILED=적용 실패;CLOSE_KIND=종료 구분;RecordCorrection.status:REVIEW=승인 대기;CatalogProposal.status:REVIEW=승인 대기;LISTED=확인 대기;CONFIRMED=유예 중;KEPT=보존;
 ESCALATE=초과 뒤 추가 알림;RECORD_NOTICE=업무 진행 알림;SLA_CONTRACT=SLA 계약;SLA_EVALUATION=SLA 월 평가;ASSET=자산;MAJORITY=과반;Problem.resolution_kind:=정하지 않음;PERMANENT=영구 해결;RISK_ACCEPTED=위험 수용;Problem.resolution_kind:UNKNOWN=원인 미확인;
-REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=해결 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;
+REGULAR=정기;APPROVER=지정 승인자;MANAGER=변경 관리자;CAB=CAB 위원;ChangeApproval.part:BOTH=변경 관리자와 CAB;OPERATION=사후 결재 운영 검토;FINAL=사후 결재 최종 승인;HOWTO=사용 방법;RECEIVE=접수;RecordReturn.kind:RECEIVE=접수 반려;RecordReturn.kind:APPROVAL=승인 반려;PROGRESS=진행 안내;RECOVERY=복구 안내;
 APPLYING=적용 대기;COLLECT=실적 수집;RESULT_APPROVAL=실적 승인;EVALUATE=평가 작성;FINALIZE=평가 확정;REPORT=보고·개선;KnowledgeArticle.status:REVIEW=검토;
 SERVICE_MANAGER=서비스 관리자;AGENT=담당자;ORG_ADMIN=조직 관리자;RESOURCE_READER=자원 조회자;ASSET_MANAGER=자산 관리자;PROCUREMENT_MANAGER=구매 관리자;STOCK_MANAGER=재고 관리자;DEVELOPER=개발자;
 SOLUTION_OPERATOR=솔루션 운영자;CHANGE_MANAGER=변경 관리자;CONFIGURATION_MANAGER=구성 관리자;LICENSE_MANAGER=라이선스 관리자;
@@ -172,7 +172,7 @@ GROUP=그룹;HIDDEN=숨김;READONLY=읽기 전용;ROW=객체 숨김;BUILTIN=기�
 IMPLEMENTING=작업 중;REVIEW=사후 검토;STANDARD=표준;NORMAL=일반;EMERGENCY=긴급;LOW=낮음;MEDIUM=중간;HIGH=높음;CRITICAL=심각;SUCCESSFUL=성공;PARTIAL=일부 성공;PROBLEM=문제;CHANGE=변경;RELEASE=릴리스;DEPENDS_ON=의존;
 RUNS_ON=실행 위치;USES=사용;HOSTED_BY=호스팅;CONNECTS_TO=연결;AMBIGUOUS=식별 모호;DUPLICATE=중복;ACCEPTED=반영;POSTED=장부 반영;DEVICE=장비 단위;USER=사용자 단위;DAILY=매일;WEEKLY=매주;MANUAL=수동;SCHEDULE=예약;OK=정상;
 LEAVE=휴직;TERMINATED=퇴직;SYSTEM=시스템 기본;CUSTOM=사용자 정의;NATIVE=고정 테이블 열;ENTITY=엔티티 데이터;ALN=문자 값 목록;NUMERIC=숫자 값·범위;SYNONYM=상태 동의어;TABLE=데이터 참조;EXTENSION=확장 속성;APPLIED=적용;
-NOTHING=변경 없음;SUBMITTED=승인 요청;WORK_ORDER=작업 지시;KNOWLEDGE=지식;PERSON=담당자;TAKE=직접 접수;DONE=완료;DISCARDED=폐기;FAQ=자주 묻는 질문;KEDB=알려진 오류;GUIDE=업무 안내;PUBLISHED=게시;AUTO=자동;MONTHLY=월;QUARTERLY=분기;
+NOTHING=변경 없음;SUBMITTED=승인 요청;WORK_ORDER=작업 지시;KNOWLEDGE=지식;PERSON=담당자;TAKE=직접 접수;DONE=완료;DISCARDED=폐기;FAQ=자주 묻는 질문;KEDB=알려진 오류;GUIDE=작업 안내;PUBLISHED=게시;AUTO=자동;MONTHLY=월;QUARTERLY=분기;
 YEARLY=연;HIGHER=높을수록 좋음;LOWER=낮을수록 좋음;IMPROVEMENT=개선;DEFECT=결함;EVENT=이벤트;MAJOR=중대;MINOR=경미;INFO=정보;CREATED=등록;COMMENTED=댓글 추가;CLEARED=경보 해제;IGNORED=무시;TEXT=문자;NUMBER=숫자;DATE=날짜;
 BOOLEAN=예·아니요;DECIDED=결재 완료;JENKINS=Jenkins;GITHUB=GitHub Actions;TRIGGERED=실행 요청;FAILURE=실패;ERROR=호출 오류;ARCHIVED=보관;CI=구성항목;PRIORITY=우선순위;ASSIGNMENT=자동 할당;API_CLIENT=API 클라이언트;INTAKE=메일·이벤트 접수;
 DISCOVERY=CI 자동 수집;PIPELINE=배포 파이프라인;GROUPWARE=그룹웨어;CHATOPS=메신저;VULN_FEED=취약점 점검;SIMILAR=유사 건;ASSIGNEE=담당자;ADOPTED=채택;DISMISSED=제외;NORMALIZED=표준 형식;TRIVY=Trivy;START=시작;CONDITION=조건 분기;
@@ -180,7 +180,7 @@ PARALLEL=병렬 분기;JOIN=합류;ACTION=액션;END=종료;STAGE=업무 단계;
 IntakeChannel.min_severity:WARNING=경고;KnowledgeArticle.status:RETIRED=사용 중지;SlaContract.status:ACTIVE=시행 중;HRLink.status:ACTIVE=재직;Document.status:ACTIVE=사용 중;RoleDataPolicy.read_scope:NONE=허용 안 함;
 RoleDataPolicy.write_scope:NONE=허용 안 함;RoleDataPolicy.read_scope:ASSIGNED=본인·할당 건;RoleDataPolicy.write_scope:ASSIGNED=본인·할당 건;ProcessRun.status:ACTIVE=진행 중;IntegrationCredential.auth_type:NONE=인증 없음;
 PurchaseRequisition.status:PENDING=승인 대기;RequestApproval.status:PENDING=승인 대기;ChangeApproval.decision:PENDING=승인 대기;Feedback.status:ACCEPTED=접수;StockCount.status:OPEN=실사 중;AssetHistory.kind:RETURN=반납;
-StockMovement.kind:RETURN=반납 입고;StockMovement.kind:ISSUE=출고;WorkAssignment.kind:GROUP=그룹 배정;WorkAssignment.kind:PERSON=담당자 지정;ActionDefinition.kind:GROUP=액션 묶음;DiscoverySource.kind:SOURCE=출처;
+StockMovement.kind:RETURN=반납 입고;KnowledgeArticle.audience:PUBLIC=전체;KnowledgeArticle.audience:INTERNAL=담당자용;KnowledgeArticle.audience:GROUP=지정 그룹;StockMovement.kind:ISSUE=출고;WorkAssignment.kind:GROUP=그룹 배정;WorkAssignment.kind:PERSON=담당자 지정;ActionDefinition.kind:GROUP=액션 묶음;DiscoverySource.kind:SOURCE=출처;
 ApprovalSeat.state:WAITING=차례 전;ApprovalSeat.state:ASKED=대기;ApprovalSeat.state:TOLD=참조;ApprovalSeat.state:DROPPED=결정 불필요;
 TimelinessPolicy.basis:RECEIPT=접수 시각;RoleGrant.role:INTAKE=접수 담당;BOTH=그룹과 담당자;LaunchCheck.action:REOPENED=확정 풀기;EnvironmentChoice.value:=서버 설정을 따름;EnvironmentChoice.value:development=개발 환경;EnvironmentChoice.value:staging=검증 환경;EnvironmentChoice.value:production=운영 환경
 '''

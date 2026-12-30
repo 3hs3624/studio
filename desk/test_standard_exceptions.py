@@ -1,4 +1,4 @@
-"""표준 예외 (C-49~C-52, ADR-101): asked for, approved by an approval line, used in scope and time, brought back to the standard."""
+"""표준 예외 (C-49~C-53, ADR-101): asked for, approved by an approval line, used in scope and time, brought back to the standard."""
 import json
 import uuid
 from datetime import timedelta
@@ -175,6 +175,7 @@ class RequestTests(Base):
         self.act(self.keeper, row, 'withdraw', 403, reason='x')
         self.act(self.admin, row, 'withdraw', reason='범위 수정')
         self.assertEqual(row.status, 'DRAFT')
+        self.assertEqual([self.told(x, '표준 예외 회수') for x in (self.keeper, self.approver, self.owner, self.builder, self.admin)], [1, 0, 0, 1, 0])  # N-87: who was asked, not who comes later
         self.act(self.admin, row, '', **{**self.body(row), 'scope': '변경 승인(1등급)', 'policy_key': row.policy_key, 'policy_values': row.policy_values})
         self.act(self.admin, row, 'submit')
         self.vote(self.keeper, row, 'REJECT', 'INVALID_FIELD')
@@ -209,7 +210,7 @@ class RequestTests(Base):
         self.assertEqual(self.told(self.admin, '상신 기한 초과'), 1)
         self.act(self.admin, row, 'submit')
         self.vote(self.keeper, row, 'REJECT', reason='근거 부족')
-        self.assertEqual((row.status, policies.value(self.org, 'approval.deadline', 'days')), ('DRAFT', 0))
+        self.assertEqual((row.status, policies.value(self.org, 'approval.deadline', 'days')), ('DRAFT', 0))  # as it was before, although 0 may no longer be chosen
         self.assertIsNone(row.first_applied_at)
         self.assertEqual(change.status, 'ASSESSMENT')
 
@@ -230,7 +231,7 @@ class TimeTests(Base):
         self.assertEqual(policies.value(self.org, 'approval.deadline', 'days'), 30)
         self.post(self.admin, 'policies/approval.deadline', 'EXCEPTION_EXPIRED', values={**DEADLINE, 'days': 10}, reason='줄임')
         self.act(self.admin, row, 'close', result='RETURNED', note='복귀', document_version='v1.3')
-        self.assertEqual(policies.value(self.org, 'approval.deadline', 'days'), 0)
+        self.assertEqual(policies.value(self.org, 'approval.deadline', 'days'), 2)
 
     def test_the_value_returns_by_itself_when_the_policy_says_so(self):
         in_force(self.org, self.admin, 'exception.period', setting_months=6, develop_months=12, notice_days=30, after='REVERT', review_from=2)
@@ -238,7 +239,7 @@ class TimeTests(Base):
         self.late(row)
         exceptions.expiry()
         row.refresh_from_db()
-        self.assertEqual((row.status, row.result, policies.value(self.org, 'approval.deadline', 'days')), ('CLOSED', 'RETURNED', 0))
+        self.assertEqual((row.status, row.result, policies.value(self.org, 'approval.deadline', 'days')), ('CLOSED', 'RETURNED', 2))
 
     def test_extension(self):
         row = self.applied()
@@ -276,7 +277,7 @@ class ScreenTests(Base):
 
 
 class CheckTests(Base):
-    """C-52 against an installed standard package."""
+    """C-53 against an installed standard package."""
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
@@ -321,7 +322,8 @@ class CheckTests(Base):
         listed = standard_checks.listing(self.org)['rows']
         self.assertEqual([(r['id'], r['exception']['number']) for r in listed], [('CODE:STD_FIX_KIND:TEMPORARY:LABEL', row.number)])
         self.act(self.admin, row, 'complete', test_result='확인')
-        self.act(self.admin, row, 'close', 'STILL_DIFFERENT', result='RETURNED', note='복귀', document_version='v2')
+        refused = self.act(self.admin, row, 'close', 'STILL_DIFFERENT', result='RETURNED', note='복귀', document_version='v2')['error']
+        self.assertIn('유형과 코드', refused['message']); self.assertEqual(refused['details']['standards'], ['유형과 코드'])
         self.save_items(lambda rows: [dict(r, label='임시') if r['code'] == 'TEMPORARY' else r for r in rows])
         self.act(self.admin, row, 'close', result='RETURNED', note='복귀', document_version='v2')
 

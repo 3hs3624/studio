@@ -150,6 +150,46 @@ def approvals(now=None):
             + _each(ChangeRequest.objects.filter(status='APPROVAL').select_related('organization', 'requested_by', 'assignee'), change))
 
 
+def due_of(key, obj):
+    """The deadline of the stage the record stands in, or None where nothing sets one (the progress diagram shows it)."""
+    from .approval_lines import open_round, waiting_seats
+    from .change_rules import business_day_end
+    from .policies import values
+
+    def approval(asked, cab=False):
+        days = values(_Asked(obj, asked), 'approval.deadline')['cab_days' if cab else 'days']
+        return business_day_end(obj, asked, days) if days else None
+    if obj.status == 'RETURNED':
+        row = RecordReturn.objects.filter(object_key=key, object_id=obj.id, ended_at__isnull=True, to_status='RETURNED').order_by('-created_at').first()
+        days = values(row, 'record.return')['cancel_days'] if row else 0
+        return row.created_at + timedelta(days=days) if days else None
+    if key == 'CHANGE' and obj.status == 'POST_APPROVAL': return obj.post_due_at
+    round_ = open_round(key, obj)
+    seats = waiting_seats(round_) if round_ else []
+    if seats: return approval(seats[0].asked_at, seats[0].source == 'CAB')
+    if key == 'SERVICE_REQUEST' and obj.status == 'PENDING_APPROVAL':
+        return approval(StatusHistory.objects.filter(ticket=obj, to_status='PENDING_APPROVAL').order_by('-created_at').values_list('created_at', flat=True).first() or obj.created_at)
+    if key == 'CHANGE' and obj.status == 'APPROVAL':
+        from .change_control import current_round
+        asked = ChangeHistory.objects.filter(object_key='CHANGE', object_id=obj.id, to_status='APPROVAL').order_by('-created_at').values_list('created_at', flat=True).first() or obj.updated_at
+        return approval(asked, ChangeApproval.objects.filter(change=obj, round=current_round(obj), decision='PENDING', part__in=('CAB', 'BOTH')).exists())
+    if key == 'CHANGE' and obj.status in ('SCHEDULED', 'IMPLEMENTING') or key == 'RELEASE' and obj.status == 'DEPLOYMENT': return obj.planned_end
+    if key == 'INCIDENT' and obj.status in ('NEW', 'ASSIGNED', 'IN_PROGRESS'):
+        from django.utils.dateparse import parse_datetime
+        from .sla import summary
+        found = summary(obj)
+        goal = found and next((found[x] for x in ('response', 'resolution') if not found[x]['completed_at']), None)
+        return parse_datetime(goal['due_at']) if goal and goal['due_at'] else None
+    if key == 'SERVICE_REQUEST' and obj.status in ('APPROVED', 'IN_PROGRESS'):
+        from .models import TimelinessTarget
+        return TimelinessTarget.objects.filter(ticket=obj, completed_at__isnull=True).values_list('due_at', flat=True).first()
+    if key == 'PROBLEM' and obj.status in ('NEW', 'ANALYSIS', 'KNOWN_ERROR'):
+        from .objects import extension
+        row = extension(obj.organization, 'PROBLEM', obj.id)
+        return (row.values if row else {}).get('target_date') or None  # a day
+    return None
+
+
 def _late_change(c):
     """The planned start came before the approval: back to 변경계획, where the schedule is made again. It is no rejection."""
     from .change_control import move

@@ -25,7 +25,7 @@ def assigned(organization, permission):
     from .permissions import BUILTIN, people_with
     system = [key for key, codes in BUILTIN.items() if permission in codes]
     from .admin_access import added, only_added
-    automatic = {key for _, key in added(organization)[1]}  # admin holds every role without taking a duty over (ADR-106)
+    automatic = {key for _, key in added(organization)[1]}  # admin holds every role without taking a duty over (ADR-107)
     people = RoleGrant.objects.filter(organization=organization, role__in=system, person__active=True, person__user__is_active=True)
     if any(not only_added(row.person, [row.role]) if row.role in automatic else True for row in people.select_related('person__organization')): return True
     own = [role.id for role in RoleDefinition.objects.filter(organization=organization, active=True) if permission in role.permissions]

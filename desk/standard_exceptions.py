@@ -470,14 +470,16 @@ def submit(p, given, request_id, target):
 
 
 def withdraw(p, given, request_id, target):
-    from .approval_lines import withdraw as stop
+    from .approval_lines import approvers_so_far, withdraw as stop
     row = _get(p, target, given, ('REVIEW',), ['reason'], ['reason'])
     if not mine(p, row): s.fail('FORBIDDEN', '신청한 사람과 맡은 사람만 회수할 수 있습니다.', 403)
     note = _said(given, 'reason', '사유', 500)
+    asked = approvers_so_far(KEY, row)
     stop(KEY, row)
     row.status = 'DRAFT'
     _save(row)
     _log(p, row, 'WITHDRAWN', request_id, note=note)
+    _tell(row, [*asked, row.created_by, row.responsible], '표준 예외 회수', f'{p.display_name}이(가) 승인 요청을 회수했습니다. 결정할 필요가 없습니다. 고쳐서 다시 상신하면 새로 알립니다.\n사유: {note}', skip=p.id)  # N-87
     return data(row), 200
 
 
@@ -528,7 +530,7 @@ def _take_back(p, row, request_id, action='TAKEN_BACK'):
     if row.policy_values and in_force(row):
         from .policies import exceptional
         now, before = policy_text(row, row.policy_values), row.before_values
-        exceptional(p, row, before, f'{row.number} 되돌림', request_id, linked=False)
+        exceptional(p, row, before, f'{row.number} 되돌림', request_id, linked=False, restored=True)
         _save(row)
         _log(p, row, action, request_id, dict(values=now), dict(values=policy_text(row, before)))
         return '먼저 적용한 값은 원래 값으로 되돌렸습니다.'
@@ -619,8 +621,12 @@ def close(p, given, request_id, target):
     if result == 'RETURNED':
         if row.policy_values and in_force(row): _return_value(p, row, request_id)
         left = _still(row)
-        if left: s.fail('STILL_DIFFERENT', '아직 표준과 다릅니다. 표준대로 고친 뒤 종료하십시오: ' + ', '.join(x['text'] for x in left[:5]), 409)
-    elif result == 'REVISED' and row.policy_values and _outside_now(row): s.fail('STILL_DIFFERENT', '개정한 표준의 범위가 제품에 반영되지 않아 지금 값이 아직 범위 밖입니다.', 409)
+        if left:
+            numbers = list(dict.fromkeys(n for x in left for n in x['standards']))
+            s.fail('STILL_DIFFERENT', f"아직 표준({', '.join(numbers)})과 다릅니다. 표준대로 고친 뒤 종료하십시오: " + ' '.join(x['text'] for x in left[:5]) + (f' 외 {len(left) - 5}건.' if len(left) > 5 else ''), 409,
+                   dict(standards=numbers, deviations=[x['id'] for x in left[:50]]))
+    elif result == 'REVISED' and row.policy_values and _outside_now(row): 
+        s.fail('STILL_DIFFERENT', f"개정한 표준({', '.join(row.standards)})의 범위가 제품에 반영되지 않아 지금 값이 아직 범위 밖입니다.", 409, dict(standards=row.standards))
     _finish(p, row, result, on, note, version, before, request_id)
     return data(row), 200
 
@@ -748,7 +754,7 @@ def expiry(now=None):
 
 
 def monthly(now=None):
-    """C-52, every month: what stands differently from the standard without an exception."""
+    """C-53, every month: what stands differently from the standard without an exception."""
     from .models import Organization
     from .policies import value
     from .standard_checks import uncovered

@@ -122,7 +122,7 @@ def choose(table, index, row, key, t):
     group = Group.objects.filter(organization=table.organization, id=then['group_id'], active=True).first()
     if not group: return None, None
     strategy = then.get('strategy', 'FIXED')
-    from .admin_access import regular  # admin is in every group and is not handed work by itself (ADR-106)
+    from .admin_access import regular  # admin is in every group and is not handed work by itself (ADR-107)
     if strategy == 'FIXED':
         person = Person.objects.filter(organization=table.organization, id=then['assignee_id']).first() if then.get('assignee_id') else None
         return group, person if person and eligible(group, person) and tenancy.handlers([person], t) else None

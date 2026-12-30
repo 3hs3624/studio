@@ -1,4 +1,4 @@
-"""Where the settings stand differently from the installed standard process (표준에서 벗어난 곳 자동 확인, C-52, ADR-101).
+"""Where the settings stand differently from the installed standard process (흐름·결재선·화면·코드의 자동 비교, C-53, ADR-101).
 
 The installed baseline of the standard package says what the standard is. What the operator adds, orders or chooses among
 the offered values is an adjustment and never reported. A deviation is something of the standard that is gone, switched off

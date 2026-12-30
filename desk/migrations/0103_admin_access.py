@@ -9,7 +9,7 @@ class Migration(migrations.Migration):
     upgrade_ack = 'expand: one new empty table'
 
     dependencies = [
-        ("desk", "0101_environment_choice"),
+        ("desk", "0102_environment_history_guard"),
     ]
 
     operations = [

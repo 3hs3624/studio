@@ -188,7 +188,7 @@ def knowledge(p, key, t, scored):
             reasons.append(f'유사 건 {sources[a.source_id]}에서 등록')
         if a.kind == 'KEDB':
             score += 5
-            reasons.append('알려진 오류(KEDB)')
+            reasons.append('알려진 오류')
         score = min(100, round(score))
         if score < MIN_SCORE: continue
         items.append(dict(kind='KNOWLEDGE', id=str(a.id), label=f'{a.number} · {a.title}', url=f'/knowledge/{a.id}', score=score, reasons=reasons))

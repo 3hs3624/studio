@@ -1,6 +1,6 @@
 # ADR-103 카드로 그리는 워크플로우 흐름도
 
-- 상태: 채택 (2026-12-30, 사용자 결정)
+- 상태: 채택 (2026-12-30, 사용자 결정). 카드의 일시, 기한, "예정" 표시와 사용 설정은 [ADR-106](106-exceptions-and-names-of-the-standard.md)에서 더했다
 - 관련: [ADR-065 업무 단계를 움직이는 워크플로우](065-workflow-driven-stages.md), [ADR-064 단계](064-process-stages.md), [ADR-093 모달](093-modal-editing.md)
 
 ## 배경

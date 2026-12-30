@@ -1,4 +1,4 @@
-"""admin holds every role, work group and customer as ordinary assignments (ADR-106)."""
+"""admin holds every role, work group and customer as ordinary assignments (ADR-107)."""
 import uuid
 
 from django.contrib.auth import get_user_model
