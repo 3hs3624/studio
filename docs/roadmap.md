@@ -224,4 +224,4 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 
 통합시험 재시험에서 찾은 결함과 표준의 남은 차이(전담 역할의 업무 이동 안내, 작업을 시작한 변경의 취소 차단, 장애 목표 시간의 예약 점검, 입고 알림, 시나리오 자료 준비 명령)(2026-12-30): 구현, [ADR-109](adr/109-findings-of-the-retest.md).
 
-이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 서비스 요청 이관은 접수 담당만 합니다. 전에 이관한 문제나 변경이 끝나지 않아도 장애 이관과 서비스 요청 이관을 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`.
+이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 표준 패키지에서 서비스 요청 이관은 접수 담당이, 문제 이관과 변경 이관은 담당자가, 요청의 장애 이관은 담당자와 접수 담당이 합니다. 전에 이관한 문제나 변경이 끝나지 않아도 장애 이관과 서비스 요청 이관을 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`.
