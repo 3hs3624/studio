@@ -221,3 +221,5 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 봅니다(2026-12-30): 구현, [ADR-103](adr/103-workflow-diagram.md).
 
 표준 예외를 승인받아야만 끌 수 있는 기한과 한도, 진행 흐름도의 일시·기한·예정 표시와 사용 설정, 표준의 이름으로 맞춘 지식 종류·공개 범위·자산 유형·배포 환경(2026-12-30): 구현, [ADR-106](adr/106-exceptions-and-names-of-the-standard.md).
+
+이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 서비스 요청 이관은 접수 담당만 하고, 이관한 문제나 변경이 끝나지 않아도 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_32`.

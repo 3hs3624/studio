@@ -1534,7 +1534,7 @@ def _with_itsm(key, build):
         sc['commands'] = [c for c in sc.get('commands', []) if c['key'] != 'assign'] + [dict(c, leave=sc['base']) if c['key'] in moving else c for c in itsm.screen_commands(key)]
         if key == 'INCIDENT':
             links = sc.get('record_links') or (lambda p, d: [])
-            sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청으로 전환 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
+            sc['record_links'] = lambda p, d: [*links(p, d), *([(f"/catalog?from_incident={d['id']}", '서비스 요청 이관 →')] if 'SERVICE_REQUEST' in (d.get('itsm_transfers') or []) else [])]
         sc['actions'] = dict(sc['actions'], buttons=True, leave=sc['base'])  # the stage buttons beside the title (ADR-064)
         if key in itsm.RECEIVING:
             receive = itsm.RECEIVE_ACTION.get(key, 'START')

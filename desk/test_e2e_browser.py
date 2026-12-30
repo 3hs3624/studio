@@ -2131,6 +2131,53 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.problems = [x for x in self.problems if 'status of 4' not in x]
         self.assert_clean()
 
+    def test_32_an_incident_becomes_a_request_only_through_a_receiver(self):
+        """ADR-110: the button is there for 접수 담당 alone, also while a problem made from the incident goes on."""
+        from uuid import uuid4
+        from . import itsm_flow
+        from .models import CatalogItem, CatalogVersion, Membership, Person, ProcessLink, RoleGrant, Ticket, TransferRoute
+        agent, manager = (Person.objects.get(user__username=u) for u in ('agent', 'manager'))
+        group = Membership.objects.get(person=agent).group
+        for to, stages in (('SERVICE_REQUEST', ['NEW', 'ASSIGNED']), ('PROBLEM', ['ASSIGNED'])):
+            TransferRoute.objects.create(organization=agent.organization, source_key='INCIDENT', target_key=to, active=True, from_statuses=stages, updated_by=manager)
+        CatalogVersion.objects.create(organization=agent.organization, item=CatalogItem.objects.create(organization=agent.organization, code='PWD'), version=1, name='비밀번호 초기화', description='초기화',
+                                      fulfillment_group=group, approval_required=False, public_to_org=True, available=True)
+        Membership.objects.filter(person__in=(agent, manager)).update(manager=True)
+        ident = self.create_incident('비밀번호를 잊었습니다')
+        t = Ticket.objects.get(id=ident)
+        def step(what, person, **data):
+            t.refresh_from_db()
+            getattr(itsm_flow, what)(person, 'INCIDENT', dict(data, expected_version=t.row_version, reason='확인'), uuid4(), t.id)
+        step('assign', manager, group_id=str(group.id), assignee_id=str(agent.id))
+        step('transfer', agent, to='PROBLEM', group_id=str(group.id))
+        link = self.page.locator(f'a[href="/catalog?from_incident={ident}"]')
+        self.login('agent')
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        expect(self.page.locator('#main')).to_contain_text('비밀번호를 잊었습니다')
+        expect(link).to_have_count(0)  # the assignee and group manager, without the role
+        RoleGrant.objects.create(organization=agent.organization, person=agent, role='INTAKE')
+        self.login('agent')  # a new role ends the session
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        link.click()
+        self.page.locator('a.catalog-card', has_text='비밀번호 초기화').click()
+        self.page.wait_for_selector('form[data-kind=request-create]')
+        self.page.locator('form[data-kind=request-create] button.primary').click()  # without a reason nothing is sent
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'ASSIGNED')
+        self.page.fill('#convert-reason', '장애가 아니라 초기화 요청')
+        before = self.page.url
+        self.page.locator('form[data-kind=request-create] button.primary').click()
+        self.page.wait_for_url(lambda u: u != before)
+        t.refresh_from_db()
+        self.assertEqual(t.status, 'TRANSFERRED')
+        made = Ticket.objects.get(id=ProcessLink.objects.get(source_id=t.id, target_key='SERVICE_REQUEST').target_id)
+        self.assertIsNone(ProcessLink.objects.get(source_id=t.id, target_key='PROBLEM').finished_at)
+        self.page.goto(self.url(f'/work/incidents/{ident}'))
+        expect(self.page.locator('#main')).to_contain_text(made.number)
+        self.page.goto(self.url('/work/requests'))
+        expect(self.page.locator('#main')).to_contain_text(made.number)
+        self.assert_clean()
+
     def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
         """U-15: 완료, 진행 중 and 예정 as words, who and when as in the history; an operator switches it off."""
         from django.utils import timezone

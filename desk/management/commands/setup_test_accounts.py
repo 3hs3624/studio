@@ -24,7 +24,7 @@ DONE = 'TEST_ROLE_SET'
 REASON = '통합테스트 계정 준비'
 ACCOUNTS = {'user1': '요청자', 'user_auth1': '요청부서 승인자', 'worker1': '운영자1', 'worker2': '운영자2', 'worker3': '운영자3'}
 ROLES = {'admin': ['ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'],
-         'manager': ['SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'],
+         'manager': ['SERVICE_MANAGER', 'AGENT', 'INTAKE', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'],
          'assets': ['ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'],
          'buyer': ['PROCUREMENT_MANAGER'], 'worker1': ['AGENT'], 'worker2': ['AGENT'], 'worker3': ['AGENT']}
 DEPARTMENT = ('SR_REQUEST_DEPT', '요청부서', ['user1', 'user_auth1', 'employee'])
