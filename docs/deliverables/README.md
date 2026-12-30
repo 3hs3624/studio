@@ -6,10 +6,10 @@
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.23 | [docx](https://drive.google.com/file/d/1dP_MSMf6QF9lzfU-2k1KABkUGYz5OoDi/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
-| 화면설계서 2.19 | [pptx](https://drive.google.com/file/d/1dytgS_HLrThWCQOFP5B7LL2NjdF46ksD/view) | 화면 159개의 배치, 구성, 처리 규칙과 항목. 399쪽 | [screen-list.md](screen-list.md) |
-| 테이블정의서 2.12 | [xlsx](https://drive.google.com/file/d/1OMShTMgfrIyokxd6Jbm_h8TpHRShD8KM/view) | 테이블 252개, 필드 2,777개, 제약·인덱스 465개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
-| 코드정의서 2.13 | [xlsx](https://drive.google.com/file/d/1urv-cMP9qMF1_V3Mzusyd8RpB0YIH1-p/view) | 코드 그룹 171개, 코드 1,001개 | `export_metadata.py`, `data_glossary.py` |
+| 기능명세서 2.23 | [docx](https://drive.google.com/file/d/1WzhmYkFef6B9C4Yq2rX_u6dpBszMgBzS/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 화면설계서 2.19 | [pptx](https://drive.google.com/file/d/1i5vXh0ynaRbv9Tjj025X3UiAa39bVkqp/view) | 화면 159개의 배치, 구성, 처리 규칙과 항목. 399쪽 | [screen-list.md](screen-list.md) |
+| 테이블정의서 2.12 | [xlsx](https://drive.google.com/file/d/1eiPyjTqrfy4FQoUb7CAmy4diuxy9-Q9U/view) | 테이블 252개, 필드 2,777개, 제약·인덱스 465개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
+| 코드정의서 2.13 | [xlsx](https://drive.google.com/file/d/1yNZvoDFRhKGaI3EE3bJxWc2N0rKputBM/view) | 코드 그룹 171개, 코드 1,001개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계
 
