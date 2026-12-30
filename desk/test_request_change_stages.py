@@ -146,6 +146,16 @@ class RequestChangeStageTests(CatalogFixtures, TestCase):
 
     PLAN = dict(implementation_plan='적용', backout_plan='원복', test_plan='확인')
 
+    def test_a_stopped_record_keeps_the_stages_it_finished(self):
+        c = self.step(self.agent, self.change(), 'SUBMIT')
+        self.step(self.agent, c, 'CANCEL', reason='중복')
+        found = {x['code']: (x['state'], x.get('who')) for x in self.steps(self.agent, c['id'], 'CHANGE')}
+        self.assertEqual(found['RECEIVE'], ('done', f'완료 · {self.agent.display_name}'))
+        self.assertEqual((found['REGISTER'][0], found['PLAN'][0], found['PROCESS'][0], found['CLOSE'][0]), ('done', 'todo', 'todo', 'stopped'))
+        r = self.act(self.agent, self.decide(self.peer, self.request()), 'START')
+        self.act(self.agent, r, 'CANCEL', reason='중복')
+        self.assertEqual([x for _, x in self.states(self.employee, r['id'])], ['done', 'done', 'done', 'todo', 'todo', 'stopped'])
+
     def test_change_without_approval_goes_from_plan_to_processing(self):
         c = self.change()
         self.assertEqual(self.states(self.agent, c['id'], 'CHANGE'),
