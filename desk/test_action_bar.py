@@ -16,10 +16,10 @@ class ActionBarTests(SimpleTestCase):
     def names(self, bar): return [x['a']['action'] if x['kind'] == 'stage' else x['cmd']['key'] if x['kind'] == 'command' else 'edit' for x in bar]
 
     def test_order(self):
-        """완료, 보조, 반려, 그 밖의 명령, 수정, 취소·폐기 순서다."""
+        """완료, 보조, 그 밖의 명령, 수정, 반려, 취소·폐기 순서다. 반려와 취소는 오른쪽 끝이다."""
         bar = r._action_bar([stage('CANCEL'), stage('REJECT'), stage('WAIT'), stage('RESOLVE')],
                             [command('retire', ends=True), command('assign')], dict(title='수정'))
-        self.assertEqual(self.names(bar), ['RESOLVE', 'WAIT', 'REJECT', 'assign', 'edit', 'CANCEL', 'retire'])
+        self.assertEqual(self.names(bar), ['RESOLVE', 'WAIT', 'assign', 'edit', 'REJECT', 'CANCEL', 'retire'])
 
     def test_one_button_is_emphasized(self):
         """강조한 버튼은 하나다. 지금 누를 수 없는 버튼은 강조하지 않는다."""
