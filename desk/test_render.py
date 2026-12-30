@@ -93,7 +93,7 @@ class RenderEntrypointTests(SimpleTestCase):
             self.assertEqual(lines[0],'python manage.py migrate --noinput')
             self.assertIn('bootstrap_local_access',lines[1])
             self.assertEqual(lines[2],'python manage.py setup_test_accounts --start')
-            self.assertEqual(lines[3],'python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present')
+            self.assertEqual(lines[3],'python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present --upgrade-unchanged')
             self.assertEqual(lines[4],'python manage.py setup_sample_data --operator manager --requester employee --if-present')
             self.assertEqual(lines[5],'python deploy/run_services.py')
             self.assertEqual(len(lines),6)

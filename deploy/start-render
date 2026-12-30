@@ -14,8 +14,8 @@ python manage.py migrate --noinput
 python manage.py bootstrap_local_access --password-prefix STUDIO_LOCAL_
 python manage.py setup_test_accounts --start || echo 'Test roles were not set; the service continues.' >&2
 if [ "${STUDIO_STD_DASHBOARDS:-1}" = '1' ]; then
-    # Standard dashboards as start centers (ADR-060 D3). Installs once; later upgrades go through the console.
-    python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present || echo 'Standard dashboards install failed; classic pages stay.' >&2
+    # Standard dashboards as start centers (ADR-060 D3). Installs once; a newer version replaces only what nobody changed here (ADR-112).
+    python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present --upgrade-unchanged || echo 'Standard dashboards install failed; classic pages stay.' >&2
 fi
 if [ "${STUDIO_SAMPLE_DATA:-1}" = '1' ]; then
     # Synthetic sample records for the preview (ADR-054). Atomic, runs once (skips when already loaded or when the

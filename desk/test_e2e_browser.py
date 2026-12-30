@@ -253,12 +253,133 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('orgadmin')
         self.page.goto(self.url('/console/menus'))
         self.page.click('button[aria-label="장애 관리 그룹 위로"]')
-        self.page.fill('[data-field=reason]', '장애 관리를 앞으로')
+        form = self.page.locator('form', has=self.page.locator('[data-menu-editor]'))
+        form.locator('[data-field=reason]').fill('장애 관리를 앞으로')
         with self.saving():
-            self.page.click('form[data-config-form] button[type=submit]')
+            form.locator('button[type=submit]').click()
         self.login('manager')
         self.page.goto(self.url('/catalog'))
         self.assertEqual(self.page.locator('.sidebar nav .nav-label').all_inner_texts()[:3], ['할 일', '장애 관리', '서비스요청 관리'])
+        self.assert_clean()
+
+    def test_folded_side_menu(self):  # ADR-114
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        toggle, menu = self.page.locator('.sidebar-toggle'), self.page.locator('#primary-navigation')
+        expect(menu.locator('.portal-link')).to_have_count(0)
+        button, line = toggle.bounding_box(), menu.bounding_box()
+        self.assertLessEqual(button['width'], 28)
+        self.assertLess(line['x'] + line['width'] - button['x'] - button['width'], 16)  # at the right end
+        toggle.click()
+        self.assertEqual(round(menu.bounding_box()['width']), 52)
+        heads = menu.locator('.nav-group-toggle')
+        for i in range(heads.count()):
+            icon, box = heads.nth(i).locator('.nav-icon').bounding_box(), heads.nth(i).bounding_box()
+            self.assertLessEqual(abs(icon['x'] + icon['width'] / 2 - box['x'] - box['width'] / 2), 1)
+        group = menu.locator('.nav-group', has_text='장애 관리')
+        head, links = group.locator('.nav-group-toggle'), group.locator('.nav-group-links')
+        # mouse: the name with the links below it, gone when the mouse leaves
+        expect(links).to_be_hidden()
+        head.hover()
+        expect(links.locator('.nav-rail-title')).to_have_text('장애 관리')
+        expect(links.locator('.nav-rail-title')).to_be_visible()
+        links.locator('a', has_text='장애 관리 목록').hover()
+        self.page.wait_for_timeout(400)
+        expect(links).to_be_visible()
+        self.page.mouse.move(900, 600)
+        expect(links).to_be_hidden()
+        # keyboard: arrows between the icons, Enter opens, Esc comes back to the icon
+        heads.first.focus()
+        self.page.keyboard.press('ArrowDown'); self.page.keyboard.press('ArrowDown')
+        expect(head).to_be_focused()
+        self.page.keyboard.press('Enter')
+        expect(links.locator('a').first).to_be_focused()
+        self.assertEqual(head.get_attribute('aria-expanded'), 'true')
+        self.page.keyboard.press('Escape')
+        expect(links).to_be_hidden()
+        expect(head).to_be_focused()
+        # a click keeps it open; a link opens its screen, where the menu is still folded and the group marked
+        head.click()
+        with self.page.expect_navigation(url='**/work/incidents/open'): links.locator('a', has_text='장애 현황').click()
+        self.assertEqual(round(menu.bounding_box()['width']), 52)
+        expect(group.locator('a[aria-current=page]')).to_have_count(1)
+        # the last group of a low window stays inside it
+        self.page.set_viewport_size({'width': 1200, 'height': 480})
+        last = menu.locator('nav .nav-group').last
+        last.locator('.nav-group-toggle').click()
+        box = last.locator('.nav-group-links').bounding_box()
+        self.assertLessEqual(box['y'] + box['height'], 480)
+        self.page.mouse.click(900, 300)
+        expect(last.locator('.nav-group-links')).to_be_hidden()
+        toggle.click()
+        expect(links).to_be_visible()
+        self.assertEqual(round(menu.bounding_box()['width']), 256)
+        # narrow window: the menu of the top bar, never the icons
+        toggle.click()
+        self.page.set_viewport_size({'width': 390, 'height': 800})
+        expect(toggle).to_be_hidden()
+        self.page.locator('.shell-menu-toggle').click()
+        expect(links.locator('a').first).to_be_visible()
+        search = self.page.locator('.top-search input')
+        self.assertLess(self.page.locator('.shell-title').bounding_box()['x'], self.page.locator('.account').bounding_box()['x'])
+        self.assertLessEqual(search.bounding_box()['x'] + search.bounding_box()['width'], 390)
+        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        self.page.keyboard.press('Escape')
+        self.page.set_viewport_size({'width': 1280, 'height': 720})
+        # the console folds the same way
+        self.login('orgadmin')
+        self.page.goto(self.url('/console'))
+        self.assertEqual(round(menu.bounding_box()['width']), 52)
+        console = menu.locator('.nav-group', has_text='업무 구성')
+        console.locator('.nav-group-toggle').hover()
+        with self.page.expect_navigation(url='**/console/menus'): console.locator('a', has_text='메뉴 구성').click()
+        self.assert_clean()
+
+    def test_folded_side_menu_by_touch(self):
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        self.page.locator('.sidebar-toggle').click()
+        state = self.context.storage_state()
+        touch = self.browser.new_context(locale='ko-KR', has_touch=True, viewport={'width': 1024, 'height': 768}, storage_state=state)
+        try:
+            page = self.new_page(touch)
+            page.goto(self.url('/catalog'))
+            group = page.locator('.nav-group', has_text='장애 관리')
+            group.locator('.nav-group-toggle').tap()
+            page.wait_for_timeout(400)
+            expect(group.locator('.nav-group-links')).to_be_visible()
+            group.locator('.nav-group-toggle').tap()
+            expect(group.locator('.nav-group-links')).to_be_hidden()
+            group.locator('.nav-group-toggle').tap()
+            with page.expect_navigation(url='**/work/incidents'): group.locator('a', has_text='장애 관리 목록').tap()
+        finally: touch.close()
+        self.assert_clean()
+
+    def test_menu_icon_and_home_row_settings(self):
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/menus'))
+        self.page.locator('.menu-icon-button').nth(2).click()
+        self.page.locator('#menu-icon-picker').get_by_role('button', name='보안', exact=True).click()
+        expect(self.page.locator('#menu-icon-picker')).to_be_hidden()
+        expect(self.page.locator('.menu-icon-button').nth(2)).to_be_focused()
+        form = self.page.locator('form', has=self.page.locator('[data-menu-editor]'))
+        form.locator('button[type=submit]').click()  # no reason yet: nothing is sent
+        expect(form.locator('xpath=..').locator('h2').first).to_contain_text('기본 구성')
+        form.locator('[data-field=reason]').fill('아이콘 바꾸기')
+        with self.saving(): form.locator('button[type=submit]').click()
+        expect(self.page.locator('.menu-icon-button').nth(2)).to_have_attribute('title', '아이콘: 보안')
+        self.page.get_by_role('button', name='바꾸기', exact=True).click()
+        home = self.page.locator('#menu-home-edit')
+        home.get_by_label('보이기').check()
+        home.locator('[data-field=reason]').fill('홈 줄 보이기')
+        with self.saving(): home.get_by_role('button', name='저장').click()
+        expect(self.page.locator('#menu-home-link h2').first).to_have_text('통합 홈 줄 · 보임')
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        from .menu_icons import ICONS
+        self.assertEqual(self.page.locator('.nav-group', has_text='장애 관리').locator('.nav-icon path').get_attribute('d'), ICONS['security'][1])
+        with self.page.expect_navigation(): self.page.locator('.sidebar .portal-link').click()
+        self.assertEqual(self.page.url, self.url('/'))
         self.assert_clean()
 
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
@@ -276,6 +397,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         incident_id = self.create_incident()
         expect(self.page.locator('main')).to_contain_text('E2E 접속 장애')
         self.login('manager')
+        mine = self.page.locator(f'main a[href*="{incident_id}"]')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).not_to_have_count(0)  # nobody has taken it yet: it waits with the people who receive for its group
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         from desk.models import Membership
         member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
@@ -283,7 +407,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
         with self.saving(): self.page.click('dialog[data-action=START] button.primary')
         expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).to_have_count(0)  # received and handed over: off the receiver's list, on the appointed person's
         self.login('agent')
+        self.page.goto(self.url('/tasks/work'))
+        expect(mine).not_to_have_count(0)
         self.page.goto(self.url(f'/work/incidents/{incident_id}'))
         self.page.locator('dialog:has(.knowledge-query)').evaluate('dialog => dialog.showModal()')
         self.assert_search_bars_aligned()
@@ -1360,7 +1488,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         verify.locator('[data-dialog-field=label]').press('Tab')
         move = editor.locator('details[data-dialog="actions.MOVE"]')
         move.locator('summary').click()
-        move.locator('[data-dialog-field=hidden]').check()
+        self.hide_button(move)
         expect(editor.locator('[data-preview] th').first).to_be_visible()
         self.page.fill('[data-field=reason]', 'E2E 시각 편집')
         with self.saving():
@@ -1369,6 +1497,82 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(saved['list_columns'][:2], [second, first])
         self.assertEqual(saved['dialogs']['actions'], {'VERIFY': {'label': 'E2E 실물 확인'}, 'MOVE': {'hidden': True}})
         expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
+        self.assert_clean()
+
+    def hide_button(self, dialog):
+        dialog.locator('[data-dialog-field=hidden]').click()
+        self.page.click('.confirm-dialog button.primary')
+        expect(dialog.locator('[data-dialog-field=hidden]')).to_be_checked()
+
+    def test_18c_hiding_a_button_says_what_it_does(self):
+        """The designer tells what hiding a button means before it does so, and why the edit button cannot be hidden."""
+        incident = self.create_incident()
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps/INCIDENT'))
+        entry = lambda name: self.page.locator(f'details[data-dialog="{name}"]')
+        ask = self.page.locator('.confirm-dialog')
+        start, hidden = entry('actions.START'), entry('actions.START').locator('[data-dialog-field=hidden]')
+        start.locator('summary').click()
+        hidden.click()  # a button that completes a stage
+        expect(ask).to_contain_text('[접수] 버튼을 숨기시겠습니까?')
+        expect(ask).to_contain_text("'접수' 단계를 끝내는 버튼입니다")
+        expect(ask).to_contain_text('서버도 처리를 막습니다')
+        self.shot('hide-stage-button')
+        ask.locator('button.secondary').click()
+        expect(hidden).not_to_be_checked()
+        self.assertNotIn('hidden', self.page.locator('[data-json=dialogs]').input_value())
+        hidden.click()
+        self.page.keyboard.press('Escape')
+        expect(hidden).not_to_be_checked()
+        self.hide_button(start)
+        expect(start.locator('summary')).to_contain_text('숨김 (단계를 끝내는 버튼)')
+        expect(hidden).to_be_focused()
+        hidden.click()  # shown again without a question
+        expect(ask).to_have_count(0)
+        expect(start.locator('summary')).not_to_contain_text('숨김')
+        self.hide_button(start)
+        wait = entry('actions.WAIT')  # does not complete a stage: only the note on what is blocked
+        wait.locator('summary').click()
+        wait.locator('[data-dialog-field=hidden]').click()
+        expect(ask).to_contain_text('서버도 처리를 막습니다')
+        expect(ask).not_to_contain_text('끝내는 버튼')
+        ask.locator('button.secondary').click()
+        wait.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('[역할 관리]')
+        self.page.fill('form[data-url$="/apps/INCIDENT"] [data-field=reason]', 'E2E 버튼 숨김')
+        with self.saving():
+            self.page.click('form[data-url$="/apps/INCIDENT"] button.primary[type=submit]')
+        self.page.goto(self.url('/console/apps/KNOWLEDGE'))
+        edit = entry('edit.edit')
+        edit.locator('summary').click()
+        expect(edit.locator('[data-dialog-field=hidden]')).to_be_disabled()
+        edit.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('수정 버튼에는 숨기기 설정이 없습니다')
+        self.shot('edit-button-cannot-be-hidden')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident}'))
+        expect(self.page.locator('.stage-steps li').first).to_be_visible()
+        start = self.page.locator('[data-dialog-open=stage-START]')
+        expect(start).to_have_count(0)
+        # a screen that was opened while the button was still shown: the server refuses and nothing changes
+        from desk.models import Membership, MetaApp, Ticket
+        apps = MetaApp.objects.filter(kind='SYSTEM', object__key='INCIDENT', organization=Ticket.objects.get(id=incident).organization)
+        hiding = apps.get().dialogs
+        self.assertTrue(hiding['actions']['START']['hidden'])
+        apps.update(dialogs={})
+        self.page.reload()
+        start.click()
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
+        self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
+        apps.update(dialogs=hiding)
+        self.page.click('dialog[data-action=START] button.primary')
+        expect(self.page.locator('dialog[data-action=START] .form-error')).to_contain_text('[접수] 버튼은 쓰지 않도록 설정되어 있어')
+        self.shot('hidden-button-refused')
+        self.assertEqual(Ticket.objects.get(id=incident).status, 'NEW')
+        apps.update(dialogs={})
+        self.page.click('dialog[data-action=START] button.primary')  # shown again: the same form goes through
+        expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
+        self.problems = [p for p in self.problems if '403' not in p]  # the refusal above
         self.assert_clean()
 
     def test_18b_application_designer_many_sections(self):
@@ -1433,6 +1637,38 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.start-center-metrics')).to_have_count(0)
         self.assert_clean()
 
+    def test_home_block_is_hidden_and_shown_again_and_counts_match_the_menu(self):
+        """[숨기기] keeps a block of the home in the editor (ADR-112); 내가 할 일 is the sum of the two menu entries."""
+        self.login('orgadmin')
+        systems = self.page.locator('.start-center-grid h2', has_text='업무 시스템')
+        self.page.goto(self.url('/'))
+        expect(self.page.locator('.todo-count')).to_be_visible()
+        expect(systems).to_have_count(0)  # shipped hidden
+        self.page.goto(self.url('/console/start-centers'))
+        self.page.get_by_role('link', name='STD_HOME', exact=True).click()
+        block = self.page.locator('.start-center-editor-portlet', has_text='업무 시스템').first
+        for button, badge, shown in (('포틀릿 보이기', 0, 1), ('포틀릿 숨기기', 1, 0)):
+            block.get_by_role('button', name=button).click()
+            expect(block.locator('.badge')).to_have_count(badge)
+            with self.saving():
+                self.page.click('form[data-url^="/api/v1/start-centers/"] .form-footer button')
+            expect(systems).to_have_count(shown)  # the preview below the form
+            expect(block).to_be_visible()
+            home = self.new_page(self.context)
+            home.goto(self.url('/'))
+            expect(home.locator('.start-center-grid h2', has_text='업무 시스템')).to_have_count(shown)
+            home.close()
+        # the manager approves and handles: the block, its two parts and the menu say the same
+        self.login('manager')
+        self.page.goto(self.url('/'))
+        number = lambda text: int(re.search(r'(\d+)건', text).group(1))
+        parts = [number(x) for x in self.page.locator('.todo-description a').all_inner_texts()]
+        self.assertEqual((len(parts), number(self.page.locator('.todo-count').inner_text())), (2, sum(parts)))
+        for path, count in zip(('/tasks/work', '/tasks/approvals'), parts):
+            menu = re.search(r'\d+', self.page.locator(f'aside a[href="{path}"], nav a[href="{path}"]').first.inner_text())
+            self.assertEqual(int(menu.group()) if menu else 0, count, path)
+        self.assert_clean()
+
     def test_stage_name_and_button_are_set_in_the_workflow_designer(self):
         from uuid import uuid4
         from desk import process_engine
@@ -1450,6 +1686,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         node.locator('[data-p=label]').fill('조치')
         expect(node.locator('[data-stage-setting=button]')).to_have_value('처리완료')
         node.locator('[data-stage-setting=button]').fill('조치 완료')
+        node.locator('[data-stage-action=ASSIGN] .code-guide-help').click()  # turning a stage action off is not the same as hiding a button
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('처리도 막힙니다')
+        self.page.keyboard.press('Escape')
         self.page.locator('[data-node-picker] button', has_text='종료').first.click()
         self.page.locator('.selected-node [data-stage-setting=reopen_days]').fill('5')
         self.page.fill('[name=reason]', 'E2E 단계 명칭')

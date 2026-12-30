@@ -2,6 +2,13 @@ import re
 from django import template
 register=template.Library()
 
+@register.simple_tag
+def menu_icon(name):
+    """The drawing of a side menu group (desk/menu_icons.py); its name stands beside it in the button."""
+    from django.utils.html import format_html
+    from desk.menu_icons import ICONS
+    return format_html('<svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="{}"/></svg>',ICONS.get(name,ICONS['folder'])[1])
+
 @register.filter
 def state_label(value):
     return {'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'보류','RETURNED':'반려됨',

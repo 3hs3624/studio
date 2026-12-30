@@ -275,6 +275,8 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 
 시험하는 설치본에 기준 데이터(표준 패키지, 부서, 그룹, 카탈로그)와 자산 40건, 구성항목 24건, 프로세스별 10건 이상의 건과 SLA 월 평가를 한 번에 등록하는 명령을 **구현**했습니다(2026-12-30, [ADR-105](adr/105-process-records.md)). 개발·검증 환경만, 마이그레이션 없음, 시험 `desk/test_process_records.py`.
 
+통합 홈의 묶음을 시작 센터 편집기에서 숨기고 다시 보이게 하고, 기본 홈에서 "업무 시스템"을 숨기고, "내가 할 일"을 메뉴의 내 처리 현황과 결재함의 합으로 맞추는 것을 **구현**했습니다(2026-12-30, [ADR-112](adr/112-hide-home-blocks-and-one-count.md)). 업데이트하면 조직이 바꾸지 않은 표준 대시보드만 새 버전으로 올라갑니다. 마이그레이션 없음, `DASHBOARD_STD` 1.1.0, 시험 `desk/test_dashboard_tasks.py`, `desk/test_start_centers.py`, `desk/test_dashboard_equivalence.py`, `desk/test_e2e_browser.py`.
+
 모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두었습니다(2026-12-30, [ADR-111](adr/111-comments-and-history-on-every-record.md)).
 
 설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-107](adr/107-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0103, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
@@ -288,3 +290,5 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 표준 예외를 승인받아야만 끌 수 있는 기한과 한도, 진행 흐름도의 일시·기한·예정 표시와 사용 설정, 표준의 이름으로 맞춘 지식 종류·공개 범위·자산 유형·배포 환경을 **구현**했습니다(2026-12-30, [ADR-106](adr/106-exceptions-and-names-of-the-standard.md)). 마이그레이션 0102, 표준 패키지 1.18.0, 시험 `desk/test_policies.py`, `desk/test_e2e_browser.py`의 `test_29`~`test_31`.
 
 이관 버튼과 창의 이름을 "장애 이관", "문제 이관", "변경 이관", "서비스 요청 이관"으로, 실패한 변경과 릴리스에서는 "장애 등록"으로 통일했습니다. 서비스 요청 이관은 접수 담당만 합니다. 전에 이관한 문제나 변경이 끝나지 않아도 장애 이관과 서비스 요청 이관을 할 수 있습니다(2026-12-30, 표준 패키지 1.19.0): 구현, [ADR-110](adr/110-names-and-rules-of-transfers.md). 마이그레이션 없음, 시험 `desk/test_registration_names.py`, `desk/test_request_incident_standard.py`, `desk/test_e2e_browser.py`의 `test_33`.
+
+애플리케이션 디자이너에서 숨긴 버튼의 처리는 서버도 거부합니다. 예약 작업, 워크플로우, 외부 연계의 자동 처리는 계속됩니다. "화면에서 숨김"을 체크하면 확인 창이 먼저 열려, 막히는 것과 계속되는 것, 단계를 끝내는 버튼이면 어느 단계가 막히는지 알립니다. 전에 숨긴 버튼도 이 판부터 서버에서 막힙니다. 수정·등록 버튼은 숨길 수 없는 까닭을 (?)로 보이고, 워크플로우의 "버튼 노출"에는 처리까지 막힌다는 설명을 더했습니다(2026-12-30, [ADR-113](adr/113-notice-before-hiding-a-button.md)). 데이터 구조는 바뀌지 않습니다.
