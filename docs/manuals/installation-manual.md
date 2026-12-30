@@ -584,7 +584,7 @@ python3 deploy/local_split/control.py ap-up
 
 ### 6.4 최초 계정
 
-계정과 비밀번호는 `deploy/local_split/access/accounts.json`에 있습니다. 표준 대시보드는 처음 켤 때 자동으로 설치됩니다.
+계정과 비밀번호는 `deploy/local_split/access/accounts.json`에 있습니다. 표준 대시보드는 처음 켤 때 자동으로 설치되고, 업데이트하면 조직이 바꾸지 않은 화면만 새 버전으로 올라갑니다.
 
 다른 관리 명령은 아래처럼 실행합니다. `python manage.py` 뒤만 바꿉니다. 예시는 설치 점검입니다.
 

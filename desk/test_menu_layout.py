@@ -161,11 +161,11 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         self.assertEqual(self.titles(self.agent, 'todo', '?scope=MINE'), {'내 담당', '내 문제'})
         self.assertEqual(self.titles(self.agent, 'todo', '?scope=GROUP'), {'그룹 대기'})
         self.assertEqual(self.titles(self.employee, 'todo'), set())
-        self.assertEqual(self.titles(self.agent, 'work'), {'내 담당', '내 문제'})
+        self.assertEqual(self.titles(self.agent, 'work'), {'내 담당', '그룹 대기', '내 문제'})  # U-10
         self.assertEqual(self.titles(self.agent, 'work', '?scope=DONE'), {'끝난 건'})
         self.assertEqual(self.titles(self.employee, 'requests', '?scope=ALL') - self.titles(self.employee, 'requests'), {'끝난 건'})
         links = {x['label']: x.get('count') for x in self.get(self.agent, '/catalog').context['nav_groups'][0]['links']}
-        self.assertEqual(links, {'내 할 일': 3, '결재함': 0, '내 요청 현황': 0, '내 처리 현황': 2})
+        self.assertEqual(links, {'내 할 일': 3, '결재함': 0, '내 요청 현황': 0, '내 처리 현황': 3})
         self.assertIn('<span class="nav-count">3</span>', self.get(self.agent, '/catalog').content.decode())
         self.get(self.agent, '/tasks/todo?scope=ALL', 400)
         self.assertEqual(self.get(self.agent, '/tasks/todo?page=x').context['page_number'], 1)

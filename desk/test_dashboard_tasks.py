@@ -1,7 +1,7 @@
 import uuid
 from django.test import TestCase,override_settings
 from .tests import Fixtures
-from .models import (Department,Person,ProcessDefinition,ProcessVersion,ProcessRun,ProcessTask,ProcessAssignment,ProcessVote,RoleDataPolicy,Ticket,RequestApproval)
+from .models import (Department,Person,ProcessDefinition,ProcessVersion,ProcessRun,ProcessTask,ProcessAssignment,ProcessVote,RoleDataPolicy,Ticket,RequestApproval,RoleGrant)
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 class DashboardTaskTests(Fixtures,TestCase):
@@ -46,10 +46,10 @@ class DashboardTaskTests(Fixtures,TestCase):
     def test_legacy_requests_and_incidents_use_same_scope(self):
         pending=Ticket.objects.create(organization=self.org,type='SERVICE_REQUEST',number='SR-DASH-1',title='기존 결재',status='PENDING_APPROVAL',requested_by=self.employee,group=self.group)
         RequestApproval.objects.create(organization=self.org,ticket=pending,approver=self.agent,status='PENDING')
-        response=self.client.get('/?todo_scope=department');self.assertEqual(response.context['todo_counts']['requests'],1)
-        self.assertEqual(self.client.get('/?todo_scope=mine').context['todo_counts']['requests'],0)
+        response=self.client.get('/?todo_scope=department');self.assertEqual(response.context['todo_counts']['approvals'],1)
+        self.assertEqual(self.client.get('/?todo_scope=mine').context['todo_counts']['approvals'],0)
         Ticket.objects.create(organization=self.org,number='INC-DASH-1',title='내 장애 처리',status='ASSIGNED',requested_by=self.admin,assignee=self.admin,group=self.group)
-        self.assertEqual(self.client.get('/?todo_scope=mine').context['todo_counts']['incidents'],1)
+        self.assertEqual(self.client.get('/?todo_scope=mine').context['todo_counts']['work'],2)
     def test_widget_on_portal_and_service_dashboard_and_tenant_isolation(self):
         foreign_definition=ProcessDefinition.objects.create(organization=self.other_org,kind='WORKFLOW',code='FOREIGN_DASH',name='외부 프로세스',draft_author=self.foreign,draft={})
         foreign_version=ProcessVersion.objects.create(organization=self.other_org,definition=foreign_definition,version=1,graph={},digest='foreign',published_by=self.foreign,reviewed_by=self.foreign,reason='검증')
@@ -64,8 +64,54 @@ class DashboardTaskTests(Fixtures,TestCase):
         linked=ProcessRun.objects.create(organization=self.org,version=self.workflow_run.version,started_by=self.employee,title='연결 요청 태스크',graph={},data={},ticket=ticket)
         linked_task=ProcessTask.objects.create(organization=self.org,run=linked,node_key='linked',label='연결 업무',kind='TASK',due_at=None)
         ProcessAssignment.objects.create(organization=self.org,task=linked_task,person=self.admin)
-        response=self.client.get('/?todo_scope=all');self.assertEqual(response.context['todo_counts']['requests'],0);self.assertEqual(response.context['todo_counts']['workflow'],5)
+        response=self.client.get('/?todo_scope=all');self.assertEqual(response.context['todo_counts'],dict(work=5,approvals=0));self.assertContains(response,'연결된 요청');self.assertNotContains(response,'연결 업무')
         own=ProcessRun.objects.create(organization=self.org,version=self.workflow_run.version,started_by=self.admin,title='본인 신청 결재',graph={},data={})
         task=ProcessTask.objects.create(organization=self.org,run=own,node_key='approval',label='자가 결재',kind='APPROVAL',due_at=None)
         ProcessAssignment.objects.create(organization=self.org,task=task,person=self.admin)
         self.assertNotContains(self.client.get('/?todo_scope=mine'),'본인 신청 결재')
+
+    def test_block_is_the_sum_of_the_two_menu_entries(self):
+        """나의 처리현황 + 결재함 = 내가 할 일, with work the block did not count before: a problem and a change to approve (ADR-112)."""
+        from .models import ChangeApproval,ChangeRequest,Problem
+        from .my_work import count
+        from django.utils import timezone
+        before=self.client.get('/').context
+        Problem.objects.create(organization=self.org,number='PB-DASH-1',title='내 문제',created_by=self.peer,assignee=self.admin,group=self.group,status='ANALYSIS')
+        RoleGrant.objects.get_or_create(organization=self.org,person=self.admin,role='SERVICE_MANAGER')
+        from .access_cache import clear
+        clear()
+        now=timezone.now()
+        change=ChangeRequest.objects.create(organization=self.org,number='CH-DASH-1',title='결재할 변경',requested_by=self.peer,assignee=self.agent,group=self.group,status='APPROVAL',planned_start=now,planned_end=now+timezone.timedelta(hours=1))
+        ChangeApproval.objects.create(organization=self.org,change=change,approver=self.admin)
+        self.client.force_login(self.admin.user)
+        response=self.client.get('/');mine=response.context
+        self.assertEqual(mine['todo_counts'],dict(work=count(self.admin,'work'),approvals=count(self.admin,'approvals')))
+        self.assertEqual((mine['todo_counts']['work'],mine['todo_counts']['approvals']),(before['todo_counts']['work']+1,before['todo_counts']['approvals']+1))
+        self.assertEqual(mine['todo_total'],sum(mine['todo_counts'].values()))
+        self.assertContains(response,'결재할 변경');self.assertContains(response,'내 문제')
+        totals=[self.client.get('/?todo_scope='+scope).context['todo_total'] for scope in ('mine','department','all')]
+        self.assertEqual(totals,sorted(totals))
+        self.assertGreater(totals[1],totals[0])  # the agent of the same department handles the change
+
+    def test_records_of_my_group_wait_in_my_work_until_somebody_takes_them(self):
+        """U-10: what nobody took yet stands in 나의 처리현황 of the group, by the nearest date, and leaves it when one takes it."""
+        from .models import AdminAccess,Membership
+        from .my_work import count,page
+        from .access_cache import clear
+        before=count(self.agent,'work'),count(self.admin,'work')
+        ticket=Ticket.objects.create(organization=self.org,number='INC-QUEUE-1',title='담당자를 기다리는 장애',status='ASSIGNED',requested_by=self.employee,group=self.group)
+        self.assertEqual(count(self.agent,'work'),before[0]+1)
+        view=page(self.agent,'work',{})
+        self.assertIn('담당자를 기다리는 장애',[row['title'] for row in view['rows']])
+        self.assertTrue(view['dated'])
+        self.assertFalse(page(self.agent,'work',{'scope':'ALL'})['dated'])
+        self.assertEqual(count(self.admin,'work'),before[1])  # not of this group
+        # a group the installation gave to the administrator does not fill the list; one given by a person does
+        RoleGrant.objects.get_or_create(organization=self.org,person=self.admin,role='AGENT')
+        Membership.objects.create(organization=self.org,group=self.group,person=self.admin)
+        given=AdminAccess.objects.create(organization=self.org,person=self.admin,group=self.group)
+        clear();self.assertEqual(count(self.admin,'work'),before[1])
+        given.delete()
+        clear();self.assertEqual(count(self.admin,'work'),before[1]+1)
+        Ticket.objects.filter(pk=ticket.pk).update(assignee=self.admin,status='IN_PROGRESS')
+        self.assertEqual((count(self.agent,'work'),count(self.admin,'work')),(before[0],before[1]+1))

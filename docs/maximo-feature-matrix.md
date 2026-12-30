@@ -277,6 +277,8 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 
 모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두었습니다(2026-12-30, [ADR-111](adr/111-comments-and-history-on-every-record.md)).
 
+통합 홈의 묶음을 시작 센터 편집기에서 숨기고 다시 보이게 하고, 기본 홈에서 "업무 시스템"을 숨기고, "내가 할 일"을 메뉴의 내 처리 현황과 결재함의 합으로 맞추는 것을 **구현**했습니다(2026-12-30, [ADR-112](adr/112-hide-home-blocks-and-one-count.md)). 업데이트하면 조직이 바꾸지 않은 표준 대시보드만 새 버전으로 올라갑니다. 마이그레이션 없음, `DASHBOARD_STD` 1.1.0, 시험 `desk/test_dashboard_tasks.py`, `desk/test_start_centers.py`, `desk/test_dashboard_equivalence.py`, `desk/test_e2e_browser.py`.
+
 설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-107](adr/107-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0103, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
 
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능과 역할별 환경 표시를 **구현**했습니다(2026-12-30, [ADR-102](adr/102-environment-choice.md)). 마이그레이션 0101, 시험 `desk/test_environments.py`, `desk/test_e2e_browser.py`의 `test_28`.
