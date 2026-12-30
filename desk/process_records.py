@@ -289,22 +289,31 @@ class Loader(Walker):
         self.each('하드웨어 자산', HARDWARE, there, make)
         self.each('소프트웨어 자산', rows[len(HARDWARE):], there, make)
 
-    def ci(self, number): return ConfigurationItem.objects.get(organization=self.org, ci_no=number)
+    def ci(self, number):
+        """The item of CIS with this number. It is known by its name: the number may have been taken by an item of somebody else, or changed."""
+        found = ConfigurationItem.objects.filter(organization=self.org, name=next(row[1] for row in CIS if row[0] == number)).order_by('created_at').first()
+        if not found: raise Stuck(f'구성항목 {number}이(가) 없습니다.')
+        return found
+
+    def free_number(self, number):
+        used = set(ConfigurationItem.objects.filter(organization=self.org).values_list('ci_no', flat=True))
+        head = number.rpartition('-')[0]
+        return number if number not in used else next(f'{head}-{n}' for n in range(101, 10000) if f'{head}-{n}' not in used)
 
     def cis(self):
         def make(row):
             no, name, kind, asset = row
             found = asset and Asset.objects.filter(organization=self.org, asset_no=asset).first()
-            self.call('assets', 'cmdb_ci_create', {'ci_no': no, 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
+            self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
 
         def relate(row, change=None): self.call('assets', 'cmdb_relation', {'action': 'ADD', 'source_id': str(self.ci(row[0]).id), 'target_id': str(self.ci(row[2]).id), 'type': row[1], 'reason': REASON, **({'change_id': str(change)} if change else {})})
-        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, ci_no=r[0]).exists(), make)
+        self.each('구성항목(서비스, 응용, 논리 서버, MW, DB)', CIS, lambda r: ConfigurationItem.objects.filter(organization=self.org, name=r[1]).exists(), make)
         self.relate = relate
 
     def relations(self):
         """Where the CMDB is changed only by a change, the relations are written during one, as the standard process asks."""
         from .resource_rules import change_only
-        there = lambda r: CIRelation.objects.filter(source__organization=self.org, source__ci_no=r[0], target__ci_no=r[2], type=r[1]).exists()
+        there = lambda r: CIRelation.objects.filter(source=self.ci(r[0]), target=self.ci(r[2]), type=r[1]).exists()
         if not change_only(self.org) or all(map(there, RELATIONS)): self.each('구성항목 관계', RELATIONS, there, self.relate); return
         try:
             with transaction.atomic(): self.change('서버·MW·DB 관계 등록', 'ERP', 2, 1, 'NORMAL', None, during=lambda ident: self.each('구성항목 관계', RELATIONS, there, lambda r: self.relate(r, ident)))

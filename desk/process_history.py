@@ -146,10 +146,9 @@ class History:
 
     def on_ci(self, ticket, number):
         """The configuration item the incident is about."""
-        from .models import ConfigurationItem
-        ci = ConfigurationItem.objects.filter(organization=self.org, ci_no=number).first()
+        ci = self.l.ci(number)
         ticket.refresh_from_db()
-        if ci and not TicketResource.objects.filter(ticket=ticket, ci=ci).exists():
+        if not TicketResource.objects.filter(ticket=ticket, ci=ci).exists():
             self.l.call('manager', 'attach', {'resource_type': 'CI', 'resource_id': str(ci.id), 'expected_version': ticket.row_version}, ticket.id)
 
     def there(self, kind): return lambda r: Ticket.objects.filter(organization=self.org, type=kind, title=r[0]).exists()
