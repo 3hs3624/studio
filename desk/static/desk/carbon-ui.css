@@ -276,6 +276,7 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 .app-editor-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.app-editor-tools input{flex:1 1 200px;margin:0}
 .app-editor-dialog{border-top:1px solid #e0e0e0;padding:8px 0}.app-editor-dialog summary{cursor:pointer;font-weight:600}
 .app-editor-dialog tr[draggable]{cursor:grab}
+.app-editor-hide{display:flex;align-items:center}
 .app-editor-preview-section{border-left:3px solid #0f62fe;padding:4px 8px;margin:8px 0;background:#f4f4f4}.app-editor-preview-section p{margin:4px 0 0}
 .app-editor-advanced{margin:12px 0}
 .app-editor button.app-editor-mini{width:auto;min-width:32px;min-height:32px;gap:0;flex:none;display:inline-flex;justify-content:center;align-items:center;padding:2px 10px;margin:0 2px}

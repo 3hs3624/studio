@@ -55,7 +55,7 @@ function stageRules(row,actions={},settings=null,fields={}){
  if(start)return;
  for(const action of stageDesigner.actions.filter(a=>a.possible.includes(status))){
   const rule=actions[action.key]||action.standard,line=el('fieldset');line.className='stage-action-rule';line.dataset.stageAction=action.key;line.append(el('legend',action.label));
-  const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
+  const on=control(line,'stageOn','버튼 노출',checkbox(action.key in actions)),about=el('span');Object.assign(about.dataset,{helpTitle:'버튼 노출',helpKey:'stage.'+action.key,helpText:'끄면 이 단계에서 버튼이 보이지 않고 처리도 막힙니다. 버튼만 숨기고 처리할 권한은 남기려면 애플리케이션 디자이너의 [화면에서 숨김]을 쓰십시오.'});on.closest('label').after(about);const ask=control(line,'stageAsk','여부(Y/N) 먼저 선택',checkbox(rule.ask)),preset=control(line,'stageDefault','기본값',select([{id:'',name:'선택 전'},{id:'Y',name:'Y'},{id:'N',name:'N'}],rule.default));
   const required=control(line,'stageRequired','다음 단계 전 필수',checkbox(rule.required));
   const roles=el('div');roles.className='stage-action-roles';roles.append(el('span','실행 역할'));for(const role of stageDesigner.roles){const box=checkbox(rule.roles.includes(role.id));box.dataset.stageRole=role.id;roles.append(label(role.name,box));}line.append(roles);
   for(const type of action.types){const mode=select([{id:'',name:'변경 유형 설정 따름'},...stageDesigner.modes],rule.types?.[type.id]||'');mode.dataset.stageType=type.id;line.append(label(type.name+' 변경',mode));}

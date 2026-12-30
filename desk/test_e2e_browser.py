@@ -1300,7 +1300,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         verify.locator('[data-dialog-field=label]').press('Tab')
         move = editor.locator('details[data-dialog="actions.MOVE"]')
         move.locator('summary').click()
-        move.locator('[data-dialog-field=hidden]').check()
+        self.hide_button(move)
         expect(editor.locator('[data-preview] th').first).to_be_visible()
         self.page.fill('[data-field=reason]', 'E2E 시각 편집')
         with self.saving():
@@ -1309,6 +1309,62 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(saved['list_columns'][:2], [second, first])
         self.assertEqual(saved['dialogs']['actions'], {'VERIFY': {'label': 'E2E 실물 확인'}, 'MOVE': {'hidden': True}})
         expect(self.page.locator('[data-app-editor]')).to_contain_text('E2E 시각 편집')  # save history
+        self.assert_clean()
+
+    def hide_button(self, dialog):
+        dialog.locator('[data-dialog-field=hidden]').click()
+        self.page.click('.confirm-dialog button.primary')
+        expect(dialog.locator('[data-dialog-field=hidden]')).to_be_checked()
+
+    def test_18c_hiding_a_button_says_what_it_does(self):
+        """The designer tells what hiding a button means before it does so, and why the edit button cannot be hidden."""
+        incident = self.create_incident()
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/apps/INCIDENT'))
+        entry = lambda name: self.page.locator(f'details[data-dialog="{name}"]')
+        ask = self.page.locator('.confirm-dialog')
+        start, hidden = entry('actions.START'), entry('actions.START').locator('[data-dialog-field=hidden]')
+        start.locator('summary').click()
+        hidden.click()  # a button that completes a stage
+        expect(ask).to_contain_text('[접수] 버튼을 숨기시겠습니까?')
+        expect(ask).to_contain_text("'접수' 단계를 끝내는 버튼입니다")
+        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        self.shot('hide-stage-button')
+        ask.locator('button.secondary').click()
+        expect(hidden).not_to_be_checked()
+        self.assertNotIn('hidden', self.page.locator('[data-json=dialogs]').input_value())
+        hidden.click()
+        self.page.keyboard.press('Escape')
+        expect(hidden).not_to_be_checked()
+        self.hide_button(start)
+        expect(start.locator('summary')).to_contain_text('숨김 (단계를 끝내는 버튼)')
+        expect(hidden).to_be_focused()
+        hidden.click()  # shown again without a question
+        expect(ask).to_have_count(0)
+        expect(start.locator('summary')).not_to_contain_text('숨김')
+        self.hide_button(start)
+        wait = entry('actions.WAIT')  # does not complete a stage: only the note on the permission
+        wait.locator('summary').click()
+        wait.locator('[data-dialog-field=hidden]').click()
+        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        expect(ask).not_to_contain_text('끝내는 버튼')
+        ask.locator('button.secondary').click()
+        wait.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('[역할 관리]')
+        self.page.fill('form[data-url$="/apps/INCIDENT"] [data-field=reason]', 'E2E 버튼 숨김')
+        with self.saving():
+            self.page.click('form[data-url$="/apps/INCIDENT"] button.primary[type=submit]')
+        self.page.goto(self.url('/console/apps/KNOWLEDGE'))
+        edit = entry('edit.edit')
+        edit.locator('summary').click()
+        expect(edit.locator('[data-dialog-field=hidden]')).to_be_disabled()
+        edit.locator('.code-guide-help').click()
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('수정 버튼에는 숨기기 설정이 없습니다')
+        self.shot('edit-button-cannot-be-hidden')
+        self.login('manager')
+        self.page.goto(self.url(f'/work/incidents/{incident}'))
+        expect(self.page.locator('.stage-steps li').first).to_be_visible()
+        expect(self.page.locator('[data-dialog-open=stage-START]')).to_have_count(0)
         self.assert_clean()
 
     def test_18b_application_designer_many_sections(self):
