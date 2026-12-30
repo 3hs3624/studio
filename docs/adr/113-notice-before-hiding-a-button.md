@@ -22,7 +22,7 @@
 ## 구현
 
 - `app_dialogs.stage_ends(조직, 객체)`가 단계를 끝내는 버튼과 단계 이름을 돌려준다. 화면 편집기 데이터의 `stage_ends`로 전달한다.
-- 단계의 완료 버튼은 `stage_actions.SETTINGS`에서 읽는다. 완료 버튼이 정해지지 않은 상태는 `statemachine.TRANSITIONS`에서 다음 상태로 나아가는 동작과 [보류 해제]를 쓴다. 취소, 반려, 되돌리기, 폐기, 개정, 수리 시작은 넣지 않는다(`SIDE_ACTIONS`, `NOT_ENDING`). 명령은 `main`이 붙은 것을 쓴다(ADR-108).
+- 단계의 완료 버튼은 `stage_actions.SETTINGS`에서 읽는다. 완료 버튼이 정해지지 않은 상태는 `statemachine.TRANSITIONS`에서 다음 상태로 나아가는 동작과 [보류 해제]를 쓴다. 취소, 반려, 되돌리기, 폐기, 개정, 수리 시작은 넣지 않는다(`app_runtime._place`, `NOT_ENDING`). 명령은 `main`이 붙은 것을 쓴다(ADR-108).
 - 단계 이름은 게시한 워크플로우의 이름을 따른다.
 - 확인 창은 공통 `desk.ask`, (?)는 공통 `data-help-text`를 쓴다.
 

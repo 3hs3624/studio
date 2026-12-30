@@ -318,7 +318,7 @@
     box.addEventListener('change', () => { if (box.checked) askHide(m, box); else { m.hidden = false; changed(); } });
     const help = fixed || (endsStage(m) ? stuck(m) + ' ' : '') + RIGHTS;
     return el('div', {class: 'app-editor-hide'}, el('label', {class: 'check'}, box, '화면에서 숨김'),
-      el('span', {'data-help-text': help, 'data-help-title': '화면에서 숨김', 'data-help-key': `${m.group}.${m.name}`}));
+      el('span', {'data-help-text': help, 'data-help-title': '화면에서 숨김', 'data-help-plain': true, 'data-help-key': `${m.group}.${m.name}`}));
   }
 
   function renderDialog(m) {

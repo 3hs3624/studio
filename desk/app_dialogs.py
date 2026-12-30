@@ -74,7 +74,7 @@ def stage_ends(organization, key):
     """Buttons whose hiding leaves a record where it is: {'actions': {action: stage names}, 'commands': {...}}. The designer
     says so before it hides one. The workflow settings name the completing button of a stage; for the other statuses it is
     the transition that leads on (or resumes a paused record)."""
-    from .app_runtime import SIDE_ACTIONS, screen, status_labels
+    from .app_runtime import _place, screen, status_labels
     from .service_desk import STAGES
     from .stage_actions import SETTINGS, SPEC, profile
     from .statemachine import TRANSITIONS
@@ -85,7 +85,7 @@ def stage_ends(organization, key):
     completed = {status for statuses in named.values() for status in statuses}
     for action, (sources, target, _) in TRANSITIONS.get(key, {}).items():
         if action in named: found[action] = named[action]; continue
-        if action in NOT_ENDING or (action in SIDE_ACTIONS and action != 'RESUME'): continue
+        if action in NOT_ENDING or (_place(key, action) != 'main' and action != 'RESUME'): continue
         left = [x for x in sources if x != target and (x not in completed or (key, action) in ENDING_TOO)]
         if left: found[action] = left
     labels = status_labels(organization, key)
