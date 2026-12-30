@@ -40,6 +40,17 @@ document.addEventListener('click',async event=>{
   event.preventDefault();await send();location.assign(link.href);
 });
 
+// ---- 목록으로: the link above a record leads back to the page, conditions and order of the list it was opened from ----
+document.addEventListener('click',event=>{
+  const KEY='studio.list',link=event.target.closest?.('#main a[href]');if(!link)return;
+  try{
+    if(link.classList.contains('back')){
+      const from=JSON.parse(sessionStorage.getItem(KEY)||'null');
+      if(from&&from.record===location.pathname)link.href=from.list;
+    }else if(document.querySelector('[data-list-form]')&&link.closest('tbody'))sessionStorage.setItem(KEY,JSON.stringify({list:location.pathname+location.search,record:link.pathname}));
+  }catch(e){}
+},true);
+
 // ---- 목표 시간: [data-live] 는 1분 안에 새 값을 보인다 ----
 if(document.querySelector('[data-live]'))setInterval(async()=>{
   if(document.hidden||document.querySelector('dialog[open]'))return;
