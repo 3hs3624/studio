@@ -627,7 +627,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         change = made('/api/v1/changes', dict(title='댓글 시험 변경', description='패치', group_id=str(group.id), ci_ids=[str(ci.id)], implementation_plan='적용', backout_plan='복구', test_plan='확인'))
         found = every_record(group.organization, who['manager'], who['employee'], group, Asset.objects.first(), ci, problem, change)
         from .itsm_flow import url
-        labels = lambda: self.page.locator('.side-tab-rail [role=tab]').evaluate_all("tabs => tabs.map(t => t.t.textContent.trim())")
+        labels = lambda: self.page.locator('.side-tab-rail [role=tab]').evaluate_all("tabs => tabs.map(t => t.textContent.trim())")
         self.login('manager')
         for key, ident in found.items():
             with self.subTest(key=key):
