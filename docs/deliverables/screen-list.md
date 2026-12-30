@@ -1,4 +1,4 @@
-# 화면 목록 (화면설계서 2.16)
+# 화면 목록 (화면설계서 2.19)
 
 기준: 표준 프로세스 반영본(마이그레이션 0101), 2026-12-30. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
@@ -46,6 +46,7 @@
 | SVC-13-1 | IT서비스 관리 | 변경 달력 | `/work/changes/calendar` | service.work | ITSM-05 |
 | SVC-13-2 | IT서비스 관리 | 변경 계획완료(표준 프로세스) | `/work/changes/{id}의 계획완료` | 담당자, 변경 관리자 | ITSM-05, OPS-05 |
 | SVC-13-3 | IT서비스 관리 | 변경 승인(업무별 결재선) | `/work/changes/{id}` | service.work, change.manage | ITSM-05, WF-04 |
+| SVC-13-4 | IT서비스 관리 | 진행 흐름도 창 | `/work/changes/{id}` 등 업무 상세 | 그 건을 볼 수 있는 사람 | WF-03 |
 | SVC-14 | IT서비스 관리 | 변경 작업 지시 | `/work/change-tasks` | service.work, change.manage | ITSM-06 |
 | SVC-15 | IT서비스 관리 | 릴리스 관리 | `/work/releases` | service.work, change.manage | ITSM-07 |
 | SVC-16 | IT서비스 관리 | 릴리스 상세 | `/work/releases/{id}` | service.work, change.manage | ITSM-07 |
@@ -156,6 +157,7 @@
 | CFG-33-1 | 운영 콘솔: 구성 | 표준 예외 신청 | `/console/standard-exceptions의 표준 예외 신청` | config.manage, workflow.manage, service.manage, standard.review | OPS-10 |
 | CFG-34 | 운영 콘솔: 구성 | 표준 예외 상세 | `/console/standard-exceptions/{id}` | 콘솔 접근, 설정 권한이나 standard.review. 승인자는 /standard-exceptions/{id} | OPS-10 |
 | CFG-35 | 운영 콘솔: 구성 | 운영 환경 선택 | `/console/environment` | 시스템 관리자 역할 | OPS-11 |
+| CFG-35-1 | 운영 콘솔: 구성 | 운영 환경 선택 창 | `/`, `/console`(최초 설치 때) | 시스템 관리자 역할 | OPS-11 |
 | LNK-01 | 운영 콘솔: 연계 | API·데이터 연계 | `/console/integrations` | 콘솔 접근, integration.manage | API-01, API-02, API-03 |
 | LNK-02 | 운영 콘솔: 연계 | 연계 상태 | `/console/integration-health` | 콘솔 접근, integration.manage | API-06 |
 | LNK-03 | 운영 콘솔: 연계 | 외부 시스템 | `/console/external-systems/{id}` | 콘솔 접근, integration.manage | API-04 |
