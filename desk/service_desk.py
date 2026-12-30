@@ -179,6 +179,14 @@ def stage_people(key, obj, out, line):
     if last is not None and complete(key, line[-1][0]): done[STAGES[key][last][0]] = line[-1][1:]
     if 'CLOSE' in entered: done['CLOSE'] = line[-1][1:] if line[-1][0] == 'CLOSED' else entered['CLOSE']
     stopped = line[-1] if obj.status in STOPPED else None
+    if stopped:  # what was finished before the record was stopped stays finished; the stage it was stopped in was not
+        where = 0
+        for status, _, _ in line:
+            if status == 'RETURNED' and key != 'ASSET': where = 0  # back at its requester
+            elif stage_index(key, status) is not None: where = stage_index(key, status)
+        before = {code for code, _, _ in STAGES[key][:where]}
+        for step in out:
+            if step['state'] == 'todo' and step['code'] in before: step['state'] = 'done'
     for step in out:
         if step['state'] == 'stopped' and stopped: step.update(who=f'{stopped[1].display_name}', at=stopped[2].isoformat())
         elif step['state'] == 'current': step['who'] = f"{'현재' if key in ('ASSET', 'KNOWLEDGE', 'SLA_CONTRACT') else '진행 중'} · {_handler(key, obj)}"

@@ -1586,6 +1586,24 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(self.diagram('stages-progress-phone')['처리'], 'now')
         self.assert_clean()
 
+    def test_a_cancelled_change_keeps_the_stages_it_finished(self):
+        """접수 stays 완료 with its person after [변경 취소] in 변경계획 (K-8)."""
+        from desk.models import ConfigurationItem, Person
+        from desk.change_control import create_change
+        import uuid
+        agent = Person.objects.get(user__username='agent')
+        made, _ = create_change(agent, dict(title='E2E 변경 취소', description='확인', type='NORMAL', impact=2, likelihood=2, group_id=str(agent.membership_set.first().group_id),
+                                            ci_ids=[str(ConfigurationItem.objects.filter(organization=agent.organization).first().id)]), uuid.uuid4(), None)
+        self.login('manager')
+        self.page.goto(self.url(f"/work/changes/{made['id']}"))
+        self.act('SUBMIT')
+        self.act('CANCEL', reason='중복 등록')
+        received = self.page.locator('.stage-steps li', has_text='접수').first
+        expect(received).to_have_class(re.compile('stage-done')); expect(received).to_contain_text('완료 · ')
+        states = self.diagram('change-cancelled')
+        self.assertEqual((states['등록'], states['접수'], states['변경계획'], states['종료']), ('done', 'done', 'todo', 'stopped'))
+        self.assert_clean()
+
     def shot(self, name):
         folder = os.environ.get('E2E_SHOTS')
         if folder: self.page.screenshot(path=os.path.join(folder, name + '.png'), full_page=False)
