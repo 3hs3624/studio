@@ -67,6 +67,8 @@
 | AP·DB 분리 설치 | `python3 deploy/local_split/control.py test-accounts` |
 | 그 밖의 설치 | `python manage.py setup_test_accounts` |
 
+기준 데이터와 프로세스별 건까지 등록하려면 AP·DB 분리 설치는 `python3 deploy/local_split/control.py sample-data`, 그 밖의 설치는 `python manage.py setup_process_records`를 실행합니다. 지우는 명령은 없으므로 먼저 백업합니다.
+
 이 명령이 새로 만든 계정에는 비밀번호가 없어 계정 전환으로만 들어갑니다. 직접 로그인하려면 admin이 사용자 관리에서 비밀번호를 정합니다. 5장의 서비스 항목과 구성항목은 명령에 들어 있지 않으므로 따로 등록합니다.
 
 | 대상 | 필요한 설정 |

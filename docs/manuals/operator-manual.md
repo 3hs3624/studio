@@ -32,6 +32,7 @@
 창이 좁으면 이름표를 줄이고 버튼이 [돌아가기]로 보입니다. 휴대전화처럼 더 좁으면 맨 위 줄 바로 아래에 나옵니다.
 
 - 시험에 쓰는 계정, 역할, 그룹은 서버에서 명령 한 번으로 준비합니다. AP·DB 설치는 `python3 deploy/local_split/control.py test-accounts`, 다른 설치는 `python manage.py setup_test_accounts`입니다. 없는 것만 더하고 이미 있는 계정과 그룹은 지우지 않습니다.
+- 기준 데이터와 자산, 구성항목, 프로세스별 건을 한 번에 등록하려면 AP·DB 설치는 `python3 deploy/local_split/control.py sample-data`, 다른 설치는 `python manage.py setup_process_records`를 실행합니다. 3~4분 걸리고, 이미 있는 설정과 건은 바꾸지 않습니다. 등록한 건을 한꺼번에 지우는 기능은 없으므로 먼저 백업합니다.
 - 이 명령이 만든 계정(`user1`, `user_auth1`, `worker1`~`worker3`)에는 비밀번호가 없어 계정 전환으로만 들어갑니다. 직접 로그인하려면 사용자 관리에서 비밀번호를 정합니다.
 - `assets`에는 구성항목 시험에 필요한 구성 관리자 역할이 설치나 업데이트 때 한 번 들어갑니다. 빼면 다시 들어가지 않습니다.
 - 다른 계정으로 로그인하면 보이지 않습니다. 운영 환경과 환경을 지정하지 않은 설치에서는 `admin`에게도 보이지 않습니다.

@@ -40,7 +40,7 @@
 | 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1nN13ekEtjhHlaRNwtQkG91zXErtORQKK/view) | 통합시험 시나리오 |  |
 | 3HS-STU_ET702 | [ITSM-01 통합본 점검 결과.docx](https://drive.google.com/file/d/1U0YnsRlN9K5bTWHUnqE1xoia6mU7lqep/view) | 통합시험 결과서 |  |
 | 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1iUk0pnV2c9d-qceBT8un5xcxxmF_pEF1/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1s6FVGbgPa7W6Fkp-3CMpLXejy0EMWqsT/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1eOvc4VQn8exVw9oHdcEwOS0irhvMNpOD/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/1BODyGGZz7PDTvdwvl-YeavYnlseTJw58/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1bx55gDzWjeQiPS6MnwYypDqb1jCuHtAz/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1Mq_BEdrX6gYnywuoorDoi-JFmWW1NXkN/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/19wjuhBtlGZQv4V560WWdtPf83J5uw9x0/view) | 프로세스 매뉴얼 |  |
