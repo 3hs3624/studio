@@ -2744,7 +2744,7 @@ def list_page(person, key, params, mode=None, open_only=False):
                   way='' if k != column else 'descending' if down else 'ascending') for k in cols]
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
     can_create = bool(sc.get('create') and sc['create']['allowed'](person))
-    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, page_query=list_view.link(asked), conditions=list_view.conditions(asked, q, controls, start, end),
+    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, turns=list_view.turns(asked, pages), export_url=list_view.link(asked, export='xlsx'), conditions=list_view.conditions(asked, q, controls, start, end),
                 more_conditions=dated or any(not c['common'] for c in controls), more_in_use=sum(1 for c in controls if not c['common'] and c['on'] and c['selected'] != c['default']) + bool(start or end),
                 dated=dated, start=start, end=end, spans=list_view.spans() if dated else [], total=total, q=q, selected=selected, filters=controls[0]['options'] if controls else [],
                 controls=controls, filter_query=list_view.link(asked)[1:], bulk=_bulk(person, key, mode, open_only, managed) if items else None,

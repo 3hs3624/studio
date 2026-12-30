@@ -23,6 +23,8 @@ from django.core.management import call_command
 from django.db import connection
 from django.test import override_settings
 
+from . import services
+
 try:
     from playwright.sync_api import Error as PlaywrightError, sync_playwright, expect
 except ImportError:  # optional dependency
@@ -751,6 +753,36 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('form[data-method=PUT] [name=reason]', 'E2E 모델 입력')
         self.submit('form[data-method=PUT]')
         expect(self.page.locator('main')).to_contain_text('E2E-27')
+        self.assert_clean()
+
+    def test_06b_the_pages_of_a_list_are_turned(self):
+        from . import list_view
+        from .models import Asset, ConfigurationItem, Organization
+        org = Organization.objects.get()
+        for n in range(7): Asset.objects.create(organization=org, asset_no=f'PAGE-{n}', name=f'쪽 확인 {n}', location='본사')
+        for n in range(3): ConfigurationItem.objects.create(organization=org, ci_no=f'PAGE-{n}', name=f'쪽 확인 {n}', type='SERVER')
+        foot, first = self.page.locator('.list-pages'), self.page.locator('table.list-cards tbody tr').first
+
+        def press(name, number, size, scope='.page-steps'):
+            before = first.inner_text() if scope == '.page-steps' else ''
+            with self.page.expect_navigation() as answer: foot.locator(scope).get_by_role('link', name=name, exact=True).click()
+            self.assertEqual(answer.value.status, 200, self.page.url)
+            expect(foot.locator('[aria-current=page]')).to_have_text(str(number))
+            expect(foot.locator('.page-sizes strong')).to_have_text(f'{size}건')
+            self.assertNotEqual(first.inner_text(), before)
+        with patch.object(list_view, 'SIZES', (2, 3, 4)):
+            self.login('assetadmin')
+            for query in ('', '?q=PAGE', '?sort=asset_no', '?q=PAGE&sort=-asset_no'):  # without a condition the second page was refused
+                self.page.goto(self.url('/assets' + query))
+                press('2', 2, 2); press('다음', 3, 2); press('이전', 2, 2); press('1', 1, 2)
+                press('3건', 1, 3, '.page-sizes'); press('2', 2, 3)
+                press('4건', 1, 4, '.page-sizes'); press('다음', 2, 4); press('2건', 1, 2, '.page-sizes')
+            # the CMDB screen keeps its search on the next page
+            with patch('desk.services.page', lambda p, qs, params, *rest, turn=services.page: turn(p, qs, {'limit': 2, **params}, *rest)):
+                self.page.goto(self.url('/work/cmdb?q=PAGE'))
+                with self.page.expect_navigation(): self.page.locator('main a.next').first.click()
+                expect(self.page.locator('main input[name=q]')).to_have_value('PAGE')
+                expect(self.page.locator('main table').first).to_contain_text('PAGE-')
         self.assert_clean()
 
     def test_07_regular_users_are_kept_out_of_console(self):
