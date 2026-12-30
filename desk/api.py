@@ -763,6 +763,10 @@ def system_properties(request):
     from . import metadata
     return {'properties': metadata.properties(_config_reader(request)), 'deployment': metadata.deployment_settings()}
 
+@endpoint(['POST'])
+def environment(request):
+    return command(request,'env_choose')
+
 @endpoint(['GET'])
 def launch_checks(request):
     from . import launch_checks as launch

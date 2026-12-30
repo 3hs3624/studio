@@ -94,7 +94,7 @@ class ConsoleTests(Fixtures, TestCase):
         response=self.client.get('/console/plugins')
         self.assertContains(response,'검증 환경')
         self.assertContains(response,self.org.name)
-        self.assertNotContains(response,'운영 환경')
+        self.assertNotContains(response,'>운영 환경<')
         self.assertEqual(response.context['console_environment_key'],'staging')
 
     @override_settings(STUDIO_ENVIRONMENT='unspecified')

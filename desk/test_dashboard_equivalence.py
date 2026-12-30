@@ -27,10 +27,10 @@ class DashboardEquivalenceTests(TestCase):
     def setUpTestData(cls):
         with mock.patch.dict(os.environ, PASSWORDS):
             call_command('bootstrap_local_access', password_prefix='STUDIO_LOCAL_', stdout=StringIO())
-        call_command('setup_sample_data', operator='temp-manager', requester='temp-employee', stdout=StringIO())
+        call_command('setup_sample_data', operator='manager', requester='employee', stdout=StringIO())
         org = Organization.objects.get()
         # a plain agent (work group member, not a manager) and a requester-side administrator cover the queue rules
-        user = get_user_model().objects.create_user(username='temp-agent', password=uuid.uuid4().hex)
+        user = get_user_model().objects.create_user(username='agent', password=uuid.uuid4().hex)
         agent = Person.objects.create(organization=org, user=user, display_name='처리 담당자')
         RoleGrant.objects.create(organization=org, person=agent, role='AGENT')
         Membership.objects.create(organization=org, group=Group.objects.get(organization=org), person=agent)
@@ -44,9 +44,9 @@ class DashboardEquivalenceTests(TestCase):
                                           service='app', version=f'1.{n}', environment='prod', status=status,
                                           external_url=f'https://ci.example.com/job/{n}', occurred_at=now - timezone.timedelta(hours=n))
         out = StringIO()
-        call_command('install_standard_package', code='DASHBOARD_STD', actor='temp-admin', stdout=out)
+        call_command('install_standard_package', code='DASHBOARD_STD', actor='admin', stdout=out)
         assert '"CREATED": 14' in out.getvalue(), out.getvalue()
-        cls.usernames = ['temp-admin', 'temp-manager', 'temp-agent', 'temp-employee', 'temp-assets', 'temp-buyer']
+        cls.usernames = ['admin', 'manager', 'agent', 'employee', 'assets', 'buyer']
 
     def person(self, username):
         return Person.objects.get(user__username=username)
@@ -119,7 +119,7 @@ class DashboardEquivalenceTests(TestCase):
 
     def test_every_role_has_a_dashboard_and_classic_stays_available(self):
         self.assertEqual(set(StartCenter.objects.values_list('code', flat=True)), {'STD_HOME', 'STD_SERVICE', 'STD_ASSET', 'STD_RESOURCE'})
-        p = self.person('temp-employee')
+        p = self.person('employee')
         self.assertIn('?classic=1', self.page(p, '/'))
         self.assertNotIn('start-center-portlets', self.page(p, '/?classic=1'))
         # requesters open incidents through the portal page, not the work page
@@ -129,7 +129,7 @@ class DashboardEquivalenceTests(TestCase):
 
     def test_install_command_runs_once_and_reports_failures(self):
         out = StringIO()
-        call_command('install_standard_package', actor='temp-admin', stdout=out)
+        call_command('install_standard_package', actor='admin', stdout=out)
         self.assertIn('already installed', out.getvalue())
         self.assertEqual(InstalledPackage.objects.filter(code='DASHBOARD_STD').count(), 1)
         out = StringIO()
@@ -139,7 +139,7 @@ class DashboardEquivalenceTests(TestCase):
             call_command('install_standard_package', actor='nobody', stdout=StringIO())
         InstalledPackage.objects.all().delete()
         with self.assertRaises(CommandError):  # an employee cannot configure: nothing half-installed
-            call_command('install_standard_package', actor='temp-employee', stdout=StringIO())
+            call_command('install_standard_package', actor='employee', stdout=StringIO())
         self.assertFalse(InstalledPackage.objects.exists())
 
     def test_install_check_warns_without_dashboards(self):

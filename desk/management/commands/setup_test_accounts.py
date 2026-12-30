@@ -3,7 +3,7 @@
 Adds what is missing and never removes or renames anything, so it may be run again. New accounts have no password: they
 are entered through the account switcher until an administrator sets one. Development and staging only.
 
---start is what every start of an installation runs: only the role that temp-assets needs, given once. An administrator
+--start is what every start of an installation runs: only the role that the assets account needs, given once. An administrator
 who takes it away later is not overruled by the next start."""
 import uuid
 
@@ -13,46 +13,47 @@ from django.db import transaction
 
 from desk import account_switch, services as s
 from desk.access_cache import clear
+from desk.first_accounts import ADMIN, current
 from desk.metadata import prop
 from desk.models import Department, Group, GroupDepartment, Membership, Organization, Person, RoleGrant, SecurityEvent
 from desk.security import evidence
 from desk.standard_process import CAB, SECURITY
 
-START = ('temp-assets', 'CONFIGURATION_MANAGER')
+START = ('assets', 'CONFIGURATION_MANAGER')
 DONE = 'TEST_ROLE_SET'
 REASON = '통합테스트 계정 준비'
 ACCOUNTS = {'user1': '요청자', 'user_auth1': '요청부서 승인자', 'worker1': '운영자1', 'worker2': '운영자2', 'worker3': '운영자3'}
-ROLES = {'temp-admin': ['ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'],
-         'temp-manager': ['SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'],
-         'temp-assets': ['ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'],
-         'temp-buyer': ['PROCUREMENT_MANAGER'], 'worker1': ['AGENT'], 'worker2': ['AGENT'], 'worker3': ['AGENT']}
-DEPARTMENT = ('SR_REQUEST_DEPT', '요청부서', ['user1', 'user_auth1', 'temp-employee'])
+ROLES = {'admin': ['ORG_ADMIN', 'SERVICE_MANAGER', 'POLICY_APPROVER'],
+         'manager': ['SERVICE_MANAGER', 'AGENT', 'RESOURCE_READER', 'SOLUTION_OPERATOR', 'POLICY_APPROVER'],
+         'assets': ['ASSET_MANAGER', 'STOCK_MANAGER', 'RESOURCE_READER', 'CONFIGURATION_MANAGER'],
+         'buyer': ['PROCUREMENT_MANAGER'], 'worker1': ['AGENT'], 'worker2': ['AGENT'], 'worker3': ['AGENT']}
+DEPARTMENT = ('SR_REQUEST_DEPT', '요청부서', ['user1', 'user_auth1', 'employee'])
 
 
 def groups(organization):
     """(codes to look for, the first one is given to a new group; values of a new group; members; managers)"""
-    return [(['SR_INTAKE', 'SR_DEMO_INTAKE'], dict(name='서비스요청 접수그룹', description='서비스요청을 접수하고 처리하는 사람들'), ['temp-manager', 'worker1', 'worker2', 'worker3'], ['temp-manager']),
-            ([prop(organization, 'change.cab_group')], CAB, ['temp-manager', 'worker1', 'worker2'], []),
-            (['SECURITY'], SECURITY, ['temp-manager', 'worker3'], []),
+    return [(['SR_INTAKE', 'SR_DEMO_INTAKE'], dict(name='서비스요청 접수그룹', description='서비스요청을 접수하고 처리하는 사람들'), ['manager', 'worker1', 'worker2', 'worker3'], ['manager']),
+            ([prop(organization, 'change.cab_group')], CAB, ['manager', 'worker1', 'worker2'], []),
+            (['SECURITY'], SECURITY, ['manager', 'worker3'], []),
             (['SR_DEPT_HEAD'], dict(name='요청부서장', description='요청부서의 서비스요청을 승인하는 사람'), ['user_auth1'], ['user_auth1']),
-            (['SR_REQUESTERS'], dict(name='서비스요청 신청대상', description='서비스요청을 신청할 수 있는 사람들'), ['user1', 'temp-employee'], [])]
+            (['SR_REQUESTERS'], dict(name='서비스요청 신청대상', description='서비스요청을 신청할 수 있는 사람들'), ['user1', 'employee'], [])]
 
 
 class Command(BaseCommand):
     help = 'Prepare the accounts, roles and groups of the integration test; development and staging only.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--start', action='store_true', help='only the role temp-assets needs, once; run at every start')
+        parser.add_argument('--start', action='store_true', help='only the role the assets account needs, once; run at every start')
 
     @transaction.atomic
     def handle(self, *args, **options):
         if not account_switch.enabled():
             if options['start']: return
-            raise CommandError('개발·검증 환경(STUDIO_ENVIRONMENT=development, staging)에서만 쓸 수 있습니다. 바꾼 것이 없습니다.')
-        self.admin = Person.objects.filter(user__username=account_switch.ADMIN, rolegrant__role='ORG_ADMIN', active=True).select_related('organization').first()
+            raise CommandError('개발·검증 환경에서만, 운영 환경에서 건을 등록한 적이 없을 때만 쓸 수 있습니다(운영 콘솔의 [운영 환경 선택]). 바꾼 것이 없습니다.')
+        self.admin = Person.objects.filter(user__username=current(ADMIN), rolegrant__role='ORG_ADMIN', active=True).select_related('organization').first()
         if not self.admin:
             if options['start']: return
-            raise CommandError('시스템 관리자 역할의 temp-admin 계정이 없습니다. 바꾼 것이 없습니다.')
+            raise CommandError('시스템 관리자 역할의 admin 계정이 없습니다. 바꾼 것이 없습니다.')
         self.org = Organization.objects.select_for_update().get(id=self.admin.organization_id)
         self.lines = 0
         if options['start']: return self.start()
@@ -66,7 +67,7 @@ class Command(BaseCommand):
 
     def start(self):
         username, role = START
-        person = Person.objects.filter(organization=self.org, user__username=username).first()
+        person = Person.objects.filter(organization=self.org, user__username=current(username)).first()
         if person and not SecurityEvent.objects.filter(person=person, action=DONE, detail=role).exists(): self.roles(person, [role])
 
     def say(self, text):
@@ -77,8 +78,8 @@ class Command(BaseCommand):
 
     def people(self):
         found = {}
-        for username in {**dict.fromkeys(ROLES), 'temp-employee': None, **ACCOUNTS}:
-            user = get_user_model().objects.filter(username=username).first()
+        for username in {**dict.fromkeys(ROLES), 'employee': None, **ACCOUNTS}:
+            user = get_user_model().objects.filter(username=current(username)).first()
             person = Person.objects.filter(user=user, organization=self.org).select_related('user').first() if user else None
             if user and not person: raise CommandError(f'{username} 계정이 다른 조직에 있습니다. 바꾼 것이 없습니다.')
             if not user:
@@ -121,7 +122,7 @@ class Command(BaseCommand):
             self.changed(person)
             self.record(person, 'ROLES_CHANGED', {'roles': sorted(before)}, {'roles': sorted(before | set(missing))})
             self.say(f'역할 추가: {person.user.username} → ' + ', '.join(role_label(key) for key in missing))
-        if person.user.username == START[0] and START[1] in keys and not SecurityEvent.objects.filter(person=person, action=DONE, detail=START[1]).exists(): evidence(DONE, person, detail=START[1])
+        if person.user.username == current(START[0]) and START[1] in keys and not SecurityEvent.objects.filter(person=person, action=DONE, detail=START[1]).exists(): evidence(DONE, person, detail=START[1])
 
     def group(self, people, codes, values, members, managers):
         live = Group.objects.filter(organization=self.org, deleted_at__isnull=True)

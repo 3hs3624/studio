@@ -18,7 +18,7 @@ class SampleDataTests(TestCase):
 
     def load(self):
         out = StringIO()
-        call_command('setup_sample_data', operator='temp-manager', requester='temp-employee', stdout=out)
+        call_command('setup_sample_data', operator='manager', requester='employee', stdout=out)
         return out.getvalue()
 
     def test_loads_every_process_and_asset_type_once(self):
@@ -42,7 +42,7 @@ class SampleDataTests(TestCase):
 
     def test_skips_quietly_without_preview_accounts(self):
         out = StringIO()
-        call_command('setup_sample_data', operator='nobody', requester='temp-employee', if_present=True, stdout=out)
+        call_command('setup_sample_data', operator='nobody', requester='employee', if_present=True, stdout=out)
         self.assertIn('skipped', out.getvalue())
         self.assertEqual(Asset.objects.count(), 0)
 
@@ -62,7 +62,7 @@ class SampleDataWithServiceRequestWorkflowTests(TestCase):
         from desk.models import ProcessBinding
         self.assertTrue(ProcessBinding.objects.filter(menu_key='service-request').exists())
         out = StringIO()
-        call_command('setup_sample_data', operator='temp-manager', requester='temp-employee', stdout=out)
+        call_command('setup_sample_data', operator='manager', requester='employee', stdout=out)
         self.assertIn('"errors": []', out.getvalue())
         self.assertEqual(Ticket.objects.filter(title__startswith='[예시]').count(), 10)
         self.assertEqual(Asset.objects.count(), 80)
@@ -70,6 +70,6 @@ class SampleDataWithServiceRequestWorkflowTests(TestCase):
         Ticket.objects.filter(title__startswith='[예시]').update(title='renamed')
         with mock.patch('desk.sample_data.Loader.requests', side_effect=__import__('desk.services', fromlist=['x']).BusinessError('BOOM', 'x')):
             out = StringIO()
-            call_command('setup_sample_data', operator='temp-manager', requester='temp-employee', stdout=out)
+            call_command('setup_sample_data', operator='manager', requester='employee', stdout=out)
         self.assertIn('BOOM', out.getvalue())
         self.assertEqual(Asset.objects.count(), 80)

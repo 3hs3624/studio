@@ -19,7 +19,7 @@ localhost 기본값은 127.0.0.1:8080/8443만 바인딩합니다. 접속은 http
 
 ## 접속 계정
 
-최초 빈 설치에서만 `bootstrap_local_access`가 실행됩니다. temp-admin(조직관리), temp-manager(서비스처리), temp-employee(요청), temp-assets(자산/재고), temp-buyer(구매)를 만들고 각기 다른 난수 비밀번호를 발급합니다. temp-admin은 업무 승인/처리 권한을 자동으로 갖지 않습니다. demo의 공통 비밀번호 방식을 외부 접속에 사용하지 않습니다.
+최초 빈 설치에서만 `bootstrap_local_access`가 실행됩니다. admin(조직관리), manager(서비스처리), employee(요청), assets(자산/재고), buyer(구매)를 만들고 각기 다른 난수 비밀번호를 발급합니다. admin은 업무 승인/처리 권한을 자동으로 갖지 않습니다. demo의 공통 비밀번호 방식을 외부 접속에 사용하지 않습니다.
 
 계정 정보는 `deploy/access/temporary-accounts.json`에 0600 권한으로 기록합니다. `.env`도 0600이며 두 경로 모두 Git에 올리지 않습니다. Docker 이미지에 계정/환경/DB/첨부 파일을 넣지 않습니다. 발급 파일을 잃어도 재기동으로 비밀번호를 초기화하지 않으며 운영자가 Django changepassword 등 명시적인 복구 절차를 수행해야 합니다. 생성 파일을 로그·공개 이슈·PR에 붙여넣지 않습니다.
 

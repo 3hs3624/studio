@@ -103,7 +103,7 @@ PROPERTIES.update(_code_rules())
 LAUNCH = {'number.sequential': 'number', 'number.year': 'number', 'number.digits': 'number', 'customer.several': 'customers'}  # locked by the first record -> item of launch_checks
 
 DEPLOYMENT_SETTINGS = [  # read-only, set by environment variables at deployment (never secrets)
-    ('STUDIO_ENVIRONMENT', '실행 환경'), ('AUTH_MODE', '인증 방식'), ('TIME_ZONE', '시간대'), ('LANGUAGE_CODE', '언어'),
+    ('AUTH_MODE', '인증 방식'), ('TIME_ZONE', '시간대'), ('LANGUAGE_CODE', '언어'),
 ]
 
 

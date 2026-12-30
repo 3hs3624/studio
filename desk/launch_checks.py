@@ -191,7 +191,7 @@ def badge(org, key):
 
 # Settings that can be changed at any time, and from when a change counts (G-09). First matching address. The settings with
 # locks show badge() instead, policies the time of the policy itself.
-EFFECTS = (('/console/sso', '다음 로그인부터'), ('/console/security', '즉시'), ('/console/menus', '즉시'), ('/console/itsm-rules', '다음 등록·처리부터'),
+EFFECTS = (('/console/environment', '즉시'), ('/console/sso', '다음 로그인부터'), ('/console/security', '즉시'), ('/console/menus', '즉시'), ('/console/itsm-rules', '다음 등록·처리부터'),
            ('/console/decision-tables', '다음 등록·처리부터'), ('/console/scheduler', '다음 실행부터'), ('/console/automation', '다음 실행부터'), ('/console/conditions', '다음 판단부터'),
            ('/console/start-centers', '즉시'), ('/console/domains', '다음 저장부터'), ('/console/codes', '다음 저장부터'), ('/console/catalog', '새 신청부터'), ('/console/access', '즉시'),
            ('/console/notification-channels', '다음 발송부터'), ('/console/integrations', '다음 호출부터'), ('/console/external-systems', '다음 호출부터'), ('/console/publish-channels', '다음 발행부터'),
@@ -234,8 +234,8 @@ def starting(org, prefix):
 
 
 def _production():
-    from django.conf import settings
-    return settings.STUDIO_ENVIRONMENT == 'production'
+    from .environments import current
+    return current() == 'production'
 
 
 def _line(row): return f'· {row["label"]}: {row["value"]}. ' + ('등록한 뒤에는 바꿀 수 없습니다.' if row['locks'] else row['why'])

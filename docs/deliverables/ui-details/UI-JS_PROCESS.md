@@ -59,7 +59,7 @@
 | UI-JS_PROCESS-E043 · 항목 제거 | 버튼 / data-key=field.remove | 편집기 열림·해당 대상 선택 시 | 현재 항목표에서 제거 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
 | UI-JS_PROCESS-E044 · 단계 삭제 | 버튼 / data-key=node.remove | 편집기 열림·해당 대상 선택 시 | 단계 제거; 남은 참조는 게시 전 검증 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
 | UI-JS_PROCESS-E045 · 단계 목록 선택 | 버튼 / data-key=node.pick | 편집기 열림·해당 대상 선택 시 | 선택한 단계만 편집 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
-| UI-JS_PROCESS-E046 · 흐름도 상자 | 클릭/드래그 / data-key=node.svg | 편집기 열림·해당 대상 선택 시 | 단계 선택·좌표 이동; Enter/Space 선택 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
+| UI-JS_PROCESS-E046 · 흐름도 카드 | 클릭/드래그/방향키 / data-key=node.svg | 편집기 열림·해당 대상 선택 시 | 단계 선택·좌표 이동; Enter/Space 선택 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
 | UI-JS_PROCESS-E047 · 필드 규칙 갱신 | 버튼 / data-key=rules.refresh | 편집기 열림·해당 대상 선택 시 | 공통 화면·데이터 항목을 기준으로 규칙 다시 표시 / 클라이언트 편집 상태 → 초안 저장 시 서버 검증 | `desk/static/desk/process-editor.js` |
 
 ## 확인 기준

@@ -48,7 +48,7 @@ def verify():
             if urllib.parse.urlsplit(response.url).path != '/':
                 raise RuntimeError('Local authentication verification failed.')
             page = response.read().decode()
-        permitted = account['username'] in ('temp-admin', 'temp-manager')  # the service manager opens the service settings (ADR-083)
+        permitted = account['username'] in ('admin', 'manager', 'temp-admin', 'temp-manager')  # the service manager opens the service settings (ADR-083)
         if ('class="mode-switch"' in page) != permitted:
             raise RuntimeError('Console button permission mismatch.')
         if permitted and not re.search(

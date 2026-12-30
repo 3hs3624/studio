@@ -32,7 +32,7 @@ jobs:
       - name: Configure isolated local installation
         run: |
           python deploy/local_split/control.py configure --name itsm-docker-ci --environment production
-          printf 'EMAIL_HOST=mail.example\nSTUDIO_PLATFORM_OPERATORS=temp-admin\n' >> deploy/local_split/.env.ap
+          printf 'EMAIL_HOST=mail.example\nSTUDIO_PLATFORM_OPERATORS=admin\n' >> deploy/local_split/.env.ap
           python deploy/local_split/control.py check-config
       - name: Build and start independent AP and DB projects
         run: |
@@ -45,7 +45,7 @@ jobs:
           docker compose --env-file deploy/local_split/.env.ap -f deploy/local_split/ap.compose.yaml exec -T web python manage.py shell -c "
           from django.conf import settings as s
           from desk.models import InstalledPackage
-          assert (s.STUDIO_ENVIRONMENT, s.EMAIL_HOST, s.STUDIO_PLATFORM_OPERATORS) == ('production', 'mail.example', ['temp-admin'])
+          assert (s.STUDIO_ENVIRONMENT, s.EMAIL_HOST, s.STUDIO_PLATFORM_OPERATORS) == ('production', 'mail.example', ['admin'])
           assert InstalledPackage.objects.filter(code='DASHBOARD_STD').exists()"
       - name: Verify credentials and database persistence across full recreation
         run: |
@@ -112,7 +112,8 @@ jobs:
           git worktree add /tmp/before "$BEFORE"
           cd /tmp/before
           docker compose up -d --build --wait
-          docker compose exec -T web python deploy/local_pc/start.py accounts | sha256sum > /tmp/accounts
+          docker compose exec -T web python deploy/local_pc/start.py accounts | awk '{print $1, $2}' > /tmp/accounts
+          grep -q '^temp-admin ' /tmp/accounts
           docker compose stop web
           docker compose exec -T database psql -U studio_owner -d studio -AtX < "$GITHUB_WORKSPACE/deploy/postgres/row-counts.sql" > /tmp/before-counts
           test "$(wc -l < /tmp/before-counts)" -gt 200
@@ -128,7 +129,8 @@ jobs:
           docker compose exec -T database psql -U studio_owner -d studio -AtX < deploy/postgres/row-counts.sql | diff /tmp/before-counts -
           docker compose exec -T database psql -U studio_owner -d studio -AtXc 'SHOW server_version_num' | grep '^19'
           docker compose up -d --wait
-          docker compose exec -T web python deploy/local_pc/start.py accounts | sha256sum --check --status /tmp/accounts
+          docker compose exec -T web python deploy/local_pc/start.py accounts | awk '{print $1, $2}' > /tmp/accounts-after
+          sed 's/^temp-//' /tmp/accounts | cmp -s - /tmp/accounts-after  # new names, same passwords (ADR-104)
           python3 deploy/local_pc/verify.py
       - name: Show service errors
         if: failure()

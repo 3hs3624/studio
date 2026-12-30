@@ -9,11 +9,19 @@ import os
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import DEFAULT_DB_ALIAS, connections
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, connections
 from django.utils import timezone
 
 OK, WARN, FAIL = 'OK', 'WARN', 'FAIL'
 DEV_SECRET = 'local-development-only-do-not-deploy-this-key'
+
+
+def _environment():
+    """The environment chosen on the screen, else the server setting (ADR-102)."""
+    from .environments import chosen, current, label
+    try: env, how = current(), '화면에서 선택' if chosen() else '서버 설정값'
+    except DatabaseError: env, how = settings.STUDIO_ENVIRONMENT, '서버 설정값'  # the check of the database says what is wrong
+    return OK if env in ('production', 'staging') else WARN, '운영 환경', f'{label(env)}({how})'
 
 
 def _settings():
@@ -27,8 +35,7 @@ def _settings():
     hosts = [h for h in settings.ALLOWED_HOSTS if h]
     if not hosts or '*' in hosts: out.append((FAIL, 'ALLOWED_HOSTS', '서비스 주소를 명시하십시오(* 불가).'))
     else: out.append((OK, 'ALLOWED_HOSTS', ', '.join(hosts)))
-    env = getattr(settings, 'STUDIO_ENVIRONMENT', 'unspecified')
-    out.append((OK if env in ('production', 'staging') else WARN, 'STUDIO_ENVIRONMENT', env))
+    out.append(_environment())
     origins = [o for o in getattr(settings, 'CSRF_TRUSTED_ORIGINS', []) if o]
     if origins and any(not o.startswith('https://') for o in origins):
         out.append((WARN, 'CSRF_TRUSTED_ORIGINS', 'https가 아닌 주소가 있습니다.'))

@@ -359,7 +359,7 @@ def main():
     conf_db.add_argument('--bind', help='IPv4 address of this server to listen on; default: --db-host')
     for sub in (conf, conf_ap):
         sub.add_argument('--build-ca')
-        sub.add_argument('--environment', choices=ENVIRONMENTS, default='development', help='label shown in the console')
+        sub.add_argument('--environment', choices=ENVIRONMENTS, default='development', help='offered first when the environment is chosen at the first login')
     for sub in (conf, conf_ap, access):
         sub.add_argument('--hostname', default='localhost', help='name or IPv4 address users type in the browser')
         sub.add_argument('--bind', help='address of this server to listen on; default: all for a server name, 127.0.0.1 for localhost')

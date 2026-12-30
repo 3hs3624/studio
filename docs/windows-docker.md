@@ -24,11 +24,11 @@ docker compose exec web python deploy/local_pc/start.py accounts
 
 | 계정 | 용도 |
 |---|---|
-| temp-admin | 시스템 관리자, 운영 콘솔 |
-| temp-manager | 서비스 담당자 |
-| temp-employee | 요청 사용자 |
-| temp-assets | 자산·재고 담당자 |
-| temp-buyer | 구매 담당자 |
+| admin | 시스템 관리자, 운영 콘솔 |
+| manager | 서비스 담당자 |
+| employee | 요청 사용자 |
+| assets | 자산·재고 담당자 |
+| buyer | 구매 담당자 |
 
 처음에는 이미지를 받고 DB와 예시 데이터를 만드느라 몇 분 걸립니다. 비밀번호와 비밀키는 설치할 때 무작위로 만들어 Docker 볼륨에만 둡니다.
 
@@ -50,7 +50,7 @@ docker compose exec web python deploy/local_pc/start.py accounts
 |---|---|---|
 | `STUDIO_PORT` | 8000 | 접속 포트 |
 | `STUDIO_SAMPLE_DATA` | 1 | 0이면 예시 데이터를 넣지 않음 |
-| `STUDIO_ENVIRONMENT` | development | 화면 위쪽 환경 표시(development, staging, production) |
+| `STUDIO_ENVIRONMENT` | development | 첫 로그인의 "운영 환경 선택"에서 미리 골라 둘 환경(development, staging, production). 고른 뒤에는 운영 콘솔에서 바꿈 |
 | `STUDIO_BUILD_CA` | 없음 | 회사 보안 장비가 HTTPS를 검사할 때 회사 루트 인증서(PEM) 경로 |
 
 문제 해결:
