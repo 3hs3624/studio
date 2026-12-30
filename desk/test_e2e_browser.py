@@ -1530,6 +1530,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         node.locator('[data-p=label]').fill('조치')
         expect(node.locator('[data-stage-setting=button]')).to_have_value('처리완료')
         node.locator('[data-stage-setting=button]').fill('조치 완료')
+        node.locator('[data-stage-action=ASSIGN] .code-guide-help').click()  # turning a stage action off is not the same as hiding a button
+        expect(self.page.locator('#code-guide-bubble')).to_contain_text('처리도 막힙니다')
+        self.page.keyboard.press('Escape')
         self.page.locator('[data-node-picker] button', has_text='종료').first.click()
         self.page.locator('.selected-node [data-stage-setting=reopen_days]').fill('5')
         self.page.fill('[name=reason]', 'E2E 단계 명칭')
