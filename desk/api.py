@@ -47,6 +47,8 @@ def endpoint(methods):
                     if request.path.startswith(prefix):require(request.actor,read if request.method=='GET' else write)
                 if request.path.startswith('/api/v1/admin/plugins') or request.path.startswith('/api/v1/admin/plugin-runs'):
                     require(request.actor,'plugin.read' if request.method=='GET' else 'plugin.configure' if request.path.endswith('/configuration') else 'plugin.execute')
+                from .hidden_buttons import check
+                check(request)
                 result=fn(request,*args,**kwargs)
                 return result if isinstance(result,HttpResponse) else JsonResponse(result)
             except s.BusinessError as exc:

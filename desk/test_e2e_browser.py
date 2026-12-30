@@ -1501,7 +1501,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         hidden.click()  # a button that completes a stage
         expect(ask).to_contain_text('[접수] 버튼을 숨기시겠습니까?')
         expect(ask).to_contain_text("'접수' 단계를 끝내는 버튼입니다")
-        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        expect(ask).to_contain_text('서버도 처리를 막습니다')
         self.shot('hide-stage-button')
         ask.locator('button.secondary').click()
         expect(hidden).not_to_be_checked()
@@ -1516,10 +1516,10 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(ask).to_have_count(0)
         expect(start.locator('summary')).not_to_contain_text('숨김')
         self.hide_button(start)
-        wait = entry('actions.WAIT')  # does not complete a stage: only the note on the permission
+        wait = entry('actions.WAIT')  # does not complete a stage: only the note on what is blocked
         wait.locator('summary').click()
         wait.locator('[data-dialog-field=hidden]').click()
-        expect(ask).to_contain_text('처리할 권한은 그대로 남습니다')
+        expect(ask).to_contain_text('서버도 처리를 막습니다')
         expect(ask).not_to_contain_text('끝내는 버튼')
         ask.locator('button.secondary').click()
         wait.locator('.code-guide-help').click()
@@ -1537,7 +1537,27 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.login('manager')
         self.page.goto(self.url(f'/work/incidents/{incident}'))
         expect(self.page.locator('.stage-steps li').first).to_be_visible()
-        expect(self.page.locator('[data-dialog-open=stage-START]')).to_have_count(0)
+        start = self.page.locator('[data-dialog-open=stage-START]')
+        expect(start).to_have_count(0)
+        # a screen that was opened while the button was still shown: the server refuses and nothing changes
+        from desk.models import Membership, MetaApp, Ticket
+        apps = MetaApp.objects.filter(kind='SYSTEM', object__key='INCIDENT', organization=Ticket.objects.get(id=incident).organization)
+        hiding = apps.get().dialogs
+        self.assertTrue(hiding['actions']['START']['hidden'])
+        apps.update(dialogs={})
+        self.page.reload()
+        start.click()
+        member = Membership.objects.filter(person__user__username='agent', group__active=True).order_by('-group__triage').first()
+        self.page.select_option('dialog[data-action=START] [name=assignee_id]', str(member.person_id))
+        apps.update(dialogs=hiding)
+        self.page.click('dialog[data-action=START] button.primary')
+        expect(self.page.locator('dialog[data-action=START] .form-error')).to_contain_text('[접수] 버튼은 쓰지 않도록 설정되어 있어')
+        self.shot('hidden-button-refused')
+        self.assertEqual(Ticket.objects.get(id=incident).status, 'NEW')
+        apps.update(dialogs={})
+        self.page.click('dialog[data-action=START] button.primary')  # shown again: the same form goes through
+        expect(self.page.locator('.page-heading .badge')).to_have_text('처리')
+        self.problems = [p for p in self.problems if '403' not in p]  # the refusal above
         self.assert_clean()
 
     def test_18b_application_designer_many_sections(self):
