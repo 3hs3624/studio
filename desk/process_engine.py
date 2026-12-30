@@ -91,7 +91,18 @@ def barred(run):
     return out
 
 
-def assignment(actor,spec,run,kind):
+def _without_added(spec,run,ids):
+    """Where everybody or the majority decides, the automatic assignments of admin (ADR-106) are not waited for."""
+    from .admin_access import added,without
+    if len(ids)<2 or not added(run.organization)[0]&set(ids):return ids
+    by=dict(roles=spec['ids']) if spec['kind']=='ROLE' else dict(groups=spec['ids']) if spec['kind']=='GROUP' else None
+    if spec['kind']=='RECORD' and spec['ids'][0] in ('GROUP','GROUP_MANAGER','assignee'):
+        from .stages import bound
+        by=dict(groups=[getattr(bound(run),'group_id',None)])
+    return [p.id for p in without(Person.objects.filter(id__in=ids).select_related('organization'),**by)] if by else ids
+
+
+def assignment(actor,spec,run,kind,mode='ANY'):
     """(person_ids, required_ids, represents) for a new task.
 
     required_ids are the selector people (voter slots for ALL mode); a delegate is added to person_ids
@@ -100,7 +111,8 @@ def assignment(actor,spec,run,kind):
     """
     if kind=='WAIT':return [],[],{}
     out=barred(run) if kind=='APPROVAL' else ()
-    required=[str(i) for i in _selector_people(actor,spec,run) if i not in out]
+    required=[i for i in _selector_people(actor,spec,run) if i not in out]
+    required=[str(i) for i in (required if mode=='ANY' else _without_added(spec,run,required))]
     represents={}
     for person,delegate in _delegations(actor,required):
         if delegate in out:continue
@@ -556,7 +568,7 @@ def advance(actor,run,tokens,notify=True):
                 return
             if children_complete(actor,run,task,node):tokens.append((node['next'],frames))
         elif kind in ('TASK','APPROVAL','WAIT'):
-            people,required,represents=assignment(actor,node.get('selector'),run,kind)
+            people,required,represents=assignment(actor,node.get('selector'),run,kind,node.get('mode','ALL'))
             due=timezone.now()+timedelta(seconds=node['wait_seconds']) if kind=='WAIT' else timezone.now()+timedelta(minutes=node['timeout_minutes']) if node.get('timeout_minutes') else None
             created=ProcessTask.objects.create(organization=actor.organization,run=run,node_key=key,kind=kind,label=node['label'],selector=node.get('selector',{}),person_ids=people,required_ids=required,represents=represents,frames=frames,mode=node.get('mode','ALL'),due_at=due)
             for person_id in people:ProcessAssignment.objects.create(organization=actor.organization,task=created,person_id=person_id)
@@ -942,7 +954,7 @@ def timeout_task(actor,run,task,now):
         return
     if action=='REASSIGN':
         if ProcessVote.objects.filter(task=task).exists():event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'VOTED'});return
-        people,required,represents=assignment(actor,node['timeout_selector'],run,task.kind)
+        people,required,represents=assignment(actor,node['timeout_selector'],run,task.kind,task.mode)
         if not required:event(actor,run,'TIMEOUT_REASSIGN_SKIPPED',task.node_key,{'reason':'NO_RECIPIENT'});return
         before=task.person_ids;task.selector=node['timeout_selector'];task.person_ids=people;task.required_ids=required;task.represents=represents;task.row_version+=1;task.save()
         ProcessAssignment.objects.filter(task=task).exclude(person_id__in=people).delete()

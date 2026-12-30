@@ -136,6 +136,20 @@ class RoleGrant(Base):
         constraints = [models.UniqueConstraint(fields=['person', 'role'], name='role_unique'),
                        models.CheckConstraint(condition=Q(role__in=ROLES), name='role_allowlist')]
 
+class AdminAccess(Base):
+    """A role, group or customer the first administrator account got automatically (ADR-106). `kept` is false once an
+    administrator took it away; the row stays, so it is not given again."""
+    organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT, related_name='+')
+    role_key = models.CharField(max_length=40, blank=True, default='')
+    group = models.ForeignKey(Group, null=True, on_delete=models.CASCADE, related_name='+')
+    customer = models.ForeignKey(Tenant, null=True, on_delete=models.CASCADE, related_name='+')
+    kept = models.BooleanField(default=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['person', 'role_key'], condition=~Q(role_key=''), name='admin_access_role'),
+                       models.UniqueConstraint(fields=['person', 'group'], condition=Q(group__isnull=False), name='admin_access_group'),
+                       models.UniqueConstraint(fields=['person', 'customer'], condition=Q(customer__isnull=False), name='admin_access_customer')]
+
 class Asset(Base):
     organization = models.ForeignKey(Organization, on_delete=models.PROTECT)
     tenant = models.ForeignKey(Tenant, null=True, on_delete=models.PROTECT, related_name='+')  # empty: the default customer

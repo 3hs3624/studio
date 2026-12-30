@@ -162,7 +162,8 @@ def _records(actor, person, to, why, request_id, left):
 
 def _managers(organization, *without):
     from .permissions import people_with
-    return list(people_with(organization, 'change.manage').exclude(id__in=[x for x in without if x]).order_by('created_at', 'id'))
+    from .admin_access import without as regular
+    return regular(people_with(organization, 'change.manage').exclude(id__in=[x for x in without if x]).order_by('created_at', 'id'), permission='change.manage')
 
 
 def _approvals(actor, person, to, why, request_id, left):
@@ -172,7 +173,8 @@ def _approvals(actor, person, to, why, request_id, left):
     from .permissions import people_with
     moved, waiting = 0, open_approvals(person)
     line = ([to] if to else []) + heads(person, person.id)
-    service = list(people_with(person.organization, 'service.manage').exclude(id=person.id).order_by('created_at', 'id'))
+    from .admin_access import without as regular
+    service = regular(people_with(person.organization, 'service.manage').exclude(id=person.id).order_by('created_at', 'id'), permission='service.manage')
     def pick(people, *without): return next((x for x in people if x.id not in without and x.id != person.id), None)
     for a in list(waiting['requests']):
         new = pick(tenancy.handlers(line + service, a.ticket), a.ticket.requested_by_id)
@@ -202,7 +204,7 @@ def _approvals(actor, person, to, why, request_id, left):
         s.record(actor, obj, 'APPROVAL_LINE_PERSON_CHANGED', request_id, {'approver': str(person.id)}, {'approver': str(new.id), 'reason': why})
         if a.state == 'ASKED': _tell(a.round.object_key, obj, new, person, why, actor)
         moved += 1
-    buyers = list(people_with(person.organization, 'procurement.manage').exclude(id=person.id).order_by('created_at', 'id'))
+    buyers = regular(people_with(person.organization, 'procurement.manage').exclude(id=person.id).order_by('created_at', 'id'), permission='procurement.manage')
     for a in list(waiting['purchases']):
         new = pick(tenancy.handlers(line + buyers, a), a.requester_id)
         if not new: left.append(a.item.name); continue

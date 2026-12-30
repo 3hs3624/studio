@@ -56,7 +56,10 @@ def audience(t, people):
 
 def queue(organization):
     """The first security group with somebody in it: a record must never go where nobody can see it."""
-    group = Group.objects.filter(organization=organization, security=True, active=True, membership__person__active=True, membership__person__user__is_active=True).order_by('created_at').first()
+    from .admin_access import regular
+    from .models import Membership
+    members = regular(Membership.objects.filter(organization=organization, person__active=True, person__user__is_active=True))
+    group = Group.objects.filter(organization=organization, security=True, active=True, id__in=members.values('group_id')).order_by('created_at').first()
     if not group: s.fail('SECURITY_GROUP_REQUIRED', '구성원이 있는 보안 그룹이 없습니다. 그룹 관리에서 보안 그룹을 지정하고 담당자를 등록하십시오.', 409)
     return group
 

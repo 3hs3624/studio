@@ -200,7 +200,9 @@ def assignees(p, key, t, scored):
     from .itsm_flow import can_assign, can_take
     anyone = can_assign(p, key, t)
     if not (anyone or can_take(p, key, t)): return []
-    members = [m.person for m in Membership.objects.filter(group_id=t.group_id, person__active=True, person__user__is_active=True)
+    from .admin_access import regular
+    members = Membership.objects.filter(group_id=t.group_id, person__active=True, person__user__is_active=True)
+    members = [m.person for m in members.filter(Q(id__in=regular(members).values('id')) | Q(person=p))
                .select_related('person__profile', 'person__user') if 'AGENT' in s.roles(m.person) and (anyone or m.person_id == p.id)]  # a queue member may only take it
     from . import tenancy
     members = tenancy.handlers(members, t)

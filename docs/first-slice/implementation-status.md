@@ -129,6 +129,8 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 
 설치할 때 만드는 계정의 이름에서 `temp-`를 뺐습니다(2026-12-30, [ADR-104](../adr/104-names-of-the-first-accounts.md)). 이미 설치한 곳은 업데이트할 때 자동으로 바뀝니다. 마이그레이션 없음, 시험 `desk/test_first_accounts.py`.
 
+설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-106](../adr/106-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0102, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
+
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능과 역할별 환경 표시를 **구현**했습니다(2026-12-30, [ADR-102](../adr/102-environment-choice.md)). 마이그레이션 0101, 시험 `desk/test_environments.py`, `desk/test_e2e_browser.py`의 `test_28`.
 
 운영 콘솔과 업무 화면의 저장 단추를 모두 실제 브라우저로 눌러 점검하고, 찾은 결함을 고쳤습니다(2026-12-30, [화면 점검 결과](../audits/2026-12-30-screen-inspection.md)). 자산과 구성항목을 화면에서 연결하고 양쪽에서 볼 수 있으며, 카탈로그의 새 버전을 지금 값으로 시작하고, 구매 입고에서 자산 등록 항목을 함께 입력합니다. 마이그레이션 없음, 시험 `desk/test_console_inspection.py`, `desk/test_e2e_browser.py`의 `test_27`.

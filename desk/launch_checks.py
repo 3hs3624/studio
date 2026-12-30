@@ -116,10 +116,14 @@ def minimums(raw):
 def _staff(org):
     """Real people, whichever way they got the role."""
     from .metadata import prop
+    from .admin_access import added, only_added
+    from .models import Person
     from .role_members import Holders, usable
     from .templatetags.desk_tags import role_label
     wanted = minimums(prop(org, 'role.minimums')) or {}
-    short = [(role, usable(Holders(org, role).people()).count(), least) for role, least in wanted.items()]
+    extra = Person.objects.filter(id__in=added(org)[0]).select_related('organization')
+    def count(role): return usable(Holders(org, role).people()).exclude(id__in=[x.id for x in extra if only_added(x, [role])]).count()
+    short = [(role, count(role), least) for role, least in wanted.items()]
     short = [f'{role_label(role)} {count}명(최소 {least}명)' for role, count, least in short if count < least]
     return '부족한 역할: ' + ', '.join(short) if short else '모든 역할이 최소 인원을 채웠습니다.'
 

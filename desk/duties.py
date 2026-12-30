@@ -24,12 +24,16 @@ def assigned(organization, permission):
     from .access_graph import grouped_roles
     from .permissions import BUILTIN, people_with
     system = [key for key, codes in BUILTIN.items() if permission in codes]
-    if RoleGrant.objects.filter(organization=organization, role__in=system, person__active=True, person__user__is_active=True).exists(): return True
+    from .admin_access import added, only_added
+    automatic = {key for _, key in added(organization)[1]}  # admin holds every role without taking a duty over (ADR-106)
+    people = RoleGrant.objects.filter(organization=organization, role__in=system, person__active=True, person__user__is_active=True)
+    if any(not only_added(row.person, [row.role]) if row.role in automatic else True for row in people.select_related('person__organization')): return True
     own = [role.id for role in RoleDefinition.objects.filter(organization=organization, active=True) if permission in role.permissions]
-    if own and CustomRoleGrant.objects.filter(organization=organization, role_id__in=own, active=True, person__active=True, person__user__is_active=True).exists(): return True
+    given = CustomRoleGrant.objects.filter(organization=organization, role_id__in=own, active=True, person__active=True, person__user__is_active=True) if own else ()
+    if any(not only_added(row.person, [row.role_id]) if str(row.role_id) in automatic else True for row in given): return True
     # a role given to a department or a group counts when that has a member
     return (ScopedRoleGrant.objects.filter(organization=organization, role_key__in=[*system, *map(str, own)]).exists() and grouped_roles(organization.id)
-            and people_with(organization, permission).exists())
+            and any(not only_added(x, [*system, *own]) for x in people_with(organization, permission)))
 
 
 def _codes(organization, duty):
@@ -39,7 +43,7 @@ def _codes(organization, duty):
 
 def may(person, duty):
     from .permissions import allowed
-    return any(allowed(person, code) for code in _codes(person.organization, duty))
+    return any(allowed(person, code) for code in {DUTIES[duty][0], *_codes(person.organization, duty)})
 
 
 def people(organization, duty):

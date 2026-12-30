@@ -273,9 +273,13 @@ def line(c):
     from .change_steps import cab_asked, in_turn
     cab = cab_asked(c)
     if in_turn(c): return [(x, 'MANAGER') for x in managers.values()]
+    from .admin_access import without
+    regular = {x.id for x in without(managers.values(), permission='change.manage')}
+    extra = [(x, 'MANAGER') for i, x in managers.items() if i not in regular and i not in cab]  # admin may decide, and nobody waits for it (ADR-106)
+    managers = {i: x for i, x in managers.items() if i in regular or i in cab}
     if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
-        return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()]
-    return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab]
+        return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()] + extra
+    return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab] + extra
 
 
 def with_cab(c, people):
@@ -290,7 +294,10 @@ def cab_group(c):
     """The members of the CAB work group, without the requester and the assignee."""
     from .metadata import prop
     group = Group.objects.filter(organization=c.organization, code=prop(c.organization, 'change.cab_group'), active=True).first()
-    return {x.id: x for x in _members([group.id], c)} if group else {}
+    from .admin_access import without
+    found = _members([group.id], c) if group else []
+    regular = without(found, groups=[group.id]) if found else []
+    return {x.id: x for x in (regular if len(regular) >= MIN_CAB else found)}  # admin sits on it only where the others are too few (ADR-106)
 
 
 def result(c, rows):

@@ -61,7 +61,7 @@ SHARED = [
     'ConfigApplyRun', 'MetaStatusTransition', 'MetaStage', 'MetaStageAction', 'MetaApp', 'PackageReview', 'PackageRelease', 'ProcessVariant', 'WorkTemplate', 'CatalogProposal',
     'SlaKpiDefinition', 'AssignmentRule', 'CiTypeAttribute', 'GroupwareConnector', 'PipelineConnector', 'DocumentFolder', 'TransferRoute', 'DecisionTable', 'ScheduledJob', 'ScheduledJobRun',
     'WorkerHeartbeat', 'ObjectStructure', 'PublishChannel', 'ExternalSystem', 'ExternalSystemEndpoint', 'InboundCall', 'StartCenter', 'MenuLayout', 'InstalledPackage', 'ChatOpsConnector',
-    'ChatLinkCode', 'ChatAccountLink', 'ChatEvent', 'VulnFeed', 'DownloadLog', 'NumberCounter', 'LaunchCheck', 'EnvironmentChoice',
+    'ChatLinkCode', 'ChatAccountLink', 'ChatEvent', 'VulnFeed', 'DownloadLog', 'NumberCounter', 'LaunchCheck', 'EnvironmentChoice', 'AdminAccess',
 ]
 
 

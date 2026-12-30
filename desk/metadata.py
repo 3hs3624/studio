@@ -95,6 +95,8 @@ PROPERTIES = {
                              description='사용하면 고객사마다 건과 설정을 나누고, 운영 중에도 고객사를 추가할 수 있습니다. 사용하지 않으면 한 고객사로만 씁니다. 첫 건을 등록하면 바꿀 수 없습니다. 패키지로 옮겨지지 않습니다.'),
     'role.minimums': dict(label='역할별 최소 인원', category='권한', type='role_minimums', default='ORG_ADMIN=2, POLICY_APPROVER=2, STANDARD_MANAGER=2, INTAKE=2, CHANGE_MANAGER=2, PROBLEM_MANAGER=2, KNOWLEDGE_REVIEWER=2, RELEASE_MANAGER=1, SERVICE_MANAGER=1, SERVICE_OWNER=1, CONFIGURATION_MANAGER=1, ASSET_MANAGER=1',
                           description='운영을 시작하기 전에 확인하는 인원입니다. 역할=인원을 쉼표로 잇습니다. 그룹이나 부서로 받은 사람도 실제 사람 수로 셉니다. 여기에 없는 역할은 확인하지 않습니다.'),
+    'admin.join_all': dict(label='admin을 모든 역할·그룹에 넣기', category='권한', type='boolean', default=True,
+                           description='사용하면 설치할 때 만든 admin 계정에 모든 역할, 작업그룹, 고객사를 배정하고, 나중에 만든 것에도 자동으로 넣습니다. 화면에서 뺀 것은 다시 넣지 않습니다. 사용하지 않으면 새로 넣지 않으며, 이미 넣은 것은 역할·그룹 화면에서 뺍니다. 운영 환경에서는 등록과 승인을 한 사람이 모두 할 수 있으므로 끄는 것을 권합니다. 패키지로 옮겨지지 않습니다.'),
     'package.approval_required': dict(label='구성 이관 승인 필수', category='구성 패키지', type='boolean', default=True,
                                       description='사용하면 구성 패키지를 이관 요청(비교·승인·적용)으로만 적용합니다. 혼자 쓰는 개발계는 사용 안 함으로 바꾸면 바로 가져올 수 있습니다. 패키지로 옮겨지지 않습니다.'),
 }

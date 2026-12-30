@@ -35,6 +35,8 @@ def group_screen(actor,selected):
         value=group(actor,selected);keys=wg.role_keys(value)
         links=GroupDepartment.objects.filter(group=value,organization=org)
         members=list(Membership.objects.filter(group=value).select_related('person__profile','person__user').order_by('person__profile__full_name'))
+        from .admin_access import added
+        for m in members:m.automatic=(m.person_id,m.group_id) in added(value.organization)[2]
         inside={m.person_id for m in members}
         counts=wg.open_counts(value)
         tickets=value.ticket_set.exclude(status__in=['CLOSED','REJECTED','CANCELLED','TRANSFERRED'])

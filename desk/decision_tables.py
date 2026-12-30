@@ -122,10 +122,11 @@ def choose(table, index, row, key, t):
     group = Group.objects.filter(organization=table.organization, id=then['group_id'], active=True).first()
     if not group: return None, None
     strategy = then.get('strategy', 'FIXED')
+    from .admin_access import regular  # admin is in every group and is not handed work by itself (ADR-106)
     if strategy == 'FIXED':
         person = Person.objects.filter(organization=table.organization, id=then['assignee_id']).first() if then.get('assignee_id') else None
         return group, person if person and eligible(group, person) and tenancy.handlers([person], t) else None
-    members = [m.person for m in Membership.objects.filter(group=group, person__active=True, person__user__is_active=True).select_related('person', 'person__user').order_by('person_id')]
+    members = [m.person for m in regular(Membership.objects.filter(group=group, person__active=True, person__user__is_active=True)).select_related('person', 'person__user').order_by('person_id')]
     members = tenancy.handlers([m for m in members if eligible(group, m)], t)
     if not members: return group, None
     locked = DecisionTable.objects.select_for_update().get(id=table.id)

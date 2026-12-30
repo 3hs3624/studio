@@ -640,7 +640,7 @@ def refresh_people(actor, organization, key, ident):
         changed = False
         for task in run.tasks.filter(status='OPEN', kind__in=['TASK', 'APPROVAL']):
             if task.selector.get('kind') != 'RECORD' or task.processvote_set.exists(): continue
-            people, required, represents = engine.assignment(actor, task.selector, run, task.kind)
+            people, required, represents = engine.assignment(actor, task.selector, run, task.kind, task.mode)
             people = [str(p) for p in people]
             if set(people) == set(task.person_ids): continue
             before, task.person_ids, task.required_ids, task.represents = task.person_ids, people, required, represents
