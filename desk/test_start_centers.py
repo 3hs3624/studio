@@ -240,3 +240,20 @@ class StartCenterTests(CatalogFixtures, TestCase):
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'god.mode'}]}, 422)
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'audience': 'BOSSES'}]}, 422)
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'delivery.read', 'lacks': 'delivery.read'}]}, 422)
+
+    def test_hidden_portlet_stays_in_the_definition_and_is_shown_to_nobody(self):
+        from . import start_centers
+        from .models import StartCenter
+        notice = {'type': 'NOTICE', 'title': '점검 안내', 'text': '본문'}
+        c = self.center('HIDE', ['EVERYONE'], [{**notice, 'hidden': True}, {'type': 'INBOX', 'hidden': False}])
+        row = StartCenter.objects.get(id=c['id'])
+        self.assertEqual([x.get('hidden') for x in row.portlets], [True, None])  # "false" is not stored
+        self.assertEqual([x['type'] for x in start_centers.render(self.employee, row)], ['INBOX'])
+        self.client.force_login(self.employee.user)
+        self.assertNotContains(self.client.get('/'), '점검 안내')
+        self.client.force_login(self.admin.user)
+        self.assertContains(self.client.get('/console/start-centers'), '숨김 1')
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'portlets': [{**notice, 'hidden': 'yes'}], 'expected_version': row.row_version}, 422)
+        self.send('patch', f"/api/v1/start-centers/{c['id']}", {'portlets': [notice], 'expected_version': row.row_version})
+        self.client.force_login(self.employee.user)
+        self.assertContains(self.client.get('/'), '점검 안내')

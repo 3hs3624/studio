@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "DASHBOARD_STD",
- "package_version": "1.0.1",
+ "package_version": "1.1.0",
  "name": "표준 대시보드",
  "description": "통합 홈과 IT서비스·IT자산·IT자원 현황을 시작 센터로 제공 (ADR-060 D3)",
  "components": [
@@ -259,7 +259,8 @@
        }
       ],
       "style": "CARDS",
-      "width": "FULL"
+      "width": "FULL",
+      "hidden": true
      },
      {
       "type": "INBOX",

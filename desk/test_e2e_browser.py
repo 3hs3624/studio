@@ -1373,6 +1373,38 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.start-center-metrics')).to_have_count(0)
         self.assert_clean()
 
+    def test_home_block_is_hidden_and_shown_again_and_counts_match_the_menu(self):
+        """[숨기기] keeps a block of the home in the editor (ADR-112); 내가 할 일 is the sum of the two menu entries."""
+        self.login('orgadmin')
+        systems = self.page.locator('.start-center-grid h2', has_text='업무 시스템')
+        self.page.goto(self.url('/'))
+        expect(self.page.locator('.todo-count')).to_be_visible()
+        expect(systems).to_have_count(0)  # shipped hidden
+        self.page.goto(self.url('/console/start-centers'))
+        self.page.get_by_role('link', name='STD_HOME', exact=True).click()
+        block = self.page.locator('.start-center-editor-portlet', has_text='업무 시스템').first
+        for button, badge, shown in (('포틀릿 보이기', 0, 1), ('포틀릿 숨기기', 1, 0)):
+            block.get_by_role('button', name=button).click()
+            expect(block.locator('.badge')).to_have_count(badge)
+            with self.saving():
+                self.page.click('form[data-url^="/api/v1/start-centers/"] .form-footer button')
+            expect(systems).to_have_count(shown)  # the preview below the form
+            expect(block).to_be_visible()
+            home = self.new_page(self.context)
+            home.goto(self.url('/'))
+            expect(home.locator('.start-center-grid h2', has_text='업무 시스템')).to_have_count(shown)
+            home.close()
+        # the manager approves and handles: the block, its two parts and the menu say the same
+        self.login('manager')
+        self.page.goto(self.url('/'))
+        number = lambda text: int(re.search(r'(\d+)건', text).group(1))
+        parts = [number(x) for x in self.page.locator('.todo-description a').all_inner_texts()]
+        self.assertEqual((len(parts), number(self.page.locator('.todo-count').inner_text())), (2, sum(parts)))
+        for path, count in zip(('/tasks/work', '/tasks/approvals'), parts):
+            menu = re.search(r'\d+', self.page.locator(f'aside a[href="{path}"], nav a[href="{path}"]').first.inner_text())
+            self.assertEqual(int(menu.group()) if menu else 0, count, path)
+        self.assert_clean()
+
     def test_stage_name_and_button_are_set_in_the_workflow_designer(self):
         from uuid import uuid4
         from desk import process_engine

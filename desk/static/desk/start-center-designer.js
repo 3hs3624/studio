@@ -93,14 +93,15 @@
   }
 
   function portletCard(p, i) {
-    const card = el('li', {class: 'app-editor-section start-center-editor-portlet', draggable: 'true',
+    const card = el('li', {class: 'app-editor-section start-center-editor-portlet' + (p.hidden ? ' is-hidden' : ''), draggable: 'true',
       ondragstart: () => { drag = i; }, ondragover: e => { e.preventDefault(); card.classList.add('app-editor-drop'); },
       ondragleave: () => card.classList.remove('app-editor-drop'),
       ondrop: e => { e.preventDefault(); if (drag !== null) { move(state.portlets, drag, i); drag = null; render(); } }},
-      el('div', {class: 'app-editor-section-head'}, el('strong', {text: `${i + 1}. ${TYPES[p.type] || p.type}`}), el('span', {class: 'muted', text: p.title ? ' · ' + p.title : ''}),
+      el('div', {class: 'app-editor-section-head'}, el('strong', {text: `${i + 1}. ${TYPES[p.type] || p.type}`}), el('span', {class: 'muted', text: p.title ? ' · ' + p.title : ''}), p.hidden ? el('span', {class: 'badge', text: '숨김'}) : null,
+        btn(p.hidden ? '보이기' : '숨기기', p.hidden ? '포틀릿 보이기' : '포틀릿 숨기기', () => { if (p.hidden) delete p.hidden; else p.hidden = true; render(); }),
         btn('↑', '위로', () => { move(state.portlets, i, i - 1); render(); }), btn('↓', '아래로', () => { move(state.portlets, i, i + 1); render(); }),
         btn('✕', '포틀릿 삭제', () => { state.portlets.splice(i, 1); render(); })),
-      settings(p));
+      p.hidden ? null : settings(p));  // el() leaves null out: a box nobody sees must not stop the form
     return card;
   }
 

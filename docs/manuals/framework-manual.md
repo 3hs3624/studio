@@ -3604,8 +3604,9 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 운영 콘솔 > 업무 구성 > 시작 센터에 있다. 권한은 `config.manage`다.
 
 - **새로 만들기**: 빈 시작 센터를 만든다.
-- **미리 보기**: 저장하기 전에 모양을 본다.
-- **저장**: 저장한다. "사용"을 켠 것만 사용자에게 나온다.
+- **숨기기, 보이기**: 포틀릿을 지우지 않고 화면에서 뺐다가 다시 넣는다. 저장해야 적용된다.
+- **저장**: 저장한다. "사용"을 켠 것만 사용자에게 나온다. 사용 중인 시작 센터는 저장하면 바로 바뀐다.
+- **미리 보기**: 저장한 모양을 화면 아래에서 본다. 자기 권한으로 볼 수 있는 내용만 나온다.
 
 **4. 제한**
 
@@ -3623,6 +3624,7 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 | 대상 역할 | 모두(EVERYONE) | 로그인한 모든 사람에게 나온다 |
 | 사용 여부 | 꺼짐(기본값) | 미리 보기로 확인한 뒤 켠다 |
 | 포틀릿 폭 | 1/3, 1/2, 전체 | 한 줄에 몇 개를 놓을지 정한다 |
+| 포틀릿 숨김 | 보이기(기본값), 숨기기 | 숨긴 포틀릿은 정의에 남고 아무에게도 나오지 않는다(`hidden`) |
 
 **6. 적용 범위**
 
@@ -3649,6 +3651,10 @@ PDF 출력과 다대다 관계 집계는 만들지 않았다.
 | `SLA_LIVE` | 실시간 SLA 현황 |
 
 한 시작 센터에 포틀릿은 12개까지이고 폭은 1/3, 1/2, 전체다. 포틀릿마다 필요한 권한(`requires`), 없어야 할 권한(`lacks`), 대상(`audience`: 처리자 또는 요청자)을 정한다. 제공 기본은 표준 패키지 `DASHBOARD_STD`다.
+
+`INBOX`의 건수는 내 처리 현황(처리 중)과 결재함의 합이다. 메뉴의 숫자와 같은 함수(`my_work.handled`, `my_work.approvals`)를 쓴다. 부서와 전체는 같은 함수의 범위만 넓힌다. 처리 중에는 내 작업그룹에서 담당자를 기다리는 건이 들어가며, `admin`에게 자동 배정한 그룹은 뺀다.
+
+`DASHBOARD_STD`는 Docker 설치와 Render가 시작할 때 `install_standard_package --upgrade-unchanged`로 올린다. 조직이 바꾸지 않은 정의만 새 버전이 되고, 고친 정의는 그대로 남는다. 기본 통합 홈의 "업무 시스템"은 숨긴 채로 제공한다(ADR-112).
 
 ## 13. 메뉴 구성
 
@@ -6173,7 +6179,7 @@ python3 deploy/local_split/control.py verify
 | `process_notifications`, `process_outbox` | 알림과 내부 이벤트를 한 번 처리 |
 | `check_install`, `check_integrations`, `check_migration_safety` | 설치, 연계, 마이그레이션 점검 |
 | `initial_load` | 부서, 사용자, 자산, CI 등 초기 데이터 적재 |
-| `install_standard_package` | 표준 패키지 설치 |
+| `install_standard_package` | 표준 패키지 설치. `--upgrade-unchanged`는 조직이 바꾸지 않은 정의만 새 버전으로 올린다 |
 | `backup_rehearsal` | 백업과 복원 확인 |
 | `rebuild_object_index` | 확장 속성 색인 재생성 |
 | `load_test`, `seed_load`, `benchmark_catalog`, `security_probe` | 부하, 성능, 보안 시험. 일회용 환경에서만 쓴다 |

@@ -14,6 +14,7 @@ Every portlet takes an optional "width": THIRD, HALF or FULL (default FULL for I
 THIRD otherwise), and may be limited to an audience (D3): "requires" (a permission code the reader must hold), "lacks" (a permission code the reader
 must not hold, for "ask for access" notices) and/or "audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
 A portlet whose audience does not match is left out, not shown as an error.
+"hidden": true keeps a portlet in the definition and shows it to nobody, until it is shown again (ADR-112).
 
 Portlet types
 - INBOX:      {"type": "INBOX"}
@@ -136,11 +137,12 @@ def _portlets(p, raw):
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
                    'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
                    'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'},
-                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'lacks', 'audience'}
+                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'lacks', 'audience', 'hidden'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
         if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
+        if type(item.get('hidden', False)) is not bool: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 숨김은 참/거짓입니다.')
         requires, lacks, audience = item.get('requires'), item.get('lacks'), item.get('audience')
         from .permissions import PERMISSIONS
         if requires is not None and requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
@@ -213,6 +215,7 @@ def _portlets(p, raw):
         if requires: out[start]['requires'] = requires
         if lacks: out[start]['lacks'] = lacks
         if audience: out[start]['audience'] = audience
+        if item.get('hidden'): out[start]['hidden'] = True
     return out
 
 
@@ -349,6 +352,7 @@ def render(p, center, request=None):
     out = []
     worker = None
     for portlet in center.portlets:
+        if portlet.get('hidden'): continue
         if portlet.get('requires'):
             if not s.has_permission(p, portlet['requires']): continue
         if portlet.get('lacks'):  # e.g. "ask for access" notices shown only to people without it
