@@ -58,7 +58,7 @@ class RecommendationTests(Fixtures, TestCase):
         self.assertIn('처리 완료 건', first['reasons'])
         self.assertEqual(first['resolution'], 'VPN 클라이언트 재설치')
         self.assertEqual([i['id'] for i in r['knowledge']], [self.article['id']])
-        self.assertIn('알려진 오류(KEDB)', r['knowledge'][0]['reasons'])
+        self.assertIn('알려진 오류', r['knowledge'][0]['reasons'])
         top = r['assignees'][0]
         self.assertEqual(top['id'], str(self.agent.id))
         self.assertTrue(top['reasons'][0].startswith('유사 건 2건 처리'))

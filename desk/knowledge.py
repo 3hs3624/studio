@@ -19,7 +19,7 @@ from . import knowledge_rules as rules, numbers, secret_incidents, services as s
 from .models import (Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, KnowledgeLink, Membership, Notification, Person,
                      StatusHistory, TicketResource, KNOWLEDGE_KINDS)
 
-KIND_LABELS = {'HOWTO': '사용 방법', 'FAQ': 'FAQ', 'KEDB': '알려진 오류(KEDB)', 'GUIDE': '처리 가이드'}
+KIND_LABELS = {'HOWTO': '사용 방법', 'FAQ': '자주 묻는 질문', 'GUIDE': '작업 안내', 'KEDB': '알려진 오류'}
 STATUS_LABELS = {'DRAFT': '작성', 'REVIEW': '검토', 'PUBLISHED': '공개', 'RETIRED': '폐기'}
 
 

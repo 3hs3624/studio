@@ -74,7 +74,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         t = self.incident('활성 메뉴', assignee=self.agent)
         for person, path, label in [(self.agent, '/work/incidents', '장애 관리 목록'), (self.agent, '/work/incidents/open', '장애 현황'), (self.agent, '/work/change-tasks/open', '작업 현황'), (self.agent, '/work/change-tasks', '작업 목록'), (self.agent, f'/work/incidents/{t.id}', '장애 관리 목록'),
                                     (self.employee, f'/portal/incidents/{t.id}', '내 요청 현황'), (self.employee, '/portal/requests', '내 요청 현황'), (self.manager, '/approvals', '결재함'),
-                                    (self.manager, '/processes', '결재함'), (self.manager, '/knowledge/kedb', '알려진 오류 (KEDB)'), (self.manager, '/knowledge', '지식 · FAQ'),
+                                    (self.manager, '/processes', '결재함'), (self.manager, '/knowledge/kedb', '알려진 오류'), (self.manager, '/knowledge', '지식 · FAQ'),
                                     (self.manager, '/tasks/work', '내 처리 현황'), (self.admin, '/portal/requests/open', '서비스요청 현황'), (self.admin, '/portal/requests', '서비스요청 관리 목록')]:
             with self.subTest(path=path): self.assertEqual(self.active(person, path), [label])
 

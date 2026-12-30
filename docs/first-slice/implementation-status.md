@@ -134,3 +134,5 @@ IT서비스 메뉴를 프로세스 기준(할 일, 서비스요청·장애·문�
 운영 콘솔과 업무 화면의 저장 단추를 모두 실제 브라우저로 눌러 점검하고, 찾은 결함을 고쳤습니다(2026-12-30, [화면 점검 결과](../audits/2026-12-30-screen-inspection.md)). 자산과 구성항목을 화면에서 연결하고 양쪽에서 볼 수 있으며, 카탈로그의 새 버전을 지금 값으로 시작하고, 구매 입고에서 자산 등록 항목을 함께 입력합니다. 마이그레이션 없음, 시험 `desk/test_console_inspection.py`, `desk/test_e2e_browser.py`의 `test_27`.
 
 워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 보이게 **구현**했습니다(2026-12-30, [ADR-103](../adr/103-workflow-diagram.md)). 마이그레이션 없음, 시험 `desk/test_workflow_diagram.py`, `desk/test_e2e_browser.py`.
+
+표준 예외를 승인받아야만 끌 수 있는 기한과 한도, 진행 흐름도의 일시·기한·예정 표시와 사용 설정, 표준의 이름으로 맞춘 지식 종류·공개 범위·자산 유형·배포 환경을 **구현**했습니다(2026-12-30, [ADR-106](../adr/106-exceptions-and-names-of-the-standard.md)). 마이그레이션 0102, 표준 패키지 1.18.0, 시험 `desk/test_policies.py`, `desk/test_e2e_browser.py`의 `test_29`~`test_31`.

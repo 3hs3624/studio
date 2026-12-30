@@ -278,3 +278,5 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 표준에서 벗어나는 개발과 설정의 신청, 단계별 승인, 기간과 연장, 긴급 먼저 적용, 근거 문서, 환경 사이의 이관과 표준과 다른 곳의 자동 비교를 **구현**했습니다(2026-12-29, [ADR-101](adr/101-standard-exceptions.md), [명세](standard-exceptions.md)). 마이그레이션 0100, 표준 패키지 1.17.0, 시험 `desk/test_standard_exceptions.py`.
 
 워크플로우 흐름도를 업무 단계별 점선 영역과 카드로 그리고, 건 화면에서 진행 상태를 같은 그림으로 보이게 **구현**했습니다(2026-12-30, [ADR-103](adr/103-workflow-diagram.md)). 마이그레이션 없음, 시험 `desk/test_workflow_diagram.py`, `desk/test_e2e_browser.py`.
+
+표준 예외를 승인받아야만 끌 수 있는 기한과 한도, 진행 흐름도의 일시·기한·예정 표시와 사용 설정, 표준의 이름으로 맞춘 지식 종류·공개 범위·자산 유형·배포 환경을 **구현**했습니다(2026-12-30, [ADR-106](adr/106-exceptions-and-names-of-the-standard.md)). 마이그레이션 0102, 표준 패키지 1.18.0, 시험 `desk/test_policies.py`, `desk/test_e2e_browser.py`의 `test_29`~`test_31`.

@@ -94,7 +94,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with patch('getpass.getpass', return_value=DEMO_PASSWORD), override_settings(DEBUG=True):
             call_command('setup_demo', stdout=open(os.devnull, 'w'))
         from .models import EnvironmentChoice
-        EnvironmentChoice.objects.create()  # as an installation in use: the first choice has a test of its own
+        if 'test_28_' not in self._testMethodName: EnvironmentChoice.objects.create()  # as an installation in use: the first choice has a test of its own
         self.problems = []
         self.context = self.browser.new_context(locale='ko-KR')
         self.context.set_default_timeout(15000)
@@ -1705,7 +1705,6 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         def shot(name):
             if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], f'environment-{name}.png'))
         badge = self.page.locator('.environment-badge').first
-        EnvironmentChoice.objects.all().delete()
         self.login('employee')
         expect(self.page.locator('#environment-ask')).to_have_count(0)
         self.login('orgadmin')
@@ -1823,7 +1822,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         with self.saving(): box.locator('button.primary, button.danger').last.click()
 
     def test_25_a_standard_exception_from_the_refusal_to_the_return(self):
-        """Every button of 표준 예외 is pressed (C-49~C-52, ADR-101)."""
+        """Every button of 표준 예외 is pressed (C-49~C-53, ADR-101)."""
         from datetime import timedelta
         from django.utils import timezone
         from . import policies
@@ -1876,6 +1875,8 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('#exception-decide')).to_have_count(0)  # the applicant does not decide
 
         self.login('manager')
+        self.page.goto(self.url('/notifications'))
+        expect(self.page.locator('.notification-row', has_text='[표준 예외 회수]')).to_contain_text('문서 보완')  # N-87
         self.page.goto(address)
         self.press('#exception-documents form[data-url$="/documents/check"]', '설정 정의서')
         for name in ('manager', 'agent', 'buyer'):
@@ -1926,7 +1927,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.fill('#exception-close [data-field=document_version]', '설정 정의서 v1.3')
         self.submit('#exception-close form')
         expect(status).to_have_attribute('data-status', 'CLOSED')
-        self.assertEqual(policies.value(row.organization, 'approval.deadline', 'days'), 0)
+        self.assertEqual(policies.value(row.organization, 'approval.deadline', 'days'), 2)  # the standard: 0 may no longer be chosen
 
         self.page.goto(self.url('/console/standard-exceptions'))  # nothing open is left; the search brings it back
         self.page.select_option('#exception-filter [name=stage]', 'all')
@@ -1941,7 +1942,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assert_clean()
 
     def test_26_leaving_the_standard_and_the_urgent_way(self):
-        """A code of the standard is renamed on the screen: refused with the way to an exception; an urgent one is used first (C-50, C-52)."""
+        """A code of the standard is renamed on the screen: refused with the way to an exception; an urgent one is used first (C-50, C-53)."""
         from datetime import timedelta
         from django.utils import timezone
         from . import policies, standard_process
@@ -1985,6 +1986,100 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(policies.value(organization, 'approval.deadline', 'days'), 30)
         self.assertIsNotNone(StandardException.objects.get().first_applied_at)
         self.problems = [x for x in self.problems if 'status of 4' not in x]
+        self.assert_clean()
+
+    def test_29_switching_off_needs_an_exception(self):
+        """0 and 사용 안 함 are refused on the policy screen, and the form of an exception opens with them (C-30, C-31, CHG-24)."""
+        self.login('orgadmin'); page = self.page
+        for key, good, field, off in (('approval.deadline', dict(days='2', cab_days='3', remind_days='1', return_late='ON'), 'remind_days', '0'),
+                                      ('record.hold', dict(max_days='10', ask_days='3', ask_times='3'), 'max_days', '0'),
+                                      ('change.emergency', dict(use='ON', percent='10'), 'use', 'OFF')):
+            with self.subTest(key):
+                page.goto(self.url(f'/console/policies/{key}'))
+                form = self.opened('#policy-draft')
+                def put(name, value):
+                    box = form.locator(f'[data-value={name}]')
+                    box.select_option(value) if box.evaluate('e=>e.tagName') == 'SELECT' else box.fill(value)
+                for name, value in {**good, field: off}.items(): put(name, value)
+                form.locator('[data-field=reason]').fill('쓰지 않음')
+                form.locator('button.primary').click()
+                expect(form.locator('.form-error')).to_contain_text('표준 예외 신청')
+                self.shot(f'refused-{key}')
+                form.locator('.form-error a').click()
+                page.wait_for_url('**/standard-exceptions?**')
+                expect(page.locator(f'#exception-values [data-value={field}]')).to_have_value(off)
+                page.goto(self.url(f'/console/policies/{key}'))
+                form = self.opened('#policy-draft')
+                for name, value in good.items(): put(name, value)
+                form.locator('[data-field=reason]').fill('표준값')
+                with self.saving(): form.locator('button.primary').click()
+                expect(page.locator('#policy-waiting')).to_be_visible()  # the values of the standard are taken
+        self.problems = [x for x in self.problems if 'status of 4' not in x]
+        self.assert_clean()
+
+    def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
+        """U-15: 완료, 진행 중 and 예정 as words, who and when as in the history; an operator switches it off."""
+        from django.utils import timezone
+        from datetime import timedelta
+        from .models import ChangeHistory, ConfigurationItem, Person
+        from .change_control import create_change
+        from .templatetags.desk_tags import local_time
+        import uuid
+        agent = Person.objects.get(user__username='agent')
+        made, _ = create_change(agent, dict(title='E2E 반려된 변경', description='확인', type='NORMAL', impact=2, likelihood=2, group_id=str(agent.membership_set.first().group_id), implementation_plan='추가', backout_plan='삭제', test_plan='점검',
+                                            ci_ids=[str(ConfigurationItem.objects.filter(organization=agent.organization).first().id)]), uuid.uuid4(), None)
+        address, page = self.url(f"/work/changes/{made['id']}"), self.page
+        self.login('agent'); page.goto(address); self.act('SUBMIT')
+        self.login('manager'); page.goto(address)
+        page.click('[data-dialog-open=stage-REQUEST_APPROVAL]')
+        form = page.locator('dialog[data-action=REQUEST_APPROVAL] form')
+        people = form.locator('[data-field=approver_ids]')
+        people.select_option(people.evaluate("e=>[...e.options].find(o=>o.value&&!o.disabled).value"))
+        start = timezone.localtime() + timedelta(hours=1)
+        form.locator('[data-field=planned_start]').fill(start.strftime('%Y-%m-%dT%H:%M')); form.locator('[data-field=planned_end]').fill((start + timedelta(hours=4)).strftime('%Y-%m-%dT%H:%M'))
+        with self.saving(): form.locator('button.primary').click()
+        self.act('REJECT', reason='시험 계획 보완')
+        self.assertEqual({k: v for k, v in self.diagram('change-returned').items() if k in ('등록', '접수', '변경계획', '처리', '종료')}, {'등록': 'done', '접수': 'done', '변경계획': 'now', '처리': 'todo', '종료': 'todo'})
+        page.click('[data-dialog-open=workflow-diagram]')
+        card = lambda name: page.locator('#workflow-diagram [data-node]', has=page.locator('.fx-name', has_text=re.compile(f'^{name}$')))
+        received = ChangeHistory.objects.get(object_id=made['id'], from_status='DRAFT', to_status='ASSESSMENT')
+        for name, words in (('등록', ['완료']), ('접수', ['완료', received.actor.display_name, local_time(received.created_at)]), ('변경계획', ['진행 중', '반려됨']), ('처리', ['예정']), ('종료', ['예정'])):
+            for word in words: expect(card(name)).to_contain_text(word)
+        self.login('orgadmin')
+        page.goto(self.url('/console/policies/screen.progress'))
+        form = self.opened('#policy-draft')
+        form.locator('[data-value=use]').select_option('OFF'); form.locator('[data-field=reason]').fill('단계 막대만 사용')
+        with self.saving(): form.locator('button.primary').click()
+        self.submit('#policy-submit')
+        self.login('manager'); page.goto(address)
+        expect(page.locator('.stage-steps')).to_be_visible(); expect(page.locator('[data-dialog-open=workflow-diagram]')).to_have_count(0)
+        self.assert_clean()
+
+    def test_31_knowledge_has_the_same_names_everywhere(self):
+        """KB-01, KB-02: the kinds and audiences on the knowledge screen and in the conditions of an approval line (D-42)."""
+        kinds, audiences = ['사용 방법', '자주 묻는 질문', '작업 안내', '알려진 오류'], ['담당자용', '지정 그룹', '전체']
+        self.login('orgadmin'); page = self.page
+        page.goto(self.url('/console/approval-lines/new'))
+        page.locator('#process-create [name=code]').click(); page.keyboard.type('APR_E2E_KB')
+        page.locator('#process-create [name=name]').click(); page.keyboard.type('지식결재')
+        page.click('#process-create button[type=submit]')
+        use = page.locator('#approval-line-use')
+        use.locator('[data-line=point]').select_option('KNOWLEDGE:REVIEW')
+        self.assertEqual(use.locator('[data-line-when=kind] option').all_inner_texts(), kinds)
+        self.assertEqual(use.locator('[data-line-when=audience] option').all_inner_texts(), audiences)
+        use.scroll_into_view_if_needed(); self.shot('approval-line-knowledge')
+        self.problems.clear()
+        self.login('manager')
+        page.goto(self.url('/knowledge/new'))
+        form = page.locator('main form[data-config-form]').first
+        self.assertEqual(form.locator('[data-field=kind] option').all_inner_texts(), kinds)
+        self.assertEqual(form.locator('[data-field=audience] option').all_inner_texts(), audiences)
+        self.shot('knowledge-new')
+        form.locator('[data-field=kind]').select_option('GUIDE'); form.locator('[data-field=title]').fill('E2E 작업 안내'); form.locator('[data-field=resolution]').fill('순서대로 합니다')
+        with page.expect_navigation(url='**/knowledge/*-*'): form.locator('button.primary').click()
+        expect(page.locator('main')).to_contain_text('작업 안내 · '); expect(page.locator('main')).to_contain_text('담당자용')
+        page.goto(self.url('/knowledge?kind=GUIDE'))
+        expect(page.locator('main table')).to_contain_text('E2E 작업 안내')
         self.assert_clean()
 
     def test_27_every_save_button_sends_what_the_server_takes(self):

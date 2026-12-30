@@ -41,6 +41,9 @@ class ProblemDiagramTests(only(StagedProblemTests)):
         self.assertEqual([lane['id'] for lane in model['lanes']][:4], ['RECEIVE', 'ANALYSE', 'PROCESS', 'CLOSE'])
         card = next(n for n in model['nodes'] if n['key'] == 'review')
         self.assertEqual((card['sub'], card['badge']), (f'결재 · {self.manager.display_name}', dict(text='완료', tone='good')))
+        from .templatetags.desk_tags import local_time
+        decided = run.events.filter(action='APPROVE', node_key='review').latest('created_at')
+        self.assertEqual(card['when'], local_time(decided.created_at))
 
     def test_the_other_way_of_a_condition_is_passed_by(self):
         graph = self.graph(self.node('receive', 'RECEIVE', 'big', role='GROUP'), dict(key='big', label='큰 문제', type='CONDITION', condition=dict(field='size', op='eq', value='L'), true='extra', false='analyse'),
@@ -68,10 +71,41 @@ class IncidentDiagramTests(only(StagedIncidentTests)):
         self.assertContains(page, 'data-workflow-diagram'); self.assertContains(page, 'workflow-diagram.js')
         model = for_record('INCIDENT', t, [dict(code='REGISTER', label='등록', state='done', who='완료 · 김'), dict(code='RECEIVE', label='접수', state='current', hold='보류'), dict(code='CLOSE', label='종료', state='todo')])
         self.assertEqual([(n['type'], n['state'], n['sub']) for n in model['nodes']], [('START', 'done', '김'), ('TASK', 'now', ''), ('END', 'todo', '')])
-        self.assertEqual((model['nodes'][1]['badge'], model['lanes']), (dict(text='보류', tone='warn'), []))
+        self.assertEqual([n['badge']['text'] for n in model['nodes']], ['완료', '진행 중', '예정'])  # U-15: words, not only colours
+        self.assertEqual((model['nodes'][1]['mark'], model['lanes']), (dict(text='보류', tone='warn'), []))
         self.bind(self.publish(self.standard()))
         run = self.run_of(self.incident().id)
         self.assertContains(self.get(self.agent, f'/processes/{run.id}'), 'data-workflow-diagram')
+
+
+class ChangeDiagramTests(TestCase):
+    """U-15: a change sent back by [승인 반려], with the people, times and deadlines of its history."""
+    def test_words_times_and_the_deadline(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import ChangeHistory, ChangeRequest, Group, Organization, Person
+        from .service_desk import steps_section
+        from .templatetags.desk_tags import local_time
+        from .test_policies import in_force
+        from django.contrib.auth.models import User
+        org = Organization.objects.create(name='Diagram')
+        p = Person.objects.create(user=User.objects.create_user('d'), organization=org, display_name='담당')
+        change = ChangeRequest.objects.create(organization=org, number='CHG-D', title='교체', description='x', status='APPROVAL', requested_by=p, assignee=p, group=Group.objects.create(organization=org, name='G', code='G'))
+        def went(*line):
+            for old, new in line: ChangeHistory.objects.create(organization=org, object_key='CHANGE', object_id=change.id, from_status=old, to_status=new, actor=p)
+        def cards(): return {n['key']: n for n in steps_section('CHANGE')(p, change, {})['diagram']['nodes']}
+        went(('', 'DRAFT'), ('DRAFT', 'ASSESSMENT'), ('ASSESSMENT', 'APPROVAL'))
+        self.assertEqual(cards()['APPROVE']['when'], '')  # no deadline is set
+        in_force(org, p, 'approval.deadline', timezone.now() - timedelta(days=1), days=2, cab_days=3, remind_days=1, return_late='ON')
+        from .record_deadlines import due_of
+        self.assertEqual(cards()['APPROVE']['when'], '기한 ' + local_time(due_of('CHANGE', change)))
+        change.status = 'ASSESSMENT'; change.save(); went(('APPROVAL', 'ASSESSMENT'))
+        now = cards()
+        self.assertEqual([now[k]['badge']['text'] for k in ('REGISTER', 'RECEIVE', 'PLAN', 'PROCESS', 'CLOSE')], ['완료', '완료', '진행 중', '예정', '예정'])
+        received = ChangeHistory.objects.get(object_id=change.id, from_status='DRAFT')
+        self.assertEqual((now['RECEIVE']['sub'], now['RECEIVE']['when']), ('담당', local_time(received.created_at)))
+        in_force(org, p, 'screen.progress', use='OFF')
+        self.assertIsNone(steps_section('CHANGE')(p, change, {})['diagram'])
 
 
 class RequestDiagramTests(only(StagedRequestTests)):

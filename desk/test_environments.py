@@ -46,6 +46,13 @@ class EnvironmentTests(Base):
         self.ok(self.choose('production'))
         self.assertEqual(env.current(), 'production')
 
+    def test_the_history_cannot_be_changed_or_deleted(self):
+        from django.db import DatabaseError, transaction
+        row = EnvironmentChoice.objects.create(value='development')
+        for attempt in (lambda: EnvironmentChoice.objects.filter(id=row.id).update(value='production'), lambda: EnvironmentChoice.objects.filter(id=row.id).delete()):
+            with self.assertRaises(DatabaseError), transaction.atomic(): attempt()
+        self.assertEqual(env.current(), 'development')
+
     def test_only_system_administrators_see_the_production_environment(self):
         developer = Person.objects.get(id=self.peer.id)
         RoleGrant.objects.create(organization=self.org, person=developer, role='DEVELOPER')

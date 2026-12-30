@@ -160,7 +160,8 @@ def steps_section(key):
         if key != 'ASSET' or _asset_people(p, obj): stage_people(key, obj, out, line)
         from .stages import open_steps
         from .workflow_diagram import for_record
-        return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj), diagram=for_record(key, obj, out) if key in DRAWN else None)
+        from .policies import on
+        return dict(kind='steps', steps=out, open_steps=open_steps(p, key, obj), diagram=for_record(key, obj, out) if key in DRAWN and on(obj, 'screen.progress') else None)  # U-15
     return provider
 
 
