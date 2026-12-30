@@ -610,6 +610,58 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(main).not_to_contain_text('내부 메모')
         self.assert_clean()
 
+    def test_03b_every_record_takes_comments_and_shows_its_history(self):
+        """댓글 and 처리 이력 stand on every kind of record, in one order; the button is pressed on each (ADR-111)."""
+        from .models import Asset, ConfigurationItem, Group, Person, RoleGrant
+        from .test_record_talk import every_record
+        self.login('agent')
+        who = {p.user.username: p for p in Person.objects.select_related('user')}
+        for role in ('CHANGE_MANAGER', 'PROBLEM_MANAGER', 'RELEASE_MANAGER', 'PROCUREMENT_MANAGER', 'STANDARD_MANAGER'):
+            RoleGrant.objects.get_or_create(organization=who['manager'].organization, person=who['manager'], role=role)
+        group, ci = Group.objects.get(name='IT 서비스 데스크'), ConfigurationItem.objects.get(ci_no='CI-001')
+        def made(path, data):
+            answer = self.page.evaluate("""async ([path, data]) => { const r = await fetch(path, {method: 'POST', body: JSON.stringify(data), headers: {'Content-Type': 'application/json',
+                'Idempotency-Key': crypto.randomUUID(), 'X-CSRFToken': document.cookie.match(/csrftoken=([^;]+)/)?.[1] || document.querySelector('[name=csrfmiddlewaretoken]').value}}); return r.json(); }""", [path, data])
+            return answer['id']
+        problem = made('/api/v1/problems', dict(title='댓글 시험 문제', description='반복 지연', group_id=str(group.id), impact=2, urgency=2))
+        change = made('/api/v1/changes', dict(title='댓글 시험 변경', description='패치', group_id=str(group.id), ci_ids=[str(ci.id)], implementation_plan='적용', backout_plan='복구', test_plan='확인'))
+        found = every_record(group.organization, who['manager'], who['employee'], group, Asset.objects.first(), ci, problem, change)
+        from .itsm_flow import url
+        labels = lambda: self.page.locator('.side-tab-rail [role=tab]').evaluate_all("tabs => tabs.map(t => t.textContent.trim())")
+        self.login('manager')
+        for key, ident in found.items():
+            with self.subTest(key=key):
+                self.page.goto(self.url(url(key, ident)))
+                shown = [x.split('\n')[0].strip() for x in labels()]
+                stages = key not in ('CONTRACT', 'PURCHASE_REQUISITION', 'PURCHASE_ORDER', 'FEEDBACK')
+                self.assertEqual(shown[:3], ['처리 단계', '댓글', '처리 이력'] if stages else ['댓글', '처리 이력'], key)
+                self.page.locator('#side-tab-comments').click()
+                form = self.page.locator('[data-command=comment] form')
+                expect(form.locator('[name=visibility]')).to_have_value('INTERNAL')
+                form.locator('button:not([type=button])').click()  # nothing written: the form keeps the person there
+                self.assertTrue(form.locator('[name=body]').evaluate('e => !e.checkValidity()'))
+                self.command('comment', fills={'body': f'{key} 내부 메모'})
+                self.command('comment', selects={'visibility': {'value': 'PUBLIC'}}, fills={'body': f'{key} 공개 안내'})
+                panel = self.page.locator('#side-panel-comments')
+                expect(panel).to_be_visible()  # saving leaves the tab open
+                expect(panel).to_contain_text(f'{key} 내부 메모'); expect(panel).to_contain_text(f'{key} 공개 안내')
+                self.shot(f'talk-{key.lower()}')
+                self.page.locator('#side-tab-history').click()
+                expect(self.page.locator('#side-panel-history')).to_be_visible()
+                self.shot(f'history-{key.lower()}')
+        self.login('employee')  # sees and writes public comments only
+        for key in ('KNOWLEDGE', 'FEEDBACK'):
+            self.page.goto(self.url(url(key, found[key])))
+            self.page.locator('#side-tab-comments').click()
+            panel = self.page.locator('#side-panel-comments')
+            expect(panel).to_contain_text(f'{key} 공개 안내'); expect(panel).not_to_contain_text('내부 메모')
+            self.assertEqual(self.page.locator('[data-command=comment] [name=visibility] option').evaluate_all('o => o.map(x => x.value)'), ['PUBLIC'])
+            self.command('comment', fills={'body': '읽는 사람의 댓글'})
+            expect(panel).to_contain_text('읽는 사람의 댓글')
+        self.page.goto(self.url(url('PROBLEM', problem)))
+        expect(self.page.locator('#side-tab-comments')).to_have_count(0)
+        self.assert_clean()
+
     def test_04_double_click_submit_creates_one_incident(self):
         from desk.models import Ticket
         self.login('employee')

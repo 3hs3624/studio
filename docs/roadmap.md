@@ -214,6 +214,8 @@ Windows PC용 한 줄 Docker 설치와 개발계→운영계 이관 확인(2026-
 
 시스템 관리자가 화면에서 개발·검증·운영 환경을 고르고 최초 설치 때 묻는 기능, 역할별 환경 표시(2026-12-30): 구현, [ADR-102](adr/102-environment-choice.md).
 
+모든 기록의 댓글과 처리 이력 탭(2026-12-30): 구현, [ADR-111](adr/111-comments-and-history-on-every-record.md).
+
 `admin`을 모든 역할과 작업 그룹에 자동 배정(2026-12-30): 구현, [ADR-107](adr/107-admin-in-every-role-and-group.md).
 
 운영 콘솔과 업무 화면의 저장 단추를 모두 실제 브라우저로 눌러 점검하고, 찾은 결함을 고쳤습니다(2026-12-30, [화면 점검 결과](audits/2026-12-30-screen-inspection.md)). 자산과 구성항목을 화면에서 연결하고 양쪽에서 볼 수 있으며, 카탈로그의 새 버전을 지금 값으로 시작하고, 구매 입고에서 자산 등록 항목을 함께 입력합니다. 마이그레이션 없음, 시험 `desk/test_console_inspection.py`, `desk/test_e2e_browser.py`의 `test_27`.

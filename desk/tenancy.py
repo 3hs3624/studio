@@ -47,7 +47,7 @@ THROUGH = {
     'GroupwareApproval': ('ticket', 'change'), 'ReconciliationConflict': ('ci', 'source'), 'VulnFinding': ('ci', 'asset'), 'StockMovement': ('request', 'asset'),  # the first one that is filled in
     'DocumentVersion': 'document', 'DocumentLink': 'document', 'DestructionItem': 'batch', 'ExceptionLog': 'exception', 'ExceptionDocument': 'exception', 'CatalogVersion': 'item', 'CatalogAudience': 'catalog_version',
 }
-REACHED = ['ChangeHistory', 'WorkAssignment', 'RecordReturn', 'RecordHold', 'RecordDecision', 'ApprovalRound', 'ApprovalSeat', 'RecordStatusDetail', 'ObjectExtension', 'ObjectAttributeIndex', 'EscalationLog', 'PublishMessage', 'ProcessLink', 'IntegrationJob', 'IntegrationEvent', 'AuditEvent', 'OutboxEvent', 'Notification', 'NotificationDelivery']
+REACHED = ['ChangeHistory', 'RecordComment', 'WorkAssignment', 'RecordReturn', 'RecordHold', 'RecordDecision', 'ApprovalRound', 'ApprovalSeat', 'RecordStatusDetail', 'ObjectExtension', 'ObjectAttributeIndex', 'EscalationLog', 'PublishMessage', 'ProcessLink', 'IntegrationJob', 'IntegrationEvent', 'AuditEvent', 'OutboxEvent', 'Notification', 'NotificationDelivery']
 
 SHARED = [
     'Organization', 'Tenant', 'TenantMember', 'Group', 'Membership', 'RoleGrant', 'IdempotencyRecord', 'BusinessCalendar', 'Supplier', 'Stockroom', 'StockItem', 'StockBalance',

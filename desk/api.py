@@ -151,6 +151,13 @@ def comments(request,id):
         qs=qs.filter(visibility='PUBLIC')
     return s.page(request.actor,qs,params,lambda c:contacts.shown(request.actor,t,s.comment_data(c)),'comments:'+str(id))
 
+@endpoint(['GET','POST'])
+def record_comments(request,key,id):
+    from . import record_comments as rc
+    if key not in rc.KEYS: s.fail('NOT_FOUND','댓글을 쓸 수 있는 기록이 아닙니다.',404)
+    if request.method=='POST': return command(request,'cmt_'+key,id)
+    return rc.listed(request.actor,key,id,query(request,['limit','cursor']))
+
 @endpoint(['GET'])
 def activity(request,id):
     t=s.get_ticket(request.actor,id)
