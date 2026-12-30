@@ -131,6 +131,13 @@ python3 deploy/local_split/control.py verify
 python3 deploy/local_split/control.py test-accounts
 ```
 
+기준 데이터(표준 프로세스 패키지, 부서, 작업그룹, 카탈로그)와 자산, 구성항목, 프로세스별 10건 이상의 건을 함께 등록하려면 아래를 실행합니다. 위 명령도 안에서 실행하며 3~4분 걸립니다. 이미 있는 것은 바꾸지 않습니다([ADR-105](../../docs/adr/105-process-records.md)). 지우는 명령은 없으므로 먼저 `backup`을 실행합니다.
+
+```bash
+python3 deploy/local_split/control.py backup
+python3 deploy/local_split/control.py sample-data
+```
+
 ## 운영 설정
 
 개발·검증·운영 환경은 새로 설치한 뒤 `admin`으로 처음 로그인하면 뜨는 "운영 환경 선택" 창에서 고릅니다. 나중에 바꾸려면 운영 콘솔 > 시스템 관리 > 운영 환경 선택을 씁니다([ADR-102](../../docs/adr/102-environment-choice.md)). `configure`나 `configure-ap`의 `--environment`(development, staging, production)는 그 창에서 미리 골라 둘 값입니다. 화면에서 고른 뒤에는 `.env.ap`의 `STUDIO_ENVIRONMENT`를 고쳐도 바뀌지 않습니다.
