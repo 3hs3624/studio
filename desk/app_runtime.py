@@ -56,7 +56,7 @@ def display(value, kind='text', labels=None):
 
 # ---- per-object registry ----
 
-HISTORY = '처리 이력'  # one name on every record (ADR-109)
+HISTORY = '처리 이력'  # one name on every record (ADR-110)
 
 
 def _asset_tabs():
@@ -2524,7 +2524,7 @@ def _with_documents(key, build):
 
 
 def _with_talk(key, build):
-    """댓글 and 처리 이력 on every record (ADR-109). A record without a history of its own reads the audit trail."""
+    """댓글 and 처리 이력 on every record (ADR-110). A record without a history of its own reads the audit trail."""
     def wrapped():
         from . import record_comments as rc, service_desk as sd
         sc = build()

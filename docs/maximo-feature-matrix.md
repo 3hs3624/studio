@@ -275,7 +275,7 @@ CAB 심의 순서와 서비스별 위원·대리자, 허용 목록의 승인, �
 
 시험하는 설치본에 기준 데이터(표준 패키지, 부서, 그룹, 카탈로그)와 자산 40건, 구성항목 24건, 프로세스별 10건 이상의 건과 SLA 월 평가를 한 번에 등록하는 명령을 **구현**했습니다(2026-12-30, [ADR-105](adr/105-process-records.md)). 개발·검증 환경만, 마이그레이션 없음, 시험 `desk/test_process_records.py`.
 
-모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두었습니다(2026-12-30, [ADR-109](adr/109-comments-and-history-on-every-record.md)).
+모든 기록의 상세 화면에 댓글과 처리 이력 탭을 두었습니다(2026-12-30, [ADR-110](adr/110-comments-and-history-on-every-record.md)).
 
 설치할 때 만드는 `admin`을 모든 역할, 작업 그룹, 고객사에 자동으로 배정해 모든 건을 보고 처리하게 했습니다(2026-12-30, [ADR-107](adr/107-admin-in-every-role-and-group.md)). 화면에서 빼면 다시 들어가지 않고, 다른 사람의 배정·승인은 바뀌지 않습니다. 마이그레이션 0103, 시험 `desk/test_admin_access.py`, `desk/test_e2e_browser.py`의 `test_29`.
 
