@@ -16,10 +16,9 @@ def visible_runs(actor):
 
 
 def scoped_people(query,actor,scope,path):
-    if scope=='mine':return query.filter(**{path+'_id':actor.id})
-    if scope=='department':
-        if not actor.department_id:return query.none()
-        return query.filter(**{path+'__department_id':actor.department_id})
+    own=Q(**{path+'_id':actor.id})
+    if scope=='mine' or scope=='department' and not actor.department_id:return query.filter(own)
+    if scope=='department':return query.filter(own|Q(**{path+'__department_id':actor.department_id}))  # mine always belong to it
     return query
 
 
