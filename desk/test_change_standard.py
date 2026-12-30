@@ -11,6 +11,7 @@ from .change_work import ensure
 from .test_change_work import iso
 from .test_incident_problem_standard import Base
 
+LATER = ('group_id', 'impact', 'likelihood', 'planned_start', 'planned_end', 'implementation_plan', 'backout_plan', 'test_plan')
 PLAN = dict(implementation_plan='업그레이드', backout_plan='스냅샷 복구', test_plan='송수신 확인')
 
 
@@ -38,6 +39,7 @@ class ChangeBase(Base):
     def change(self, ci=True, **data):
         body = dict(dict(title='메일 서버 업그레이드', description='버전 전환', group_id=str(self.group.id), **PLAN), **data)
         if ci: body['ci_ids'] = [str(self.server.id)]
+        if sa.profile(self.org, 'CHANGE')['plan_at'] == 'PLAN': body = {k: v for k, v in body.items() if k not in LATER}
         return ChangeRequest.objects.get(id=self.ok(self.post(self.other_agent, '/api/v1/changes', body), 201)['id'])
 
     def do(self, actor, c, action, expected=200, code=None, **data):
@@ -59,6 +61,9 @@ class ChangeBase(Base):
     def received(self, kind='NORMAL', extra=None, **data):
         c = self.change(**data)
         self.do(self.manager, c, 'SUBMIT', type=kind, group_id=str(self.group.id), assignee_id=str(self.agent.id), **(extra or {}))
+        if sa.profile(self.org, 'CHANGE')['plan_at'] == 'PLAN':  # what registration does not take is written in 변경계획
+            self.patch(self.agent, c, dict(dict(impact=2, likelihood=2, **PLAN), **{k: v for k, v in data.items() if k in LATER}, expected_version=c.row_version))
+            c.refresh_from_db()
         return c
 
     def asked(self, start=-1, cab=None, **data):
@@ -124,6 +129,8 @@ class TypeTests(ChangeBase):
         self.do(self.manager, c, 'SUBMIT', pre_approved_id=work['id'], **who)
         self.assertEqual((c.type, c.implementation_plan, c.pre_approved.name), ('STANDARD', '교체', '인증서 교체'))
         when = dict(planned_start=iso(-1), planned_end=iso(3))
+        self.do(self.agent, c, 'SCHEDULE', 422, 'GRADE_REQUIRED', **when)
+        self.patch(self.agent, c, dict(impact=3, likelihood=3, expected_version=c.row_version))
         self.ok(self.post(self.manager, f"/api/v1/pre-approved-changes/{work['id']}", dict(active=False, reason='중지', expected_version=1)))
         self.do(self.agent, c, 'SCHEDULE', 409, 'NOT_PRE_APPROVED', **when)
         self.ok(self.post(self.manager, f"/api/v1/pre-approved-changes/{work['id']}", dict(active=True, reason='재개', expected_version=2)))
@@ -261,6 +268,7 @@ class ApprovalTests(ChangeBase):
     def test_the_assignee_neither_approves_nor_reviews(self):
         c = self.change(impact=2, likelihood=2)
         self.do(self.manager, c, 'SUBMIT', type='NORMAL', group_id=str(self.group.id), assignee_id=str(self.manager.id))
+        self.patch(self.manager, c, dict(PLAN, impact=2, likelihood=2, expected_version=c.row_version))
         self.do(self.manager, c, 'REQUEST_APPROVAL', cab_review='Y', planned_start=iso(-1), planned_end=iso(3))
         self.assertNotIn(self.manager.id, self.parts(c))
         self.vote(self.boss, c); self.vote(self.cab[0], c); self.vote(self.cab[1], c)

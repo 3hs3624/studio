@@ -308,8 +308,9 @@ def receive(p,data,request_id,target):
         quantity=qty,received_by=p,serials=serials,reason=reason)
     for serial in serials:
         from .assets import mutate as create_asset
+        from .resource_rules import model_needed
         result,_=create_asset(p,'asset_create',{'asset_no':serial['asset_no'],'name':item.name,'manufacturer':item.manufacturer,
-            'model':item.model,'serial_number':serial['serial_number'],'location':room.location,'portal_visible':False,
+            'model':item.model or (item.name if model_needed(p.organization) else ''),'serial_number':serial['serial_number'],'location':room.location,'portal_visible':False,
             'reason':'발주 입고: '+receipt.reference},request_id,None)
         # what the 등록 stage of an asset asks for (자산 유형 등), the same answers for every piece of the receipt
         stage_fields.created(p,'asset_create',result['id'],data.get('fields'),request_id)

@@ -86,7 +86,7 @@ TRANSITIONS = {
     },
     'KNOWLEDGE': {
         'SUBMIT': (['DRAFT'], 'REVIEW', '검토 요청'), 'APPROVE': (['REVIEW'], 'PUBLISHED', '공개 승인'), 'REJECT': (['REVIEW'], 'DRAFT', '승인 반려'),
-        'PUBLISH': (['DRAFT'], 'PUBLISHED', '공개'), 'REVISE': (['PUBLISHED'], 'DRAFT', '개정'),
+        'PUBLISH': (['DRAFT'], 'PUBLISHED', '공개'), 'REVISE': (['PUBLISHED', 'RETIRED'], 'DRAFT', '개정'),
         'CONFIRM': (['PUBLISHED'], 'PUBLISHED', '유효 확인'), 'RETIRE': (['DRAFT', 'PUBLISHED'], 'RETIRED', '폐기'),
     },
     'FEEDBACK': {

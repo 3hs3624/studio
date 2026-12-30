@@ -291,7 +291,7 @@ document.addEventListener('submit', async event => {
       else if (kind === 'code-group') go('/console/codes/'+result.id);
       else if (kind === 'entity-save') go((form.dataset.detailBase || '/console/entities') + '/' + result.id);
       else if (form.dataset.fromIncident) go('/work/incidents/' + form.dataset.fromIncident);
-      else if (kind === 'request-create') go('/portal/requests/' + result.id);
+      else if (kind === 'request-create') { if(!form.querySelector('[data-register-files]')||await desk.sendFiles(form,result.id,'/portal/requests/'+result.id)) go('/portal/requests/' + result.id); }
       else stay();
     } catch (err) {
       desk.refused(error, err.message || '연결을 확인하고 다시 시도하십시오.', err.details);

@@ -150,7 +150,7 @@ def action(p, data, request_id, target):
         until = rules.valid_until(a)
         s.record(p, a, 'KNOWLEDGE_CONFIRM', request_id, after={'valid_until': until.isoformat() if until else None, 'reason': reason})
         return data_(p, a), 200
-    if act == 'REVISE' and rules.setting(a.organization, 'kb_revision') == 'COPY':
+    if act == 'REVISE' and a.status == 'PUBLISHED' and rules.setting(a.organization, 'kb_revision') == 'COPY':
         copy = rules.new_revision(p, a)
         _cc().history(p, 'KNOWLEDGE', copy, '', reason)
         s.record(p, copy, 'KNOWLEDGE_REVISION', request_id, after={'number': copy.number, 'revises': a.number, 'reason': reason})
@@ -289,10 +289,17 @@ def from_record(p, key, obj, request_id):
     return a
 
 
-def wants(data):
+def wants(data, source=None):
     value = data.pop('register_knowledge', False) if isinstance(data, dict) else False
     if type(value) is not bool: s.fail('INVALID_FIELD', 'register_knowledge는 참/거짓입니다.')
+    if value and source is not None and not at_done(source): s.fail('INVALID_FIELD', '지식은 [지식 등록]으로 등록합니다.')
     return value
+
+
+def at_done(source):
+    """Is the checkbox that makes an article offered when the work is completed? (INC-14)"""
+    from .policies import value
+    return value(source, 'knowledge.register', 'at_done') == 'ON'
 
 
 WORD = re.compile(r'[0-9A-Za-z가-힣]{2,}')

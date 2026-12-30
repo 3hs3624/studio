@@ -129,13 +129,13 @@ class PriorityTests(Case):
     def test_levels_give_the_priority_and_a_missed_target_keeps_it(self):
         t = self.working()
         self.command(self.lead, t, 'priority', 'INVALID_FIELD', impact=1, urgency=1, reason='x')
-        self.policy('priority.adjust', use='ON', by='LEVELS')
+        self.policy('priority.adjust', use='ON', problem='ON', by='LEVELS')
         self.command(self.lead, t, 'priority', 'INVALID_FIELD', priority=1, reason='x')
         self.command(self.lead, t, 'priority', impact=1, urgency=1, reason='전사 영향')
         self.assertEqual((t.incident.impact, t.incident.urgency, t.incident.priority), (1, 1, 1))
         seen = AuditEvent.objects.get(action='INCIDENT_PRIORITY_ADJUSTED')
         self.assertEqual((seen.before_data['impact'], seen.after_data['impact']), (2, 1))
-        self.policy('priority.adjust', use='OFF', by='LEVELS')
+        self.policy('priority.adjust', use='OFF', problem='OFF', by='LEVELS')
         self.command(self.lead, t, 'priority', 'POLICY_OFF', impact=3, urgency=3, reason='x')
 
     def test_a_missed_request_cannot_be_lowered(self):

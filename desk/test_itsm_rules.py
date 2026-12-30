@@ -43,6 +43,7 @@ class ItsmRuleTests(CatalogFixtures, TestCase):
         self.assertEqual(Incident.objects.get(ticket_id=t['id']).priority, 1)
         self.post(self.manager, path, {'process': 'SERVICE_REQUEST', 'matrix': [[5, 5, 5]] * 3, 'reason': '요청은 낮게'})
         r = self.request_in_progress()
+        Ticket.objects.filter(id=r['id']).update(status='APPROVED')  # 접수: later only [우선순위 조정] changes it
         out = self.post(self.agent, f"/api/v1/requests/{r['id']}/priority", {'impact': 1, 'urgency': 1, 'expected_version': r['version']})
         self.assertEqual(out['priority'], 5)
         self.assertEqual(RequestPriority.objects.get(ticket_id=r['id']).priority, 5)

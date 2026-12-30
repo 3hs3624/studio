@@ -210,7 +210,7 @@ class IncidentStandardTests(Base):
 
 class ProblemStandardTests(Base):
     def problem(self, **data):
-        out = self.ok(self.post(self.agent, '/api/v1/problems', dict(dict(title='반복 장애', description='매일 09시', group_id=str(self.group.id)), **data)), 201)
+        out = self.ok(self.post(self.agent, '/api/v1/problems', dict(dict(title='반복 장애', description='매일 09시', **({} if sa.profile(self.org, 'PROBLEM')['group_at'] == 'RECEIVE' else {'group_id': str(self.group.id)})), **data)), 201)
         return Problem.objects.get(id=out['id'])
 
     def step(self, pr, action, expected=200, code=None, actor=None, **data):

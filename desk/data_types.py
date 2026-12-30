@@ -107,7 +107,9 @@ def scalar(field,value):
             date.fromisoformat(value)
         elif kind=='datetime':
             item=datetime.fromisoformat(value.replace('Z','+00:00'))
-            if item.tzinfo is None:fail()
+            if item.tzinfo is None:  # what the date and time input of a browser sends: the clock of the organization
+                from django.utils import timezone
+                value=timezone.make_aware(item).isoformat()
         elif kind=='time':
             if not re.fullmatch(r'\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?',value):fail()
             time.fromisoformat(value)

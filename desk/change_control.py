@@ -356,8 +356,25 @@ def change_actions(p, c):
     return _enabled(p, 'CHANGE', [a for a, ok in rules.items() if ok and a not in held])
 
 
+def plan_only(c):
+    """The plan, the grade and the values of CIs are written in 변경계획 only (C-21, CHG-18)."""
+    from .change_rules import setting
+    return setting(c, 'plan_at') == 'PLAN'
+
+
+def values_open(c):
+    return c.status == 'ASSESSMENT' if plan_only(c) else c.status not in ('CLOSED', 'CANCELLED', 'REJECTED', 'POST_APPROVAL', 'REVIEW')
+
+
+def graded(c):
+    """Somebody settled 영향도 and 발생 가능성. Where the plan is written in 변경계획 only, registration does not ask them."""
+    from .models import AuditEvent
+    return c.status not in ('RETURNED', 'DRAFT', 'ASSESSMENT') or not plan_only(c) or AuditEvent.objects.filter(organization_id=c.organization_id, entity_id=c.id, action='CHANGE_GRADED').exists()
+
+
 def can_edit(p, c):
     """The requester and change managers until the plan is complete; whoever works the change writes its plan."""
+    if plan_only(c) and c.status != 'ASSESSMENT': return False
     return c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or c.status == 'ASSESSMENT' and can_work(p, c))
 
 
@@ -384,7 +401,7 @@ def _flags(c):
 
 @hides_contacts
 def change_data(p, c, detail=False):
-    data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk,
+    data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk, 'graded': graded(c),
             'impact': c.impact, 'likelihood': c.likelihood, 'group': {'id': str(c.group_id), 'name': c.group.name},
             'assignee': _person_data(c.assignee), 'requested_by': _person_data(c.requested_by),
             'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end), 'outcome': c.outcome,
@@ -405,7 +422,7 @@ def change_data(p, c, detail=False):
                     approval_round=rnd,
                     approvals=[{'approver': _person_data(a.approver), 'part': a.part, 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
                     can_decide=c.status in ('APPROVAL', 'POST_APPROVAL') and _may_decide(p, c, approvals),
-                    can_edit=can_edit(p, c), complete_blocked=_complete_blocked(c),
+                    can_edit=can_edit(p, c), can_change_ci=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or can_work(p, c)), complete_blocked=_complete_blocked(c),
                     can_assign=_assignable(p, 'CHANGE', c),
                     process=_process_data(p, c),
                     conflicts=[{'id': str(x.id), 'number': x.number, 'status': x.status} for x in conflicts(c, c.planned_start, c.planned_end)[:10]]
@@ -419,7 +436,7 @@ def _process_data(p, c):
     from . import change_work as cw
     row = cw.variant(c.organization, 'CHANGE', c.type)
     return dict(type_name=row.name if row else c.type, flags=cw.flags(c), can_order=cw.can_order(p, c), work_order_mode=cw.order_mode(c), uses_work_orders=cw.uses_orders(c),
-                can_plan_ci=c.status not in ('CLOSED', 'CANCELLED', 'REJECTED', 'POST_APPROVAL', 'REVIEW') and can_work(p, c),
+                can_plan_ci=values_open(c) and can_work(p, c),
                 work_orders=[cw.work_data(p, w) for w in c.work_orders.select_related('group', 'assignee', 'change', 'created_by').order_by('created_at')],
                 ci_updates=cw.ci_update_rows(c))
 
@@ -427,6 +444,11 @@ def _process_data(p, c):
 def _not_started(obj):
     from .change_steps import not_started
     return not_started(obj)
+
+
+def plan_stages(r):
+    """Stages in which the plan of a release is changed (REL-01)."""
+    return ['PLANNING'] if release_rules.setting(r, 'plan_edit') == 'PLANNING' else RELEASE_EDITABLE
 
 
 def release_actions(p, r):
@@ -449,7 +471,7 @@ def release_data(p, r, detail=False):
         data.update(description=r.description,
                     changes=[{'id': str(c.id), 'number': c.number, 'title': c.title, 'status': c.status, 'risk': c.risk,
                               'planned_start': _iso(c.planned_start), 'deploy_outcome': c.deploy_outcome} for c in r.changes.order_by('planned_start', 'created_at')],
-                    can_edit=r.status in ('PLANNING', 'BUILD') and release_manager(p), can_update=r.status in RELEASE_EDITABLE and release_manager(p),
+                    can_edit=r.status in ('PLANNING', 'BUILD') and release_manager(p), can_update=r.status in RELEASE_EDITABLE and release_manager(p), can_edit_plan=r.status in plan_stages(r) and release_manager(p),
                     returned=_returned(r), test_notes=r.test_notes, approved_by=_person_data(r.approved_by) if r.approved_by_id else None, approved_at=_iso(r.approved_at),
                     outcome_notes=r.outcome_notes, backout_performed=r.backout_performed, actual_start=_iso(r.actual_start), actual_end=_iso(r.actual_end), review_notes=r.review_notes)
     return data
@@ -485,8 +507,8 @@ def replay(p, op, data, result, target):
 def mutate(p, op, data, request_id, target):
     from .change_rules import save_work
     from .change_steps import save_member
-    handlers = {'prb_create': create_problem, 'prb_assign': assign_problem, 'prb_link': link_incident, 'prb_action': problem_action,
-                'chg_create': create_change, 'chg_update': update_change, 'chg_ci': change_ci, 'chg_assign': assign_change,
+    handlers = {'prb_create': register_problem, 'prb_assign': assign_problem, 'prb_link': link_incident, 'prb_action': problem_action,
+                'chg_create': register_change, 'chg_update': update_change, 'chg_ci': change_ci, 'chg_assign': assign_change,
                 'chg_action': change_action, 'chg_decide': decide_change, 'chg_freeze': save_freeze, 'chg_allowed': save_work, 'chg_cab': save_member,
                 'rel_create': create_release, 'rel_update': update_release, 'rel_change': release_change, 'rel_action': release_action}
     if op not in handlers: s.fail('INVALID_OPERATION', '지원하지 않는 변경 관리 동작입니다.', 400)
@@ -502,6 +524,27 @@ def _assignee(p, data, group):
 
 
 # ---------------------------------------------------------------- problems
+
+def _received_by(p, key, data, later=()):
+    """A registration where [접수] settles the group (C-04, C-21): it goes to the group that receives, and what a later stage asks is refused."""
+    from .stage_actions import profile
+    given = profile(p.organization, key)
+    early = [n for n in later if data.get(n) not in (None, '')] if given.get('plan_at') == 'PLAN' else []
+    if given['group_at'] == 'RECEIVE':
+        early += [n for n in ('group_id', 'assignee_id') if data.get(n)]
+        group = Group.objects.filter(organization=p.organization, active=True, triage=True).first()
+        if not group: s.fail('TRIAGE_UNCONFIGURED', '기본 접수 그룹이 설정되지 않았습니다.')
+        data = {**{k: v for k, v in data.items() if k not in ('group_id', 'assignee_id')}, 'group_id': str(group.id)}
+    if early: s.fail('INVALID_FIELD', '등록할 때 받지 않는 항목입니다. 접수나 계획 단계에서 정합니다: ' + ', '.join(early))
+    return data
+
+
+def register_problem(p, data, request_id, target): return create_problem(p, _received_by(p, 'PROBLEM', data), request_id, target)
+
+
+def register_change(p, data, request_id, target):
+    return create_change(p, _received_by(p, 'CHANGE', data, ('impact', 'likelihood', 'planned_start', 'planned_end', *CHANGE_TEXT)), request_id, target)
+
 
 def create_problem(p, data, request_id, target):
     s.check_fields(data, ['title', 'description', 'priority', 'impact', 'urgency', 'group_id', 'assignee_id', 'incident_ids'], ['title', 'description', 'group_id'])
@@ -566,7 +609,7 @@ def problem_action(p, data, request_id, target):
                    ['action', 'expected_version'])
     pr = get_problem(p, target, True); s.version(pr, data)
     from .knowledge import wants
-    if wants(data) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
+    if wants(data, pr) and data['action'] in ('KNOWN_ERROR', 'RESOLVE'):
         result = problem_action(p, data, request_id, target)
         from .knowledge import from_record
         from_record(p, 'PROBLEM', get_problem(p, target), request_id)
@@ -686,7 +729,7 @@ def update_change(p, data, request_id, target):
     fields = ['title', 'description', 'type', 'pre_approved_id', 'emergency_reason', 'start_report', 'emergency_kind', 'emergency_ref', 'reason', 'impact', 'likelihood', 'planned_start', 'planned_end', *CHANGE_TEXT, 'expected_version']
     s.check_fields(data, fields, ['expected_version'])
     c = get_change(p, target, True); s.version(c, data)
-    if not can_edit(p, c): s.fail('INVALID_STATE', '접수·변경계획 단계에서 요청자, 담당 그룹 또는 변경 관리자만 수정할 수 있습니다.', 409)
+    if not can_edit(p, c): s.fail('INVALID_STATE', '변경계획 단계에서 요청자, 담당 그룹 또는 변경 관리자만 수정할 수 있습니다.' if plan_only(c) else '접수·변경계획 단계에서 요청자, 담당 그룹 또는 변경 관리자만 수정할 수 있습니다.', 409)
     before = {'type': c.type, 'risk': c.risk}
     if 'title' in data: c.title = s.text(data, 'title', 200)
     if 'description' in data: c.description = s.text(data, 'description')
@@ -701,6 +744,7 @@ def update_change(p, data, request_id, target):
     if 'planned_end' in data: c.planned_end = moment(data['planned_end'], 'planned_end') if c.status == 'DRAFT' or data['planned_end'] else c.planned_end
     if c.planned_start and c.planned_end and c.planned_end <= c.planned_start: s.fail('INVALID_WINDOW', '종료 예정 일시는 시작 이후여야 합니다.')
     refresh_risk(c); s.bump(c)
+    if 'impact' in data and 'likelihood' in data: s.record(p, c, 'CHANGE_GRADED', request_id, after={'impact': c.impact, 'likelihood': c.likelihood, 'risk': c.risk})
     s.record(p, c, 'CHANGE_UPDATED', request_id, before=before, after={'type': c.type, 'risk': c.risk})
     return change_data(p, c, True), 200
 
@@ -880,6 +924,7 @@ def _complete_plan(c, data):
         if key in data: setattr(c, key, s.text(data, key, 20000, False))
     from .change_rules import check_allowed
     check_allowed(c)
+    if not graded(c): s.fail('GRADE_REQUIRED', '변경 등급이 정해지지 않았습니다. [계획 · 일정 수정]에서 영향도와 발생 가능성을 정하십시오.')
     names = {'implementation_plan': '작업 계획', 'backout_plan': '복구 계획', 'test_plan': '시험 계획'}
     needed = ['implementation_plan', 'backout_plan'] + (['test_plan'] if _flags(c)['full_plan'] else [])
     missing = [names[k] for k in needed if not getattr(c, k).strip()]
@@ -1061,6 +1106,7 @@ def update_release(p, data, request_id, target):
     s.check_fields(data, ['name', 'type', 'description', 'planned_start', 'planned_end', 'owner_id', 'tester_id', 'expected_version'], ['expected_version'])
     r = get_release(p, target, True); s.version(r, data)
     if r.status not in RELEASE_EDITABLE: s.fail('INVALID_STATE', '계획·빌드·시험 단계의 릴리스만 고칠 수 있습니다.', 409)
+    if r.status not in plan_stages(r) and set(data) - {'owner_id', 'tester_id', 'expected_version'}: s.fail('INVALID_STATE', '이름, 유형, 설명, 배포 일정은 계획 단계에서만 고칩니다.', 409)
     before = {'name': r.name, 'type': r.type, 'planned_start': _iso(r.planned_start), 'planned_end': _iso(r.planned_end), 'owner': str(r.owner_id), 'tester': str(r.tester_id or '')}
     release_rules.edit(r, data)
     if 'tester_id' in data: _name_tester(p, r, data)

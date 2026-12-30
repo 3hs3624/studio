@@ -67,7 +67,7 @@ document.addEventListener('submit',async event=>{
       form.querySelectorAll('[data-spread]').forEach(el=>{if(el.value.trim())Object.assign(payload,JSON.parse(el.value));});
       form.querySelectorAll('[data-list]').forEach(el=>{const name=el.dataset.list;payload[name]=payload[name]||[];if(el.checked)payload[name].push(el.value);});
       const inputs=form.querySelectorAll('[data-value]');
-      inputs.forEach(el=>{const bag=el.dataset.bag||'values';payload[bag]=payload[bag]||{};payload[bag][el.dataset.value]=typed(el);});
+      inputs.forEach(el=>{const bag=el.dataset.bag||'values';if(bag==='attributes'&&el.closest('[data-show-for][hidden]'))return;payload[bag]=payload[bag]||{};payload[bag][el.dataset.value]=typed(el);});
       form.querySelectorAll('[data-value-list]').forEach(el=>{payload.values=payload.values||{};payload.values[el.dataset.valueList]=Array.from(el.querySelectorAll('input:checked'),x=>x.value);});
     }catch(reason){error.textContent='JSON 입력 형식을 확인하십시오.';error.hidden=false;return;}
     if(form.dataset.urlTemplate){
@@ -85,7 +85,10 @@ document.addEventListener('submit',async event=>{
       const result=response.status===204?{}:await response.json();
       if(!response.ok)throw Object.assign(new Error(desk.words(form,result.error?.message||'처리에 실패했습니다.')),{details:result.error?.details});
       if(form.dataset.result&&(!('once' in form.dataset)||result.token)){button.disabled=false;desk.answer(form,document.querySelector(form.dataset.result),result);}
-      else if(form.dataset.redirect)desk.go(form,form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||''),button,result);else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
+      else if(form.dataset.redirect){
+        const url=form.dataset.redirect+((form.dataset.redirectField?result[form.dataset.redirectField]:result.code||result.id)||'');
+        if(!form.querySelector('[data-register-files]')||await desk.sendFiles(form,result.id,url))desk.go(form,url,button,result);
+      }else if(form.dataset.leave&&!(await fetch(location.href,{credentials:'same-origin'})).ok)location.assign(form.dataset.leave);
       else desk.done(form,{button,result});
     }catch(reason){desk.refused(error,reason.message,reason.details);button.disabled=false;}
 });})();

@@ -1,4 +1,3 @@
 {% load desk_tags static %}<div class="attach" data-attach data-url="/api/v1/documents/attach" data-kind="{{ up.kind }}" data-object="{{ up.object_id }}" data-size="{{ up.limits.size }}" data-count="{{ up.limits.count }}" data-held="{{ related.rows|length }}">{% csrf_token %}
 <p><span class="attach-drop">파일을 여기에 끌어 놓거나 </span><label class="button secondary">파일 선택<input type="file" multiple data-attach-files></label></p><p class="muted" data-attach-limits>{{ up.limits.text }}</p>
-{% if up.folders|length > 1 %}<label class="attach-folder">폴더 <select data-attach-folder>{% for f in up.folders %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}</select></label>{% else %}<input type="hidden" data-attach-folder value="{{ up.folders.0.id }}">{% endif %}
 <ul data-attach-result role="status" hidden></ul></div><script src="{% static 'desk/record-attach.js' %}" defer></script>

@@ -222,15 +222,29 @@ def _status(raw):
     return raw
 
 
+def registration(p):
+    """What the form [구성항목 등록] offers: groups, the services in operation and the fields of each type (CI-01)."""
+    from . import ci_attributes
+    from .models import CiTypeAttribute
+    ci_attributes.ensure(p.organization)
+    rows = CiTypeAttribute.objects.filter(organization=p.organization, active=True).order_by('ci_type', 'order', 'key')
+    services = ConfigurationItem.objects.filter(organization=p.organization, type='SERVICE').exclude(status__in=['RETIRED', 'MERGED']).order_by('name')
+    return dict(owner_groups=list(Group.objects.filter(organization=p.organization, active=True).order_by('name')), services=list(services),
+                type_fields=[dict(key=d.key, label=d.label, type={'NUMBER': 'number', 'DATE': 'date', 'BOOLEAN': 'boolean'}.get(d.data_type, 'text'), ci_type=d.ci_type, required=d.required) for d in rows])
+
+
 def create_ci(p, data, request_id, target):
-    s.check_fields(data, ['ci_no', 'name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'reason'], ['ci_no', 'name', 'type', 'reason'])
+    s.check_fields(data, ['ci_no', 'name', 'type', 'status', 'serial_number', 'asset_id', 'attributes', 'portal_visible', 'owner_group_id', 'service_id', 'reason'], ['ci_no', 'name', 'type', 'reason'])
     ci_no = s.text(data, 'ci_no', 80)
     if ConfigurationItem.objects.filter(organization=p.organization, ci_no=ci_no).exists(): s.fail('DUPLICATE_CI', '같은 CI 번호가 있습니다.', 409)
     visible = data.get('portal_visible', False)
     if type(visible) is not bool: s.fail('INVALID_VISIBILITY', '공개 여부는 boolean이어야 합니다.')
-    attributes = _attributes(data.get('attributes'))
+    attributes = {k: v for k, v in _attributes(data.get('attributes')).items() if v not in (None, '')}
     from .ci_attributes import check
     check(p.organization, s.text(data, 'type', 80), attributes, True)
+    if rules.owner_needed(p.organization) and not data.get('owner_group_id'): s.fail('REQUIRED_FIELD', '담당 그룹을 선택하십시오.')
+    service = get_ci(p, data['service_id']) if data.get('service_id') else None
+    if service and (service.type != 'SERVICE' or service.status in ('RETIRED', 'MERGED')): s.fail('INVALID_SERVICE', '연결 서비스는 운영 중인 서비스 구성항목에서 고르십시오.')
     asset = _asset(p, data.get('asset_id'))
     rules.linkable(asset)
     ci = ConfigurationItem(organization=p.organization, ci_no=ci_no, name=s.text(data, 'name', 200), type=s.text(data, 'type', 80),
@@ -241,6 +255,9 @@ def create_ci(p, data, request_id, target):
     s.record(p, ci, 'CI_CREATED', request_id, after={'ci_no': ci.ci_no, 'reason': s.text(data, 'reason', 500)})
     from .objects import created
     created(p, 'CI', ci)
+    if service:  # what uses it is told at registration; later relations follow the rules of a change (CI-02)
+        row = CIRelation.objects.create(organization=p.organization, source=service, target=ci, type='DEPENDS_ON', created_by=p)
+        s.record(p, row, 'CI_RELATION_ADDED', request_id, after={'source': service.ci_no, 'target': ci.ci_no, 'type': row.type, 'reason': '등록할 때 연결'})
     return ci_data(p, ci, True), 201
 
 

@@ -19,6 +19,13 @@ BASE = [('asset_no', '자산번호', True), ('name', '자산 이름', True), ('l
 LIMITS = {'asset_no': 80}
 
 
+def base(organization):
+    """The columns with what this organization asks for at registration (AST-01, AST-02)."""
+    from .resource_rules import checked, model_needed
+    need = {'location': not checked(organization), 'model': model_needed(organization)}
+    return [(key, label, need.get(key, asked)) for key, label, asked in BASE]
+
+
 def allowed(p):
     from .assets import require_manager
     require_manager(p)
@@ -35,7 +42,7 @@ def template(p):
     from .xlsx import workbook
     asked = more_fields(p)
     heads = [label for _, label, _ in BASE] + [f['label'] for f in asked]
-    guide = [['열', '필수', '설명']] + [[label, '필수' if need else '', '예 또는 아니오. 비우면 공개하지 않습니다.' if key == 'portal_visible' else ''] for key, label, need in BASE]
+    guide = [['열', '필수', '설명']] + [[label, '필수' if need else '', '예 또는 아니오. 비우면 공개하지 않습니다.' if key == 'portal_visible' else ''] for key, label, need in base(p.organization)]
     for f in asked:
         choices = ', '.join(c['label'] for c in f.get('choices') or [])
         guide.append([f['label'], '필수' if f['required'] else '', '다음 가운데 하나: ' + choices if choices else 'YYYY-MM-DD 텍스트' if f['type'] == 'date' else ''])
@@ -52,7 +59,7 @@ def read(p, data):
     if not rows: s.fail('INVALID_FILE', '파일에 내용이 없습니다.')
     heads = [str(h).strip() for h in rows[0]]
     known = [label for _, label, _ in BASE] + [f['label'] for f in more_fields(p)]
-    unknown, missing = [h for h in heads if h and h not in known], [label for _, label, need in BASE if need and label not in heads]
+    unknown, missing = [h for h in heads if h and h not in known], [label for _, label, need in base(p.organization) if need and label not in heads]
     if unknown: s.fail('INVALID_HEADER', '양식에 없는 열입니다: ' + ', '.join(unknown))
     if missing: s.fail('INVALID_HEADER', '필수 열이 없습니다: ' + ', '.join(missing))
     out = [(n, {heads[i]: str(v).strip() for i, v in enumerate(row) if i < len(heads) and heads[i]}) for n, row in enumerate(rows[1:], 2) if any(str(v).strip() for v in row)]
@@ -67,9 +74,9 @@ def _flag(text):
     s.fail('INVALID_FLAG', '공개는 예 또는 아니오로 적으십시오.')
 
 
-def _payload(row, asked, reason):
+def _payload(row, asked, reason, columns):
     data = {key: row.get(label, '') for key, label, _ in BASE}
-    for key, label, need in BASE:
+    for key, label, need in columns:
         if need and not data[key]: s.fail('REQUIRED_FIELD', label + ' 항목을 입력하십시오.')
     fields = {}
     for f in asked:
@@ -86,7 +93,7 @@ def _payload(row, asked, reason):
 def run(p, rows, apply, reason='엑셀 일괄 등록'):
     """[{row, asset_no, name, state: NEW | SKIP | ERROR, message}]; without `apply` nothing is kept."""
     allowed(p)
-    asked, out = more_fields(p), []
+    asked, columns, out = more_fields(p), base(p.organization), []
     with transaction.atomic():
         for n, row in rows:
             line = dict(row=n, asset_no=row.get('자산번호', ''), name=row.get('자산 이름', ''), state='NEW', message='')
@@ -95,7 +102,7 @@ def run(p, rows, apply, reason='엑셀 일괄 등록'):
                 line.update(state='SKIP', message='이미 등록된 자산번호')
                 continue
             try:
-                with transaction.atomic(): s.execute(p, 'asset_create', _payload(row, asked, reason), f'asset-import:{uuid.uuid4().hex}', str(uuid.uuid4()), None)
+                with transaction.atomic(): s.execute(p, 'asset_create', _payload(row, asked, reason, columns), f'asset-import:{uuid.uuid4().hex}', str(uuid.uuid4()), None)
             except s.BusinessError as exc: line.update(state='ERROR', message=exc.message)
         if not apply: transaction.set_rollback(True)
     return out

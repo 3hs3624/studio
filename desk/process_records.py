@@ -226,11 +226,14 @@ class Loader(Walker):
         elif op == 'catalog_publish' and made.get('status') == 'REVIEW': self.call(other, 'catalog_decide', {'decision': 'APPROVE', 'reason': REASON}, s.identifier(made['id']))
         return made
 
+    @property
+    def team(self):
+        return Group.objects.filter(organization=self.org, name=GROUPS[0][0], active=True, deleted_at__isnull=True).first() or Group.objects.get(organization=self.org, triage=True)
+
     # --- base data --------------------------------------------------------------------------------------------------------
     def run(self):
         self.standard(); self.organization(); self.codes()
         self.assets(); self.cis(); self.catalog()
-        self.team = Group.objects.filter(organization=self.org, name=GROUPS[0][0], active=True, deleted_at__isnull=True).first() or Group.objects.get(organization=self.org, triage=True)
         self.relations(); self.incidents(); self.requests(); self.problem_records(); self.changes(); self.releases(); self.knowledge(); self.contracts()
         from .process_history import History
         History(self).run()
@@ -303,7 +306,7 @@ class Loader(Walker):
     def make_ci(self, row):
         no, name, kind, asset = row
         found = asset and Asset.objects.filter(organization=self.org, asset_no=asset).first()
-        self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', **({'asset_id': str(found.id)} if found else {})})
+        self.call('assets', 'cmdb_ci_create', {'ci_no': self.free_number(no), 'name': name, 'type': kind, 'reason': REASON, 'portal_visible': kind == 'SERVICE', 'owner_group_id': str(self.team.id), **({'asset_id': str(found.id)} if found else {})})
 
     def cis(self):
         def relate(row, change=None): self.call('assets', 'cmdb_relation', {'action': 'ADD', 'source_id': str(self.ci(row[0]).id), 'target_id': str(self.ci(row[2]).id), 'type': row[1], 'reason': REASON, **({'change_id': str(change)} if change else {})})
@@ -402,6 +405,13 @@ class Loader(Walker):
                 if until == last: break
         return bool(open_)
 
+    def plan(self, row, values):
+        """The grade and the plan are written in 변경계획 where registration does not take them."""
+        from .change_control import graded
+        if row.status != 'ASSESSMENT' or graded(row): return False
+        self.call('manager', 'chg_update', {**{k: values[k] for k in ('impact', 'likelihood', 'implementation_plan', 'backout_plan', 'test_plan')}, 'expected_version': row.row_version}, row.id)
+        return True
+
     def change(self, title, service, impact, likelihood, kind, ci, until='CLOSED', during=None):
         values = self.wanted(title=title, description=f'{title} 작업을 요청합니다.', service=SERVICE_CI[service], impact=impact, likelihood=likelihood, type=kind, desired_date=(timezone.localdate() + timedelta(days=7)).isoformat(),
                              request_class='CONFIG', ci_ids=[str(self.ci(no).id) for no in ([ci] if ci else [row[0] for row in CIS])], planned_start=self.near(4), planned_end=self.near(hours=2), decide_by=self.near(hours=1), cab_review='Y' if impact == 3 else 'N',
@@ -410,6 +420,7 @@ class Loader(Walker):
         ident = self.create('manager', 'CHANGE', 'chg_create', values)
 
         def between(row):
+            if self.plan(row, values): return True
             if row.planned_start and 0 < (row.planned_start - timezone.now()).total_seconds() < 10: time.sleep(1); return True
             return self.do_work(row, title, during)
         def go(until): self.walk('CHANGE', ident, ChangeRequest, self.everyone, values, (until, 'CLOSED'), between)

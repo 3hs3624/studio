@@ -44,6 +44,21 @@ def asset_actions(a):
     return found
 
 
+def checked(organization): return setting(organization, 'ASSET', 'receipt') == 'CHECK'  # [입고 확인] gives the place (AST-02)
+
+
+def model_needed(organization): return setting(organization, 'ASSET', 'asset_model') == 'REQUIRED'
+
+
+def identity_locked(a):
+    """(model, manufacturer and serial number) stay as they were received: the standard asks them at 입고 and shows them after it."""
+    received = a.status != 'UNVERIFIED' and setting(a.organization, 'ASSET', 'asset_edit') == 'RECEIVE'
+    return received, received or a.status == 'IN_USE'
+
+
+def owner_needed(organization): return setting(organization, 'CI', 'ci_owner') == 'REQUIRED'
+
+
 def returned_status(a): return 'RETURNED' if setting(a.organization, 'ASSET', 'return_check') == 'ON' else 'STOCK'
 
 

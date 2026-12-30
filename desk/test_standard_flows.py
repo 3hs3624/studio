@@ -10,6 +10,7 @@ from unittest.mock import patch
 from django.utils import timezone
 
 from . import catalog, problem_rules, standard_process
+from .test_change_standard import PLAN
 from .models import (Asset, AssetHistory, ChangeApproval, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Department, Group, GroupDepartment, IncidentBroadcast, KnowledgeArticle, Membership,
                      Notification, Problem, ProcessLink, RequestApproval, RoleGrant, SlaEvaluation, SlaKpiDefinition, Ticket, TimelinessTarget, UserProfile)
 from .process_marks import close_kind, return_count
@@ -114,7 +115,7 @@ class FlowBase(Base):
         self.assertEqual(p.status, 'KNOWN_ERROR')
 
     def problem(self):
-        p = Problem.objects.get(id=self.ok(self.post(self.manager, '/api/v1/problems', dict(title='메일 서버 재시작 반복', description='매주', group_id=str(self.group.id), assignee_id=str(self.agent.id), fields={'service': '메일 서비스'})), 201)['id'])
+        p = Problem.objects.get(id=self.ok(self.post(self.manager, '/api/v1/problems', dict(title='메일 서버 재시작 반복', description='매주', fields={'service': '메일 서비스'})), 201)['id'])
         self.analysed(p)
         return p
 
@@ -300,6 +301,7 @@ class ChangeFlows(FlowBase):
         given = dict(type='EMERGENCY', group_id=str(self.group.id), assignee_id=str(self.agent.id), emergency_reason='메일 중단', start_report='팀장, 09:10')
         self.do(self.manager, c, 'SUBMIT', 422, 'EMERGENCY_CRITERIA', **given)
         self.do(self.manager, c, 'SUBMIT', emergency_kind='SECURITY', emergency_ref='취약점 공지 2026-12', **given)
+        self.patch(self.agent, c, dict(PLAN, impact=2, likelihood=2, expected_version=c.row_version)); c.refresh_from_db()
         self.do(self.agent, c, 'SCHEDULE', planned_start=iso(-1), planned_end=iso(3), decide_by=iso(1))
         self.assertEqual((c.status, ChangeApproval.objects.filter(change=c).exists()), ('SCHEDULED', False))
         self.finish(self.order(self.agent, 'changes', c)); self.do(self.agent, c, 'COMPLETE', outcome='SUCCESSFUL')

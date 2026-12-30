@@ -48,6 +48,8 @@ def data(a,p=None):
     if p and manager(p):
         from .statemachine import disabled
         off=disabled(a.organization,'ASSET')
+        from .resource_rules import identity_locked
+        result['model_locked'],result['identity_locked']=identity_locked(a)
         result.update(portal_visible=a.portal_visible,allowed_actions=[x for x in actions(a) if x not in off and (x!='ACCEPT' or steps.holds(p,a))],
             can_update=a.status not in ('RETIRED','CANCELLED'))
         from .models import StockAsset
@@ -140,8 +142,9 @@ def validate_identity(manufacturer,serial):
 
 def mutate(p,op,payload,request_id,target):
     if op=='asset_create':
+        checked=rules.checked(p.organization)
         allowed=['asset_no','name','manufacturer','model','serial_number','location','portal_visible','reason']
-        s.check_fields(payload,allowed,['asset_no','name','model','location','portal_visible','reason'])
+        s.check_fields(payload,allowed,['asset_no','name','model','portal_visible','reason',*([] if checked else ['location'])])
         if type(payload['portal_visible']) is not bool:
             s.fail('INVALID_VISIBILITY','공개 여부는 boolean이어야 합니다.')
         manufacturer=s.text(payload,'manufacturer',200,False)
@@ -149,9 +152,9 @@ def mutate(p,op,payload,request_id,target):
         validate_identity(manufacturer,serial)
         unused(p,s.text(payload,'asset_no',80),manufacturer,serial)
         a=Asset.objects.create(organization=p.organization,asset_no=s.text(payload,'asset_no',80),name=s.text(payload,'name',200),
-            manufacturer=manufacturer,model=s.text(payload,'model',200,False),serial_number=serial,
-            location=s.text(payload,'location',200),portal_visible=payload['portal_visible'],
-            status='UNVERIFIED' if rules.setting(p.organization,'ASSET','receipt')=='CHECK' else 'STOCK')
+            manufacturer=manufacturer,model=s.text(payload,'model',200,rules.model_needed(p.organization)),serial_number=serial,
+            location=s.text(payload,'location',200,not checked),portal_visible=payload['portal_visible'],
+            status='UNVERIFIED' if checked else 'STOCK')
         log(p,a,'REGISTER',s.text(payload,'reason'),request_id)
         from .objects import created
         created(p,'ASSET',a)
@@ -172,7 +175,11 @@ def mutate(p,op,payload,request_id,target):
         manufacturer=s.text(payload,'manufacturer',200,False)
         serial=s.text(payload,'serial_number',200,False)
         validate_identity(manufacturer,serial)
-        if a.status=='IN_USE' and (manufacturer!=a.manufacturer or serial!=a.serial_number):
+        from .resource_rules import identity_locked
+        model_locked,locked=identity_locked(a)
+        if model_locked and (manufacturer!=a.manufacturer or serial!=a.serial_number or s.text(payload,'model',200,False)!=a.model):
+            s.fail('IDENTITY_LOCKED','모델·제조사·일련번호는 입고 단계에서만 고칩니다.',409)
+        if locked and (manufacturer!=a.manufacturer or serial!=a.serial_number):
             s.fail('IDENTITY_LOCKED','제조사·일련번호 정정은 반납 후에 진행하십시오.',409)
         unused(p,'',manufacturer,serial,a.id)
         a.name=s.text(payload,'name',200);a.model=s.text(payload,'model',200,False)
