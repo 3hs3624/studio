@@ -281,7 +281,7 @@ DB_USER=studio
 DB_PASSWORD=$DBPW
 DB_HOST=127.0.0.1
 DB_PORT=5432
-STUDIO_PLATFORM_OPERATORS=temp-admin
+STUDIO_PLATFORM_OPERATORS=admin
 END
 unset DBPW KEY
 ```
@@ -311,7 +311,7 @@ cd /tmp
 sudo -u studio studio-manage migrate --noinput
 sudo -u studio studio-manage collectstatic --noinput
 sudo -u studio studio-manage bootstrap_local_access --credential-file /opt/studio/private/accounts.json
-sudo -u studio studio-manage install_standard_package --code DASHBOARD_STD --actor temp-admin
+sudo -u studio studio-manage install_standard_package --code DASHBOARD_STD --actor admin
 sudo cat /opt/studio/private/accounts.json
 ```
 
@@ -423,7 +423,7 @@ sudo ufw enable
 
 ### 4.8 확인
 
-`https://studio.example.com/login/`에 `temp-admin`으로 로그인합니다. 이어서 점검 명령을 실행하고 9장으로 갑니다.
+`https://studio.example.com/login/`에 `admin`으로 로그인합니다. 이어서 점검 명령을 실행하고 9장으로 갑니다.
 
 ```bash
 curl -s https://studio.example.com/readyz
@@ -459,7 +459,7 @@ docker compose exec web python deploy/local_pc/start.py accounts
 
 ### 5.2 접속
 
-`http://localhost:8000`을 열어 `temp-admin`과 표시된 비밀번호로 로그인합니다.
+`http://localhost:8000`을 열어 `admin`과 표시된 비밀번호로 로그인합니다.
 
 ![로그인 화면](images/installation/login.png)
 
@@ -747,7 +747,7 @@ python3 deploy/configure.py --hostname studio.example.com
 ```
 STUDIO_ENVIRONMENT=production
 STUDIO_BASE_URL=https://studio.example.com
-STUDIO_PLATFORM_OPERATORS=temp-admin
+STUDIO_PLATFORM_OPERATORS=admin
 EMAIL_HOST=smtp.example.com
 EMAIL_PORT=587
 EMAIL_HOST_USER=계정
@@ -759,7 +759,7 @@ DEFAULT_FROM_EMAIL=studio@example.com
 
 ```bash
 docker compose -f deploy/compose.yaml up -d --build --wait
-docker compose -f deploy/compose.yaml exec web python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin
+docker compose -f deploy/compose.yaml exec web python manage.py install_standard_package --code DASHBOARD_STD --actor admin
 ```
 
 `https://studio.example.com/login/`에 접속합니다. 계정과 비밀번호는 `deploy/access/temporary-accounts.json`에 있습니다. 관리 명령은 `docker compose -f deploy/compose.yaml exec web python manage.py 명령`으로 실행합니다.
@@ -791,7 +791,7 @@ docker compose -f deploy/compose.yaml -f deploy/compose.ha.yaml up -d --build --
 3. 웹과 DB의 요금제가 Free인지 확인합니다.
 4. `DATABASE_URL`을 물으면 1번의 연결 문자열을 넣고 배포를 승인합니다. 나머지 비밀값은 Render가 만듭니다.
 5. 로그에서 기동을 확인하고, 화면에 나온 주소 뒤에 `/login/`을 붙여 접속합니다.
-6. 비밀번호는 Render의 Environment 화면에서 확인합니다. `temp-admin`은 `STUDIO_LOCAL_TEMP_ADMIN_PASSWORD`입니다. 다른 계정도 같은 규칙입니다.
+6. 비밀번호는 Render의 Environment 화면에서 확인합니다. `admin`은 `STUDIO_LOCAL_TEMP_ADMIN_PASSWORD`입니다. 다른 계정도 같은 규칙입니다.
 
 ### 8.2 이미 있는 미리보기 서버에 새 버전 올리기
 
@@ -822,11 +822,13 @@ B~F는 아래 계정 5개를 만듭니다. 계정마다 비밀번호가 다르�
 
 | 계정 | 역할 |
 |---|---|
-| `temp-admin` | 시스템 관리자, 운영 콘솔 |
-| `temp-manager` | 서비스 관리자, 처리 담당자 |
-| `temp-employee` | 요청하는 직원 |
-| `temp-assets` | 자산·재고 담당자 |
-| `temp-buyer` | 구매 담당자 |
+| `admin` | 시스템 관리자, 운영 콘솔 |
+| `manager` | 서비스 관리자, 처리 담당자 |
+| `employee` | 요청하는 직원 |
+| `assets` | 자산·재고 담당자 |
+| `buyer` | 구매 담당자 |
+
+2026-12-30 전에 설치한 곳은 계정 이름이 `temp-admin`처럼 `temp-`로 시작했습니다. 새 버전으로 업데이트하면 `temp-`가 빠진 이름으로 자동으로 바뀝니다. 비밀번호, 역할, 그룹, 이력은 그대로이고 옛 이름으로는 로그인할 수 없습니다. 같은 이름의 다른 계정이 이미 있으면 그 계정만 옛 이름으로 남습니다. `STUDIO_PLATFORM_OPERATORS`에 적은 옛 이름은 바꾸지 않아도 통합니다.
 
 비밀번호를 보는 곳은 설치 방법마다 다릅니다.
 
@@ -840,7 +842,7 @@ B~F는 아래 계정 5개를 만듭니다. 계정마다 비밀번호가 다르�
 
 운영 서버에서는 다음 순서로 정리합니다.
 
-1. `temp-admin`으로 로그인해 콘솔 > 시스템 관리 > 사용자 관리에서 실제 관리자 계정을 **두 명 이상** 만들고 조직 관리자 역할을 줍니다.
+1. `admin`으로 로그인해 콘솔 > 시스템 관리 > 사용자 관리에서 실제 관리자 계정을 **두 명 이상** 만들고 조직 관리자 역할을 줍니다.
 2. 새 관리자로 로그인되는지 확인합니다.
 3. 임시 계정을 중지합니다. `STUDIO_PLATFORM_OPERATORS`도 새 관리자의 로그인 ID로 바꿉니다.
 4. 계정 파일은 비밀번호 관리 도구로 옮기고 접근을 제한합니다. D와 E는 다시 켤 때 이 파일이 있는지 확인하므로 원래 위치에서 지우지 마십시오.
@@ -885,7 +887,7 @@ Firefox는 설정 > 인증서에서 따로 가져와야 할 수 있습니다. �
 | `STUDIO_ENVIRONMENT` | 운영이면 `production`으로 지정 |
 | 메일 발송 | 9.4절 |
 | `METRICS_TOKEN` | Prometheus로 지표를 모을 때만 긴 무작위 값을 지정 |
-| 표준 대시보드 | D는 `ap-up`을 다시 실행. 다른 방법은 `install_standard_package --code DASHBOARD_STD --actor temp-admin` |
+| 표준 대시보드 | D는 `ap-up`을 다시 실행. 다른 방법은 `install_standard_package --code DASHBOARD_STD --actor admin` |
 | 예약 작업 워커 | 작업자가 떠 있는지 확인 |
 | 백업 도구 | C와 D의 웹 이미지에는 백업 도구가 없음. 10장의 방법으로 백업하면 되므로 그대로 둠 |
 
@@ -1216,7 +1218,7 @@ sudo /opt/studio/venv/bin/pip install --no-index --find-links wheels -r /opt/stu
 | `ALLOWED_HOSTS` | 접속을 허용하는 이름 | 쉼표로 여러 개. `*`는 쓰지 않음 |
 | `CSRF_TRUSTED_ORIGINS` | 허용하는 전체 주소 | `https://`부터 적음 |
 | `STUDIO_BASE_URL` | 알림 링크와 SSO에 쓰는 주소 | 없으면 메일의 링크가 맞지 않음 |
-| `STUDIO_ENVIRONMENT` | 환경 표시 | `development`, `staging`, `production`. 운영은 반드시 `production`. 앞의 두 값에서는 `temp-admin`이 통합 홈에서 다른 계정으로 전환할 수 있음 |
+| `STUDIO_ENVIRONMENT` | 환경 표시 | `development`, `staging`, `production`. 운영은 반드시 `production`. 앞의 두 값에서는 `admin`이 통합 홈에서 다른 계정으로 전환할 수 있음 |
 | `DB_ENGINE`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | DB 접속 | 운영은 `DB_ENGINE=postgresql` |
 | `DATABASE_URL` | DB 접속을 한 줄로 지정 | TLS 연결만 허용. 있으면 `DB_` 값보다 먼저 씀 |
 | `DB_SSLMODE`, `DB_SSLROOTCERT` | 다른 서버의 DB를 확인하는 방법 | `verify-full` 권장 |

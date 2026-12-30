@@ -48,10 +48,11 @@ up이 내보낸 deploy/local_split/local-root.crt를 해당 PC의 신뢰할 루�
 Windows는 현재 사용자 인증서 관리자의 신뢰할 수 있는 루트 인증 기관, macOS는 키체인 접근의 신뢰 설정을 사용합니다.
 verify는 이 CA를 명시적으로 신뢰하므로 OS 인증서 등록 전에도 HTTPS 검증을 수행할 수 있습니다.
 
-최초 관리자 계정은 **temp-admin**입니다.
+최초 관리자 계정은 **admin**입니다.
 자동 생성된 비밀번호는 **deploy/local_split/access/accounts.json**에서 확인하십시오.
-나머지 temp-manager, temp-employee, temp-assets, temp-buyer도 이 파일에 각각 다른 비밀번호로 기록됩니다.
-운영 콘솔은 시스템 관리자·개발자·운영자·서비스 관리자 역할만 접근할 수 있으며, 최초 계정 중에는 temp-admin과 temp-manager가 해당합니다. temp-manager에게는 서비스 설정 메뉴만 보입니다.
+나머지 manager, employee, assets, buyer도 이 파일에 각각 다른 비밀번호로 기록됩니다.
+운영 콘솔은 시스템 관리자·개발자·운영자·서비스 관리자 역할만 접근할 수 있으며, 최초 계정 중에는 admin과 manager가 해당합니다. manager에게는 서비스 설정 메뉴만 보입니다.
+`temp-`로 시작하는 이름으로 설치한 곳은 다음 `up`에서 이름과 이 파일이 함께 바뀌고 비밀번호는 그대로입니다([ADR-104](../../docs/adr/104-names-of-the-first-accounts.md)).
 새 로컬 설치이므로 Render 로그인 비밀번호와 같지 않습니다.
 
 .env.ap, .env.db, access/accounts.json, backups는 비공개 파일입니다.

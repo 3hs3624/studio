@@ -59,10 +59,10 @@ class HostedProvisionTests(TestCase):
         with patch.dict(os.environ,values):
             call_command('bootstrap_local_access',password_prefix='TEST_',stdout=output)
         self.assertEqual(Person.objects.count(),5)
-        password=get_user_model().objects.get(username='temp-admin').password
+        password=get_user_model().objects.get(username='admin').password
         with patch.dict(os.environ,self.values()):
             call_command('bootstrap_local_access',password_prefix='TEST_',stdout=output)
-        self.assertEqual(get_user_model().objects.get(username='temp-admin').password,password)
+        self.assertEqual(get_user_model().objects.get(username='admin').password,password)
         for v in values.values():self.assertNotIn(v,output.getvalue())
 
     def test_missing_or_reused_passwords_do_not_partially_provision(self):
@@ -93,8 +93,8 @@ class RenderEntrypointTests(SimpleTestCase):
             self.assertEqual(lines[0],'python manage.py migrate --noinput')
             self.assertIn('bootstrap_local_access',lines[1])
             self.assertEqual(lines[2],'python manage.py setup_test_accounts --start')
-            self.assertEqual(lines[3],'python manage.py install_standard_package --code DASHBOARD_STD --actor temp-admin --if-present')
-            self.assertEqual(lines[4],'python manage.py setup_sample_data --operator temp-manager --requester temp-employee --if-present')
+            self.assertEqual(lines[3],'python manage.py install_standard_package --code DASHBOARD_STD --actor admin --if-present')
+            self.assertEqual(lines[4],'python manage.py setup_sample_data --operator manager --requester employee --if-present')
             self.assertEqual(lines[5],'python deploy/run_services.py')
             self.assertEqual(len(lines),6)
 

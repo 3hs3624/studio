@@ -8,6 +8,7 @@ from django.utils.crypto import salted_hmac
 from .models import Person, Organization, CredentialState, LoginThrottle
 from .security_policy import policy, state, expired, allowed_ip, client_ip
 from .security import evidence
+from .first_accounts import listed
 
 
 def register_failure(person,request):
@@ -25,7 +26,7 @@ class PolicyBackend(ModelBackend):
     def authenticate(self,request,username=None,password=None,**kwargs):
         if username is None or password is None:return None
         from django.conf import settings
-        if settings.AUTH_MODE=='sso' and username not in settings.SSO_BREAK_GLASS_USERS:
+        if settings.AUTH_MODE=='sso' and not listed(username,settings.SSO_BREAK_GLASS_USERS):
             # SSO-only mode: password login is reserved for named emergency administrators.
             if request:request._sso_only=True
             return None

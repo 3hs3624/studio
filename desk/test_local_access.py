@@ -28,18 +28,18 @@ class LocalAccessTests(TestCase):
                 self.assertEqual(response.status_code,302)
                 self.assertEqual(self.client.get('/api/v1/me').status_code,200)
                 self.client.logout()
-            admin=Person.objects.get(user__username='temp-admin')
+            admin=Person.objects.get(user__username='admin')
             self.assertEqual(set(RoleGrant.objects.filter(person=admin).values_list('role',flat=True)),{'ORG_ADMIN'})
-            employee=Person.objects.get(user__username='temp-employee')
+            employee=Person.objects.get(user__username='employee')
             self.assertFalse(RoleGrant.objects.filter(person=employee).exists())
 
     def test_restart_keeps_existing_passwords(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'accounts.json';self.provision(path)
-            content=path.read_bytes();password=get_user_model().objects.get(username='temp-admin').password
+            content=path.read_bytes();password=get_user_model().objects.get(username='admin').password
             self.provision(path)
             self.assertEqual(content,path.read_bytes())
-            self.assertEqual(password,get_user_model().objects.get(username='temp-admin').password)
+            self.assertEqual(password,get_user_model().objects.get(username='admin').password)
 
     def test_existing_installation_is_not_modified(self):
         Organization.objects.create(name='Existing')
@@ -66,6 +66,6 @@ class LocalAccessTests(TestCase):
             self.assertFalse(SecurityEvent.objects.filter(action='LOGIN_SUCCESS').exists())
 
     def test_no_default_password_or_proxy_header_login(self):
-        self.assertEqual(self.client.get('/api/v1/me',HTTP_REMOTE_USER='temp-admin').status_code,401)
-        self.assertEqual(self.client.post('/login/',{'username':'temp-admin','password':'admin'}).status_code,200)
+        self.assertEqual(self.client.get('/api/v1/me',HTTP_REMOTE_USER='admin').status_code,401)
+        self.assertEqual(self.client.post('/login/',{'username':'admin','password':'admin'}).status_code,200)
         self.assertNotIn('_auth_user_id',self.client.session)

@@ -47,9 +47,9 @@ def web():
     manage('migrate', '--noinput')
     manage('bootstrap_local_access', '--credential-file', str(ACCOUNTS))
     manage('setup_test_accounts', '--start', required=False)
-    manage('install_standard_package', '--code', 'DASHBOARD_STD', '--actor', 'temp-admin', '--if-present', required=False)
+    manage('install_standard_package', '--code', 'DASHBOARD_STD', '--actor', 'admin', '--if-present', required=False)
     if os.environ.get('STUDIO_SAMPLE_DATA', '1') == '1':
-        manage('setup_sample_data', '--operator', 'temp-manager', '--requester', 'temp-employee', '--if-present', required=False)
+        manage('setup_sample_data', '--operator', 'manager', '--requester', 'employee', '--if-present', required=False)
     os.execv(sys.executable, [sys.executable, 'deploy/run_services.py'])
 
 

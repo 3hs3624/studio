@@ -12,10 +12,10 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import services as s, tenancy
+from .first_accounts import ADMIN, current, old
 from .models import LoginSession, Person
 from .permissions import allowed
 
-ADMIN = 'temp-admin'
 KEY = 'account_switch'  # session: who signed in, and with which authorization
 ENVIRONMENTS = ('development', 'staging')
 
@@ -25,7 +25,7 @@ def enabled():
     return settings.STUDIO_ENVIRONMENT in ENVIRONMENTS
 
 
-def may(person): return enabled() and person.user.username == ADMIN and allowed(person, 'account.switch')
+def may(person): return enabled() and person.user.username in (ADMIN, old(ADMIN)) and person.user.username == current(ADMIN) and allowed(person, 'account.switch')
 
 
 def signed_in(request):
