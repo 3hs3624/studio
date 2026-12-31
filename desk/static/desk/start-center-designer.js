@@ -39,6 +39,13 @@
       ...options.map(([v, l]) => el('option', {value: v, text: l, selected: (obj[key] ?? '') === v})));
     return field(label, select);
   }
+  // METRICS and LINKS as CARDS: cards in one row, a number 1 to 8; empty keeps the arrangement of the product (ADR-116)
+  function perRow(p, automatic, key) {
+    const help = el('span', {'data-help-text': '카드를 한 행에 이 수까지 놓고, 넘으면 다음 행으로 내립니다. 블록이나 창이 좁아 글자가 잘릴 만하면 더 적게 놓습니다.',
+      'data-help-title': '한 행의 카드 수', 'data-help-plain': true, 'data-help-key': key}, '한 행의 카드 수');
+    return field(help, el('select', {'aria-label': '한 행의 카드 수', onchange: e => { if (e.target.value) p.per_row = Number(e.target.value); else delete p.per_row; write(); }},
+      ...[['', automatic], ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => [String(n), `${n}개`])].map(([v, l]) => el('option', {value: v, text: l, selected: String(p.per_row ?? '') === v}))));
+  }
   function listChoice(obj, label) {
     const options = [['', '목록 선택']].concat(data.lists.map(l => [listKey(l), `${l.object} · ${l.code} ${l.name}`]));
     const current = obj.object && obj.list ? `${obj.object}:${obj.list}` : '';
@@ -82,12 +89,13 @@
     if (p.type === 'MENU') box.append(choice(p, 'area', '메뉴 영역', data.areas.map(a => [a.key, a.label])));
     if (p.type === 'LINKS') {
       p.links = p.links || [];
-      box.append(choice(p, 'style', '표시 방식', [['', '목록'], ['CARDS', '카드']]),
+      box.append(choice(p, 'style', '표시 방식', [['', '목록'], ['CARDS', '카드']], () => { if (p.style !== 'CARDS') delete p.per_row; render(); }),
+        p.style === 'CARDS' ? perRow(p, '자동(자리에 맞게)', 'cards-per-row') : '',
         rows(p.links, [['label', '이름'], ['path', '내부 경로(/...)'], ['description', '설명(선택)']], {label: '', path: '/'}, '링크 추가'));
     }
     if (p.type === 'METRICS') {
       p.items = p.items || [];
-      box.append(rows(p.items, [['label', '이름'], ['source', '원천', 'metric'], ['path', '연결 경로(선택)']], {label: ''}, '지표 추가'));
+      box.append(perRow(p, '기본(3개)', 'metrics-per-row'), rows(p.items, [['label', '이름'], ['source', '원천', 'metric'], ['path', '연결 경로(선택)']], {label: ''}, '지표 추가'));
     }
     return box;
   }
