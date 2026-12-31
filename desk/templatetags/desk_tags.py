@@ -66,6 +66,11 @@ def ago(value):
     return '방금' if seconds<60 else f'{int(seconds//60)}분 전' if seconds<3600 else f'{int(seconds//3600)}시간 전'
 
 @register.filter
+def report_lines(block):
+    from desk.slm_report import drawn
+    return drawn(block)
+
+@register.filter
 def figure(value):
     """1,234. A text stays as it is, so a number of a record or a year never gets a comma."""
     if value is None or value=='':return '-'

@@ -52,7 +52,7 @@ def _counts(org, key, until):
 
 def _volume(e):
     org, months = e.organization, [_month(e, n) for n in reversed(range(MONTHS))]
-    this, trend = [], []
+    this, trend, charts = [], [], []
     for key, label in KINDS.items():
         rows = _counts(org, key, _bounds(*months[-1])[1])
         within = lambda at, span: at is not None and span[0] <= at < span[1]
@@ -60,7 +60,10 @@ def _volume(e):
         last = _bounds(*months[-1])[1]
         this.append([label, numbers[-1][0], numbers[-1][1], sum(b is None or b >= last for _, b in rows)])
         trend.append([label, *[f'{a} / {b}' for a, b in numbers]])
-    return [dict(kind='table', columns=['업무', '등록', '완료', '남은 건'], rows=this), dict(kind='table', caption='6개월 추이 (등록 / 완료)', columns=['업무', *[f'{y}-{m:02d}' for y, m in months]], rows=trend)]
+        charts.append(dict(title=label, lines=[['등록', [a for a, _ in numbers]], ['완료', [b for _, b in numbers]]]))
+    names = [f'{y}-{m:02d}' for y, m in months]
+    return [dict(kind='table', columns=['업무', '등록', '완료', '남은 건'], rows=this), dict(kind='table', caption='6개월 추이 (등록 / 완료)', columns=['업무', *names], rows=trend),
+            dict(kind='lines', caption='6개월 추이 꺾은선', labels=names, charts=charts)]
 
 
 def _levels(e):
@@ -210,6 +213,25 @@ def close(p, e):
     report.save()
 
 
+def drawn(block):
+    """The charts of a block as SVG geometry, one small chart for every process: their numbers are too far apart for one scale."""
+    left, right, top, foot = 34, 256, 12, 132
+    step = (right - left) / max(len(block['labels']) - 1, 1)
+    out = []
+    for c in block['charts']:
+        most = max((v for _, values in c['lines'] for v in values), default=0)
+        size = next(m * 10 ** n for n in range(12) for m in (2, 4, 6, 8, 10) if m * 10 ** n >= most)
+        x, y = lambda i: round(left + i * step, 1), lambda v: round(foot - v / size * (foot - top), 1)
+        lines = [dict(name=name, no=n, points=' '.join(f'{x(i)},{y(v)}' for i, v in enumerate(values)), last=values[-1], end=y(values[-1]) + 4,
+                      dots=[dict(x=x(i), y=y(v), label=block['labels'][i], value=v) for i, v in enumerate(values)]) for n, (name, values) in enumerate(c['lines'], 1)]
+        a, b = lines
+        if abs(a['end'] - b['end']) < 12:  # the two numbers at the end stand one above the other
+            upper, lower = (a, b) if a['end'] <= b['end'] else (b, a)
+            upper['end'], lower['end'] = min(upper['end'], foot - 8), max(lower['end'], min(upper['end'], foot - 8) + 12)
+        out.append(dict(title=c['title'], lines=lines, scale=[dict(y=y(v), text=y(v) + 4, value=v) for v in (0, size // 2, size)], months=[dict(x=x(i), label=label) for i, label in enumerate(block['labels'])]))
+    return out
+
+
 def blocks(d):
     """The report for the Word file."""
     out = [('title', d['title']), ('text', f"{d['month']} · {d['customer'] or '-'} · {d['state']} · 기준 {d['as_of']}" + (f" · 정정 {d['revision'] - 1}차" if d['revision'] > 1 else ''))]
@@ -218,6 +240,7 @@ def blocks(d):
         for b in section['blocks']:
             if b.get('caption'): out.append(('text', b['caption']))
             if b['kind'] == 'text': out.append(('text', b['text']))
+            elif b['kind'] == 'lines': out.append(('lines', [dict(c, labels=b['labels']) for c in b['charts']]))
             elif b['rows']: out.append(('table', b['columns'], b['rows']))
             else: out.append(('text', b.get('empty', '')))
     return out
@@ -227,12 +250,21 @@ def sheets(d):
     """The report for the Excel file: a sheet for every part."""
     out = [('표지', [['항목', '내용'], ['보고서', d['title']], ['월', d['month']], ['고객', d['customer']], ['제공자', d['provider']], ['상태', d['state']], ['기준', d['as_of']]])]
     for section in d['sections']:
-        rows = []
+        rows, charts = [], []
         for b in section['blocks']:
             if rows: rows.append([])
             if b.get('caption'): rows.append([b['caption']])
+            if b['kind'] == 'lines':  # the numbers of the lines, and the charts beside each other below them
+                head = len(rows)
+                rows.append(['업무', '구분', *b['labels']])
+                below = head + 2 * len(b['charts']) + 2
+                for i, c in enumerate(b['charts']):
+                    at = len(rows)
+                    rows += [[c['title'], name, *values] for name, values in c['lines']]
+                    charts.append(dict(c, labels=b['labels'], head=head, rows=[at, at + 1], name=1, first=2, at=(i % 2 * 5, below + i // 2 * 15), size=(5, 14)))
+                continue
             rows += [[b['text']]] if b['kind'] == 'text' else [b['columns'], *b['rows']] if b['rows'] else [[b.get('empty', '')]]
-        out.append((f"{section['no']} {section['title']}", rows))
+        out.append((f"{section['no']} {section['title']}", rows, charts))
     return out
 
 
