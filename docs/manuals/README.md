@@ -2,7 +2,7 @@
 
 2026-12-31 기준(마이그레이션 0105, 표준 프로세스 패키지 1.20.0). 11월 18일 판의 사용자·운영자 매뉴얼을 현재 화면과 표준 프로세스 기준으로 다시 썼습니다.
 
-- [설치 매뉴얼](installation-manual.md): PC·Linux 서버 직접 설치, Docker 설치(PC, AP·DB 분리, HTTPS 서버), Render 설치와 백업·업데이트, 고려사항, 문제 해결(1.14판).
+- [설치 매뉴얼](installation-manual.md): PC·Linux 서버 직접 설치, Docker 설치(PC, AP·DB 분리, HTTPS 서버), Render 설치와 백업·업데이트, 고려사항, 문제 해결(1.15판).
 - [사용자 매뉴얼](user-manual.md): 등록부터 확인까지, 요청자·처리 담당자·관리자의 업무별 화면과 활용 예.
 - [운영자 매뉴얼](operator-manual.md): 접속, 운영 시작 순서와 기준정보 예시값, 권한, 워크플로우, 정책 설정, 연계, 보관과 파기, 정기 점검.
 - [ITSM 프로세스 사용자·운영 매뉴얼](itsm-process-manual.md): 서비스요청·장애·문제·변경을 등록 → 접수 → 처리 → 종료 순서로 설명하고, 단계마다 담당자·버튼·다음 단계를 표로 정리(2.23판).
@@ -12,11 +12,11 @@
 
 ## Google Drive의 Word 문서
 
-- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/1P7_sGiyDIhdcb7G1X3FlJLFovGm_qF5g/view) (`framework-manual.md`에서 변환, 2.39판 2026-12-31)
-- [운영자 매뉴얼](https://drive.google.com/file/d/1OphKjaCWjz8SWTTkXwTdc-bPVKQb9kq5/view) (2.38판 2026-12-31)
-- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/14N5X3ZY3BAvsfqN5k1D0_0SKSVyxAhxs/view) (2.27판 2026-12-31)
-- [설치 매뉴얼](https://drive.google.com/file/d/1nk-kkWLxx5FHYN2vy_JIofIuIKRzO9ms/view) (`installation-manual.md`에서 변환, 1.14판 2026-12-31)
-- [사용자 매뉴얼](https://drive.google.com/file/d/15X9D62m_RdolAWwocw3_USNbkdifE8RC/view) (2.24판 2026-12-31)
+- [프레임워크 개발 매뉴얼](https://drive.google.com/file/d/109LQ3rGd_eMuunuhtjIntyWfjdVmiUdW/view) (`framework-manual.md`에서 변환, 2.40판 2026-12-31)
+- [운영자 매뉴얼](https://drive.google.com/file/d/1N-slCwrm-7PocJGNkhZfa0JcXzOC-Obg/view) (2.39판 2026-12-31)
+- [ITSM 프로세스 사용자·운영 매뉴얼](https://drive.google.com/file/d/1hbELEWTC6xTmNr-0em0J_am1NvgkOgwt/view) (2.28판 2026-12-31)
+- [설치 매뉴얼](https://drive.google.com/file/d/18IjMhvQKKpvNNFEB7EgGV1rnSPRu1jj6/view) (`installation-manual.md`에서 변환, 1.15판 2026-12-31)
+- [사용자 매뉴얼](https://drive.google.com/file/d/1pS6oSuFDMQHZZigNk36WanVImQ9WPfHD/view) (2.25판 2026-12-31)
 
 위 문서는 표준 Word 양식(A형)으로 만든 `.docx` 파일입니다. 표지, 문서 변경 이력, 목차, 머리글(사업명·문서명), 바닥글(쪽 번호·회사명)을 갖추고 장 번호는 로마 숫자, 글꼴은 함초롬바탕입니다. 이전 Google 문서는 제목에 `[이전본]`이 붙어 있습니다. 새 산출물도 표준 양식으로 만든 실제 파일(문서 `.docx`, 표 `.xlsx`, 발표 자료 `.pptx`)로 만들고 Google 형식으로 변환하지 않습니다.
 
