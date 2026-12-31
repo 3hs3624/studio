@@ -409,14 +409,21 @@ def delegation_authorize(actor, operation, target):
     # everybody may name who stands in for them; delegation_mutate asks for more where it is about somebody else
 
 
+def _registers_for_others(actor):
+    from .permissions import allowed
+    return allowed(actor, 'users.manage') or allowed(actor, 'workflow.manage')
+
+
 def delegation_mutate(actor, operation, data, request_id, target):
     from .models import Delegation, Person
-    from .permissions import allowed
     if operation == 'dlg_end':
         s.check_fields(data, ['reason'], ['reason'])
         row = Delegation.objects.select_for_update().filter(organization=actor.organization, id=s.identifier(target)).first()
-        if not row or (row.person_id != actor.id and not allowed(actor, 'workflow.manage')): s.fail('NOT_FOUND', '위임을 찾을 수 없습니다.', 404)
+        if not row or (row.person_id != actor.id and not _registers_for_others(actor)): s.fail('NOT_FOUND', '위임을 찾을 수 없습니다.', 404)
         row.active = False; row.save(update_fields=['active'])
+        if row.person_id != actor.id:
+            from .delegations import told_end
+            told_end(row, actor)
         s.record(actor, row, 'DELEGATION_ENDED', request_id, after={'reason': s.text(data, 'reason', 500)})
         from .delegations import hand_open_steps
         hand_open_steps(actor.organization)
@@ -425,7 +432,7 @@ def delegation_mutate(actor, operation, data, request_id, target):
     s.check_fields(data, ['person_id', 'delegate_id', 'processes', 'starts_at', 'ends_at', 'reason'], ['starts_at', 'ends_at', 'reason'])
     person = actor
     if data.get('person_id') and str(data['person_id']) != str(actor.id):
-        if not allowed(actor, 'workflow.manage'): s.fail('FORBIDDEN', '다른 사용자의 위임은 워크플로우 관리자만 등록할 수 있습니다.', 403)
+        if not _registers_for_others(actor): s.fail('FORBIDDEN', '다른 사용자의 대결은 사용자 관리 권한이 있는 관리자만 등록할 수 있습니다.', 403)
         person = Person.objects.filter(organization=actor.organization, id=s.identifier(data['person_id']), active=True).first()
         if not person: s.fail('NOT_FOUND', '사용자를 찾을 수 없습니다.', 404)
     chosen = data.get('processes') or {}

@@ -53,6 +53,13 @@ def manages(p, obj):
     return problem_manager(p) if isinstance(obj, Problem) else release_manager(p) if isinstance(obj, Release) else change_manager(p)
 
 
+def _cab_deputy(c, a):
+    """The name of the deputy whose vote is awaited in the CAB for a member who is away."""
+    from .change_steps import cab_deputy
+    found = cab_deputy(c, a.approver) if a.decision == 'PENDING' and a.part in ('CAB', 'BOTH') and c.status == 'APPROVAL' else None
+    return found.display_name if found else None
+
+
 def staff(p):
     return process_manager(p) or s.has_permission(p, 'service.work')
 
@@ -440,7 +447,7 @@ def change_data(p, c, detail=False):
                     cis=[{'id': str(l.ci_id), 'ci_no': l.ci.ci_no, 'name': l.ci.name} for l in c.ci_links.select_related('ci').order_by('ci__ci_no')],
                     affected_cis=affected_count(c),
                     approval_round=rnd,
-                    approvals=[{'approver': _person_data(a.approver), 'part': a.part, 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at), 'decided_by': _person_data(a.decided_by) if a.decided_by_id else None} for a in approvals],
+                    approvals=[{'approver': _person_data(a.approver), 'part': a.part, 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at), 'decided_by': _person_data(a.decided_by) if a.decided_by_id else None, 'cab_deputy': _cab_deputy(c, a)} for a in approvals],
                     can_decide=c.status in ('APPROVAL', 'POST_APPROVAL') and _may_decide(p, c, approvals),
                     can_edit=can_edit(p, c), can_change_ci=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or can_work(p, c)), complete_blocked=_complete_blocked(c),
                     can_assign=_assignable(p, 'CHANGE', c),

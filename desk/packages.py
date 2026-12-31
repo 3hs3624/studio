@@ -311,12 +311,14 @@ def components(organization):
     from .models import MenuLayout
     for m in MenuLayout.objects.filter(organization=organization, groups__isnull=False).order_by('area'):  # side menus (ADR-062)
         result.append(('menu_layout', m.area, '', dict(groups=m.groups)))
+    from .metadata import PROPERTIES
+    from .policies import POLICIES
     for p in SystemProperty.objects.filter(organization=organization).exclude(value='').exclude(key__in=ENVIRONMENT_PROPERTIES).order_by('key'):
+        if p.key not in PROPERTIES: continue  # a property that became a policy
         result.append(('property', p.key, '', dict(value=p.value)))
     from .models import PolicyValue
-    from .policies import POLICIES
     for p in PolicyValue.objects.filter(organization=organization, tenant__isnull=True, status='APPLIED').order_by('key'):  # values in force (ADR-071)
-        if POLICIES.get(p.key, {}).get('environment'): continue  # chosen in every installation
+        if p.key not in POLICIES or POLICIES[p.key].get('environment'): continue  # joined with another policy, or chosen in every installation
         result.append(('policy', p.key, '', dict(values=p.values)))
     from .models import ProcessDefinition, ObjectScreen, ObjectProcessBinding, ProcessBinding
     for d in ProcessDefinition.objects.filter(organization=organization, published__isnull=False).select_related('published').order_by('code'):

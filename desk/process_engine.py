@@ -92,7 +92,7 @@ def barred(run):
 
 def refused_as_own(run,task,person_id):
     """본인 승인 금지: the people of barred() never decide for themselves. As the delegate of somebody else who has to decide
-    they may, unless the company chose otherwise (policy delegation.own, ADR-120)."""
+    they may, unless the company chose otherwise (policy C-08, ADR-120)."""
     if task.kind!='APPROVAL' or person_id not in barred(run):return False
     from .delegations import own_allowed
     if not own_allowed(run):return True

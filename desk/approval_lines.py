@@ -15,7 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s, tenancy
-from .delegations import deputies, own_allowed, process_of, with_deputies
+from .delegations import own_allowed, process_of, with_deputies
 from .delegations import running as delegations_running
 from .models import ApprovalRound, ApprovalSeat, Person, ProcessVersion
 
@@ -197,8 +197,9 @@ def people_of(key, status, obj, spec):
     """The people of one step who can decide, in a fixed order."""
     out, kind = barred(key, status, obj), spec['kind']
     if kind == 'CAB':
-        from .change_steps import cab_asked
-        found = list(cab_asked(obj).values())
+        from .change_steps import cab_asked, seat_of
+        asked_ = cab_asked(obj)
+        found = [seat_of(x, asked_) for x in asked_.values()]
     elif kind == 'HEAD':
         from .handover import heads
         person = requester(key, obj)
@@ -222,12 +223,30 @@ def _without_added(obj, spec, people):
 def _seats_of(p, key):
     """The open seats of this kind of record the person can fill, as named or for somebody who is away."""
     away = delegations_running(process_of(key)).filter(delegate=p).values('person_id')
-    return ApprovalSeat.objects.filter(organization=p.organization, state='ASKED', round__state='OPEN', round__object_key=key).filter(Q(person=p) | Q(person_id__in=away))
+    rows = ApprovalSeat.objects.filter(organization=p.organization, state='ASKED', round__state='OPEN', round__object_key=key)
+    if key != 'CHANGE': return rows.filter(Q(person=p) | Q(person_id__in=away))
+    return rows.filter(Q(person=p) | Q(person_id__in=away) & ~Q(source='CAB') | Q(id__in=_cab_seats(p, rows)))
+
+
+def _cab_seats(p, rows):
+    """The seats of the CAB this person fills for a member who is away: the deputy goes before the delegate (CHG-25)."""
+    from .change_steps import absent_members, stands_in_cab
+    from .models import ChangeRequest
+    seats = list(rows.filter(source='CAB', person_id__in=absent_members(p)).select_related('round', 'person__user'))
+    changes = ChangeRequest.objects.select_related('organization').in_bulk({x.round.object_id for x in seats})
+    return [x.id for x in seats if x.round.object_id in changes and stands_in_cab(p, changes[x.round.object_id], x.person)]
+
+
+def _heard(key, obj, seats):
+    """The people of these seats and whoever decides for those who are away."""
+    from .change_steps import heard
+    cab = [x.person for x in seats if x.source == 'CAB']
+    return heard(obj, cab, [x.person for x in seats if x.source != 'CAB']) if cab else with_deputies([x.person for x in seats], process_of(key))
 
 
 def _usable(p, key, round_, obj):
     """The seats of this round the person may decide on now. Nobody decides on their own record in their own name; for
-    somebody else who has to decide they may, unless the company chose otherwise (policy delegation.own, ADR-120)."""
+    somebody else who has to decide they may, unless the company chose otherwise (policy C-08, ADR-120)."""
     seats = _seats_of(p, key).filter(round=round_)
     if str(p.id) not in barred(key, round_.status, obj): return seats
     return seats.exclude(person=p) if own_allowed(obj) else seats.none()
@@ -279,7 +298,7 @@ def approvers_so_far(key, obj):
     """Who was asked in the open round: those still deciding, those who stand in for them, and those who already decided."""
     seats = ApprovalSeat.objects.filter(round__object_key=key, round__object_id=obj.id, round__state='OPEN', state__in=('ASKED', 'APPROVED', 'REJECTED')).select_related('person__user', 'decided_by__user')
     out = {x.id: x for seat in seats for x in (seat.person, seat.decided_by) if x}
-    for rows in deputies([x.person for x in seats if x.state == 'ASKED'], process_of(key)).values(): out.update({x.id: x for x in rows})
+    out.update({x.id: x for x in _heard(key, obj, [x for x in seats if x.state == 'ASKED'])})
     return list(out.values())
 
 
@@ -338,9 +357,8 @@ def _ask(p, key, obj, round_, step):
         step += 1
     if step >= last: return False
     round_.seats.filter(step=step, state='WAITING').update(state='ASKED', asked_at=timezone.now())
-    people = {x.person_id: x.person for x in seats}
     before = [f'{x.person.display_name}: {x.reason}' for x in round_.seats.filter(step__lt=step, state='REJECTED').select_related('person')]
-    tell(key, obj, with_deputies(people.values(), process_of(key)), f'{KINDS[seats[0].kind]} 요청', f'{POINTS[key, round_.status][0]} · {seats[0].label}\n내용을 확인하고 결정하십시오.' + (f'\n앞 단계의 다른 의견: {"; ".join(before)}' if before else ''), skip=None)
+    tell(key, obj, _heard(key, obj, seats), f'{KINDS[seats[0].kind]} 요청', f'{POINTS[key, round_.status][0]} · {seats[0].label}\n내용을 확인하고 결정하십시오.' + (f'\n앞 단계의 다른 의견: {"; ".join(before)}' if before else ''), skip=None)
     return True
 
 
@@ -432,9 +450,13 @@ def panel(key, obj):
     """Table of the last round for the record page, or None."""
     round_ = rounds(key, obj).select_related('version__definition').last()
     if not round_: return None
-    rows, steps = [], round_.version.graph['stages']
+    rows, steps, sits = [], round_.version.graph['stages'], {}
+    if key == 'CHANGE' and round_.state == 'OPEN':
+        from .change_steps import cab_deputy
+        found = {x.id: cab_deputy(obj, x.person) for x in round_.seats.filter(source='CAB', state__in=['WAITING', 'ASKED']).select_related('person__user')}
+        sits = {i: x.display_name for i, x in found.items() if x}
     for x in round_.seats.select_related('person', 'decided_by').order_by('step', 'created_at', 'id'):
-        who = x.person.display_name + (f' (대리 {x.decided_by.display_name})' if x.decided_by_id and x.decided_by_id != x.person_id else '')
+        who = x.person.display_name + (f' (대리 {x.decided_by.display_name})' if x.decided_by_id and x.decided_by_id != x.person_id else f' (CAB 대리자 {sits[x.id]})' if x.id in sits else '')
         state = {'REJECTED': '부동의'}.get(x.state, STATES[x.state]) if x.kind == 'AGREE' and x.state == 'REJECTED' else '동의' if x.kind == 'AGREE' and x.state == 'APPROVED' else STATES[x.state]
         rows.append([str(x.step + 1), x.label, KINDS[x.kind] + ('' if x.kind == 'REFER' else f' · {MODES[x.mode]}'), who, state, timezone.localtime(x.decided_at).strftime('%Y-%m-%d %H:%M') if x.decided_at else '-', x.reason or '-'])
     state = {'OPEN': '진행 중', 'APPROVED': '승인', 'REJECTED': '반려', 'CANCELLED': '회수'}[round_.state]

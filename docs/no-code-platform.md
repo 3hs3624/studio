@@ -122,7 +122,7 @@ API
 
 ### 워크플로우 위임
 
-- 내 정보의 [대결 설정] 또는 `POST /api/v1/delegations {delegate_id?, processes?: {"CHANGE": 사람 ID}, starts_at, ends_at, reason, person_id?}`([ADR-120](adr/120-stand-in-from-the-profile.md)). 워크플로우 단계는 그 워크플로우가 붙은 프로세스의 대결자를 따릅니다. 다른 사람의 위임 등록은 `workflow.manage`.
+- 내 정보의 [대결 설정] 또는 `POST /api/v1/delegations {delegate_id?, processes?: {"CHANGE": 사람 ID}, starts_at, ends_at, reason, person_id?}`([ADR-120](adr/120-stand-in-from-the-profile.md)). 워크플로우 단계는 그 워크플로우가 붙은 프로세스의 대결자를 따릅니다. 다른 사람의 위임 등록은 `users.manage`(사용자 관리의 대결 탭)나 `workflow.manage`([ADR-121](adr/121-cab-deputy-first-and-delegation-for-others.md)).
 - 기간 동안 새로 만들어지는 업무·결재에 원 담당자와 대리인이 함께 배정됩니다. 대리인은 원 담당자의 몫을 대신합니다: 전원 합의(ALL)에서 필요한 표 수는 원래 담당자 수(`required_ids`)이고, 원 담당자와 대리인 중 한 명만 그 몫을 처리할 수 있습니다(`represents`). 이미 열린 단계는 `DELEGATIONS` 작업(1분)이 대결의 시작과 끝에 맞춰 넘기고 돌려줍니다. 위임이 끝난 뒤에는 원 담당자가 처리합니다. 결재 시작자 본인은 결재자가 될 수 없고, 시작자가 다른 결재자의 대결자일 때는 정책 `delegation.own`(기본 가능)을 따릅니다.
 - 종료: `POST /api/v1/delegations/<id>/end`.
 
