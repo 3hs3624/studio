@@ -250,6 +250,26 @@ def _sortable(value):
     except InvalidOperation: return (0, str(value).lower())
 
 
+def matching(actor, definition, query):
+    """The records of `query` a designed list would show this reader; counts and conditions of other screens use it (ADR-118).
+    What only Python can decide is decided for every candidate, so the number is never cut off: give it a bounded query."""
+    from .condition_query import translate
+    from .conditions import bind, evaluate
+    from .object_security import hidden_candidates
+    from .objects import fields, readable_values
+    if not definition.condition: return query
+    key, hidden = definition.object_key, hidden_candidates(actor, definition.object_key)
+    everything = fields(actor.organization, key)
+    condition = bind(definition.condition, actor)
+    found, exact = translate(actor.organization, key, condition, [f for f in everything if f['key'] not in hidden])
+    query = query.filter(found)
+    if exact: return query
+    available = everything + relation_fields(actor.organization, key)
+
+    def fits(obj): return evaluate(condition, {**readable_values(actor, key, obj), **relation_values(actor.organization, key, obj, actor)}, available)
+    return query.filter(id__in=[obj.id for obj in query if fits(obj)])
+
+
 def run_list(actor, definition, search='', page=1):
     """Rows of a designed list for this reader: visible objects only, restrictions applied.
 

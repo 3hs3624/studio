@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import count_board as cb, metadata, packages
-from .models import (Asset, AuditEvent, ChangeRequest, ChangeWorkOrder, MetaApp, ObjectExtension, Problem, RecordReturn, RoleGrant, StatusHistory, Ticket)
+from .models import (Asset, AuditEvent, ChangeRequest, ChangeWorkOrder, DataRestriction, MetaApp, ObjectExtension, ObjectList, Problem, RecordReturn, RoleGrant, StatusHistory, Ticket)
 from . import test_standard_process as standard
 from .test_objects import NoCodeHelpers
 from .tests import Fixtures
@@ -168,3 +168,65 @@ class CountBoardTests(NoCodeHelpers, Fixtures, TestCase):
             shown = [r['key'] for r in page.context['editor']['board']['rows']]
             self.assertEqual(shown, [r for r in cb.ROWS[key] if r in shown])
         self.assertIsNone(self.open(self.admin, '/console/apps/RELEASE').context['editor']['board'])
+
+    # ---- cards the organization makes (ADR-118) ----
+    def made(self, code, condition, key='CHANGE', name=None, columns=('number', 'title')):
+        self.ok(self.post(self.admin, f'/api/v1/object-config/{key}/list', dict(code=code, name=name or code, columns=list(columns), condition=condition, sort_key='created_at', active=True, expected_version=0, reason='현황 카드')))
+
+    def test_a_list_of_the_organization_becomes_a_card(self):
+        old, new, done = self.change('오래된 건', 'DRAFT'), self.change('새 건', 'DRAFT'), self.change('끝난 건', 'CANCELLED')
+        for c, days in ((old, 3), (done, 9)): ChangeRequest.objects.filter(id=c.id).update(created_at=timezone.now() - timedelta(days=days))
+        self.made('WAITING3', {'field': 'created_at', 'op': 'days_ago', 'value': 3}, name='등록 후 3일 지난 건')
+        self.made('MINE', {'field': 'requested_by', 'op': 'eq', 'value_context': 'ME'}, name='내가 올린 건')
+        self.assertNotIn('직접 만든 항목', [r['title'] for r in self.board('CHANGE')['rows']])  # nothing shows by itself
+        self.save(dict(rows=[dict(key='made', cards=[dict(key='made.WAITING3')])], line=['total', 'made.WAITING3', 'made.MINE']), 'CHANGE')
+        board = self.board('CHANGE')
+        self.assertEqual(board['rows'][0]['title'], '직접 만든 항목')
+        self.assertEqual([(m['label'], m['value']) for m in board['rows'][0]['metrics']], [('등록 후 3일 지난 건', 1)])
+        self.assertEqual([m['value'] for m in board['line']], [2, 1, 2])
+        self.every_card_opens_what_it_counts(board['rows'][:1], PATHS['CHANGE'])
+        self.assertContains(self.open(self.manager, '/work/changes/open?made=WAITING3'), '오래된 건')
+        self.assertEqual({m['label']: m['value'] for m in self.board('CHANGE', self.admin)['line']}.get('내가 올린 건'), 0)  # the number of the reader
+        ObjectList.objects.filter(code='WAITING3').update(active=False)
+        self.assertNotIn('직접 만든 항목', [r['title'] for r in self.board('CHANGE')['rows']])
+        self.save(dict(rows=[dict(key='made', cards=[dict(key='made.UNKNOWN')])]), 'CHANGE', 422)
+
+    def test_a_condition_only_python_can_decide_is_counted_in_full(self):
+        now = timezone.now()
+        for hours in (-3, -2, 5): self.change(f'계획 {hours}', 'DRAFT', planned_start=now + timedelta(hours=hours), planned_end=now + timedelta(hours=hours + 1))
+        self.made('BACKWARDS', {'field': 'planned_start', 'op': 'lt', 'value_field': 'created_at'})
+        self.save(dict(rows=[dict(key='made', cards=[dict(key='made.BACKWARDS')])]), 'CHANGE')
+        self.assertEqual(self.numbers('CHANGE', '직접 만든 항목'), {'BACKWARDS': 2})
+        self.every_card_opens_what_it_counts(self.board('CHANGE')['rows'][:1], PATHS['CHANGE'])
+
+    def test_a_card_does_not_tell_what_a_reader_may_not_see(self):
+        self.change('높음', 'DRAFT', risk='HIGH')
+        self.made('HIGH_ONES', {'field': 'risk', 'op': 'eq', 'value': 'HIGH'})
+        self.save(dict(rows=[dict(key='made', cards=[dict(key='made.HIGH_ONES')])]), 'CHANGE')
+        self.assertEqual(self.numbers('CHANGE', '직접 만든 항목'), {'HIGH_ONES': 1})
+        DataRestriction.objects.create(organization=self.org, object_key='CHANGE', code='NO_RISK', kind='HIDDEN', attribute='risk', roles=[], active=True, updated_by=self.admin)
+        self.assertEqual(self.numbers('CHANGE', '직접 만든 항목'), {'HIGH_ONES': 0})
+
+    def test_an_asset_card(self):
+        RoleGrant.objects.get_or_create(organization=self.org, person=self.admin, role='ASSET_MANAGER')
+        for n, status in enumerate(('STOCK', 'RETIRED')): Asset.objects.create(organization=self.org, asset_no=f'MADE-{n}', name='새 자산', status=status)
+        self.made('NEW_ASSETS', {'all': [{'field': 'created_at', 'op': 'last_days', 'value': 7}, {'field': 'asset_no', 'op': 'starts_with', 'value': 'MADE-'}]}, 'ASSET', columns=('asset_no', 'name'))
+        self.save(dict(rows=[dict(key='made', cards=[dict(key='made.NEW_ASSETS')])]), 'ASSET')
+        row = cb.asset_board(self.admin)['rows'][0]
+        self.assertEqual([m['value'] for m in row['metrics']], [1])
+        self.client.force_login(self.admin.user)
+        self.every_card_opens_what_it_counts([row])
+
+    def test_the_list_designer_offers_the_conditions_of_every_object(self):
+        from . import condition_form, objects
+        self.install()
+        for item in objects.catalogue():
+            with self.subTest(item['key']):
+                page = self.open(self.admin, f"/console/objects/{item['key']}")
+                offered = {f['key']: f for f in page.context['condition_fields']}
+                self.assertTrue(offered)
+                data = dict(code=f"T_{item['key']}", name='x', columns=page.context['starting_columns'], sort_key=page.context['starting_columns'][0], active=True, expected_version=0, reason='x')
+                picks = [{'field': f['key'], 'op': 'in', 'value': [f['options'][0]['value']]} for f in offered.values() if f['options']][:5]
+                days = [{'field': f['key'], 'op': 'days_ago', 'value': 3} for f in offered.values() if f['type'] in ('date', 'datetime')][:5]
+                self.ok(self.post(self.admin, f"/api/v1/object-config/{item['key']}/list", dict(data, condition={'any': picks + days} if picks + days else {})))
+        self.assertEqual([o['label'] for o in {f['key']: f for f in condition_form.fields(self.admin, 'CHANGE')}['risk']['options']], ['높음', '보통', '낮음'])

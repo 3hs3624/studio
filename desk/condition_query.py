@@ -12,6 +12,7 @@ Only cases whose database meaning matches ``evaluate`` are translated exactly:
   contains/starts_with), integer (eq/ne/gt/gte/lt/lte/in/not_in/between/empty/not_empty), person ids;
 - extension attributes: text-like and boolean eq/ne(/in/not_in)/empty/not_empty through the JSON value, and
   integer/number/decimal comparisons through the numeric search index;
+- the day conditions (days_ago, last_days, next_days) of date and date-time attributes;
 - all / any / not / ref combinations of exact parts.
 Everything else (relationship attributes, field-to-field comparisons, date-time comparisons, text
 search on extension values) is inexact and falls back to Python evaluation.
@@ -24,10 +25,17 @@ from decimal import Decimal, InvalidOperation
 
 from django.db.models import Exists, OuterRef, Q
 
+from .conditions import DAY_OPS, day_bounds
+
 TEXT_TYPES = {'text', 'textarea', 'email', 'phone', 'url', 'uuid', 'person'}
 INT_TYPES = {'integer'}
 NUMERIC_EXT = {'integer', 'number', 'decimal'}
 NONE = Q(pk__in=[])  # matches nothing
+DAY_TYPES = {'date', 'datetime'}
+
+
+def _within(path, low, high):
+    return Q(**({f'{path}__gte': low} if low is not None else {}), **{f'{path}__lte': high})
 
 
 def _ext_rows(organization, key, outer='pk'):
@@ -96,6 +104,7 @@ def _base_leaf(path, ftype, op, value):
                 return Q(**{f'{path}__{"contains" if op == "contains" else "startswith"}': value}), True
             return Q(), False
         return Q(), False
+    if ftype in DAY_TYPES and op in DAY_OPS: return _within(path, *day_bounds(op, value, ftype == 'date')), True
     if ftype in INT_TYPES:
         present = Q(**{f'{path}__isnull': False})
         ints = lambda items: [v for v in items if type(v) is int]
@@ -184,6 +193,12 @@ def _ext_leaf(organization, key, attribute, ftype, op, value):
         handled = _physical_leaf(organization, physical, ftype, op, value, base.db_table if base else None)
         if handled is not None: return handled
     from .objects import is_custom
+    if ftype in DAY_TYPES and op in DAY_OPS and not is_custom(key):
+        from .models import ObjectAttributeIndex
+        low, high = day_bounds(op, value, ftype == 'date')
+        if ftype == 'date': column_, low, high = 'text_value', low and low.isoformat(), high.isoformat()  # one fixed form, so text order is date order
+        else: column_ = 'date_value'
+        return Q(Exists(ObjectAttributeIndex.objects.filter(_within(column_, low, high), organization=organization, object_key=key, key=attribute, object_id=OuterRef('pk')))), True
     if is_custom(key): return Q(), False  # values live on the record: Python re-check (exact once the table is applied)
     if ftype in NUMERIC_EXT and op in ('gt', 'gte', 'lt', 'lte', 'between', 'eq'):
         if ftype == 'integer' and op != 'between' and type(value) is not int: return NONE, True

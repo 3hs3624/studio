@@ -325,6 +325,53 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(self.page.locator('[data-json=layout]').input_value(), '{}')
         self.assert_clean()
 
+    def test_an_operator_makes_a_count_with_an_own_condition(self):  # ADR-118
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import Ticket
+        self.create_incident('오래된 건 E2E'); self.create_incident('새 건 E2E')
+        Ticket.objects.filter(title='오래된 건 E2E').update(created_at=timezone.now() - timedelta(days=4))
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/objects/INCIDENT'))
+        self.page.get_by_role('button', name='목록 등록').click()
+        form = self.page.locator('dialog[open] form')
+        form.locator('[data-field=name]').fill('등록 후 3일 지난 건')
+        form.locator('[data-field=code]').fill('OLDER_THAN_3')
+        form.locator('[data-field=reason]').fill('현황에 넣을 항목')
+        form.locator('[data-condition-add]').click()
+        rows = form.locator('[data-condition-row]')
+        rows.nth(0).get_by_label('비교', exact=True).select_option(label='n일 이상 지남')
+        rows.nth(0).get_by_label('등록 시각 값').fill('3')
+        form.locator('[data-condition-add]').click()
+        rows.nth(1).get_by_label('항목', exact=True).select_option('status')
+        rows.nth(1).get_by_label('비교', exact=True).select_option(label='다음이 아님')
+        rows.nth(1).locator('.condition-picks input').last.check()
+        with self.saving():
+            form.get_by_role('button', name='등록', exact=True).click()
+        self.page.locator('#lists tr', has_text='OLDER_THAN_3').get_by_role('button', name='수정').click()
+        again = self.page.locator('dialog[open] [data-condition-row]')
+        expect(again).to_have_count(2)  # the saved condition opens in the same fields
+        expect(again.nth(0).get_by_label('등록 시각 값')).to_have_value('3')
+        self.page.goto(self.url('/console/apps/INCIDENT'))
+        editor = self.page.locator('[data-board-editor]')
+        expect(editor.get_by_label('등록 후 3일 지난 건 보이기', exact=True)).not_to_be_checked()
+        editor.get_by_label('등록 후 3일 지난 건 보이기', exact=True).check()
+        editor.locator('.app-editor-adder select').select_option('made.OLDER_THAN_3')
+        editor.locator('.app-editor-adder button').click()
+        self.page.fill('[data-field=reason]', '직접 만든 항목 넣기')
+        with self.saving():
+            self.page.get_by_role('button', name='앱 저장').click()
+        expect(editor.get_by_label('등록 후 3일 지난 건 보이기', exact=True)).to_be_checked()
+        self.login('manager')
+        self.page.goto(self.url('/work/incidents/open'))
+        board = self.page.locator('.status-board > details')
+        expect(board.locator('.fold-line')).to_contain_text('등록 후 3일 지난 건 1')
+        board.locator('summary').click()
+        board.locator('.metric-card', has_text='등록 후 3일 지난 건').click()
+        expect(self.page.locator('main')).to_contain_text('오래된 건 E2E')
+        expect(self.page.locator('main')).not_to_contain_text('새 건 E2E')
+        self.assert_clean()
+
     def test_folded_side_menu(self):  # ADR-114
         self.login('manager')
         self.page.goto(self.url('/catalog'))

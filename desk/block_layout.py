@@ -17,14 +17,14 @@ def of(app):
     return {**DEFAULT, **(app.layout or {})}
 
 
-def validate(raw, key=None):
+def validate(raw, key=None, organization=None):
     """Only what differs from the default is stored. `board` is the arrangement of the count board of the object (count_board)."""
     if not isinstance(raw, dict) or set(raw) - {*DEFAULT, 'board'}: s.fail('INVALID_APP', '화면 배치 형식을 확인하십시오.')
     for name in ('columns', 'form_columns'):
         if name in raw and (type(raw[name]) is not int or not 1 <= raw[name] <= MOST): s.fail('INVALID_APP', f'단 수는 1~{MOST} 사이로 고르십시오.')
     if 'side' in raw and type(raw['side']) is not bool: s.fail('INVALID_APP', '묶음을 나란히 놓을지 확인하십시오.')
     from .count_board import validate as valid_board
-    board = valid_board(key, raw.get('board'))
+    board = valid_board(key, raw.get('board'), organization)
     return {**{k: v for k, v in raw.items() if k in DEFAULT and v != DEFAULT[k]}, **({'board': board} if board else {})}
 
 
