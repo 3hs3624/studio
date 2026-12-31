@@ -593,6 +593,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         name.click()
         block = lambda title: profile.locator('.profile-block', has=self.page.locator('h3', has_text=title))
         place = lambda title: block(title).bounding_box()
+        expect(profile.locator('h2')).to_have_text('사용자 정보')
         expect(block('대결')).to_contain_text('내 대결자없음')
         self.assertEqual(place('기본 정보')['y'], place('연락처')['y'])  # two columns
         self.assertGreater(place('연락처')['x'], place('기본 정보')['x'])

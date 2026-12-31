@@ -13,7 +13,7 @@
 | COM-06 | 공통·포털 | 내가 할 일 | `/tasks/todo` | 로그인 사용자 | COMMON-02 |
 | COM-07 | 공통·포털 | 알림함 | `/notifications` | 로그인 사용자 | COMMON-05 |
 | COM-08 | 공통·포털 | 피드백 목록 | `/feedback` | 로그인 사용자 | COMMON-07 |
-| COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-01, IAM-04, IAM-06 |
+| COM-09 | 공통·포털 | 사용자 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-01, IAM-04, IAM-06 |
 | COM-10 | 공통·포털 | 계정 보안 | `/account/security` | 로그인 사용자 | SEC-02 |
 | COM-11 | 공통·포털 | 대결 설정 | `/account/delegation` | 로그인 사용자 | IAM-06 |
 | COM-11-1 | 공통·포털 | 대결 설정(프로세스별 지정) | `/account/delegation` | 로그인 사용자 | IAM-06 |
