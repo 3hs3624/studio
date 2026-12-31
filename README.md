@@ -44,7 +44,7 @@ IBM Maximo IT가 다루는 업무 영역을 참고하여 IT 서비스·자산·�
 
 - [기능 대응표](docs/maximo-feature-matrix.md): 기능 ID, 범위, 단계, 인수 기준
 - [요구사항](docs/requirements.md): 사용자·업무 흐름·운영 조건
-- [아키텍처](docs/architecture.md): 시스템 경계·보안·연동
+- [시스템 아키텍처 정의서](docs/architecture.md): 구성, 엔진, 데이터, 보안, 연계, 설치, 구현 상태
 - [데이터 모델](docs/domain-model.md): 핵심 엔터티와 정합성
 - [로드맵](docs/roadmap.md): 의존성·완료 조건·다음 작업
 
