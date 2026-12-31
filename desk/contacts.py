@@ -57,7 +57,7 @@ def sees(person, obj, viewers='HANDLER'):
     from .itsm_flow import acts_for
     from .permissions import allowed
     if person.id in (getattr(obj, 'requested_by_id', None), getattr(obj, 'created_by_id', None)): return True
-    if acts_for(person, getattr(obj, 'assignee_id', None) or getattr(obj, 'owner_id', None)): return True
+    if acts_for(person, obj): return True
     group = getattr(obj, 'group_id', None)
     if not group:
         from .duties import may

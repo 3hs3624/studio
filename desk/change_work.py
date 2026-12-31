@@ -147,11 +147,11 @@ def _cc():
 def work_query(p):
     """Change staff see every work order of changes and releases, service managers those of requests; others see the work
     orders of their groups, of the requests their groups handle, their own and delegated ones."""
-    from .itsm_flow import delegators
+    from .delegations import standing_for
     from .access_graph import group_ids
     from .object_security import row_filter
     qs = ChangeWorkOrder.objects.filter(organization=p.organization).select_related('change', 'release', 'ticket', 'group', 'assignee', 'created_by').prefetch_related('predecessors__before')
-    mine = Q(assignee=p) | Q(assignee_id__in=delegators(p)) | Q(group_id__in=group_ids(p))
+    mine = Q(assignee=p) | Q(assignee_id__in=standing_for(p, 'WORK_ORDER')) | Q(group_id__in=group_ids(p))
     if _cc().staff(p): mine |= Q(ticket__isnull=True) | Q(ticket__group_id__in=group_ids(p))
     if s.manager(p): mine |= Q(ticket__isnull=False)
     qs = qs.filter(mine)
@@ -170,7 +170,7 @@ def can_do(p, w):
     """Assignee, the assignee's delegate, a group member of an unassigned work order, or a change manager."""
     from .itsm_flow import acts_for
     from .access_graph import group_ids
-    if _cc().change_manager(p) or acts_for(p, w.assignee_id): return True
+    if _cc().change_manager(p) or acts_for(p, w): return True
     return w.assignee_id is None and w.group_id in group_ids(p)
 
 
@@ -395,7 +395,7 @@ def work_action(p, data, request_id, target):
         w.status = 'CANCELLED'
     s.bump(w)
     s.record(p, w, f'WORK_ORDER_{action}', request_id, before={'status': old}, after={'status': w.status, 'note': text[:500],
-                                                                                     'on_behalf_of': str(represented(p, w.assignee_id) or '') or None})
+                                                                                     'on_behalf_of': str(represented(p, w) or '') or None})
     key, c = w.parent_key, w.parent
     if old != w.status or action == 'GIVE_BACK':
         _noted(p, key, c, f"작업지시 {w.number} {'그룹에 되돌림' if action == 'GIVE_BACK' else LABELS[w.status]}" + (f': {text}' if text else ''))

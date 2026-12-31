@@ -29,7 +29,12 @@ def following(r):
 
 
 def approver(p, r):
-    """A change manager who does not run the release (본인 승인 금지)."""
+    """A change manager who does not run the release (본인 승인 금지), or who stands in for one (ADR-120)."""
+    from .delegations import by_role
+    return bool(by_role(p, 'RELEASE', r, lambda x: approves(x, r)))
+
+
+def approves(p, r):
     from .change_control import change_manager
     return change_manager(p) and p.id != r.owner_id
 
@@ -68,6 +73,8 @@ def waiting(p):
     from .approval_lines import mine
     from .change_control import change_manager, release_query
     rows = release_query(p).filter(status='DEPLOY_APPROVAL')
+    from .delegations import standing_for
+    if standing_for(p, 'RELEASE'): return mine(p, 'RELEASE', rows, rows.filter(id__in=[r.id for r in rows if approver(p, r)]))
     return mine(p, 'RELEASE', rows, rows.exclude(owner=p) if change_manager(p) else rows.none())
 
 
@@ -225,9 +232,10 @@ def after(p, r, action, old, reason, request_id):
     from .process_marks import record_return, tell
     from .permissions import people_with
     from .approval_lines import open_round
+    from .delegations import with_deputies
     if r.status == 'DEPLOY_APPROVAL' and open_round('RELEASE', r): pass  # the line asks its people itself
     elif r.status == 'DEPLOY_APPROVAL':
-        tell('RELEASE', r, list(people_with(r.organization, 'change.manage').exclude(id=r.owner_id)), '배포 승인 요청', f'{r.name}의 배포를 승인하십시오.\n시험 결과: {RESULTS.get(r.test_result, "—")}', skip=p.id)
+        tell('RELEASE', r, with_deputies(people_with(r.organization, 'change.manage').exclude(id=r.owner_id), 'RELEASE'), '배포 승인 요청', f'{r.name}의 배포를 승인하십시오.\n시험 결과: {RESULTS.get(r.test_result, "—")}', skip=p.id)
     elif action == 'REJECT':
         record_return(p, 'RELEASE', r, 'APPROVAL', old, reason)
         tell('RELEASE', r, [r.owner, *([r.tester] if r.tester_id and r.status == 'TESTING' else [])], '배포 승인 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)

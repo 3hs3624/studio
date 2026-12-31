@@ -177,8 +177,14 @@ def publish(p,data,request_id):
 
 def request_staff(p,t):
     if s.manager(p) or (t.status in WORK_STATES and t.group_id in s.group_ids(p)): return True
-    from .itsm_flow import delegators
-    return t.status in WORK_STATES and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
+    from .delegations import standing_for
+    return t.status in WORK_STATES and t.assignee_id is not None and t.assignee_id in standing_for(p,'SERVICE_REQUEST')  # delegation (대결)
+
+def decides(p,t,approval):
+    """The approver, or whoever stands in for them (ADR-120)."""
+    if approval.approver_id==p.id:return t.requested_by_id!=p.id
+    from .delegations import own_allowed,standing_for
+    return approval.approver_id in standing_for(p,'SERVICE_REQUEST') and (t.requested_by_id!=p.id or own_allowed(t))
 
 def asset_requests(p):
     """Requests in progress that wait for an asset to be issued or taken back: the asset managers are told of them and do it."""
@@ -204,13 +210,13 @@ def request_query(p,scope='visible'):
     if scope=='mine':
         return qs.filter(requested_by=p)
     from .approval_lines import involved
-    from .itsm_flow import delegators
-    delegated=Q(assignee_id__in=delegators(p),status__in=WORK_STATES)
+    from .delegations import standing_for
+    delegated=Q(assignee_id__in=standing_for(p,'SERVICE_REQUEST'),status__in=WORK_STATES)
     if scope=='queue':
         return qs if s.manager(p) else qs.filter(Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|delegated)
     if s.manager(p):
         return qs
-    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|involved(p,'SERVICE_REQUEST')|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))|asset_requests(p)).distinct()
+    return qs.filter(delegated|Q(requested_by=p)|Q(request_approval__approver=p)|Q(request_approval__approver_id__in=standing_for(p,'SERVICE_REQUEST'),status='PENDING_APPROVAL')|Q(id__in=ApprovalDecision.objects.filter(actor=p).values('approval__ticket_id'))|involved(p,'SERVICE_REQUEST')|Q(group_id__in=s.group_ids(p),status__in=WORK_STATES)|Q(process_run__tasks__assignments__person=p)|Q(process_run__descendant_runs__tasks__assignments__person=p)|Q(id__in=flow_requests(p))|Q(id__in=registered_for_others(p))|asset_requests(p)).distinct()
 
 def registered_for_others(p):
     """Requests this person registered on behalf of somebody else (proxy registration, ADR-070)."""
@@ -257,7 +263,7 @@ def allowed_actions(p,t):
     if can_receive(p,'SERVICE_REQUEST',t):
         if not own_only:actions.append('START')
         if marks.can_return(p,'SERVICE_REQUEST',t):actions.append('RETURN')
-    working=t.status in ('IN_PROGRESS','PENDING') and request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p))
+    working=t.status in ('IN_PROGRESS','PENDING') and request_staff(p,t) and (acts_for(p, t) or s.manager(p))
     if working:
         actions+=([] if own_only else ['FULFILL'])+['WAIT'] if t.status=='IN_PROGRESS' else ['RESUME']
     if working or owner and t.status in ('PENDING_APPROVAL','APPROVED','RETURNED'):
@@ -272,6 +278,12 @@ def allowed_actions(p,t):
     return actions
 
 @hides_contacts
+def stands_in(approval,decision):
+    """Who decided in the place of the approver, or who may while the approval waits (ADR-120); '' when nobody else."""
+    if decision:return decision.actor.display_name if decision.actor_id!=approval.approver_id else ''
+    from .delegations import deputies
+    return ', '.join(x.display_name for x in deputies([approval.approver_id],'SERVICE_REQUEST').get(approval.approver_id,[])) if approval.status=='PENDING' else ''
+
 def request_data(p,t,detail=True):
     sr=t.service_request
     approval=approval_for(t)
@@ -288,8 +300,8 @@ def request_data(p,t,detail=True):
     result.update(requested_by=s.person_data(t.requested_by),catalog_item_id=sr.snapshot['id'],
         fields=sr.snapshot['fields'],values=sr.values,resubmission_of=str(sr.resubmission_of_id) if sr.resubmission_of_id else None,
         allowed_actions=allowed_actions(p,t),can_assign=can_assign(p,'SERVICE_REQUEST',t) or can_take(p,'SERVICE_REQUEST',t),
-        can_comment_internal=request_staff(p,t),can_decide=bool(approval and approval.approver_id==p.id and approval.status=='PENDING' and t.status=='PENDING_APPROVAL' and not t.requested_by_id==p.id),
-        approval={'approver':s.person_data(approval.approver),'status':approval.status,
+        can_comment_internal=request_staff(p,t),can_decide=bool(approval and approval.status=='PENDING' and t.status=='PENDING_APPROVAL' and decides(p,t,approval)),
+        approval={'approver':s.person_data(approval.approver),'status':approval.status,'stands_in':stands_in(approval,decision),
                   'decision':decision.decision if decision else None,'reason':decision.reason if decision else None} if approval else None)
     from .approval_lines import may_vote,open_round
     line=open_round('SERVICE_REQUEST',t)
@@ -320,7 +332,11 @@ def request_data(p,t,detail=True):
 
 def notify(p,t,event,kind,recipients):
     from . import tenancy
-    for person in tenancy.handlers(Person.objects.filter(id__in=set(recipients),organization=p.organization,active=True,user__is_active=True),t):
+    people=Person.objects.filter(id__in=set(recipients),organization=p.organization,active=True,user__is_active=True)
+    if kind=='APPROVAL_REQUESTED':
+        from .delegations import with_deputies
+        people=with_deputies(people,'SERVICE_REQUEST')
+    for person in tenancy.handlers(people,t):
         if request_query(person).filter(id=t.id).exists():
             Notification.objects.get_or_create(organization=p.organization,recipient=person,ticket=t,event=event,defaults={'kind':kind})
 
@@ -348,7 +364,7 @@ def authorize(p,op,target):
         approval=approval_for(t)
         from .approval_lines import may_vote,open_round
         line=open_round('SERVICE_REQUEST',t)
-        if t.requested_by_id==p.id or not (may_vote(p,'SERVICE_REQUEST',t,line) if line else approval and approval.approver_id==p.id):
+        if not (may_vote(p,'SERVICE_REQUEST',t,line) if line else approval and decides(p,t,approval)):
             s.fail('FORBIDDEN','지정 승인자만 결정할 수 있습니다.',403)
 
 def replay(p,op,data,result,target):
@@ -357,7 +373,7 @@ def replay(p,op,data,result,target):
         if op=='req_action':
             action=data.get('action')
             from .itsm_flow import acts_for
-            worker=request_staff(p,t) and (acts_for(p,t.assignee_id) or s.manager(p))
+            worker=request_staff(p,t) and (acts_for(p, t) or s.manager(p))
             allowed=(t.requested_by_id==p.id) if action in ('CLOSE','REOPEN','RESUBMIT') else (t.requested_by_id==p.id or worker) if action=='CANCEL' else s.manager(p) if action=='EXPIRE' else worker
             if not allowed:
                 s.fail('FORBIDDEN','현재 처리 권한이 없습니다.',403)
@@ -444,10 +460,13 @@ def mutate(p,op,data,request_id,target):
         from .stages import decide
         if decide(p,'SERVICE_REQUEST',t,decision,reason,request_id):
             t.refresh_from_db();return request_data(p,t),200
-        from .approval_lines import decide as vote
+        from .approval_lines import decide as vote,open_round
+        lined=open_round('SERVICE_REQUEST',t)
         decision=vote(p,'SERVICE_REQUEST',t,decision,reason,request_id)
         if not decision:
             s.bump(t);return request_data(p,t),200
+        from .itsm_flow import mark
+        if not lined and approval.approver_id!=p.id:reason=mark(approval.approver_id,reason,'승인자')
         approval.status='APPROVED' if decision=='APPROVE' else 'REJECTED'
         t.status='APPROVED' if decision=='APPROVE' else marks.RETURNED  # 승인 반려: back to the requester, the record stays open
         approval.closed_at=timezone.now()
@@ -738,7 +757,10 @@ def submit(p,data,request_id,requester=None):
 def to_decide(actor):
     """The requests whose approval waits for this person: as the approver of the request, or by the turn of its approval line."""
     from .approval_lines import asked,running
-    return Q(status='PENDING_APPROVAL')&(Q(request_approval__approver=actor,request_approval__status='PENDING')&~Q(id__in=running('SERVICE_REQUEST'))|Q(id__in=asked(actor,'SERVICE_REQUEST')))
+    from .delegations import own_allowed,standing_for
+    own=Q() if own_allowed(actor) else ~Q(requested_by=actor)
+    stood=Q(request_approval__approver_id__in=standing_for(actor,'SERVICE_REQUEST'))&own
+    return Q(status='PENDING_APPROVAL')&((Q(request_approval__approver=actor)&~Q(requested_by=actor)|stood)&Q(request_approval__status='PENDING')&~Q(id__in=running('SERVICE_REQUEST'))|Q(id__in=asked(actor,'SERVICE_REQUEST'))&own)
 
 
 def pending_approval_requests(actor):

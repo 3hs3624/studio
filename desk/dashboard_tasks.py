@@ -26,7 +26,10 @@ def workflow_tasks(actor,scope):
     if not allowed(actor,'workflow.use') or not path_allowed(actor,'/processes'):return ProcessTask.objects.none()
     pending=ProcessAssignment.objects.filter(organization=actor.organization,person__organization=actor.organization,person__active=True,person__user__is_active=True)
     votes=ProcessVote.objects.filter(task_id=OuterRef('task_id'),actor_id=OuterRef('person_id'),organization=actor.organization)
-    pending=pending.annotate(_voted=Exists(votes)).filter(_voted=False).exclude(task__kind='APPROVAL',task__run__started_by_id=F('person_id'))
+    pending=pending.annotate(_voted=Exists(votes)).filter(_voted=False)
+    from .delegations import own_allowed,standing_in
+    own=Q(task__kind='APPROVAL',task__run__started_by_id=F('person_id'))  # 본인 승인 금지; as somebody's delegate it is a choice (ADR-120)
+    pending=pending.annotate(_deputy=Exists(standing_in(OuterRef('person_id')))).exclude(own&Q(_deputy=False)) if own_allowed(actor) else pending.exclude(own)
     pending=scoped_people(pending,actor,scope,'person')
     query=ProcessTask.objects.filter(organization=actor.organization,status='OPEN',kind__in=['TASK','APPROVAL'],run_id__in=visible_runs(actor).filter(status__in=['ACTIVE','BLOCKED']).values('id'))
     query=query.annotate(_pending=Exists(pending.filter(task_id=OuterRef('pk'))))

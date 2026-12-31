@@ -350,7 +350,7 @@ def permitted(p, key, obj, action):
     if not found: return False
     from .itsm_flow import _can_work, acts_for, group_manager
     roles = found['roles']
-    if 'ASSIGNEE' in roles and acts_for(p, obj.assignee_id): return True
+    if 'ASSIGNEE' in roles and acts_for(p, obj): return True
     if 'RECEIVER' in roles and s.has_permission(p, 'service.receive') and s.in_group(p, obj) and _can_work(p, key, obj): return True
     if 'GROUP_MANAGER' in roles and group_manager(p, key, obj) and (_can_work(p, key, obj) or s.manager(p)): return True
     return 'GROUP_MEMBER' in roles and _can_work(p, key, obj)

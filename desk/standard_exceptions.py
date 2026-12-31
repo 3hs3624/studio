@@ -487,7 +487,7 @@ def decide(p, given, request_id, target):
     from . import approval_lines as lines
     row = _get(p, target, given, ('REVIEW', 'EXTENDING'), ['decision', 'reason'], ['decision'])
     if given['decision'] not in ('APPROVE', 'REJECT'): s.fail('INVALID_INPUT', '승인 또는 승인 반려를 선택하십시오.')
-    if str(p.id) in lines.barred(KEY, row.status, row): s.fail('SELF_APPROVAL', '신청한 사람과 그 개발이나 설정을 맡은 사람은 승인할 수 없습니다.', 403)
+    if str(p.id) in lines.barred(KEY, row.status, row) and not lines.may_vote(p, KEY, row): s.fail('SELF_APPROVAL', '신청한 사람과 그 개발이나 설정을 맡은 사람은 승인할 수 없습니다.', 403)
     note, extending = _said(given, 'reason', '반려 사유', 2000, given['decision'] == 'REJECT'), row.status == 'EXTENDING'
     round_ = lines.open_round(KEY, row)
     step = next((x.label for x in lines.waiting_seats(round_)), '') if round_ else ''

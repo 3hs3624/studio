@@ -140,6 +140,9 @@ def action(p, data, request_id, target):
     if act in ('SUBMIT', 'PUBLISH') and rules.setting(a.organization, 'kb_symptom') == 'REQUIRED' and not a.symptom:
         s.fail('REQUIRED_FIELD', '증상을 입력하십시오.')
     from .approval_lines import decide
+    if a.status == 'REVIEW' and act in ('APPROVE', 'REJECT'):
+        from .delegations import said_by_role
+        reason = said_by_role(p, 'KNOWLEDGE', a, lambda x: rules.reviewer(x, a), reason)
     act = decide(p, 'KNOWLEDGE', a, act, reason, request_id)
     if not act:
         s.bump(a)
@@ -183,9 +186,10 @@ def _tell(p, a, act, old, reason):
     from .duties import people
     from .process_marks import record_return, tell
     from .approval_lines import open_round
+    from .delegations import with_deputies
     if act == 'SUBMIT' and open_round('KNOWLEDGE', a): pass  # the line asks its people itself
     elif act == 'SUBMIT':
-        tell('KNOWLEDGE', a, [x for x in people(a.organization, 'KNOWLEDGE') if rules.reviews(x, a)], '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
+        tell('KNOWLEDGE', a, with_deputies([x for x in people(a.organization, 'KNOWLEDGE') if rules.reviewer(x, a)], 'KNOWLEDGE'), '지식 검토 요청', f'{p.display_name}님이 검토를 요청했습니다.', skip=p.id)
     elif act == 'REJECT':
         record_return(p, 'KNOWLEDGE', a, 'APPROVAL', old, reason)
         tell('KNOWLEDGE', a, [a.created_by, a.edited_by], '지식 검토 반려', f'{p.display_name}님이 반려했습니다.\n사유: {reason}', skip=p.id)

@@ -82,12 +82,18 @@ def master_data(obj,p):
     elif isinstance(obj,StockItem): result.update(tracking=obj.tracking,manufacturer=obj.manufacturer,model=obj.model)
     return result
 
+def decides(r,p):
+    """The named approver, or a buyer who stands in for them (ADR-120)."""
+    if r.approver_id==p.id: return r.requester_id!=p.id
+    from .delegations import own_allowed,standing_for
+    return buyer(p) and r.approver_id in standing_for(p,'PURCHASE') and (r.requester_id!=p.id or own_allowed(r))
+
 def requisition_data(r,p):
     return {'id':str(r.id),'item':{'id':str(r.item_id),'name':r.item.name},'quantity':r.quantity,
         'currency':r.currency,'max_unit_price':str(r.max_unit_price),'max_total':str(r.max_unit_price*r.quantity),
         'requester':s.person_data(r.requester),'approver':s.person_data(r.approver),'reason':r.reason,
         'source_request_id':str(r.source_request_id) if r.source_request_id else None,'status':r.status,'version':r.row_version,
-        'created_at':r.created_at.isoformat(),'can_decide':buyer(p) and r.approver_id==p.id and r.status=='PENDING' and r.requester_id!=p.id,
+        'created_at':r.created_at.isoformat(),'can_decide':buyer(p) and r.status=='PENDING' and decides(r,p),
         'can_order':buyer(p) and r.status=='APPROVED'}
 
 def order_data(o,p):
@@ -224,10 +230,14 @@ def decide_request(p,op,data,request_id,target):
         r.status='CANCELLED';reason=s.text(data,'reason')
     else:
         s.check_fields(data,['decision','reason','expected_version'],['decision','expected_version']);s.version(r,data)
-        if r.approver_id!=p.id or r.requester_id==p.id: s.fail('FORBIDDEN','지정 구매 승인자만 결정할 수 있습니다.',403)
+        if not decides(r,p): s.fail('FORBIDDEN','지정 구매 승인자만 결정할 수 있습니다.',403)
         if r.status!='PENDING': s.fail('INVALID_STATE','이미 결정된 구매 요청입니다.',409)
         if data['decision'] not in ['APPROVE','REJECT']: s.fail('INVALID_DECISION','승인·반려를 선택하십시오.')
-        reason=s.text(data,'reason',required=data['decision']=='REJECT');r.status='APPROVED' if data['decision']=='APPROVE' else 'REJECTED'
+        reason=s.text(data,'reason',required=data['decision']=='REJECT')
+        if r.approver_id!=p.id:
+            from .itsm_flow import mark
+            reason=mark(r.approver_id,reason,'승인자')
+        r.status='APPROVED' if data['decision']=='APPROVE' else 'REJECTED'
         PurchaseDecision.objects.create(organization=p.organization,requisition=r,actor=p,decision=data['decision'],reason=reason)
     s.bump(r);s.record(p,r,'PURCHASE_REQUEST_DECIDED',request_id,after={'status':r.status,'reason':reason})
     return requisition_data(r,p),200

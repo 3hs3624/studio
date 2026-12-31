@@ -126,5 +126,6 @@ def my_profile(request):
     from .privacy import mask
     actor=s.actor_for(request.user)
     PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=actor,action='SELF_VIEW',request_id=request.request_id)
-    response=JsonResponse(dict(name=actor.display_name,username=actor.user.username,department=actor.department.name if actor.department_id else '미지정',email=mask(actor.profile.email),phone=mask(actor.profile.phone),roles=role_rows(actor),groups=[dict(name=g['group'].name,paths=g['paths']) for g in effective_groups(actor).values()]))
+    from .delegations import badge,stand_in_for
+    response=JsonResponse(dict(away=badge(actor),stands_in=[f"{x['name']} ({x['scope']})" for x in stand_in_for(actor)],name=actor.display_name,username=actor.user.username,department=actor.department.name if actor.department_id else '미지정',email=mask(actor.profile.email),phone=mask(actor.profile.phone),roles=role_rows(actor),groups=[dict(name=g['group'].name,paths=g['paths']) for g in effective_groups(actor).values()]))
     response['Cache-Control']='no-store, private';return response

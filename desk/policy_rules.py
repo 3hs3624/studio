@@ -218,6 +218,8 @@ def recheck_clocks(organization, now):
 POLICIES = {
     'delegation': dict(no='C-08', area='공통', label='부재 위임 기간', control='NOW', effect='새로 등록하는 위임부터', note='한 번에 위임할 수 있는 가장 긴 기간입니다.',
                        fields={'days': _number('최대 기간', 1, 180, 90, '일')}, count=lambda o: 0, replay=replay_delegation),
+    'delegation.own': dict(no='C-08-1', area='공통', label='대결자의 결재 제한', control='REVIEW', effect='즉시', note='그 건의 등록자나 담당자가 원래 승인자의 대결자이기도 할 때, 대결로 결재할 수 있는지 정합니다. 기본은 누구나 대결할 수 있습니다. 본인이 승인자인 결재는 이 설정과 상관없이 할 수 없습니다.',
+                           fields={'own': dict(label='등록자나 담당자인 대결자', options={'ALLOW': '대결 가능', 'DENY': '그 건은 결재 불가'}, default='ALLOW')}, count=lambda o: 0),
     'sla.warning': dict(no='C-15', area='공통', label='목표 초과 경고', control='NOW', effect='즉시', note='목표 시간의 이 비율을 쓰면 담당자와 그룹에 알립니다. 값을 정하기 전에는 SLA 정책마다 정한 비율을 씁니다.',
                         fields={'percent': dict(_number('경고 비율', 50, 95, None, '%'), none='SLA 정책에서 정한 값')}, count=lambda o: _clocks(o).count(), applied=recheck_clocks),
     'sla.escalation': dict(no='C-16', area='공통', label='목표 초과 뒤 단계별 통보', control='NOW', effect='즉시', note='초과하면 그룹장에게 바로 알리고, 이 시간이 지나도 끝나지 않으면 서비스 관리자에게 알립니다. 0이면 초과할 때 함께 알립니다.',
@@ -298,7 +300,7 @@ POLICIES = {
                          fields={'records': dict(label='열린 건', options={'KEEP': '그대로 두고 경고', 'GROUP': '그룹 작업함으로'}, default='KEEP'),
                                  'approvals': dict(label='대기 결재', options={'KEEP': '그대로 두고 경고', 'HEAD': '부서장에게'}, default='KEEP'),
                                  'stop_percent': _number('한 번에 꺼지는 계정 한도(0은 한도 없음)', 0, 100, 0, '%')}, count=lambda o: 0),
-    'approval.substitute': dict(no='C-33', area='공통', label='대체 승인자', control='REVIEW', effect='다음 상신부터', note='서비스 요청의 승인자가 본인이거나 자리에 없으면(계정 중지, 부재 위임 중) 부서장이 승인합니다. 부서장도 없으면 상신을 막습니다. 본인 승인은 어떤 설정으로도 할 수 없습니다.',
+    'approval.substitute': dict(no='C-33', area='공통', label='대체 승인자', control='REVIEW', effect='다음 상신부터', note='서비스 요청의 승인자가 본인이거나 자리에 없으면(계정 중지, 부재 위임 중) 부서장이 승인합니다. 부재 위임 중이고 결재할 수 있는 대결자가 있으면 대결자가 결재합니다. 부서장도 없으면 상신을 막습니다. 승인자를 고를 때 본인은 제외합니다.',
                                 fields={'to': dict(label='대체 승인자', options={'NONE': '없음', 'HEAD': '상위 부서장'}, default='NONE')}, count=lambda o: _requests(o, 'PENDING_APPROVAL').count()),
     'request.approver': dict(no='SR-05', area='서비스 요청', label='승인자', control='REVIEW', effect='다음 상신부터', note='승인이 필요한 서비스의 승인자입니다. 부서장은 요청자 부서에 연결한 그룹의 매니저입니다.',
                              fields={'who': dict(label='승인자', options={'PERSON': '서비스마다 지정한 사람', 'HEAD': '요청자의 부서장'}, default='PERSON')}, count=lambda o: _requests(o, 'PENDING_APPROVAL').count()),
@@ -426,7 +428,7 @@ def _fixed(no, area, label, reason, kept=None): return dict(no=no, area=area, la
 FIXED = [
     _fixed('C-01', '공통', '단계와 진행 값', '화면, 통계, 연계가 모두 이 값을 씁니다.'),
     _fixed('C-03', '공통', '종료 구분', '집계와 분기의 기준입니다. 표시 이름만 바꿉니다.'),
-    _fixed('C-09', '공통', '본인 승인 금지', '등록과 승인을 나누는 통제입니다.', _stage('CHANGE', 'self_approval', 'BOTH')),
+    _fixed('C-09', '공통', '본인 승인 금지', '등록과 승인을 나누는 통제입니다. 승인자를 정할 때 적용하며, 대결자가 등록자나 담당자인 경우는 대결자의 결재 제한에서 정합니다.', _stage('CHANGE', 'self_approval', 'BOTH')),
     _fixed('C-10', '공통', '승인 반려의 도착 단계', '바로 앞 단계로 돌아가며 건은 끝나지 않습니다.'),
     _fixed('C-14', '공통', '처리 시계의 시작과 끝', '상태가 바뀐 서버 시각으로만 계산합니다.'),
     _fixed('C-18', '공통', '댓글의 공개와 내부 구분', '요청자에게 보이는 정보의 경계입니다.'),

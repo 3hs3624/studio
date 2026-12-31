@@ -57,12 +57,11 @@ def members(organization, group_id):
 
 def around(organization, ticket):
     """Everyone who can be staff of the ticket (services.staff), to be checked one by one: managers, its group, delegates."""
-    from .models import Delegation
+    from .delegations import running
     from .role_members import Holders
-    now = timezone.now()
     return Person.objects.filter(organization=organization, active=True, user__is_active=True).filter(
         Q(id__in=Holders(organization, 'SERVICE_MANAGER').people().order_by().values('id')) | members(organization, ticket.group_id)
-        | Q(id__in=Delegation.objects.filter(organization=organization, person_id=ticket.assignee_id, active=True, starts_at__lte=now, ends_at__gt=now).values('delegate_id')))
+        | Q(id__in=running('INCIDENT').filter(organization=organization, person_id=ticket.assignee_id).values('delegate_id')))
 
 
 def _people(actor, limits):

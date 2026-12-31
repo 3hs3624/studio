@@ -7,10 +7,10 @@
 - Nobody approves their own record: a new approver is never the requester, nor for a change its assignee.
 """
 from django.db.models import Q
-from django.utils import timezone
 
 from . import services as s, tenancy
-from .models import (ChangeApproval, ChangeRequest, ChangeWorkOrder, Delegation, GroupDepartment, Person, Problem, ProcessAssignment,
+from .delegations import deputies, running
+from .models import (ChangeApproval, ChangeRequest, ChangeWorkOrder, GroupDepartment, Person, Problem, ProcessAssignment,
                      PurchaseRequisition, Release, RequestApproval, Ticket, WorkAssignment)
 
 DONE = ('CLOSED', 'REJECTED', 'CANCELLED', 'TRANSFERRED')
@@ -30,23 +30,34 @@ def heads(person, *without):
     return []
 
 
-def away(person):
-    """The account is off, or the person handed the work to a delegate for now."""
-    now = timezone.now()
-    return not person.active or not person.user.is_active or Delegation.objects.filter(organization_id=person.organization_id, person=person, active=True, starts_at__lte=now, ends_at__gt=now).exists()
+def gone(person): return not person.active or not person.user.is_active
+
+
+def away(person, process='SERVICE_REQUEST'):
+    """The account is off, or the person handed the work of this process to a delegate for now."""
+    return gone(person) or running(process).filter(person=person).exists()
+
+
+def answered(person, requester):
+    """Somebody stands in for this approver and may decide on what this requester asks for."""
+    from .delegations import own_allowed
+    found = deputies([person], 'SERVICE_REQUEST').get(person.id, [])
+    return any(x.id != requester.id or own_allowed(requester) for x in found)
 
 
 def request_approver(v, requester):
     """Who approves a request of this service: the person of the service or the head of the requester's department, and the
-    substitute when that person is the requester or away. None when nobody may."""
+    substitute when that person is the requester or away. A delegate decides for an approver who is away (ADR-120), so the
+    substitute is asked only where nobody stands in. None when nobody may."""
     from .policies import value
+    def missing(x): return away(x) and (gone(x) or not answered(x, requester))
     if value(requester, 'request.approver', 'who') == 'HEAD':
         found = heads(requester, requester.id)
-        person = next((x for x in found if not away(x)), found[0] if found else None)
+        person = next((x for x in found if not missing(x)), found[0] if found else None)
     else: person = v.approver
-    if person and person.id != requester.id and not (away(person) if value(requester, 'approval.substitute', 'to') == 'HEAD' else not person.active or not person.user.is_active): return person
+    if person and person.id != requester.id and not (missing(person) if value(requester, 'approval.substitute', 'to') == 'HEAD' else gone(person)): return person
     if value(requester, 'approval.substitute', 'to') != 'HEAD': return None
-    return next((x for x in heads(person or requester, requester.id, person.id if person else None) if not away(x)), None)
+    return next((x for x in heads(person or requester, requester.id, person.id if person else None) if not missing(x)), None)
 
 
 # ---------------------------------------------------------------- what a person still holds

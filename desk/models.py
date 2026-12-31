@@ -1523,11 +1523,16 @@ class EscalationLog(Base):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['escalation','point_key','object_id','sequence'],name='escalation_fire_once')]
 
+DELEGATION_PROCESSES = ['', 'SERVICE_REQUEST', 'INCIDENT', 'PROBLEM', 'CHANGE', 'WORK_ORDER', 'RELEASE', 'KNOWLEDGE', 'SLM', 'PURCHASE', 'STD_EXCEPTION', 'WORKFLOW']
+
+
 class Delegation(Base):
-    """Workflow delegation: during the period the delegate receives the person's new and open tasks too."""
+    """During the period the delegate does the person's work and decides in their place (desk.delegations). `process` empty:
+    everything; otherwise this process only, and there it takes the place of the general one."""
     organization = models.ForeignKey(Organization,on_delete=models.PROTECT)
     person = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegations')
     delegate = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='delegated_to_me')
+    process = models.CharField(max_length=20,blank=True,default='',db_default='')
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     active = models.BooleanField(default=True)
@@ -1535,6 +1540,7 @@ class Delegation(Base):
     created_by = models.ForeignKey(Person,on_delete=models.PROTECT,related_name='+')
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(ends_at__gt=models.F('starts_at')),name='delegation_period'),
+                       models.CheckConstraint(condition=Q(process__in=DELEGATION_PROCESSES),name='delegation_process'),
                        models.CheckConstraint(condition=~Q(person=models.F('delegate')),name='delegation_not_self')]
 
 
@@ -1855,6 +1861,7 @@ class ChangeApproval(Base):
     decision = models.CharField(max_length=10,default='PENDING')
     reason = models.TextField(blank=True)
     decided_at = models.DateTimeField(null=True)
+    decided_by = models.ForeignKey(Person,null=True,on_delete=models.PROTECT,related_name='+')  # the delegate who voted for the approver
     class Meta:
         constraints = [models.UniqueConstraint(fields=['change','round','approver'],name='change_approval_unique'),
                        models.CheckConstraint(condition=Q(part__in=CHANGE_APPROVAL_PARTS),name='change_approval_part'),

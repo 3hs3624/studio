@@ -70,6 +70,8 @@ def context(request):
     from .launch_checks import effect
     c['setting_effect']=effect(request.path)
     c['tenant_name']=next((t.name for t in choices if t.id==tenancy.current()),'')
+    from .delegations import badge
+    c['delegation_badge'] = badge(p)  # 대결 중, beside the name
     c['can_console'] = s.can_console(p)
     c['can_entity_write'] = s.has_permission(p,'entity.write')
     c['can_plugin_configure'] = s.has_permission(p,'plugin.configure')

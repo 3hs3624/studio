@@ -63,7 +63,7 @@ def can_close_duplicate(p, key, t):
     from .policies import on
     from .stages import engine_moves
     if key not in LIVE or t.status not in LIVE[key] or workflow_managed(key, t) or engine_moves(key, t.id) or not on(t, 'record.duplicate'): return False
-    return can_receive(p, key, t) or t.status in ('IN_PROGRESS', 'PENDING') and (acts_for(p, t.assignee_id) or s.manager(p))
+    return can_receive(p, key, t) or t.status in ('IN_PROGRESS', 'PENDING') and (acts_for(p, t) or s.manager(p))
 
 
 def _original(p, key, t, raw):
@@ -156,7 +156,7 @@ def check_length(p, key, obj, resume_on, stops, reason):
 def can_extend(p, key, obj):
     from .itsm_flow import acts_for, group_manager
     from .process_marks import open_hold
-    return key in LIVE and obj.status == 'PENDING' and (acts_for(p, obj.assignee_id) or group_manager(p, key, obj)) and open_hold(key, obj) is not None
+    return key in LIVE and obj.status == 'PENDING' and (acts_for(p, obj) or group_manager(p, key, obj)) and open_hold(key, obj) is not None
 
 
 def extend_hold(p, key, obj, data, request_id):
