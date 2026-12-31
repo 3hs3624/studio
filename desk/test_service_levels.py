@@ -129,10 +129,49 @@ class ReportTests(Reports):
         with zipfile.ZipFile(io.BytesIO(word.content)) as z:
             self.assertIsNone(z.testzip())
             from xml.dom import minidom
-            for name in z.namelist(): minidom.parseString(z.read(name))
+            for name in z.namelist():
+                if not name.endswith('.xlsx'): minidom.parseString(z.read(name))
             self.assertIn('만족도 &lt;주의&gt;', z.read('word/document.xml').decode())
         with zipfile.ZipFile(io.BytesIO(self.page(self.manager, url + '.xlsx').content)) as z: self.assertEqual(len([n for n in z.namelist() if n.startswith('xl/worksheets/sheet')]), 10)
         for path in (url, url + '.docx', url + '.xlsx'): self.page(self.employee, path, 403)
+
+    def test_the_trend_is_a_table_and_lines_on_the_page_and_in_the_files(self):
+        from . import xlsx
+        self.standards()
+        e = self.evaluation(self.contract())
+        self.dispatched()
+        lo, hi = slm_report._bounds(e.month.year, e.month.month)
+        ids = list(Ticket.objects.filter(organization=self.org, type='INCIDENT').values_list('id', flat=True))
+        Ticket.objects.filter(id__in=ids).update(created_at=lo + timedelta(days=2))
+        table, block = slm_report._volume(e)[1:]
+        self.assertEqual((block['kind'], len(block['labels']), [c['title'] for c in block['charts']]), ('lines', 6, ['서비스 요청', '장애', '문제', '변경', '릴리스']))
+        for row, c in zip(table['rows'], block['charts']):  # the lines draw what the table says
+            self.assertEqual(row[1:], [f'{a} / {b}' for a, b in zip(c['lines'][0][1], c['lines'][1][1])])
+        self.assertEqual(block['charts'][1]['lines'][0][1][-1], len(ids))
+        url = f'/slm/evaluations/{e.id}/report'
+        page = self.page(self.manager, url)
+        self.assertContains(page, '<figure class="line-chart">', 5); self.assertContains(page, '<polyline', 10)
+        self.assertContains(page, f"{block['labels'][-1]} 등록 {len(ids)}건")
+        book = self.page(self.manager, url + '.xlsx').content
+        rows = xlsx.read(book)['2 건수']
+        at = next(i for i, r in enumerate(rows) if r[:2] == ['장애', '등록']) + 1
+        self.assertEqual(rows[at - 1][-1], str(len(ids)))
+        with zipfile.ZipFile(io.BytesIO(book)) as z:
+            self.assertEqual(len([n for n in z.namelist() if n.startswith('xl/charts/')]), 5)
+            self.assertIn(f"'2 건수'!$C${at}:$H${at}", z.read('xl/charts/chart3_2.xml').decode())
+        with zipfile.ZipFile(io.BytesIO(self.page(self.manager, url + '.docx').content)) as z:
+            self.assertEqual(len([n for n in z.namelist() if n.startswith('word/charts/chart')]), 5)
+            self.assertEqual(xlsx.read(z.read('word/embeddings/chart2.xlsx'))['Sheet1'][1][-1], str(len(ids)))
+
+    def test_lines_of_a_report_scale(self):
+        def ends(a, b): return slm_report.drawn(dict(labels=['1', '2'], charts=[dict(title='x', lines=[['등록', a], ['완료', b]])]))[0]
+        empty = ends([0, 0], [0, 0])
+        self.assertEqual([g['value'] for g in empty['scale']], [0, 1, 2])
+        for values in (([0, 0], [0, 0]), ([5, 100], [3, 99]), ([1, 0], [0, 1234])):
+            c = ends(*values)
+            self.assertGreaterEqual(c['scale'][-1]['value'], max(map(max, values)))
+            self.assertGreaterEqual(abs(c['lines'][0]['end'] - c['lines'][1]['end']), 11.9)
+            self.assertTrue(all(12 <= d['y'] <= 132 for l in c['lines'] for d in l['dots']))
 
     def test_late_records_major_incidents_and_security_incidents(self):
         self.standards()
