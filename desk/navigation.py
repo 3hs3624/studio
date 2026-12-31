@@ -17,14 +17,14 @@ def navigation(path, c, counts=False):
     elif path.startswith('/processes'): key='service'
     elif path.startswith('/notifications'): key='notifications'
     from .menu_layout import KEYS, build
-    groups=build(KEYS.get(key,'HOME'),path,c)
+    placed=set()  # an entry the menu layout already holds, shown or hidden, is not repeated in the common menu
+    groups=build(KEYS.get(key,'HOME'),path,c,placed)
     if counts:
         from .my_work import count
         for link in (link for section in groups for link in section['links'] if link['counter']): link['count']=count(c['actor'],link['counter'])
     common=[{'label':'알림함','url':'/notifications','active':key=='notifications'},{'label':'업무 앱','url':'/apps','active':path.startswith('/apps')},{'label':'보고서','url':'/reports','active':path.startswith('/reports')}]
     system=next((s for s in SYSTEMS if s['key']==key),None)
     from .menu_access import path_allowed
-    placed={link['url'] for section in groups for link in section['links']}  # an entry the menu layout already shows is not repeated
     common=[link for link in common if link['url'] not in placed and path_allowed(c['actor'],link['url'])]
     return {'systems':[system for system in SYSTEMS if path_allowed(c['actor'],system['url'])],'active_area':key,'active_system':system,'area_name':system['name'] if system else {'admin':'통합 관리','notifications':'공통 알림'}.get(key,'통합 포털'),'nav_groups':groups,'common_links':common}
 

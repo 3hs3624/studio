@@ -243,6 +243,26 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         manifest = packages.export(self.org)
         self.assertEqual([c['data']['groups'] for c in manifest['components'] if c['kind'] == 'menu_layout'], [groups])
 
+    def test_hidden_entries_and_groups_keep_their_place_and_are_not_drawn(self):  # ADR-119
+        groups = [{'title': '나의 할일', 'items': [{'key': 'my-todo'}, {'key': 'my-work', 'label': '나의 처리현황', 'hidden': True}, {'key': 'notifications', 'hidden': True}]},
+                  {'title': '장애', 'hidden': True, 'icon': 'bell', 'items': [{'key': 'incident-all', 'label': '장애목록'}, {'key': 'reports'}]},
+                  {'title': '빈 묶음', 'items': [{'path': '/apps', 'label': '우리 앱', 'hidden': True}]}]
+        for bad in ('true', 1, None):
+            self.save(self.admin, [dict(groups[0], hidden=bad)], expected=422)
+            self.save(self.admin, [{'title': 'a', 'items': [{'key': 'ci', 'hidden': bad}]}], expected=422)
+        self.assertEqual(self.save(self.admin, groups)['groups'], groups)
+        self.assertEqual(self.menu(self.manager), {'나의 할일': ['내 할 일']})
+        page = self.get(self.manager, '/catalog')
+        self.assertEqual(page.context['common_links'], [])  # what is hidden here does not come back under 공통 업무
+        self.assertIn('/reports', [x['url'] for x in self.get(self.manager, '/assets').context['common_links']])  # other areas are not touched
+        self.get(self.manager, '/work/incidents'); self.get(self.manager, '/tasks/work')  # the display only: the screens still open
+        self.assertEqual(ml.title_of(self.org, '/work/incidents', '장애 관리'), '장애목록')
+        self.assertEqual([c['data']['groups'] for c in packages.export(self.org)['components'] if c['kind'] == 'menu_layout'], [groups])
+        shown = [dict(g, items=[{k: v for k, v in i.items() if k != 'hidden'} for i in g['items']], hidden=False) for g in groups]
+        saved = self.save(self.admin, shown, version=1)['groups']
+        self.assertNotIn('hidden', json.dumps(saved))  # only what is hidden is stored
+        self.assertEqual(self.menu(self.manager), {'나의 할일': ['내 할 일', '나의 처리현황', '알림함'], '장애': ['장애목록', '보고서'], '빈 묶음': ['우리 앱']})
+
     def test_home_row_is_a_setting_hidden_by_default(self):  # ADR-114
         def set_row(value, version, expected=200, by=None):
             self.client.force_login((by or self.admin).user)

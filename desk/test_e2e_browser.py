@@ -532,6 +532,49 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.assertEqual(self.page.url, self.url('/'))
         self.assert_clean()
 
+    def test_menu_entries_and_groups_are_hidden_and_shown_again(self):  # ADR-119
+        def save(reason):
+            form = self.page.locator('form', has=self.page.locator('[data-menu-editor]'))
+            form.locator('[data-field=reason]').fill(reason)
+            with self.saving(): form.locator('button[type=submit]').click()
+        def titles(): return [x.strip() for x in self.page.locator('.sidebar nav .nav-group-title').all_text_contents()]
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/menus'))
+        self.page.locator('button[aria-label="장애 현황 메뉴 숨기기"]').click()
+        expect(self.page.locator('button[aria-label="장애 현황 메뉴 보이기"]')).to_be_focused()
+        self.page.locator('button[aria-label="문제 관리 그룹 숨기기"]').click()
+        self.page.locator('button[aria-label="지식 · FAQ 메뉴 숨기기"]').click()  # the only entry of its group
+        save('쓰지 않는 메뉴 숨기기')
+        section = self.page.locator('[data-menu-group="문제 관리"]')
+        expect(section).to_have_class(re.compile('menu-hidden'))  # still here, greyed, with its entries
+        expect(section.locator('.app-editor-section-head .badge')).to_have_text('숨김')
+        expect(section.locator('tbody tr')).to_have_count(3)
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        shown = titles()
+        self.assertIn('장애 관리', shown); self.assertNotIn('문제 관리', shown); self.assertNotIn('지식 관리', shown)
+        group = self.page.locator('.sidebar .nav-group', has_text='장애 관리')
+        expect(group.locator('a', has_text='장애 관리 목록')).to_have_count(1)
+        expect(group.locator('a', has_text='장애 현황')).to_have_count(0)
+        self.page.locator('.sidebar-toggle').click()  # folded: no icon for them either
+        expect(self.page.locator('.sidebar nav .nav-group-toggle')).to_have_count(len(shown))
+        group.locator('.nav-group-toggle').hover()
+        expect(group.locator('a', has_text='장애 관리 목록')).to_be_visible()
+        expect(group.locator('a', has_text='장애 현황')).to_have_count(0)
+        self.page.locator('.sidebar-toggle').click()
+        self.page.goto(self.url('/work/problems'))  # hidden, not forbidden
+        expect(self.page.locator('main h1')).to_be_visible()
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/menus'))
+        for name in ('장애 현황 메뉴', '문제 관리 그룹', '지식 · FAQ 메뉴'): self.page.locator(f'button[aria-label="{name} 보이기"]').click()
+        save('다시 보이기')
+        expect(self.page.locator('.menu-hidden')).to_have_count(0)
+        self.login('manager')
+        self.page.goto(self.url('/catalog'))
+        self.assertIn('문제 관리', titles()); self.assertIn('지식 관리', titles())
+        expect(group.locator('a', has_text='장애 현황')).to_have_count(1)
+        self.assert_clean()
+
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
         self.page.goto(self.url('/login/'))
         self.page.fill('input[name=username]', 'employee')
