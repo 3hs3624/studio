@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.24)
+# 화면 목록 (화면설계서 2.25)
 
-기준: 표준 프로세스 반영본(마이그레이션 0105), 2026-12-31. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0106), 2026-12-31. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -13,9 +13,10 @@
 | COM-06 | 공통·포털 | 내가 할 일 | `/tasks/todo` | 로그인 사용자 | COMMON-02 |
 | COM-07 | 공통·포털 | 알림함 | `/notifications` | 로그인 사용자 | COMMON-05 |
 | COM-08 | 공통·포털 | 피드백 목록 | `/feedback` | 로그인 사용자 | COMMON-07 |
-| COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-04 |
+| COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-04, IAM-06 |
 | COM-10 | 공통·포털 | 계정 보안 | `/account/security` | 로그인 사용자 | SEC-02 |
 | COM-11 | 공통·포털 | 대결 설정 | `/account/delegation` | 로그인 사용자 | IAM-06 |
+| COM-11-1 | 공통·포털 | 대결 설정(프로세스별 지정) | `/account/delegation` | 로그인 사용자 | IAM-06 |
 | COM-12 | 공통·포털 | 공지 | `/notices` | 로그인 사용자. 등록은 service.manage | COMMON-08 |
 | COM-13 | 공통·포털 | 코드 작명 안내 | 코드를 직접 입력하는 생성 화면 | 화면마다의 생성 권한 | OPS-02 |
 | COM-14 | 공통·포털 | 등록·수정 모달 | 목록과 상세 화면의 등록·수정 | 화면마다의 등록·수정 권한 | 공통 규칙 |
@@ -50,6 +51,7 @@
 | SVC-13-2 | IT서비스 관리 | 변경 계획완료(표준 프로세스) | `/work/changes/{id}의 계획완료` | 담당자, 변경 관리자 | ITSM-05, OPS-05 |
 | SVC-13-3 | IT서비스 관리 | 변경 승인(업무별 결재선) | `/work/changes/{id}` | service.work, change.manage | ITSM-05, WF-04 |
 | SVC-13-4 | IT서비스 관리 | 진행 흐름도 창 | `/work/changes/{id}` 등 업무 상세 | 그 건을 볼 수 있는 사람 | WF-03 |
+| SVC-13-5 | IT서비스 관리 | 변경 승인(부재 위원의 대리자) | `/work/changes/{id}` | service.work, change.manage | ITSM-05, IAM-06 |
 | SVC-14 | IT서비스 관리 | 변경 작업 지시 | `/work/change-tasks` | service.work, change.manage | ITSM-06 |
 | SVC-15 | IT서비스 관리 | 릴리스 관리 | `/work/releases` | service.work, change.manage | ITSM-07 |
 | SVC-16 | IT서비스 관리 | 릴리스 상세 | `/work/releases/{id}` | service.work, change.manage | ITSM-07 |
@@ -121,6 +123,8 @@
 | CON-05-5 | 운영 콘솔: 조직·보안 | 조직·권한: 역할 부여 창 | `/console/access?tab=roles의 역할 부여` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-05-2 | 운영 콘솔: 조직·보안 | 조직·권한: 일괄 배정 | `/console/access?tab=bulk` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-05-3 | 운영 콘솔: 조직·보안 | 사용자 상세: 보유 역할 | `/console/users/{id}?tab=roles` | 콘솔 접근, users.manage. 변경은 iam.manage | IAM-01, IAM-04 |
+| CON-05-6 | 운영 콘솔: 조직·보안 | 사용자 상세: 대결 | `/console/users/{id}?tab=delegation` | 콘솔 접근, users.manage | IAM-01, IAM-06 |
+| CON-05-7 | 운영 콘솔: 조직·보안 | 대결 등록 창 | `/console/users/{id}?tab=delegation의 대결 등록` | 콘솔 접근, users.manage | IAM-01, IAM-06 |
 | CON-05-4 | 운영 콘솔: 조직·보안 | 민감 작업 재인증 창 | 재인증이 필요한 화면 | 로그인 사용자 | SEC-02 |
 | CON-06 | 운영 콘솔: 조직·보안 | 역할 관리 | `/console/roles` | 콘솔 접근, iam.manage | IAM-04 |
 | CON-07 | 운영 콘솔: 조직·보안 | 그룹 관리 | `/console/groups` | 콘솔 접근, iam.manage | IAM-04, ITSM-08 |
@@ -166,6 +170,7 @@
 | CFG-26 | 운영 콘솔: 구성 | 플러그인 | `/console/plugins` | 콘솔 접근, plugin.read | PLUG-01 |
 | CFG-27 | 운영 콘솔: 구성 | 정책 설정 | `/console/policies` | config.manage, policy.approve | OPS-06 |
 | CFG-28 | 운영 콘솔: 구성 | 정책 상세 | `/console/policies/{key}` | config.manage, policy.approve | OPS-06 |
+| CFG-28-1 | 운영 콘솔: 구성 | 정책 상세: 부재 위임 | `/console/policies/delegation` | config.manage, policy.approve | OPS-06, IAM-06 |
 | CFG-29 | 운영 콘솔: 구성 | 고객사 관리 | `/console/customers` | iam.manage | IAM-07 |
 | CFG-30 | 운영 콘솔: 구성 | 설정 변경 승인 | `/console/setting-changes` | 콘솔 접근, 각 설정의 권한 | OPS-08 |
 | CFG-31 | 운영 콘솔: 구성 | 설정 변경 상세 | `/console/setting-changes/{id}` | 각 설정의 권한, 승인은 policy.approve | OPS-08 |
