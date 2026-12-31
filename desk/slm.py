@@ -382,7 +382,12 @@ def approval_used(c):
 
 
 def applies(p, c):
-    """The writer of a contract and who asked to apply it do not apply it themselves."""
+    """The writer of a contract and who asked to apply it do not apply it themselves. A delegate may do it for who confirms."""
+    from .delegations import by_role
+    return bool(by_role(p, 'SLA_CONTRACT', c, lambda x: applier(x, c)))
+
+
+def applier(p, c):
     return confirms(p) and p.id not in (c.created_by_id, c.requested_by_id)
 
 
@@ -390,6 +395,8 @@ def waiting(p):
     """Contracts this person may apply now."""
     from .approval_lines import mine
     rows = query(p).filter(status='APPLYING')
+    from .delegations import standing_for
+    if standing_for(p, 'SLA_CONTRACT'): return mine(p, 'SLA_CONTRACT', rows, rows.filter(id__in=[c.id for c in rows if applies(p, c)]))
     return mine(p, 'SLA_CONTRACT', rows, rows.exclude(created_by=p).exclude(requested_by=p) if confirms(p) else rows.none())
 
 
@@ -513,8 +520,9 @@ def action(p, payload, request_id, target):
     move(p, 'SLA_CONTRACT', c, {'APPLY': 'APPLYING', 'ACTIVATE': 'ACTIVE', 'REJECT': 'DRAFT', 'CLOSE': 'CLOSED', 'CANCEL': 'CANCELLED'}[act], request_id, reason, f'SLA_CONTRACT_{act}',
          {'closed_previous': closed})
     from .process_marks import record_return, tell
+    from .delegations import with_deputies
     if act == 'APPLY' and not open_round('SLA_CONTRACT', c):
-        tell('SLA_CONTRACT', c, [x for x in owners(c.organization) if applies(x, c)], '계약 적용 요청', f'{p.display_name}님이 {c.degree}차 계약의 적용을 요청했습니다.')
+        tell('SLA_CONTRACT', c, with_deputies([x for x in owners(c.organization) if applier(x, c)], 'SLM'), '계약 적용 요청', f'{p.display_name}님이 {c.degree}차 계약의 적용을 요청했습니다.')
     if act == 'REJECT': record_return(p, 'SLA_CONTRACT', c, 'APPROVAL', old, reason)
     if old == 'APPLYING': tell('SLA_CONTRACT', c, [c.requested_by], '계약 적용' if act == 'ACTIVATE' else '계약 적용 반려', f'{p.display_name}님이 처리했습니다.' + (f'\n사유: {reason}' if reason else ''), skip=p.id)
     return data(p, c, True), 200

@@ -386,10 +386,10 @@ def engine_moves(key, ident):
 
 def ballot(actor, run):
     """The open approval step this person still has to decide, or None."""
-    from .process_engine import barred, recipients
-    if not run or actor.id in barred(run): return None
+    from .process_engine import recipients, refused_as_own
+    if not run: return None
     for task in run.tasks.filter(status='OPEN', kind='APPROVAL', assignments__person=actor).distinct():
-        if actor.id in recipients(actor, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=actor).exists(): return task
+        if actor.id in recipients(actor, task.selector, run) and not refused_as_own(run, task, actor.id) and not ProcessVote.objects.filter(task=task, actor=actor).exists(): return task
     return None
 
 
@@ -779,7 +779,7 @@ def open_steps(p, key, obj):
         names = list(Person.objects.filter(id__in=task.person_ids).select_related('profile')) if task.kind in ('TASK', 'APPROVAL') else []
         step = dict(id=str(task.id), label=task.label, stage=node['stage'], kind=task.kind, run=str(run.id), version=run.row_version,
                     who=', '.join(x.display_name for x in names[:3]) + (f' 외 {len(names) - 3}명' if len(names) > 3 else ''))
-        mine = (task.kind in ('TASK', 'APPROVAL') and str(p.id) in task.person_ids and not (task.kind == 'APPROVAL' and p.id in engine.barred(run))
+        mine = (task.kind in ('TASK', 'APPROVAL') and str(p.id) in task.person_ids and not engine.refused_as_own(run, task, p.id)
                 and p.id in engine.recipients(p, task.selector, run) and not ProcessVote.objects.filter(task=task, actor=p).exists())
         if mine and not button:
             fields = engine.task_fields(p, run, node, task, True) if task.kind == 'TASK' else []

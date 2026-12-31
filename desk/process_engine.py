@@ -65,18 +65,17 @@ def selector(actor,value,object_key=None):
     return dict(kind=kind,ids=ids,include_children=value.get('include_children',False))
 
 
-def _delegations(actor,people):
-    """Active delegations of the given people: [(person_id, delegate_id)] (Delegation period covers now)."""
+def _delegations(people,run):
+    """[(person_id, delegate_id)] of the people somebody stands in for now, on the process of this run (ADR-120)."""
     if not people:return []
-    from .models import Delegation
-    now=timezone.now()
-    return list(Delegation.objects.filter(organization=actor.organization,person_id__in=people,active=True,starts_at__lte=now,ends_at__gt=now,delegate__active=True,delegate__user__is_active=True).values_list('person_id','delegate_id'))
+    from .delegations import deputies,process_for
+    return [(person,d.id) for person,rows in deputies(people,process_for(run) if run else 'WORKFLOW').items() for d in rows]
 
 
 def recipients(actor,spec,run=None):
     """Selector people plus the delegates of anyone currently away."""
     result=_selector_people(actor,spec,run)
-    extra=[d for _,d in _delegations(actor,result)]
+    extra=[d for _,d in _delegations(result,run)]
     return result+[d for d in dict.fromkeys(extra) if d not in result]
 
 
@@ -89,6 +88,16 @@ def barred(run):
         change=ChangeRequest.objects.filter(id=run.object_id,assignee__isnull=False).first()
         if change and setting(change,'self_approval')=='BOTH':out.add(change.assignee_id)
     return out
+
+
+def refused_as_own(run,task,person_id):
+    """본인 승인 금지: the people of barred() never decide for themselves. As the delegate of somebody else who has to decide
+    they may, unless the company chose otherwise (policy delegation.own, ADR-120)."""
+    if task.kind!='APPROVAL' or person_id not in barred(run):return False
+    from .delegations import own_allowed
+    if not own_allowed(run):return True
+    behind={str(p) for p,d in _delegations([uuid.UUID(x) for x in task.required_ids or []],run) if d==person_id}
+    return not behind&set((task.represents or {}).get(str(person_id),[]))
 
 
 def _without_added(spec,run,ids):
@@ -107,17 +116,54 @@ def assignment(actor,spec,run,kind,mode='ANY'):
 
     required_ids are the selector people (voter slots for ALL mode); a delegate is added to person_ids
     so the task reaches them, and represents maps the delegate to the absent people whose slot their
-    vote fills. The starter is never an approver, and neither is anyone acting for them.
+    vote fills. The starter is never an approver in their own name; refused_as_own says when as a delegate.
     """
     if kind=='WAIT':return [],[],{}
     out=barred(run) if kind=='APPROVAL' else ()
     required=[i for i in _selector_people(actor,spec,run) if i not in out]
     required=[str(i) for i in (required if mode=='ANY' else _without_added(spec,run,required))]
-    represents={}
-    for person,delegate in _delegations(actor,required):
-        if delegate in out:continue
-        represents.setdefault(str(delegate),[]).append(str(person))
+    represents=_represents(required,run,out)
     return required+[d for d in represents if d not in required],required,represents
+
+
+def _represents(required,run,out):
+    from .delegations import own_allowed
+    represents={}
+    pairs=_delegations(required,run)
+    own=not out or own_allowed(run)
+    for person,delegate in pairs:
+        if delegate in out and not own:continue
+        represents.setdefault(str(delegate),[]).append(str(person))
+    return represents
+
+
+def represent(task_id):
+    """An open step gets the people who stand in since it was opened and gives back what a delegate no longer does
+    (delegations.hand_open_steps). Votes already given stay. 1 when it changed."""
+    from django.db import transaction
+    with transaction.atomic():
+        run=ProcessRun.objects.select_for_update(of=('self',)).get(tasks=task_id)
+        task=run.tasks.select_related('organization').get(id=task_id)
+        if task.status!='OPEN' or run.status not in ('ACTIVE','BLOCKED'):return 0
+        required=[str(x) for x in task.required_ids or task.person_ids]
+        found=_represents(required,run,barred(run) if task.kind=='APPROVAL' else ())
+        before,voted={k:list(v) for k,v in (task.represents or {}).items()},_voters(task)
+        merged={**{k:v for k,v in before.items() if k in voted},**{k:v for k,v in found.items() if k not in voted}}
+        if {k:set(v) for k,v in merged.items()}=={k:set(v) for k,v in before.items()}:return 0
+        task.required_ids=required;task.represents=merged
+        gone=[d for d in before if d not in merged and d not in required]
+        added=[d for d in merged if d not in task.person_ids];task.person_ids=[x for x in task.person_ids if x not in gone]+added
+        if gone:ProcessAssignment.objects.filter(task=task,person_id__in=gone).delete()
+        task.row_version+=1;task.save(update_fields=['required_ids','represents','person_ids','row_version'])
+        for person_id in added:ProcessAssignment.objects.get_or_create(organization=run.organization,task=task,person_id=person_id)
+    return 1
+
+
+def behind(task,person_id):
+    """Whose place a vote of this person takes in the step, as text for the history; '' when it is their own."""
+    own=str(person_id) in set(task.required_ids or task.person_ids)
+    ids=[] if own and task.mode=='ANY' else (task.represents or {}).get(str(person_id),[])
+    return ', '.join(Person.objects.filter(id__in=ids).select_related('profile').values_list('profile__full_name',flat=True)) if ids else ''
 
 
 def _covered(task,voters):
@@ -741,10 +787,13 @@ def _mutate(actor,operation,data,request_id,target):
         run.row_version+=1;run.status='ACTIVE' if not any(t.kind in ('TASK','APPROVAL') and not t.person_ids for t in run.tasks.filter(status='OPEN')) else 'BLOCKED';run.save();event(actor,run,'REASSIGNED',task.node_key,{'before':previous,'after':ids,'reason':s.text(data,'reason',2000)});settle_parent(actor,run)
     else:
         if task.kind not in ('TASK','APPROVAL') or str(actor.id) not in task.person_ids or actor.id not in recipients(actor,task.selector,run):s.fail('NOT_ASSIGNED','현재 유효한 담당자만 처리할 수 있습니다.',403)
-        if task.kind=='APPROVAL' and actor.id in barred(run):s.fail('SELF_APPROVAL','본인 결재는 허용되지 않습니다.',403)
+        if refused_as_own(run,task,actor.id):s.fail('SELF_APPROVAL','본인 결재는 허용되지 않습니다.',403)
         decision=data.get('decision')
         if decision not in (('APPROVE','REJECT') if task.kind=='APPROVAL' else ('COMPLETE',)):s.fail('INVALID_DECISION','허용된 처리 동작을 선택하십시오.')
         if ProcessVote.objects.filter(task=task,actor=actor).exists():s.fail('ALREADY_DECIDED','이미 결정했습니다.',409)
+        current=_represents([str(x) for x in task.required_ids or []],run,barred(run) if task.kind=='APPROVAL' else ()).get(str(actor.id),[])
+        if current!=(task.represents or {}).get(str(actor.id),[]):  # who stands in may have changed since the step opened
+            task.represents={**{k:v for k,v in (task.represents or {}).items() if k!=str(actor.id)},**({str(actor.id):current} if current else {})};task.save(update_fields=['represents'])
         mine=_slots(task,actor.id)
         if task.mode!='ANY' and mine and mine<=_covered(task,_voters(task)):s.fail('ALREADY_DECIDED','본인 또는 대리자가 이미 결정했습니다.',409)
         if decision=='REJECT':reason=s.text(data,'reason',2000)
@@ -755,10 +804,11 @@ def _mutate(actor,operation,data,request_id,target):
         elif data.get('values'):s.fail('READ_ONLY_TASK','결재 단계에서는 업무 데이터를 수정할 수 없습니다.')
         from .stages import collect
         collect(run,node,decision,data.get('inputs'),reason)
-        event(actor,run,decision,task.node_key,{'reason':reason,'task_id':str(task.id)})
+        stood=behind(task,actor.id)
+        event(actor,run,decision,task.node_key,{'reason':reason,'task_id':str(task.id),**({'on_behalf_of':stood} if stood else {})})
         if task.kind=='APPROVAL':
             from .stages import voted
-            voted(actor,run,decision,reason)
+            voted(actor,run,decision,f'[대결: 원 승인자 {stood}] {reason}'.strip() if stood else reason)
         run.row_version+=1
         if decision=='REJECT' and _still_open(task):run.save(update_fields=['data','inputs','row_version'])
         elif decision=='REJECT':

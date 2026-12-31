@@ -38,8 +38,8 @@ def votes(key, obj):
         who = x.decided_by or x.person
         out.append(dict(title=f'결재 · {x.label}: {word}', at=x.decided_at.isoformat(), actor=who.display_name + (f' ({x.person.display_name} 대리)' if who.id != x.person_id else ''), text=x.reason))
     if key == 'CHANGE':
-        for x in ChangeApproval.objects.filter(change=obj, decided_at__isnull=False).exclude(decision='PENDING').select_related('approver'):
-            out.append(dict(title=f"변경 승인 · {x.round}차: {'승인' if x.decision == 'APPROVED' else '반려'}", at=x.decided_at.isoformat(), actor=x.approver.display_name, text=x.reason))
+        for x in ChangeApproval.objects.filter(change=obj, decided_at__isnull=False).exclude(decision='PENDING').select_related('approver', 'decided_by'):
+            out.append(dict(title=f"변경 승인 · {x.round}차: {'승인' if x.decision == 'APPROVED' else '반려'}", at=x.decided_at.isoformat(), actor=x.decided_by.display_name + f' (대결: {x.approver.display_name})' if x.decided_by_id else x.approver.display_name, text=x.reason))
     return out
 
 

@@ -180,6 +180,7 @@ urlpatterns = [
     path('console/security/<str:category>', identity_views.security_policies),
     path('api/v1/management/<str:kind>', api.identity_command),
     path('api/v1/management/<str:kind>/<str:id>', api.identity_command),
+    path('account/delegation', account_views.delegation),
     path('account/security', account_views.account_security),
     path('account/reauth', account_views.reauth),path('account/switch', account_switch.switch),
     path('login/mfa/', account_views.mfa_login),

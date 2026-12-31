@@ -7,7 +7,7 @@
   the queue of its group. Until then a manager can send the record to another group.
 - Stage actions (ADR-063): reassignment and transfers run only in the stages the operator allows, by the assignee,
   the assignee's delegate or the group manager, after the '이관 여부' decision is not N.
-- Delegation (대결): during an active Delegation the delegate sees and works the delegator's assigned records.
+- Delegation (대결, ADR-120): while somebody stands in for a person on a process, the delegate sees and works their assigned records.
   Every step a delegate takes is recorded with the represented person.
 - Process transfer (프로세스 이관): service request -> incident or change, incident -> change or problem,
   problem -> change. The source stays open and is linked to the new record. An incident that turns out to be a request
@@ -19,8 +19,8 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import secret_incidents, services as s, tenancy
-from .access_cache import cached
-from .models import (Comment, Delegation, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
+from .delegations import process_for, standing_for
+from .models import (Comment, Group, Incident, Membership, Person, ProcessLink, Ticket, TicketResource,
                      WorkAssignment)
 
 LABELS = {'INCIDENT': '장애', 'SERVICE_REQUEST': '서비스요청', 'PROBLEM': '문제', 'CHANGE': '변경', 'RELEASE': '릴리스'}
@@ -61,37 +61,34 @@ def api_url(key, obj, action):
 
 # ---------------------------------------------------------------- delegation (대결)
 
-@cached('itsm_delegators')
-def delegators(p):
-    """People whose work `p` handles right now as delegate (active Delegation covering now); request-local cache."""
-    now = timezone.now()
-    return frozenset(Delegation.objects.filter(organization_id=p.organization_id, delegate_id=p.id, active=True, starts_at__lte=now, ends_at__gt=now,
-                                               person__active=True).values_list('person_id', flat=True))
+def acting_ids(p, key):
+    return {p.id} | standing_for(p, key)
 
 
-def acting_ids(p):
-    return {p.id} | delegators(p)
+def _holder(obj): return getattr(obj, 'assignee_id', None) or getattr(obj, 'owner_id', None)
 
 
-def acts_for(p, assignee_id):
-    """True when `p` is the assignee or currently stands in for the assignee."""
-    return bool(assignee_id) and assignee_id in acting_ids(p)
+def acts_for(p, obj):
+    """True when `p` is the assignee (of a release, its owner) or stands in for them on this process now (ADR-120)."""
+    held = _holder(obj)
+    return bool(held) and (held == p.id or held in standing_for(p, process_for(obj)))
 
 
-def represented(p, assignee_id):
+def represented(p, obj):
     """The represented person when `p` acts as delegate of the assignee, else None."""
-    return assignee_id if assignee_id and assignee_id != p.id and assignee_id in delegators(p) else None
+    held = _holder(obj)
+    return held if held and held != p.id and acts_for(p, obj) else None
 
 
-def mark(rep, text=''):
+def mark(rep, text='', role='담당자'):
     """Text with the delegation mark '[대결: 원 담당자 X]' when the actor stands in for `rep`."""
     if not rep: return text
-    return f'[대결: 원 담당자 {Person.objects.get(id=rep).display_name}] {text}'.strip()
+    return f'[대결: 원 {role} {Person.objects.get(id=rep).display_name}] {text}'.strip()
 
 
 def note(p, obj, text=''):
     """History text of a step on `obj`, marked when the actor works it as the assignee's delegate."""
-    return mark(represented(p, getattr(obj, 'assignee_id', None)), text)
+    return mark(represented(p, obj), text)
 
 
 # ---------------------------------------------------------------- records
@@ -120,7 +117,7 @@ def _writable(p, key, obj):
 def _can_work(p, key, obj):
     """Who works the record: managers, members of the owning group, the assignee and the assignee's delegate."""
     from . import catalog, change_control as cc
-    if acts_for(p, obj.assignee_id): return True
+    if acts_for(p, obj): return True
     if key == 'INCIDENT': return s.staff(p, obj)
     if key == 'SERVICE_REQUEST': return catalog.request_staff(p, obj)
     if key == 'RELEASE': return cc.release_manager(p)
@@ -176,7 +173,7 @@ def _eligible(p, key, obj):
 def can_receive(p, key, obj):
     """[접수]: the assigned person, the manager of the group, or any eligible member when nobody is assigned."""
     if not receiving(key, obj) or not _can_work(p, key, obj): return False
-    return acts_for(p, obj.assignee_id) or group_manager(p, key, obj) or obj.assignee_id is None and _eligible(p, key, obj)
+    return acts_for(p, obj) or group_manager(p, key, obj) or obj.assignee_id is None and _eligible(p, key, obj)
 
 
 def receive(p, key, obj, data, request_id):
@@ -203,7 +200,7 @@ def receive(p, key, obj, data, request_id):
     ids = lambda g, x: {'group_id': str(g.id), 'assignee_id': str(x.id) if x else None}
     WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind='GROUP' if person is None else 'TAKE' if person.id == p.id else 'PERSON',
                                   from_group=before[0], to_group=group, from_person=before[1], to_person=person, reason='접수', actor=p,
-                                  on_behalf_of_id=represented(p, obj.assignee_id))
+                                  on_behalf_of_id=represented(p, obj))
     obj.group, obj.assignee = group, person
     s.record(p, obj, f'{key}_RECEIVED', request_id, ids(*before), ids(group, person))
     from .service_desk import notify_assigned
@@ -258,7 +255,7 @@ def assign(p, key, data, request_id, target):
     first_dispatch = obj.assignee_id is None and (group.id == obj.group_id or receiving(key, obj))
     reason = s.text(data, 'reason', 2000, required=not (take or first_dispatch))
     kind = 'TAKE' if take else ('PERSON' if person else 'GROUP')
-    rep = represented(p, obj.assignee_id)
+    rep = represented(p, obj)
     before = {'group_id': str(obj.group_id), 'assignee_id': str(obj.assignee_id) if obj.assignee_id else None}
     row = WorkAssignment.objects.create(organization=p.organization, object_key=key, object_id=obj.id, kind=kind, from_group_id=obj.group_id,
                                         to_group=group, from_person_id=obj.assignee_id, to_person=person, reason=reason, actor=p, on_behalf_of_id=rep)
@@ -412,7 +409,7 @@ def transfer(p, key, data, request_id, target):
     new = {'INCIDENT': _new_incident, 'CHANGE': _new_change, 'PROBLEM': _new_problem, 'SERVICE_REQUEST': _new_request}[to](p, key, src, data, request_id)
     from .stage_fields import carry
     carry(p, key, src, to, new, request_id)
-    rep = represented(p, src.assignee_id)
+    rep = represented(p, src)
     link = ProcessLink.objects.create(organization=p.organization, source_key=key, source_id=src.id, source_number=src.number, target_key=to,
                                       target_id=new.id, target_number=new.number, reason=reason, actor=p, on_behalf_of_id=rep,
                                       **(dict(finished_at=timezone.now(), outcome='TRANSFERRED') if to == 'SERVICE_REQUEST' else {}))
@@ -692,13 +689,13 @@ def screen_data(p, key, obj, d):
 SCOPES = {'MINE': '내 담당', 'GROUP': '내 작업그룹', 'QUEUE': '그룹 큐(담당자 미지정)', 'DELEGATED': '대결(위임받은 건)'}
 
 
-def scope_filter():
+def scope_filter(key):
     def apply(p, qs, chosen):
         from .access_graph import group_ids
         if chosen == 'MINE': return qs.filter(assignee=p)
         if chosen == 'GROUP': return qs.filter(group_id__in=group_ids(p))
         if chosen == 'QUEUE': return qs.filter(group_id__in=group_ids(p), assignee__isnull=True)
-        return qs.filter(assignee_id__in=delegators(p))
+        return qs.filter(assignee_id__in=standing_for(p, key))
     return dict(param='scope', label='담당 범위', values=list(SCOPES), field='assignee', apply=apply, error='담당 범위를 확인하십시오.', labels=SCOPES.get)
 
 
@@ -770,7 +767,7 @@ def replay(p, op, data, result, target):
     obj = _load(p, key, target)
     if op in CORRECTIONS: return result  # its own rights are checked when it runs; the result holds no content of the record
     _writable(p, key, obj)
-    if op == 'itsm_transfer' and not (acts_for(p, obj.assignee_id) or _can_work(p, key, obj)): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
+    if op == 'itsm_transfer' and not (acts_for(p, obj) or _can_work(p, key, obj)): s.fail('FORBIDDEN', '이관 권한이 없습니다.', 403)
     if op in ('itsm_decide', *RECORD_OPS) and not _can_work(p, key, obj): s.fail('FORBIDDEN', '처리 권한이 없습니다.', 403)
     if op == 'itsm_assign' and not (_can_work(p, key, obj) or _assigned_by(p, key, obj)):
         s.fail('FORBIDDEN', '배정 권한이 없습니다.', 403)

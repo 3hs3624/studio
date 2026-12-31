@@ -173,6 +173,7 @@ async function refresh(message,link){
     const here=[...document.querySelectorAll('#primary-navigation a,.notification-link')].find(a=>a.getAttribute('href')===link.getAttribute('href')&&a.className===link.className);
     if(here&&here.innerHTML!==link.innerHTML)here.innerHTML=link.innerHTML;
   }
+  const away=document.querySelector('.away-badge'),nowAway=doc.querySelector('.away-badge');if(away&&nowAway){away.hidden=nowAway.hidden;away.title=nowAway.title;}
   scrollTo({top,behavior:'instant'});
   if(opener&&(!document.activeElement||document.activeElement===document.body))document.querySelector(opener)?.focus({preventScroll:true});
   // the new entry is not in the list shown now: the conditions, or the page, leave it out (G-02)

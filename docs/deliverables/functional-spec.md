@@ -61,7 +61,7 @@
 | IAM-03 | 부서 관리 | /console/access?tab=departments |
 | IAM-04 | 역할과 그룹 | /console/access, /console/roles, /console/groups |
 | IAM-05 | 메뉴와 데이터 범위 | /console/access?tab=menus |
-| IAM-06 | 업무 위임(대결) | /account/profile |
+| IAM-06 | 업무 위임(대결) | /account/delegation |
 | IAM-07 | 고객사 관리 | /console/customers |
 | IAM-08 | 퇴직·부서 이동 인계 | /console/users의 인계 탭, /console/hr |
 | SEC-01 | 보안 정책 | /console/security |
@@ -331,11 +331,12 @@
 
 | 항목 | 내용 |
 |---|---|
-| 메뉴·API | /account/profile |
+| 메뉴·API | 화면 위의 이름 > 대결 설정(/account/delegation), /api/v1/delegations |
 | 사용 권한 | 로그인 사용자. 다른 사람의 위임은 workflow.manage |
-| 주요 데이터 | 업무 위임(Delegation) |
-| 처리 규칙 | · 기간은 90일까지다.<br>· 장애, 서비스 요청, 문제, 변경, 작업 지시, 워크플로우 업무와 결재에 적용한다.<br>· 처리 이력에 원 담당자를 함께 남긴다. |
-| 제한·예외 | · 기간이 끝나거나 해제하면 바로 접근이 끝난다. |
+| 주요 데이터 | 업무 위임(Delegation), 변경 승인의 대신한 사람(ChangeApproval.decided_by) |
+| 처리 규칙 | · 한 번 등록하면 모든 업무에 적용한다.<br>· 프로세스별로 다른 대결자를 지정하면 그 프로세스는 지정한 대결자만 대신한다. 대상은 서비스 요청, 장애, 문제, 변경, 작업지시, 릴리스, 지식, 서비스수준, 구매, 표준 예외, 그 밖의 워크플로우다.<br>· 기간은 90일까지이고 같은 범위의 기간은 겹칠 수 없다.<br>· 담당 건 처리와 모든 승인 지점에 적용한다. 이미 열린 워크플로우 단계도 시작할 때 넘기고 끝나면 돌려준다.<br>· 처리 이력에 원 담당자나 원 승인자를 함께 남긴다.<br>· 대결 중이면 이름 옆에 표시하고, 대결자로 지정된 사람에게 알린다. |
+| 설정 | · 대결자의 결재 제한(정책 delegation.own): 등록자나 담당자인 대결자의 결재. 기본은 가능.<br>· 목록의 부재 · 대결 설정 버튼(시스템 속성 delegation.list_button): 기본은 숨김.<br>· 최대 기간(정책 delegation): 기본 90일. |
+| 제한·예외 | · 기간이 끝나거나 종료하면 바로 접근이 끝난다. 이미 한 결정은 바뀌지 않는다.<br>· 본인이 승인자인 결재는 설정과 상관없이 할 수 없다.<br>· 대결자는 자기 역할로 볼 수 있는 화면에서 결재한다. 대결자의 대결자에게는 넘어가지 않는다. |
 
 ### IAM-07 고객사 관리
 

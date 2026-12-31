@@ -587,7 +587,7 @@ def _service_request():
             from .approval_lines import rounds
             a = obj._screen_data.get('approval')
             if not a or rounds('SERVICE_REQUEST', obj).exists(): return None  # 결재 진행 shows the steps
-            pairs = [('지정 승인자', display(a['approver'])), ('승인 상태', {'PENDING': '승인 대기', 'APPROVED': '승인'}[a['status']] if a['status'] in ('PENDING', 'APPROVED') else state_label(a['status']))]
+            pairs = [('지정 승인자', display(a['approver'])), *([('대결자', a['stands_in'])] if a['stands_in'] else []), ('승인 상태', {'PENDING': '승인 대기', 'APPROVED': '승인'}[a['status']] if a['status'] in ('PENDING', 'APPROVED') else state_label(a['status']))]
             if a.get('reason'): pairs.append(('결정 사유', a['reason']))
             return dict(kind='pairs', pairs=pairs)
 
@@ -892,7 +892,7 @@ def _change():
             d = obj._screen_data
             if not d['approvals']: return None
             return dict(kind='timeline', empty='', note=f"{d['approval_round']}차 승인",
-                        items=[dict(title=(f"{PARTS[a['part']]} · " if PARTS[a['part']] else '') + f"{display(a['approver'])} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
+                        items=[dict(title=(f"{PARTS[a['part']]} · " if PARTS[a['part']] else '') + f"{display(a['approver'])}{' (대결: ' + display(a['decided_by']) + ')' if a['decided_by'] else ''} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
 
         def cis(p, obj, params):
             return dict(kind='timeline', empty='대상 구성항목이 없습니다.',
@@ -1480,7 +1480,7 @@ def _work_order():
         links=[('/work/changes', '변경 관리 →')], list_title='작업지시 목록', empty='표시할 작업지시가 없습니다.', page_scope='work_orders',
         query=cw.work_query, serialize=serialize, list_serialize=lambda o, p: cw.work_data(p, o), get=cw.get_work,
         search=lambda q: Q(title__icontains=q) | Q(number__icontains=q) | Q(change__number__icontains=q) | Q(release__number__icontains=q) | Q(ticket__number__icontains=q), search_label='번호 · 제목 · 원 건 번호',
-        filters=[dict(param='status', label='단계', values=list(cw.LABELS), field='status', error='단계를 확인하십시오.', labels=cw.LABELS.get), scope_filter()],
+        filters=[dict(param='status', label='단계', values=list(cw.LABELS), field='status', error='단계를 확인하십시오.', labels=cw.LABELS.get), scope_filter('WORK_ORDER')],
         list_columns=['title', 'parent', 'status', 'group', 'assignee', 'planned_start'], link_sub='number',
         value_labels={'status': lambda v, d: cw.LABELS.get(v, v), 'planned_start': lambda v, d: local_time(v),
                       'change': lambda v, d: d['parent']['number']},
@@ -1571,9 +1571,11 @@ def _with_itsm(key, build):
                 *([dict(key='reason', label='접수 의견', type='textarea')] if key in ('SERVICE_REQUEST', 'PROBLEM') else [])]}
             sc['actions']['notes'] = {**(sc['actions'].get('notes') or {}), receive: lambda d: '처리할 담당자를 고르고 접수합니다.' if d.get('itsm_need_person') else '처리그룹과 담당자를 모두 고르고 접수합니다.' if d.get('itsm_need_both') else '처리그룹과 담당자를 고르고 접수합니다. 담당자를 비우면 그룹 작업함으로 가고, 그룹의 담당자가 가져갑니다.' if d.get('itsm_ask_person')
                                       else '처리그룹을 고르고 접수합니다. 그룹 작업함에서 담당자가 가져갑니다.'}
-        sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter()]
+        sc['filters'] = (sc.get('filters') or ([sc['filter']] if sc.get('filter') else [])) + [itsm.scope_filter(key)]
         sc.pop('filter', None)
-        sc['links'] = list(sc.get('links') or []) + [('/processes#delegation', '부재 · 대결 설정')]
+        links_before = sc.get('links') or []
+        from .delegations import list_link
+        sc['links'] = lambda p: list(links_before(p) if callable(links_before) else links_before) + list_link(p, key)
         return sc
     return wrapped
 

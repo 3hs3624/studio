@@ -253,6 +253,16 @@ def refused_as_self(p, c):
     return p.id == c.requested_by_id or p.id == c.assignee_id and (setting(c, 'self_approval') == 'BOTH' or c.status == 'POST_APPROVAL')
 
 
+def open_vote(p, c, rows):
+    """The next open vote this person may give: their own, or that of an approver they stand in for (ADR-120)."""
+    from .delegations import own_allowed, standing_for
+    own = refused_as_self(p, c)
+    found = None if own else next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
+    if found or own and not own_allowed(c): return found
+    stood = standing_for(p, 'CHANGE')
+    return next((r for r in rows if r.approver_id in stood and r.decision == 'PENDING'), None)
+
+
 def _managers(c, *without):
     from .permissions import people_with
     return list(people_with(c.organization, 'change.manage').exclude(id__in=[x for x in (c.requested_by_id, c.assignee_id, *without) if x]))
@@ -338,10 +348,11 @@ def _department_approvers(c, without):
 
 
 def _add(c, rnd, people, part, body):
+    from .delegations import with_deputies
     from .process_marks import tell
     if not people: s.fail('NO_APPROVER', f'{PARTS[part]}을(를) 할 사람이 없습니다. 등록자와 담당자가 아닌 결재자를 준비하십시오.', 409)
     for person in people: ChangeApproval.objects.create(organization=c.organization, change=c, approver=person, round=rnd, part=part)
-    tell('CHANGE', c, people, f'사후 결재 · {PARTS[part]}', body)
+    tell('CHANGE', c, with_deputies(people, 'CHANGE'), f'사후 결재 · {PARTS[part]}', body)
 
 
 def start_post(p, c):

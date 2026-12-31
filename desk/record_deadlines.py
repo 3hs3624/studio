@@ -102,11 +102,13 @@ def _remind(key, obj, asked, waiting, days, every, now, what):
     from .change_rules import business_day_end
     from .handover import heads
     from .permissions import people_with
+    from .delegations import process_of, with_deputies
     org, sent = obj.organization, 0
+    asked_too = with_deputies(waiting, process_of(key))  # who stands in for them is reminded as well
     due = business_day_end(obj, asked, days) if days else None
     if every:
         step = next((n for n in range(30, 0, -1) if business_day_end(obj, asked, n * every) <= now), 0)  # only the newest one after a pause
-        if step: sent += _once(key, obj, waiting, '결재 다시 알림', f'{what}을(를) 기다리고 있습니다.' + (f' 결재 기한: {_day(due)}' if due else ''), 'ask', asked.isoformat(), step)
+        if step: sent += _once(key, obj, asked_too, '결재 다시 알림', f'{what}을(를) 기다리고 있습니다.' + (f' 결재 기한: {_day(due)}' if due else ''), 'ask', asked.isoformat(), step)
     if due and now >= due:
         above = {x.id: x for person in waiting for x in heads(person, person.id)}
         above.update({x.id: x for x in people_with(org, 'change.manage' if key in ('CHANGE', 'RELEASE') else 'service.manage')})

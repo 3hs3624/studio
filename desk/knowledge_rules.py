@@ -38,7 +38,12 @@ def must_review(a):
 
 
 def reviews(p, a):
-    """May `p` decide on the review of this article (본인 승인 금지)?"""
+    """May `p` decide on the review of this article (본인 승인 금지), also as the delegate of a reviewer (ADR-120)?"""
+    from .delegations import by_role
+    return bool(by_role(p, 'KNOWLEDGE', a, lambda x: reviewer(x, a)))
+
+
+def reviewer(p, a):
     from .knowledge import publisher
     return publisher(p) and p.id not in (a.created_by_id, a.edited_by_id)
 
@@ -48,6 +53,8 @@ def waiting(p):
     from .approval_lines import mine
     from .knowledge import publisher, query
     rows = query(p).filter(status='REVIEW')
+    from .delegations import standing_for
+    if standing_for(p, 'KNOWLEDGE'): return mine(p, 'KNOWLEDGE', rows, rows.filter(id__in=[a.id for a in rows if reviews(p, a)]))
     return mine(p, 'KNOWLEDGE', rows, rows.exclude(created_by=p).exclude(edited_by=p) if publisher(p) else rows.none())
 
 

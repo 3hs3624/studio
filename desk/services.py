@@ -79,8 +79,8 @@ def staff(p, t):
     from .secret_incidents import cleared
     if not cleared(p,t): return False
     if manager(p) or ((t.status != 'NEW' or receives_new(p)) and t.group_id in group_ids(p)): return True
-    from .itsm_flow import delegators
-    return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in delegators(p)  # delegation (대결)
+    from .delegations import standing_for
+    return t.status != 'NEW' and t.assignee_id is not None and t.assignee_id in standing_for(p,'INCIDENT')  # delegation (대결)
 
 def offered(p):
     """Incidents whose workflow has an open step for this person: a group may read what it is asked to receive."""
@@ -96,8 +96,8 @@ def ticket_query(p, queue=False):
     q=row_filter(p,'INCIDENT',q)
     if manager(p):
         return q if queue else q.filter(requested_by=p)
-    from .itsm_flow import delegators
-    permitted = (Q(group_id__in=group_ids(p)) | Q(assignee_id__in=delegators(p))) & ~Q(status='NEW')
+    from .delegations import standing_for
+    permitted = (Q(group_id__in=group_ids(p)) | Q(assignee_id__in=standing_for(p,'INCIDENT'))) & ~Q(status='NEW')
     if receives_new(p): permitted |= Q(group_id__in=group_ids(p))
     if queue:
         return q.filter(permitted | Q(status='NEW',group_id__in=group_ids(p),id__in=offered(p)))
@@ -198,7 +198,7 @@ def can_transition(p, t, action):
         if action=='RESUBMIT': return can_resubmit(p,'INCIDENT',t)
         if action=='RETURN': return staff(p,t) and can_return(p,'INCIDENT',t)
         return t.requested_by_id==p.id or staff(p,t) and can_receive(p,'INCIDENT',t)
-    return staff(p,t) and (acts_for(p,t.assignee_id) or manager(p))
+    return staff(p,t) and (acts_for(p, t) or manager(p))
 
 @hides_contacts
 def ticket_data(p, t, detail=True):
@@ -512,7 +512,7 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
                 current=get_ticket(p,target)
                 action=data.get('action')
                 from .itsm_flow import acts_for
-                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN','RESUBMIT','CANCEL') else (staff(p,current) and (acts_for(p,current.assignee_id) or manager(p)))
+                permitted=(current.requested_by_id==p.id or manager(p)) if action in ('CLOSE','REOPEN','RESUBMIT','CANCEL') else (staff(p,current) and (acts_for(p, current) or manager(p)))
                 if not permitted:
                     fail('FORBIDDEN','현재 상태 변경 권한이 없습니다.',403)
             if 'setting_change' in previous.response_body:

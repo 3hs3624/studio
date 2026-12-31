@@ -405,9 +405,8 @@ def mutate(actor, operation, data, request_id, target):
 # ---- workflow delegation (dlg_*) ----
 
 def delegation_authorize(actor, operation, target):
-    from .permissions import require
     if operation not in ('dlg_save', 'dlg_end'): s.fail('INVALID_OPERATION', '지원하지 않는 위임 작업입니다.')
-    require(actor, 'workflow.use')
+    # everybody may name who stands in for them; delegation_mutate asks for more where it is about somebody else
 
 
 def delegation_mutate(actor, operation, data, request_id, target):
@@ -419,15 +418,24 @@ def delegation_mutate(actor, operation, data, request_id, target):
         if not row or (row.person_id != actor.id and not allowed(actor, 'workflow.manage')): s.fail('NOT_FOUND', '위임을 찾을 수 없습니다.', 404)
         row.active = False; row.save(update_fields=['active'])
         s.record(actor, row, 'DELEGATION_ENDED', request_id, after={'reason': s.text(data, 'reason', 500)})
+        from .delegations import hand_open_steps
+        hand_open_steps(actor.organization)
         return {'id': str(row.id), 'active': False}, 200
-    s.check_fields(data, ['person_id', 'delegate_id', 'starts_at', 'ends_at', 'reason'], ['delegate_id', 'starts_at', 'ends_at', 'reason'])
+    from .delegations import PROCESSES, hand_open_steps, told
+    s.check_fields(data, ['person_id', 'delegate_id', 'processes', 'starts_at', 'ends_at', 'reason'], ['starts_at', 'ends_at', 'reason'])
     person = actor
     if data.get('person_id') and str(data['person_id']) != str(actor.id):
         if not allowed(actor, 'workflow.manage'): s.fail('FORBIDDEN', '다른 사용자의 위임은 워크플로우 관리자만 등록할 수 있습니다.', 403)
         person = Person.objects.filter(organization=actor.organization, id=s.identifier(data['person_id']), active=True).first()
         if not person: s.fail('NOT_FOUND', '사용자를 찾을 수 없습니다.', 404)
-    delegate = Person.objects.filter(organization=actor.organization, id=s.identifier(data['delegate_id']), active=True, user__is_active=True).first()
-    if not delegate or delegate.id == person.id: s.fail('INVALID_DELEGATE', '본인이 아닌 현재 조직의 활성 사용자를 대리인으로 지정하십시오.')
+    chosen = data.get('processes') or {}
+    if not isinstance(chosen, dict) or set(chosen) - set(PROCESSES): s.fail('INVALID_PROCESS', '프로세스를 확인하십시오.')
+    given = {'': data.get('delegate_id'), **chosen}
+    given = {key: s.identifier(value) for key, value in given.items() if value}
+    if not given: s.fail('REQUIRED_FIELD', '모든 업무의 대결자를 고르거나, 프로세스별 대결자를 한 명 이상 고르십시오.')
+    people = {str(x.id): x for x in Person.objects.filter(organization=actor.organization, id__in=given.values(), active=True, user__is_active=True).exclude(id=person.id).select_related('user')}
+    if any(str(x) not in people for x in given.values()): s.fail('INVALID_DELEGATE', '본인이 아닌 현재 조직의 활성 사용자를 대결자로 지정하십시오.')
+    if not data['starts_at'] or not data['ends_at']: s.fail('REQUIRED_FIELD', '시작과 종료를 입력하십시오.')
     try:
         starts = datetime.fromisoformat(str(data['starts_at']).replace('Z', '+00:00')); ends = datetime.fromisoformat(str(data['ends_at']).replace('Z', '+00:00'))
     except ValueError:
@@ -437,6 +445,14 @@ def delegation_mutate(actor, operation, data, request_id, target):
     from .policies import value
     longest = value(actor.organization, 'delegation', 'days')
     if ends <= starts or ends - starts > timedelta(days=longest) or ends <= timezone.now(): s.fail('INVALID_PERIOD', f'위임 기간은 미래를 포함하는 {longest}일 이내여야 합니다.')
-    row = Delegation.objects.create(organization=actor.organization, person=person, delegate=delegate, starts_at=starts, ends_at=ends, reason=s.text(data, 'reason', 500), created_by=actor)
-    s.record(actor, row, 'DELEGATION_CREATED', request_id, after={'person_id': str(person.id), 'delegate_id': str(delegate.id), 'starts_at': starts.isoformat(), 'ends_at': ends.isoformat()})
-    return {'id': str(row.id), 'version': 1}, 201
+    reason, rows = s.text(data, 'reason', 500), []
+    # one delegate at a time for the same scope: an overlap is refused, so that nobody is left standing in by mistake
+    held = Delegation.objects.select_for_update().filter(organization=actor.organization, person=person, process__in=given, active=True, starts_at__lt=ends, ends_at__gt=max(starts, timezone.now())).first()
+    if held: s.fail('OVERLAPPING_DELEGATION', f'{PROCESSES.get(held.process, "모든 업무")}의 대결이 이 기간에 이미 있습니다. 먼저 그 대결을 종료하십시오.', 409)
+    for process, ident in given.items():
+        row = Delegation.objects.create(organization=actor.organization, person=person, delegate=people[str(ident)], process=process, starts_at=starts, ends_at=ends, reason=reason, created_by=actor)
+        s.record(actor, row, 'DELEGATION_CREATED', request_id, after={'person_id': str(person.id), 'delegate_id': str(ident), 'process': process, 'starts_at': starts.isoformat(), 'ends_at': ends.isoformat()})
+        rows.append(row)
+    told(rows)
+    hand_open_steps(actor.organization)
+    return {'id': str(rows[0].id), 'version': 1, 'ids': [str(x.id) for x in rows]}, 201

@@ -202,3 +202,13 @@ def activate_account(request,uid,token=None):
                 return redirect('/login/')
         except ValidationError as exc:error=' '.join(exc.messages)
     return render(request,'desk/activate-account.html',dict(error=error))
+
+
+@login_required
+def delegation(request):
+    """대결 설정: who stands in for me, for everything or for one process (ADR-120). The profile dialog opens it over the screen."""
+    from .delegations import window
+    from .views import context
+    c=context(request)
+    c.update(window(c['actor'],request.GET.get('process','')))
+    return render(request,'desk/delegation.html',c)

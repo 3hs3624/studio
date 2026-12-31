@@ -15,6 +15,7 @@ from django.db.models import Exists, F, OuterRef, Q
 from django.utils import timezone
 
 from . import services as s
+from .delegations import list_link
 from .menu_access import path_allowed
 
 FINAL = {
@@ -111,8 +112,8 @@ def todo(p, scope=''):
         if key == 'SERVICE_REQUEST':  # approval waits are in the approval box; workflow-backed requests are their workflow task
             qs = qs.exclude(status='PENDING_APPROVAL').filter(process_run__isnull=True)
         if key in AWAITING: qs = qs.exclude(status=AWAITING[key])
-        mine = Q(**{owner + '_id__in': acting_ids(p)})
-        if key == 'RELEASE': mine |= Q(status='TESTING', tester_id__in=acting_ids(p))
+        mine = Q(**{owner + '_id__in': acting_ids(p, key)})
+        if key == 'RELEASE': mine |= Q(status='TESTING', tester_id__in=acting_ids(p, key))
         queue = Q(group_id__in=groups, assignee__isnull=True) if owner == 'assignee' else Q(pk__in=[])
         parts.append((qs.filter(mine if scope == 'MINE' else queue if scope == 'GROUP' else mine | queue), _record(p, key, base)))
     if scope != 'GROUP':
@@ -156,12 +157,12 @@ def approvals(p, who='mine'):
     if path_allowed(p, '/approvals') and path_allowed(p, '/portal/requests'):
         rows = request_query(p).filter(status='PENDING_APPROVAL', process_run__isnull=True).exclude(pk__in=flows)
         asked = _people(RequestApproval.objects.filter(status='PENDING').exclude(ticket__requested_by_id=F('approver_id')), p, who, 'approver')
-        parts.append((_widen(p, who, 'SERVICE_REQUEST', rows.filter(to_decide(p)).exclude(requested_by=p), rows, rows.filter(id__in=asked.values('ticket_id'))),
+        parts.append((_widen(p, who, 'SERVICE_REQUEST', rows.filter(to_decide(p)), rows, rows.filter(id__in=asked.values('ticket_id'))),
                       _record(p, 'SERVICE_REQUEST', '/portal/requests', '승인 대기')))
     if path_allowed(p, '/work/changes'):
         rows = cc.change_query(p).filter(status__in=['APPROVAL', 'POST_APPROVAL']).exclude(pk__in=flows)
         asked = lambda scope: rows.filter(Exists(_people(ChangeApproval.objects.filter(change_id=OuterRef('pk'), decision='PENDING'), p, scope, 'approver')))
-        parts.append((_widen(p, who, 'CHANGE', mine(p, 'CHANGE', rows, asked('mine')), rows, asked(who)), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
+        parts.append((_widen(p, who, 'CHANGE', mine(p, 'CHANGE', rows, asked('mine') | rows.filter(_stood_in(p))), rows, asked(who)), _record(p, 'CHANGE', '/work/changes', '승인 대기')))
     if path_allowed(p, '/work/releases'):
         from .release_rules import waiting
         parts.append((_widen(p, who, 'RELEASE', waiting(p), cc.release_query(p).filter(status='DEPLOY_APPROVAL')), _record(p, 'RELEASE', '/work/releases', '승인 대기')))
@@ -176,6 +177,14 @@ def approvals(p, who='mine'):
                       _record(p, 'SLA_EVALUATION', '/slm/evaluations', '승인 대기')))
     parts.append((_widen(p, who, exceptions.KEY, exceptions.waiting(p), exceptions.visible(p).filter(status__in=('REVIEW', 'EXTENDING'))), _exception(p, '승인 대기')))
     return parts
+
+
+def _stood_in(p):
+    """Changes with an open vote of somebody I stand in for."""
+    from .delegations import own_allowed, standing_for
+    from .models import ChangeApproval
+    out = Q(id__in=ChangeApproval.objects.filter(approver_id__in=standing_for(p, 'CHANGE'), decision='PENDING').values('change_id'))
+    return out if own_allowed(p) else out & ~Q(requested_by=p)
 
 
 def requests(p, scope='OPEN'):
@@ -224,8 +233,7 @@ def handled(p, scope='OPEN', who='mine'):
 
 VIEWS = {
     'todo': dict(title='내 할 일', description='나에게 할당된 업무와, 내 작업그룹에 할당되어 담당자를 기다리는 업무입니다. 결재 대기는 결재함에 있습니다.',
-                 build=todo, scopes=[('', '전체'), ('MINE', '내 담당'), ('GROUP', '그룹 대기')], empty='처리할 업무가 없습니다.',
-                 links=[('/processes#delegation', '부재 · 대결 설정')]),
+                 build=todo, scopes=[('', '전체'), ('MINE', '내 담당'), ('GROUP', '그룹 대기')], empty='처리할 업무가 없습니다.', links=list_link),
     'approvals': dict(title='결재함', description='서비스요청 승인, 워크플로우 결재, 변경 승인, 배포 승인 가운데 내 결정을 기다리는 건입니다.',
                       build=lambda p, scope: approvals(p), scopes=[], empty='결재할 건이 없습니다.', links=[('/processes', '워크플로우 시작 · 실행 목록')]),
     'requests': dict(title='내 요청 현황', description='내가 신청한 서비스요청과 등록한 장애의 진행 상황입니다.',
@@ -276,4 +284,4 @@ def page(p, name, params):
     return dict(view_name=name, title=title_of(p.organization, '/tasks/' + name, view['title']), description=view['description'], empty=view['empty'], rows=rows, dated=dated, now=timezone.now(), total=total, page_number=number, pages=pages,
                 previous=link(number - 1) if number > 1 else None, following=link(number + 1) if number < pages else None,
                 tabs=[dict(label=label, url='?' + urlencode({'scope': key}), active=key == scope) for key, label in view['scopes']],
-                links=[(url, label) for url, label in view['links'] if path_allowed(p, url.split('#')[0])])
+                links=[(url, label) for url, label in (view['links'](p) if callable(view['links']) else view['links']) if path_allowed(p, url.split('#')[0])])

@@ -69,7 +69,7 @@ def members(c):
     out = {}
     for row in rows.filter(service__in={'', service_of(c)}).select_related('person__user', 'deputy__user').order_by('service', 'created_at'):
         own = (c.requested_by_id, c.assignee_id)
-        person = row.deputy if row.deputy_id and (row.person_id in own or away(row.person)) else row.person
+        person = row.deputy if row.deputy_id and (row.person_id in own or away(row.person, 'CHANGE')) else row.person
         if not person.active or not person.user.is_active or person.id in own or not staff(person): continue
         out.setdefault(person.id, (person, row.person))
     return list(out.values())
@@ -105,6 +105,7 @@ def ask_cab(p, c, rows, given):
     """After the approval of the change manager. `given`: the people the manager confirmed, by default everybody proposed.
     A manager who sits on the CAB has voted for both. Returns True while the CAB still has to vote."""
     from .change_rules import MIN_CAB
+    from .delegations import with_deputies
     from .process_marks import tell
     possible = cab_asked(c)
     if given in (None, []): chosen = dict(possible)
@@ -120,7 +121,7 @@ def ask_cab(p, c, rows, given):
         voted[i].save(update_fields=['part'])
     waiting = [x for i, x in chosen.items() if i not in voted]
     for person in waiting: ChangeApproval.objects.create(organization=c.organization, change=c, approver=person, round=rows[0].round, part='CAB')
-    tell('CHANGE', c, waiting, 'CAB 심의 요청', f'{p.display_name}님이 승인했습니다. 변경 계획을 심의하십시오.', skip=p.id)
+    tell('CHANGE', c, with_deputies(waiting, 'CHANGE'), 'CAB 심의 요청', f'{p.display_name}님이 승인했습니다. 변경 계획을 심의하십시오.', skip=p.id)
     return bool(waiting)
 
 
@@ -449,7 +450,8 @@ def confirms_cab(p, c):
     if c.status == 'APPROVAL' and open_round('CHANGE', c): return bool(line_confirms(p, 'CHANGE', c))
     if c.status != 'APPROVAL' or not in_turn(c): return False
     rows = list(ChangeApproval.objects.filter(change=c, round=_cc().current_round(c)))
-    mine = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
+    from .change_rules import open_vote
+    mine = open_vote(p, c, rows)
     return bool(mine and mine.part in ('MANAGER', 'APPROVER') and cab_ahead(c, rows) and (mine.part == 'MANAGER' or sum(r.decision == 'PENDING' for r in rows) == 1))
 
 

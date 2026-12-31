@@ -116,7 +116,7 @@ def in_group(p, group_id):
 def can_work(p, obj):
     """Assignee, a member of the owning group, or the manager of the process."""
     from .itsm_flow import acts_for
-    return manages(p, obj) or acts_for(p, obj.assignee_id) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
+    return manages(p, obj) or acts_for(p, obj) or (s.has_permission(p, 'service.work') and in_group(p, obj.group_id))
 
 
 def _assignable(p, key, obj):
@@ -349,7 +349,7 @@ def change_actions(p, c):
         'REPLAN': worker and can_replan(c),
         'DECIDE': worker and undecided(c), 'CONFIRM_CONTINUE': may_confirm(p, c),
         'COMPLETE': c.status in ('SCHEDULED', 'IMPLEMENTING') and worker and c.assignee_id is not None,
-        'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c.assignee_id)) and may_review(p, c),
+        'CLOSE': c.status == 'REVIEW' and (manager or acts_for(p, c)) and may_review(p, c),
         'CANCEL': c.status in ('RETURNED', 'DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED') and stoppable and (owner or manager),
     }
     held = blocked(p, 'CHANGE', c)
@@ -402,12 +402,11 @@ def can_edit(p, c):
 def _may_decide(p, c, rows):
     """An open vote of this person that still counts."""
     from .approval_lines import may_vote, open_round
-    from .change_rules import refused_as_self
+    from .change_rules import open_vote
     from .stages import may_decide
     line = open_round('CHANGE', c)
     if line: return may_vote(p, 'CHANGE', c, line)
-    mine = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
-    return bool(mine and not refused_as_self(p, c) and may_decide(p, 'CHANGE', c))
+    return bool(may_decide(p, 'CHANGE', c) and open_vote(p, c, rows))
 
 
 def _complete_blocked(c):
@@ -431,7 +430,7 @@ def change_data(p, c, detail=False):
             'created_at': _iso(c.created_at), 'version': c.row_version, 'allowed_actions': change_actions(p, c), 'not_started': _not_started(c), **_marks('CHANGE', c)}
     if detail:
         rnd = current_round(c)
-        approvals = list(ChangeApproval.objects.filter(change=c, round=rnd).select_related('approver').order_by('created_at')) if rnd else []
+        approvals = list(ChangeApproval.objects.filter(change=c, round=rnd).select_related('approver', 'decided_by').order_by('created_at')) if rnd else []
         data.update(description=c.description, implementation_plan=c.implementation_plan, backout_plan=c.backout_plan,
                     test_plan=c.test_plan, actual_start=_iso(c.actual_start), actual_end=_iso(c.actual_end),
                     backout_performed=c.backout_performed, outcome_notes=c.outcome_notes, review_notes=c.review_notes,
@@ -441,7 +440,7 @@ def change_data(p, c, detail=False):
                     cis=[{'id': str(l.ci_id), 'ci_no': l.ci.ci_no, 'name': l.ci.name} for l in c.ci_links.select_related('ci').order_by('ci__ci_no')],
                     affected_cis=affected_count(c),
                     approval_round=rnd,
-                    approvals=[{'approver': _person_data(a.approver), 'part': a.part, 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at)} for a in approvals],
+                    approvals=[{'approver': _person_data(a.approver), 'part': a.part, 'decision': a.decision, 'reason': a.reason, 'decided_at': _iso(a.decided_at), 'decided_by': _person_data(a.decided_by) if a.decided_by_id else None} for a in approvals],
                     can_decide=c.status in ('APPROVAL', 'POST_APPROVAL') and _may_decide(p, c, approvals),
                     can_edit=can_edit(p, c), can_change_ci=c.status in ('DRAFT', 'ASSESSMENT') and (c.requested_by_id == p.id or change_manager(p) or can_work(p, c)), complete_blocked=_complete_blocked(c),
                     can_assign=_assignable(p, 'CHANGE', c),
@@ -989,22 +988,25 @@ def decide_change(p, data, request_id, target):
         return change_data(p, c, True), 200
     from .approval_lines import open_round
     if open_round('CHANGE', c): return _line_decision(p, c, data, request_id)
-    from .change_rules import next_post, refused_as_self, result
+    from .change_rules import next_post, open_vote, refused_as_self, result
+    from .itsm_flow import mark
     rows = list(ChangeApproval.objects.select_for_update().filter(change=c, round=current_round(c)).order_by('created_at', 'id'))
-    row = next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
+    row = open_vote(p, c, rows)
     # Approval authority is re-checked at decision time: losing change.manage revokes pending approvals.
-    if not change_manager(p) and (row is None or row.part in ('APPROVER', 'MANAGER', 'BOTH')): s.fail('FORBIDDEN', '변경 관리자 권한이 있는 지정 승인자만 결정할 수 있습니다.', 403)
+    if refused_as_self(p, c) and not row: s.fail('SELF_APPROVAL', '등록자와 담당자는 본인 변경을 결재할 수 없습니다.', 403)
+    if not change_manager(row.approver if row else p) and (row is None or row.part in ('APPROVER', 'MANAGER', 'BOTH')): s.fail('FORBIDDEN', '변경 관리자 권한이 있는 지정 승인자만 결정할 수 있습니다.', 403)
     if not row: s.fail('FORBIDDEN', '지정된 승인자만 결정할 수 있습니다.', 403)
-    if refused_as_self(p, c): s.fail('SELF_APPROVAL', '등록자와 담당자는 본인 변경을 결재할 수 없습니다.', 403)
     decision = _choice(data, 'decision', ['APPROVE', 'REJECT'])
     reason = s.text(data, 'reason', 10000, decision == 'REJECT')
     row.decision = 'APPROVED' if decision == 'APPROVE' else 'REJECTED'
-    row.reason, row.decided_at = reason, timezone.now()
+    stood = row.approver_id if row.approver_id != p.id else None
+    row.reason, row.decided_at, row.decided_by = reason, timezone.now(), p if stood else None
     row.save()
+    reason = mark(stood, reason, '승인자')
     if row.decision == 'APPROVED' and row.part == 'MANAGER':  # one change manager is enough: the others are asked no more
         ChangeApproval.objects.filter(change=c, round=row.round, part='MANAGER', decision='PENDING').delete()
         rows = [r for r in rows if r.part != 'MANAGER' or r.decision != 'PENDING']
-    s.record(p, c, 'CHANGE_APPROVAL_DECIDED', request_id, after={'decision': row.decision, 'round': row.round, 'part': row.part})
+    s.record(p, c, 'CHANGE_APPROVAL_DECIDED', request_id, after={'decision': row.decision, 'round': row.round, 'part': row.part, **({'on_behalf_of': str(stood)} if stood else {})})
     outcome, post = result(c, rows), c.status == 'POST_APPROVAL'
     from .change_steps import ask_cab, cab_ahead
     if outcome == 'APPROVED' and not post and cab_ahead(c, rows) and ask_cab(p, c, rows, data.get('cab_ids')):
@@ -1153,6 +1155,9 @@ def release_action(p, data, request_id, target):
     reason, old = s.text(data, 'reason', 10000, action in ('CANCEL', 'REJECT')), r.status
     from .approval_lines import decide
     if r.status == 'DEPLOY_APPROVAL' and action == 'APPROVE': release_rules.deployable(r)  # nobody approves what cannot be deployed
+    if r.status == 'DEPLOY_APPROVAL' and action in ('APPROVE', 'REJECT'):
+        from .delegations import said_by_role
+        reason = said_by_role(p, 'RELEASE', r, lambda x: release_rules.approves(x, r), reason)
     action = decide(p, 'RELEASE', r, action, reason, request_id)
     if not action:
         s.bump(r)

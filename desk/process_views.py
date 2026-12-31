@@ -3,7 +3,7 @@ from django.shortcuts import render
 from django.http import HttpResponse
 from django.db.models import Q
 from .views import context
-from . import lookups,services as s,process_engine as engine
+from . import services as s,process_engine as engine
 from .permissions import require,allowed
 from .models import (Person,Group,Department,ProcessDefinition,ProcessVersion,ProcessReview,ProcessRun,ProcessTask,ProcessBinding,ProcessRetirement,ProcessVote)
 from .access_graph import departments_tree
@@ -91,10 +91,8 @@ def manage(request,kind='WORKFLOW',id=None,new=False):
 def inbox(request,id=None):
     try:
         c=context(request);actor=c['actor'];require(actor,'workflow.use')
-        from .models import Delegation
-        from django.utils import timezone as tz
-        c['my_delegations']=Delegation.objects.filter(organization=actor.organization,person=actor,active=True,ends_at__gt=tz.now()).select_related('delegate').order_by('starts_at')
-        c['delegate_candidates']=lookups.options(actor,'person',exclude=str(actor.id))
+        from .delegations import mine,stand_in_for
+        c.update(my_delegations=mine(actor),stand_in_for=stand_in_for(actor))
         c['available_processes']=[d for d in ProcessDefinition.objects.filter(organization=actor.organization,kind='WORKFLOW',active=True,published__isnull=False,published__processretirement__isnull=True).select_related('published') if not d.published.graph.get('catalog_only') and not d.published.graph.get('stage_only')]
         if id:
             run=engine.run_for(actor,id)
@@ -102,7 +100,7 @@ def inbox(request,id=None):
             held=in_run(actor,run,run.data);run.title=in_run(actor,run,run.title)
             tasks=list(run.tasks.order_by('created_at','id'))
             for task in tasks:
-                task.can_act=task.status=='OPEN' and task.kind in ('TASK','APPROVAL') and str(actor.id) in task.person_ids and actor.id in engine.recipients(actor,task.selector,run) and not (task.kind=='APPROVAL' and actor.id in engine.barred(run)) and not ProcessVote.objects.filter(task=task,actor=actor).exists()
+                task.can_act=task.status=='OPEN' and task.kind in ('TASK','APPROVAL') and str(actor.id) in task.person_ids and actor.id in engine.recipients(actor,task.selector,run) and not engine.refused_as_own(run,task,actor.id) and not ProcessVote.objects.filter(task=task,actor=actor).exists()
                 task.participants=Person.objects.filter(organization=actor.organization,id__in=task.person_ids).select_related('profile')
                 task.children=list(ProcessRun.objects.filter(organization=actor.organization,id__in=task.child_ids).select_related('version__definition'))
                 for child in task.children:child.title=in_run(actor,child,child.title)

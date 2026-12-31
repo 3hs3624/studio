@@ -98,7 +98,12 @@ class ChangeLineTests(StepBase):
         c = self.submit(impact=1, likelihood=1)
         self.assertEqual([x for _, x, _ in states(c)], [self.boss.id])
         Delegation.objects.create(organization=self.org, created_by=self.admin, person=self.boss, delegate=self.other_agent, starts_at=timezone.now() - timedelta(days=1), ends_at=timezone.now() + timedelta(days=1))
+        # the requester stands in for the approver: the company chooses whether that is allowed (ADR-120)
+        self.policy('delegation.own', own='DENY')
         self.vote(self.other_agent, c, expected=403)
+        self.policy('delegation.own', own='ALLOW')
+        self.vote(self.other_agent, c)
+        self.assertEqual((c.status, ApprovalSeat.objects.get(round__object_id=c.id, round__state='APPROVED', person=self.boss).decided_by), ('SCHEDULED', self.other_agent))
 
     def test_the_cab_is_confirmed_for_each_change_and_a_deputy_votes(self):
         self.line(step('변경 관리자', self.boss), step('CAB 심의', selector=dict(kind='CAB'), mode='ALL'), cab=['Y'])

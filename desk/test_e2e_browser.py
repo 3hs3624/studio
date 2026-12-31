@@ -14,7 +14,9 @@ Run locally (see docs/e2e-testing.md):
 import json
 import os
 import re
+import uuid
 from contextlib import contextmanager
+from datetime import timedelta
 from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import quote
@@ -573,6 +575,96 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/catalog'))
         self.assertIn('문제 관리', titles()); self.assertIn('지식 관리', titles())
         expect(group.locator('a', has_text='장애 현황')).to_have_count(1)
+        self.assert_clean()
+
+    def test_delegation_is_set_from_the_profile(self):  # ADR-120
+        """[대결 설정] and [내 계정 보안] in the dialog behind the own name; one delegate for everything, another for a process."""
+        from desk.models import Delegation, Person, SystemProperty, Ticket
+        from django.utils import timezone
+        def shot(name):
+            if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], f'delegation-{name}.png'))
+        employee = Person.objects.get(user__username='employee')
+        version = str(__import__('desk.models', fromlist=['CatalogVersion']).CatalogVersion.objects.filter(item__code='LAPTOP').latest('version').id)
+        asked = services.execute(employee, 'req_create', {'catalog_version_id': version, 'values': {'reason': 'E2E 대결', 'device': '일반 업무용'}}, uuid.uuid4().hex, uuid.uuid4())[0]['id']
+        self.login('manager')
+        name, mark, profile, window = self.page.locator('.account-name'), self.page.locator('.away-badge'), self.page.locator('#self-profile-dialog'), self.page.locator('#delegation')
+        expect(self.page.locator('.topbar a', has_text='내 계정 보안')).to_have_count(0)
+        expect(mark).to_be_hidden()
+        name.click()
+        expect(profile.locator('dl')).to_be_visible()
+        shot('profile')
+        profile.locator('a', has_text='대결 설정').click()
+        expect(window).to_be_visible(); expect(profile).to_be_hidden()
+        expect(window).to_contain_text('등록한 대결이 없습니다.')
+        press = window.locator('button.primary')
+        press.click()  # no end and no reason: the browser asks for them
+        self.assertEqual(Delegation.objects.count(), 0)
+        expect(window.locator('[data-field=ends_at]')).to_be_focused()
+        window.locator('[data-field=ends_at]').fill((timezone.localtime() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M'))
+        window.locator('[data-field=reason]').fill('휴가')
+        press.click()
+        expect(window.locator('form > .form-error').last).to_contain_text('대결자를 고르거나')
+        self.problems.clear()  # the browser reports the refusal just asked for
+        self.pick(window, 'delegate_id', 'agent')
+        expect(window.locator('.delegation-processes .form-row')).to_be_hidden()  # folded until it is asked for
+        window.locator('summary', has_text='프로세스별로 다르게 지정').click()
+        box = window.locator('label', has_text='변경').locator('.lookup input')
+        with self.page.expect_response(lambda x: '/api/v1/lookups' in x.url and 'q=orgadmin' in x.url): box.fill('orgadmin')
+        window.locator('label', has_text='변경').locator('[role=option]').first.click()
+        shot('window')
+        with self.saving(): press.click()
+        self.assertEqual(sorted(Delegation.objects.values_list('process', 'delegate__user__username')), [('', 'agent'), ('CHANGE', 'orgadmin')])
+        expect(self.page.locator('.desk-toast')).to_contain_text('대결을 등록했습니다.')
+        expect(mark).to_be_visible()
+        shot('mark')
+        mark.click()
+        expect(window.locator('.delegation-list li')).to_have_count(2)
+        window.locator('button[aria-label="변경 대결 종료"]').click()
+        with self.saving(): self.page.locator('.confirm-dialog button.primary').click()
+        self.assertEqual(Delegation.objects.filter(active=True).count(), 1)
+        name.click()
+        expect(profile).to_contain_text('내 대결자')
+        with self.page.expect_navigation(): profile.locator('a', has_text='내 계정 보안').click()
+        expect(self.page.locator('main h1')).to_have_text('내 계정 보안')
+        # the delegate finds the approval of the manager and decides
+        self.login('agent')
+        self.page.goto(self.url('/tasks/approvals'))
+        expect(self.page.locator(f'main a[href*="{asked}"]')).not_to_have_count(0)
+        self.page.locator(f'main a[href*="{asked}"]').first.click()
+        self.page.wait_for_load_state()
+        self.act('APPROVE', reason='대신 확인')
+        self.assertEqual(Ticket.objects.get(id=asked).status, 'APPROVED')
+        expect(self.page.locator('main')).to_contain_text('[대결: 원 승인자')
+        shot('decided')
+        # the button on the lists: off until the company switches it on; it opens the window at its process
+        self.page.goto(self.url('/work/incidents'))
+        expect(self.page.locator('main a', has_text='부재 · 대결 설정')).to_have_count(0)
+        self.login('orgadmin')
+        self.page.goto(self.url('/console/properties'))
+        self.page.locator('[data-property-edit="delegation.list_button"]').click()
+        self.page.locator('#property-edit [name=boolean]').select_option('true')
+        self.page.locator('#property-edit [name=reason]').fill('목록에서도 등록')
+        with self.saving(): self.page.locator('#property-edit button[type=submit]').click()
+        self.assertTrue(SystemProperty.objects.filter(key='delegation.list_button').exists())
+        self.login('agent')
+        self.page.goto(self.url('/work/incidents'))
+        self.page.locator('main a', has_text='부재 · 대결 설정').click()
+        expect(window.locator('.delegation-processes .form-row')).to_be_visible()
+        expect(window).to_contain_text('내가 대신하는 사람')
+        window.locator('[data-dialog-close]').click()
+        expect(window).to_have_count(0)
+        # a phone: the first letter of the name opens the same dialog
+        self.page.set_viewport_size({'width': 390, 'height': 800})
+        self.login('manager')
+        self.page.locator('.account .avatar').click()
+        profile.locator('a', has_text='대결 설정').click()
+        expect(window).to_be_visible()
+        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        shot('phone')
+        self.page.keyboard.press('Escape')
+        expect(window).to_have_count(0)
+        expect(mark).to_be_visible()
+        shot('phone-top')
         self.assert_clean()
 
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):

@@ -152,8 +152,19 @@ def entered(e, rows=None):
     return {str(e.submitted_by_id)} | {l['by'] for l in rows or measured(e) if l['by']}
 
 
-def approves(p, e): return slm.can_manage(p) and str(p.id) not in entered(e)
-def finalizes(p, e): return slm.confirms(p) and p.id != e.requested_by_id
+def approver(p, e): return slm.can_manage(p) and str(p.id) not in entered(e)
+def finalizer(p, e): return slm.confirms(p) and p.id != e.requested_by_id
+def decider(e): return (lambda x: approver(x, e)) if e.status == 'RESULT_APPROVAL' else lambda x: finalizer(x, e)
+
+
+def approves(p, e):
+    from .delegations import by_role
+    return bool(by_role(p, KEY, e, lambda x: approver(x, e)))
+
+
+def finalizes(p, e):
+    from .delegations import by_role
+    return bool(by_role(p, KEY, e, lambda x: finalizer(x, e)))
 
 
 def actions(p, e):
@@ -304,6 +315,9 @@ def action(p, payload, request_id, target):
     reason = s.text(payload, 'reason', 2000, act in ('REJECT', 'SEND_BACK'))
     from .approval_lines import decide
     if act == 'FINALIZE': _request_check(e)  # nobody confirms what cannot be confirmed
+    if act in ('APPROVE', 'REJECT', 'FINALIZE', 'SEND_BACK'):
+        from .delegations import said_by_role
+        reason = said_by_role(p, KEY, e, decider(e), reason)
     act = decide(p, KEY, e, act, reason, request_id)
     if not act:
         s.bump(e)
@@ -334,9 +348,10 @@ def _tell(p, e, act, old, reason):
     people, why = slm.managers(e.organization), f'\n사유: {reason}' if reason else ''
     if act in ('REJECT', 'SEND_BACK'): record_return(p, KEY, e, 'APPROVAL', old, reason)
     from .approval_lines import open_round
+    from .delegations import with_deputies
     if act in ('SUBMIT', 'REQUEST') and open_round(KEY, e): return  # the line asks its people itself
-    if act == 'SUBMIT': tell(KEY, e, [x for x in people if approves(x, e)], '실적 승인 요청', f'{p.display_name}님이 {e.month:%Y-%m} 실적의 승인을 요청했습니다.{why}')
-    elif act == 'REQUEST': tell(KEY, e, [x for x in slm.owners(e.organization) if finalizes(x, e)], '평가 확정 요청', f'{p.display_name}님이 평가 확정을 요청했습니다. 점수 {slm._dec(e.score) or "없음"}{why}')
+    if act == 'SUBMIT': tell(KEY, e, with_deputies([x for x in people if approver(x, e)], 'SLM'), '실적 승인 요청', f'{p.display_name}님이 {e.month:%Y-%m} 실적의 승인을 요청했습니다.{why}')
+    elif act == 'REQUEST': tell(KEY, e, with_deputies([x for x in slm.owners(e.organization) if finalizer(x, e)], 'SLM'), '평가 확정 요청', f'{p.display_name}님이 평가 확정을 요청했습니다. 점수 {slm._dec(e.score) or "없음"}{why}')
     elif act in ('APPROVE', 'REJECT'): tell(KEY, e, [e.submitted_by], '실적 승인' if act == 'APPROVE' else '실적 승인 반려', f'{p.display_name}님이 처리했습니다.{why}', skip=p.id)
     elif act in ('FINALIZE', 'SEND_BACK'): tell(KEY, e, [e.requested_by], '평가 확정' if act == 'FINALIZE' else '평가 확정 반려', f'{p.display_name}님이 처리했습니다.{why}', skip=p.id)
 

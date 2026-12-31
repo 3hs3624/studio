@@ -7,7 +7,7 @@ fitting line the approval of the process stays as it was, so nothing changes unt
 
 The module knows who has to decide and what a round came to. What follows a decision stays with the command of the
 process: `decide` tells it which of its own two actions to carry out, or that others still have to vote. Whoever made
-the record, runs it or asked for the approval never decides on it, whatever the line says.
+the record, runs it or asked for the approval never decides on it in their own name, whatever the line says.
 """
 from types import SimpleNamespace
 
@@ -15,7 +15,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import services as s, tenancy
-from .models import ApprovalRound, ApprovalSeat, Delegation, Person, ProcessVersion
+from .delegations import deputies, own_allowed, process_of, with_deputies
+from .delegations import running as delegations_running
+from .models import ApprovalRound, ApprovalSeat, Person, ProcessVersion
 
 KINDS = {'APPROVE': '결재', 'AGREE': '합의', 'REFER': '참조'}
 REFUSALS = {'RETURN': '반려로 처리', 'CONTINUE': '의견만 남기고 계속'}
@@ -156,7 +158,7 @@ def describe(graph):
 # ---------------------------------------------------------------- people
 
 def barred(key, status, obj):
-    """Ids (text) of the people who never decide on this record: 본인 승인 금지 applies to every line."""
+    """Ids (text) of the people who never decide on this record in their own name: 본인 승인 금지 applies to every line."""
     if key == 'CHANGE':
         from .change_rules import setting
         ids = [obj.requested_by_id] + ([obj.assignee_id] if status == 'POST_APPROVAL' or setting(obj, 'self_approval') == 'BOTH' else [])
@@ -217,19 +219,18 @@ def _without_added(obj, spec, people):
     return without(people, groups=[getattr(obj, 'group_id', None)]) if spec['kind'] == 'RECORD' and spec['ids'][0] in ('GROUP', 'GROUP_MANAGER', 'assignee') else people
 
 
-def _deputies(people):
-    """{person id: [delegates now]}"""
-    now, out = timezone.now(), {}
-    for d in Delegation.objects.filter(person__in=people, active=True, starts_at__lte=now, ends_at__gt=now, delegate__active=True, delegate__user__is_active=True).select_related('delegate__user'):
-        out.setdefault(d.person_id, []).append(d.delegate)
-    return out
+def _seats_of(p, key):
+    """The open seats of this kind of record the person can fill, as named or for somebody who is away."""
+    away = delegations_running(process_of(key)).filter(delegate=p).values('person_id')
+    return ApprovalSeat.objects.filter(organization=p.organization, state='ASKED', round__state='OPEN', round__object_key=key).filter(Q(person=p) | Q(person_id__in=away))
 
 
-def _seats_of(p):
-    """The open seats this person can fill, as named or for somebody who is away."""
-    now = timezone.now()
-    away = Delegation.objects.filter(delegate=p, active=True, starts_at__lte=now, ends_at__gt=now).values('person_id')
-    return ApprovalSeat.objects.filter(organization=p.organization, state='ASKED', round__state='OPEN').filter(Q(person=p) | Q(person_id__in=away))
+def _usable(p, key, round_, obj):
+    """The seats of this round the person may decide on now. Nobody decides on their own record in their own name; for
+    somebody else who has to decide they may, unless the company chose otherwise (policy delegation.own, ADR-120)."""
+    seats = _seats_of(p, key).filter(round=round_)
+    if str(p.id) not in barred(key, round_.status, obj): return seats
+    return seats.exclude(person=p) if own_allowed(obj) else seats.none()
 
 
 # ---------------------------------------------------------------- a round
@@ -250,7 +251,7 @@ def running(key, ids=None):
 
 def asked(p, key):
     """Object ids that wait for a decision of this person."""
-    return _seats_of(p).filter(round__object_key=key).values('round__object_id')
+    return _seats_of(p, key).values('round__object_id')
 
 
 def mine(p, key, rows, classic):
@@ -278,7 +279,7 @@ def approvers_so_far(key, obj):
     """Who was asked in the open round: those still deciding, those who stand in for them, and those who already decided."""
     seats = ApprovalSeat.objects.filter(round__object_key=key, round__object_id=obj.id, round__state='OPEN', state__in=('ASKED', 'APPROVED', 'REJECTED')).select_related('person__user', 'decided_by__user')
     out = {x.id: x for seat in seats for x in (seat.person, seat.decided_by) if x}
-    for rows in _deputies([x.person for x in seats if x.state == 'ASKED']).values(): out.update({x.id: x for x in rows})
+    for rows in deputies([x.person for x in seats if x.state == 'ASKED'], process_of(key)).values(): out.update({x.id: x for x in rows})
     return list(out.values())
 
 
@@ -338,9 +339,8 @@ def _ask(p, key, obj, round_, step):
     if step >= last: return False
     round_.seats.filter(step=step, state='WAITING').update(state='ASKED', asked_at=timezone.now())
     people = {x.person_id: x.person for x in seats}
-    for rows in _deputies(list(people)).values(): people.update({x.id: x for x in rows})
     before = [f'{x.person.display_name}: {x.reason}' for x in round_.seats.filter(step__lt=step, state='REJECTED').select_related('person')]
-    tell(key, obj, list(people.values()), f'{KINDS[seats[0].kind]} 요청', f'{POINTS[key, round_.status][0]} · {seats[0].label}\n내용을 확인하고 결정하십시오.' + (f'\n앞 단계의 다른 의견: {"; ".join(before)}' if before else ''), skip=None)
+    tell(key, obj, with_deputies(people.values(), process_of(key)), f'{KINDS[seats[0].kind]} 요청', f'{POINTS[key, round_.status][0]} · {seats[0].label}\n내용을 확인하고 결정하십시오.' + (f'\n앞 단계의 다른 의견: {"; ".join(before)}' if before else ''), skip=None)
     return True
 
 
@@ -349,7 +349,7 @@ def _current(round_): return list(round_.seats.filter(state='ASKED').values_list
 
 def may_vote(p, key, obj, round_=None):
     round_ = round_ or open_round(key, obj)
-    if not round_ or str(p.id) in barred(key, round_.status, obj) or not able(key, p) or not _seats_of(p).filter(round=round_).exists(): return False
+    if not round_ or not able(key, p) or not _usable(p, key, round_, obj).exists(): return False
     return key not in ONE_STEP or not round_.seats.filter(decided_by=p).exclude(step__in=_current(round_)).exists()
 
 
@@ -394,7 +394,7 @@ def decide(p, key, obj, action, reason, request_id, cab=None):
     if key in ONE_STEP and action == yes:
         if not _enough(round_, p.id, step): s.fail('ONE_STEP_ONLY', '한 사람은 한 단계만 승인합니다. 다음 단계에 승인할 다른 사람이 없으므로 이 단계는 다른 사람이 승인해야 합니다.', 409)
         round_.seats.filter(step__gt=step, state='WAITING', person=p).exclude(kind='REFER').update(state='DROPPED', reason='앞 단계에서 결정함')
-    mine = list(_seats_of(p).filter(round=round_).values_list('id', flat=True))
+    mine = list(_usable(p, key, round_, obj).values_list('id', flat=True))
     ApprovalSeat.objects.filter(id__in=mine).update(state='APPROVED' if action == yes else 'REJECTED', decided_by=p, decided_at=now, reason=reason)
     seats = list(round_.seats.filter(step=step).exclude(state='DROPPED'))
     kind, agreed, refused = seats[0].kind, sum(x.state == 'APPROVED' for x in seats), sum(x.state == 'REJECTED' for x in seats)
@@ -419,7 +419,7 @@ def _close(round_, state, action):
 
 def votes_on(p, key, ident):
     """This person has a seat whose turn it is on that record, whatever their role."""
-    return _seats_of(p).filter(round__object_key=key, round__object_id=ident).exists()
+    return _seats_of(p, key).filter(round__object_id=ident).exists()
 
 
 def names(key, obj):
