@@ -1,6 +1,7 @@
 """HR synchronization (roadmap phase F, ADR-010): joiner / mover / leaver from an HR feed.
 
-Record: {"employee_id", "status": ACTIVE|LEAVE|TERMINATED, "full_name", "email", "phone", "department_code", "username"}
+Record: {"employee_id", "status": ACTIVE|LEAVE|TERMINATED, "full_name", "email", "mobile_phone", "office_phone", "department_code", "username"}
+(a feed made for one number may still send "phone": phone_numbers.sort decides which of the two it is, an empty one changes nothing)
 
 - The raw employee id is never stored by this module: HRLink keeps an HMAC of it (``employee_key``).
   The first sync links an existing person whose profile employee_id or e-mail matches, otherwise a
@@ -24,7 +25,8 @@ from .models import Department, HRLink, HRSyncRun, LicenseAssignment, Person, Ro
 
 MAX_RECORDS = 1000
 STATUSES = ('ACTIVE', 'LEAVE', 'TERMINATED')
-FIELDS = {'employee_id', 'status', 'full_name', 'email', 'phone', 'department_code', 'username'}
+FIELDS = {'employee_id', 'status', 'full_name', 'email', 'mobile_phone', 'office_phone', 'phone', 'department_code', 'username'}
+CONTACTS = ('email', 'mobile_phone', 'office_phone')
 
 
 def employee_key(org, employee_id):
@@ -59,10 +61,12 @@ def _clean(raw):
     status = raw.get('status', 'ACTIVE')
     if status not in STATUSES: raise ValueError('status는 ACTIVE, LEAVE, TERMINATED입니다.')
     out = {'employee_id': str(emp).strip(), 'status': status}
-    for key, limit in (('full_name', 200), ('email', 254), ('phone', 40), ('department_code', 40), ('username', 150)):
+    for key, limit in (('full_name', 200), ('email', 254), ('mobile_phone', 40), ('office_phone', 40), ('phone', 40), ('department_code', 40), ('username', 150)):
         if key in raw and raw[key] is not None:
             if not isinstance(raw[key], str) or len(raw[key]) > limit: raise ValueError(f'{key} 형식을 확인하십시오.')
             out[key] = raw[key].strip()
+    from .phone_numbers import sort
+    out = {**sort(out.pop('phone', '')), **out}  # a named field wins
     if out.get('email'):
         try: validate_email(out['email'])
         except ValidationError: raise ValueError('이메일 형식을 확인하십시오.')
@@ -115,13 +119,13 @@ def apply(p, rec, request_id, dry_run, counts, warnings):
         if dry_run: return
         user = User.objects.create_user(username=username, password=None)
         person = Person.objects.create(organization=org, user=user, display_name=rec['full_name'], department=dep)
-        UserProfile.objects.filter(person=person).update(**{k: rec[k] for k in ('email', 'phone') if k in rec}, employee_id=rec['employee_id'])
+        UserProfile.objects.filter(person=person).update(**{k: rec[k] for k in CONTACTS if k in rec}, employee_id=rec['employee_id'])
         HRLink.objects.create(organization=org, employee_key=key, person=person, status='ACTIVE', synced_at=now)
         s.record(p, person, 'HR_JOINER', request_id, after={'department': dep.code if dep else None})
         return
     changes = {}
     profile = UserProfile.objects.filter(person=person).first()
-    for field in ('full_name', 'email', 'phone'):
+    for field in ('full_name', *CONTACTS):
         if rec.get(field) is not None and profile and getattr(profile, field) != rec[field]: changes[field] = rec[field]
     if dep and person.department_id != dep.id: changes['department'] = dep.code
     leaving = rec['status'] != 'ACTIVE'
@@ -150,7 +154,7 @@ def apply(p, rec, request_id, dry_run, counts, warnings):
     if not changes:
         link.status, link.synced_at = rec['status'], now; link.save(update_fields=['status', 'synced_at']); return
     before = {'active': person.active, 'department': person.department.code if person.department_id else None}
-    profile_updates = {k: v for k, v in changes.items() if k in ('full_name', 'email', 'phone')}
+    profile_updates = {k: v for k, v in changes.items() if k in ('full_name', *CONTACTS)}
     if profile_updates: UserProfile.objects.filter(person=person).update(**profile_updates)
     if 'department' in changes: person.department = dep
     revoked = 0

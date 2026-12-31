@@ -56,13 +56,16 @@ def _free_group_code(actor,data):
     return numbered or group_code()
 
 
-def profile_values(data):
+def profile_values(data,current=None):
+    from . import phone_numbers
+    if 'phone' in data:data={**phone_numbers.sort(s.text(data,'phone',40,required=False)),**data}  # the one number of an older caller
     result={}
-    for key,maxlength in [('full_name',200),('given_name',150),('family_name',150),('email',254),('phone',40),('employee_id',80)]:
+    for key,maxlength in [('full_name',200),('given_name',150),('family_name',150),('email',254),('mobile_phone',40),('office_phone',40),('employee_id',80)]:
         if key in data:result[key]=s.text(data,key,maxlength,required=key=='full_name')
     if result.get('email'):
         try:validate_email(result['email'])
         except ValidationError:s.fail('INVALID_INPUT','이메일 형식을 확인하십시오.')
+    phone_numbers.check(result,current)
     return result
 
 
@@ -198,7 +201,7 @@ def mutate(actor,operation,data,request_id,target):
         return dict(id=str(value.id),version=value.row_version),200
     member=person(actor,target) if target else None
     if operation=='manage_user_create':
-        s.check_fields(data,['username','full_name','email','phone','employee_id','password','invite','reason','department_id','allocation_token','role_keys','group_ids'],['username','full_name','invite','reason'])
+        s.check_fields(data,['username','full_name','email','phone','mobile_phone','office_phone','employee_id','password','invite','reason','department_id','allocation_token','role_keys','group_ids'],['username','full_name','invite','reason'])
         username=s.text(data,'username',150);User=get_user_model()
         try:User._meta.get_field('username').run_validators(username)
         except ValidationError:s.fail('INVALID_INPUT','로그인 ID 형식을 확인하십시오.')
@@ -217,13 +220,15 @@ def mutate(actor,operation,data,request_id,target):
         return finish(actor,member,'USER_CREATED',request_id,reason,{'profile_fields':list(values),'invite':data['invite'],**allocations})
     s.version(member,data)
     if operation=='manage_user_save':
-        allowed=['full_name','given_name','family_name','email','phone','employee_id','expires_on','department_id','expected_version','reason']
+        allowed=['full_name','given_name','family_name','email','phone','mobile_phone','office_phone','employee_id','expires_on','department_id','expected_version','reason']
         s.check_fields(data,allowed,['full_name','expires_on','expected_version','reason'])
         try:expiry=date.fromisoformat(data['expires_on']) if data['expires_on'] else None
         except (TypeError,ValueError):s.fail('INVALID_INPUT','사용 종료일을 확인하십시오.')
         if expiry and RoleGrant.objects.filter(person=member,role='ORG_ADMIN').exists() and not RoleGrant.objects.filter(organization=actor.organization,role='ORG_ADMIN',person__active=True,person__user__is_active=True,person__expires_on__isnull=True).exclude(person=member).exists():s.fail('LAST_ADMIN','사용 종료일이 없는 다른 시스템 관리자를 먼저 확보하십시오.',409)
         if member.id==actor.id and expiry and expiry<timezone.localdate():s.fail('SELF_LOCKOUT','현재 관리자 계정을 만료시킬 수 없습니다.',409)
-        values=profile_values(data);UserProfile.objects.filter(person=member).update(**values)
+        before=member.profile;values=profile_values(data,before)
+        from .phone_numbers import changed
+        fields=changed(values,before);UserProfile.objects.filter(person=member).update(**values)
         if 'department_id' in data:
             from .organization_management import department,delegation
             member.department=department(actor,data['department_id']) if data['department_id'] else None
@@ -232,7 +237,7 @@ def mutate(actor,operation,data,request_id,target):
                 if assignment['key']!='EVERYONE':delegation(actor,assignment['key'])
         member.expires_on=expiry;s.bump(member)
         PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=member,action='UPDATE',request_id=request_id)
-        return finish(actor,member,'USER_PROFILE_CHANGED',request_id,reason,{'profile_fields':list(values)})
+        return finish(actor,member,'USER_PROFILE_CHANGED',request_id,reason,{'profile_fields':fields})
     if operation=='manage_user_reset':
         s.check_fields(data,['password','expected_version','reason'],['password','expected_version','reason'])
         try:change_password(member,data['password'],force=True)
@@ -261,7 +266,7 @@ def mutate(actor,operation,data,request_id,target):
     if operation=='manage_user_erase':
         s.check_fields(data,['expected_version','reason'],['expected_version','reason'])
         if member.active or member.id==actor.id:s.fail('ACCOUNT_ACTIVE','개인정보 파기 전 계정을 중지하십시오.',409)
-        UserProfile.objects.filter(person=member).update(full_name='삭제된 사용자',given_name='',family_name='',email='',phone='',employee_id='')
+        UserProfile.objects.filter(person=member).update(full_name='삭제된 사용자',given_name='',family_name='',email='',mobile_phone='',office_phone='',employee_id='')
         member.user.username='deleted-'+member.id.hex;member.user.set_unusable_password();member.user.save(update_fields=['username','password'])
         member.session_epoch=uuid.uuid4();s.bump(member)
         PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=member,action='ERASE',request_id=request_id)

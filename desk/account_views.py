@@ -215,6 +215,18 @@ def delegation(request):
     return render(request,'desk/delegation.html',c)
 
 
+@login_required
+def own_contacts(request):
+    """My two phone numbers in full, to be changed (ADR-122). The profile dialog opens it over the screen."""
+    from .models import PrivacyAccessEvent
+    from .phone_numbers import own_allowed
+    from .views import context
+    c=context(request);actor=c['actor'];c.update(own_contacts=own_allowed(actor.organization),profile=actor.profile)
+    PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=actor,action='SELF_VIEW',request_id=request.request_id)
+    response=render(request,'desk/own-contacts.html',c);response['Cache-Control']='no-store, private'
+    return response
+
+
 def _closed_to(actor,given):
     """The processes a chosen delegate cannot open, for the notice of the window; `for`: whose work it is, by default my own."""
     from .delegations import PROCESSES,closed_to

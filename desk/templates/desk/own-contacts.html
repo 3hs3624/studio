@@ -1,0 +1,12 @@
+{% extends base_template %}{% load dialogs static %}{% block title %}전화번호 수정{% endblock %}{% block content %}<div class="page-heading"><h1>내 전화번호</h1><a href="/">포털</a></div>
+<section class="panel form-panel"><p>문자 알림을 받을 휴대전화와 사무실 전화를 고칩니다.</p>
+{% dialog "own-contacts" "전화번호 수정" open=True %}
+{% if own_contacts %}<form data-config-form data-track-changes data-done="전화번호를 저장했습니다." data-url="/api/v1/account/contacts">{% csrf_token %}<div class="form-error error" role="alert" hidden></div>
+<input type="hidden" data-field="expected_version" data-number value="{{ actor.row_version }}">
+<label>휴대전화<input type="tel" name="mobile_phone" data-field="mobile_phone" value="{{ profile.mobile_phone }}" maxlength="40" autocomplete="mobile tel" placeholder="010-1234-5678"></label>
+<label>사무실 전화<input type="tel" name="office_phone" data-field="office_phone" value="{{ profile.office_phone }}" maxlength="40" autocomplete="work tel" placeholder="02-123-4567 내선 12"></label>
+<p class="muted">문자 알림은 휴대전화로만 보냅니다. 비워 두면 그 번호를 지웁니다. 바꾼 항목과 시각이 이력에 남습니다.</p>
+<div class="form-footer"><button class="primary" type="submit">저장</button></div></form>
+{% else %}<p>회사 설정에 따라 본인이 전화번호를 수정할 수 없습니다. 사용자 관리 담당자에게 요청하십시오.</p>{% endif %}
+{% enddialog %}</section>
+<script src="{% static 'desk/config-forms.js' %}" defer></script>{% endblock %}

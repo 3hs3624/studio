@@ -403,6 +403,9 @@ def authorize_command(p, operation, target):
     if operation.startswith('dlg_'):
         from .automation import delegation_authorize
         delegation_authorize(p,operation,target);return
+    if operation=='own_contacts':
+        from .phone_numbers import authorize_own
+        authorize_own(p);return
     if operation.startswith('manage_'):
         from .identity_management import authorize
         authorize(p,operation,target)
@@ -458,8 +461,8 @@ def execute(p, operation, data, key, request_id, target=None, subtarget=None):
     op_key = f'{operation}:{target or ""}:{subtarget or ""}'
     hash_data=dict(data)
     from django.utils.crypto import salted_hmac
-    if operation.startswith('manage_user_'):
-        for personal in ('full_name','given_name','family_name','email','phone','employee_id'):
+    if operation.startswith('manage_user_') or operation=='own_contacts':
+        for personal in ('full_name','given_name','family_name','email','phone','mobile_phone','office_phone','employee_id'):
             if isinstance(hash_data.get(personal),str):hash_data[personal]=salted_hmac('command-personal',hash_data[personal],algorithm='sha256').hexdigest()
     if operation.startswith(('ntf_','sso_')):
         for secret in ('config','client_secret'):
@@ -784,6 +787,9 @@ def mutate(p, op, data, request_id, target, subtarget):
     if op.startswith('dlg_'):
         from .automation import delegation_mutate
         return delegation_mutate(p,op,data,request_id,target)
+    if op=='own_contacts':
+        from .phone_numbers import save_own
+        return save_own(p,data,request_id)
     if op.startswith('manage_'):
         from .identity_management import mutate as manage_mutate
         return manage_mutate(p,op,data,request_id,target)

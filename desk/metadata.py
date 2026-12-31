@@ -89,6 +89,8 @@ PROPERTIES = {
                             description='보고서 실행 결과로 보관하는 최대 행 수.'),
     'nav.home_link': dict(label='왼쪽 메뉴에 통합 홈 표시', category='메뉴', type='boolean', default=False,
                           description='사용하면 왼쪽 메뉴 위에 통합 홈으로 가는 줄을 보입니다. 사용하지 않아도 화면 왼쪽 위의 제품 이름을 누르면 통합 홈으로 갑니다.'),
+    'profile.own_contacts': dict(label='본인이 전화번호 수정', category='사용자', type='boolean', default=True,
+                                 description='사용하면 화면 위의 이름을 누르면 나오는 내 사용자 정보에서 본인이 휴대전화와 사무실 전화를 고칩니다. 인사 시스템의 번호를 기준으로 쓰는 회사는 사용 안 함으로 바꾸십시오. 사용하는 동안에도 인사 연동이 번호를 보내면 그 번호로 바뀝니다.'),
     'number.sequential': dict(label='건 번호를 순번으로', category='건 번호', type='boolean', default=True,
                               description='사용하면 새 건의 번호를 INC-2026-000123처럼 약자와 순번으로 만들고, 사용하지 않으면 임의 문자로 만듭니다. 이미 있는 건의 번호는 바뀌지 않습니다. 패키지로 옮겨지지 않습니다.'),
     'number.year': dict(label='건 번호에 연도 넣기', category='건 번호', type='boolean', default=True, description='순번 앞에 연도를 넣고 해마다 1번부터 시작합니다. 순번을 사용할 때만 적용됩니다.'),
