@@ -167,6 +167,6 @@ admin은 권한이 없는 경우를 확인하는 시험에 쓰지 않습니다. 
 | IT-PO | [구매와 재고](purchase-inventory.md) | 11건 |
 | IT-SL | [SLA](sla.md) | 14건 |
 | IT-EX | [표준 예외](standard-exception.md) | 15건 |
-| IT-CM | [공통 기능](common.md) | 38건 |
+| IT-CM | [공통 기능](common.md) | 39건 |
 | IT-XP | [프로세스 연계](cross-process.md) | 4건 |
-| 합계 |  | 307건 |
+| 합계 |  | 308건 |
