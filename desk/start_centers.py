@@ -15,6 +15,8 @@ THIRD otherwise), and may be limited to an audience (D3): "requires" (a permissi
 must not hold, for "ask for access" notices) and/or "audience" WORKERS (people who process service work: a work group member or service manager) or REQUESTERS (the others).
 A portlet whose audience does not match is left out, not shown as an error.
 "hidden": true keeps a portlet in the definition and shows it to nobody, until it is shown again (ADR-112).
+"per_row": 1..8 on METRICS and on LINKS as CARDS is how many cards stand in one row at most; a narrow block takes
+fewer (ADR-116). Without it METRICS have 3 and CARDS as many as fit.
 
 Portlet types
 - INBOX:      {"type": "INBOX"}
@@ -23,7 +25,7 @@ Portlet types
 - LINKS:      {"type": "LINKS", "title", "style": "LIST"|"CARDS", "links": [{"label", "path": "/...", "description"?}]}
 - NOTICE:     {"type": "NOTICE", "title", "text"}
 - METRICS:    {"type": "METRICS", "title"?, "items": [{"label", "object", "list", "warn"?, "alarm"?, "higher_is_worse"?, "path"?}
-                                                     | {"label", "metric": <SYSTEM_METRICS key>, "path"?}]}  (1..6 counters in a row)
+                                                     | {"label", "metric": <SYSTEM_METRICS key>, "path"?}]}  (1..8 counters)
 - MENU:       {"type": "MENU", "title"?, "area": "HOME"|"SERVICE"|"ASSET"|"RESOURCE"}  the area's side menu, as the reader sees it
 - REPORT:     {"type": "REPORT", "title", "report": "<ReportDefinition code>", "limit": 1..50}  run live as the reader (D5)
 - SLA_LIVE:   {"type": "SLA_LIVE", "title"?}  realtime SLA summary per active contract (D5, service managers)
@@ -40,6 +42,8 @@ MAX_PORTLETS = 12
 AREAS = {'HOME': '/', 'SERVICE': '/systems/service', 'ASSET': '/systems/asset', 'RESOURCE': '/systems/resource'}
 AREA_LABELS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스 현황', 'ASSET': 'IT자산 현황', 'RESOURCE': 'IT자원 현황'}
 WIDTHS = ('THIRD', 'HALF', 'FULL')
+MAX_PER_ROW = 8
+MAX_METRICS = 8  # as many as fit in the longest row
 WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
 MAX_ACTIONS = 3
 AUDIENCES = ('WORKERS', 'REQUESTERS')
@@ -135,14 +139,18 @@ def _portlets(p, raw):
         t = item['type']
         allowed = {'INBOX': {'type', 'title'}, 'RESULT_SET': {'type', 'title', 'object', 'list', 'limit'},
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
-                   'LINKS': {'type', 'title', 'links', 'style'}, 'NOTICE': {'type', 'title', 'text'},
-                   'METRICS': {'type', 'title', 'items'}, 'MENU': {'type', 'title', 'area'},
+                   'LINKS': {'type', 'title', 'links', 'style', 'per_row'}, 'NOTICE': {'type', 'title', 'text'},
+                   'METRICS': {'type', 'title', 'items', 'per_row'}, 'MENU': {'type', 'title', 'area'},
                    'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'lacks', 'audience', 'hidden'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
         if width is not None and width not in WIDTHS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 폭은 {", ".join(WIDTHS)} 중 하나입니다.')
         if type(item.get('hidden', False)) is not bool: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 숨김은 참/거짓입니다.')
+        per_row = item.get('per_row')
+        if per_row is not None:
+            if type(per_row) is not int or not 1 <= per_row <= MAX_PER_ROW: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 한 행의 카드 수는 1~{MAX_PER_ROW}입니다.')
+            if t == 'LINKS' and item.get('style') != 'CARDS': s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 한 행의 카드 수는 표시 방식이 카드일 때만 정합니다.')
         requires, lacks, audience = item.get('requires'), item.get('lacks'), item.get('audience')
         from .permissions import PERMISSIONS
         if requires is not None and requires not in PERMISSIONS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 필요 권한 코드를 확인하십시오.')
@@ -177,7 +185,7 @@ def _portlets(p, raw):
             out.append({'type': t, 'title': _title(item), 'links': clean, **({'style': style} if style != 'LIST' else {})})
         elif t == 'METRICS':
             items = item.get('items')
-            if not isinstance(items, list) or not 1 <= len(items) <= 6: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 지표는 1~6개입니다.')
+            if not isinstance(items, list) or not 1 <= len(items) <= MAX_METRICS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 지표는 1~{MAX_METRICS}개입니다.')
             clean = []
             for metric in items:
                 if not isinstance(metric, dict): s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 지표 형식을 확인하십시오.')
@@ -212,6 +220,7 @@ def _portlets(p, raw):
             if not isinstance(text, str) or not 1 <= len(text.strip()) <= 2000: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 공지 내용은 2000자 이내입니다.')
             out.append({'type': t, 'title': _title(item), 'text': text.strip()})
         if width: out[start]['width'] = width
+        if per_row: out[start]['per_row'] = per_row
         if requires: out[start]['requires'] = requires
         if lacks: out[start]['lacks'] = lacks
         if audience: out[start]['audience'] = audience

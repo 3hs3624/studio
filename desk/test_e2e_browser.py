@@ -11,6 +11,7 @@ Run locally (see docs/e2e-testing.md):
     python -m playwright install chromium
     E2E=1 DEBUG=1 python manage.py test desk.test_e2e_browser --verbosity 2
 """
+import json
 import os
 import re
 from contextlib import contextmanager
@@ -1712,6 +1713,58 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         for path, count in zip(('/tasks/work', '/tasks/approvals'), parts):
             menu = re.search(r'\d+', self.page.locator(f'aside a[href="{path}"], nav a[href="{path}"]').first.inner_text())
             self.assertEqual(int(menu.group()) if menu else 0, count, path)
+        self.assert_clean()
+
+    def test_home_cards_per_row_are_chosen_in_the_editor(self):
+        """"한 행의 카드 수" 1 to 8 of 지표 묶음 and 바로가기 카드 (ADR-116): saved, and that many stand in the first row."""
+        self.login('orgadmin')
+        self.page.set_viewport_size({'width': 1920, 'height': 1080})
+        self.page.goto(self.url('/console/start-centers'))
+        self.page.fill('[data-field=code]', 'E2E_ROW')
+        self.page.fill('[data-field=name]', 'E2E 한 행의 카드 수')
+        self.page.fill('[data-field=priority]', '1')
+        self.page.check('[data-field=active]')
+        links = [{'label': f'이동 {n}', 'path': '/notifications'} for n in range(9)]
+        metrics = [{'label': f'지표 {n}', 'metric': 'UNREAD_NOTIFICATIONS'} for n in range(8)]
+        self.page.click('.app-editor-advanced > summary')
+        for name, value in (('roles', ['EVERYONE']), ('portlets', [{'type': 'METRICS', 'title': 'E2E 지표', 'items': metrics}, {'type': 'LINKS', 'title': 'E2E 카드', 'width': 'FULL', 'links': links}])):
+            area = self.page.locator(f'[data-json={name}]')
+            area.fill(json.dumps(value))
+            area.dispatch_event('change')
+        blocks = self.page.locator('.start-center-editor-portlet')
+        expect(blocks.nth(1).get_by_label('한 행의 카드 수', exact=True)).to_have_count(0)  # a plain list has no cards
+        blocks.nth(1).get_by_label('표시 방식').select_option('CARDS')
+        with self.saving():
+            self.page.click('form[data-url="/api/v1/start-centers"] button[type=submit]')
+        first_row = """e => { const tops = [...e.children].map(x => Math.round(x.getBoundingClientRect().top)); return tops.filter(t => t === tops[0]).length; }"""
+        grids = ('.start-center-metrics', '.start-center-cards')
+        home = self.new_page(self.context)
+        home.set_viewport_size({'width': 1920, 'height': 1080})
+        home.goto(self.url('/'))
+        self.assertEqual(home.locator(grids[0]).evaluate(first_row), 3)  # nothing chosen: as before
+        for count in range(1, 9):
+            for i in (0, 1):
+                blocks.nth(i).get_by_label('한 행의 카드 수', exact=True).select_option(str(count))
+            with self.saving():
+                self.page.click('form[data-url^="/api/v1/start-centers/"] .form-footer button')
+            expect(blocks.nth(0).get_by_label('한 행의 카드 수', exact=True)).to_have_value(str(count))
+            home.reload()
+            for grid in grids:
+                self.assertEqual(home.locator(grid).evaluate(first_row), count, grid)
+        # eight in a row never push the text out of a card: a narrower window takes fewer, a phone one
+        fits = """e => [...e.children].every(x => x.scrollWidth <= x.clientWidth + 1) && document.documentElement.scrollWidth <= innerWidth"""
+        for width, most in ((1440, 8), (1280, 8), (900, 8), (390, 1)):
+            home.set_viewport_size({'width': width, 'height': 900})
+            for grid in grids:
+                self.assertTrue(home.locator(grid).evaluate(fits), (grid, width))
+                self.assertLessEqual(home.locator(grid).evaluate(first_row), most, (grid, width))
+        blocks.nth(0).get_by_label('한 행의 카드 수', exact=True).select_option('')
+        with self.saving():
+            self.page.click('form[data-url^="/api/v1/start-centers/"] .form-footer button')
+        home.set_viewport_size({'width': 1920, 'height': 1080})
+        home.reload()
+        self.assertEqual(home.locator(grids[0]).evaluate(first_row), 3)
+        home.close()
         self.assert_clean()
 
     def test_stage_name_and_button_are_set_in_the_workflow_designer(self):
