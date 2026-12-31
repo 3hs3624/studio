@@ -73,6 +73,17 @@ class CountBoardTests(NoCodeHelpers, Fixtures, TestCase):
         self.assertEqual(self.numbers('PROBLEM', '표시'), {'반려됨': 0, '재발 관찰': 1})
         self.every_card_opens_what_it_counts(self.board('PROBLEM')['rows'], PATHS['PROBLEM'])
 
+    def test_the_closing_card_counts_only_problems_that_wait_for_their_confirmation(self):
+        self.install()
+        for title, status in (('확인 대기 건', 'CLOSING'), ('이미 끝난 건', 'CLOSED'), ('그만둔 건', 'CANCELLED')):
+            self.record(Problem, title, status=status, created_by=self.manager, root_cause='x', workaround='y', resolution='z')
+        self.assertEqual(self.numbers('PROBLEM', '단계별')['종료'], 1)  # what is over or cancelled is no longer 현황
+        card = next(m for x in self.board('PROBLEM')['rows'] if x['title'] == '단계별' for m in x['metrics'] if m['label'] == '종료')
+        opened = self.client.get(PATHS['PROBLEM'] + card['url'])
+        self.assertEqual(opened.context['total'], 1)
+        self.assertContains(opened, '확인 대기 건')
+        for title in ('이미 끝난 건', '그만둔 건'): self.assertNotContains(opened, title)
+
     def test_changes_and_work_orders_by_their_plan(self):
         now = timezone.now()
         plan = lambda start, end: dict(planned_start=now + timedelta(days=start), planned_end=now + timedelta(days=end))
