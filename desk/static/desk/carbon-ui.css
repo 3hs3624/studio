@@ -344,6 +344,14 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
 /* Start center system shortcut cards: all systems on one row (wraps only when too narrow) */
 .quick-links.start-center-cards{grid-template-columns:repeat(auto-fit,minmax(200px,1fr));column-gap:24px}
 .quick-links.start-center-cards>a,.quick-links.start-center-cards>a:nth-last-child(-n+2){border-bottom:0}
+/* Cards in one row as chosen in the start center editor (ADR-116): at most --row, fewer where a card would get too narrow to read */
+.per-row-1{--row:1}.per-row-2{--row:2}.per-row-3{--row:3}.per-row-4{--row:4}.per-row-5{--row:5}.per-row-6{--row:6}.per-row-7{--row:7}.per-row-8{--row:8}
+@media(min-width:681px){
+.start-center-grid :is(.start-center-metrics,.start-center-cards)[class*=per-row-]{--gap:16px;--least:116px;column-gap:var(--gap);grid-template-columns:repeat(auto-fill,minmax(max(min(100%,var(--least)),calc((100% - (var(--row) - 1)*var(--gap))/var(--row) - .1px)),1fr))}
+.start-center-grid .start-center-cards[class*=per-row-]{--gap:24px;--least:150px}
+.start-center-grid :is(.per-row-4,.per-row-5,.per-row-6,.per-row-7,.per-row-8) .metric-card{padding:20px 12px}
+.start-center-grid :is(.per-row-6,.per-row-7,.per-row-8) .metric-card strong{font-size:28px}
+}
 /* Process status board (ADR-062): one compact row per breakdown, above the list */
 .status-board .start-center-grid{grid-template-columns:1fr;gap:1px;margin-bottom:16px}
 .status-board .start-center-portlet{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;grid-column:1/-1;margin:0}

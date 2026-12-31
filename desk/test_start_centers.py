@@ -241,6 +241,24 @@ class StartCenterTests(CatalogFixtures, TestCase):
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'audience': 'BOSSES'}]}, 422)
         self.send('post', '/api/v1/start-centers', {**bad, 'portlets': [{'type': 'INBOX', 'requires': 'delivery.read', 'lacks': 'delivery.read'}]}, 422)
 
+    def test_cards_per_row_is_one_to_eight_and_only_for_cards(self):
+        from .models import StartCenter
+        metrics = {'type': 'METRICS', 'items': [{'label': '승인', 'metric': 'PENDING_APPROVALS'}]}
+        links = {'type': 'LINKS', 'title': '이동', 'links': [{'label': '알림', 'path': '/notifications'}]}
+        cards = {**links, 'style': 'CARDS'}
+        c = self.center('PERROW', ['EVERYONE'], [{**metrics, 'per_row': 8, 'items': metrics['items'] * 8}, {**cards, 'per_row': 2}, metrics])
+        row = StartCenter.objects.get(id=c['id'])
+        self.assertEqual([x.get('per_row') for x in row.portlets], [8, 2, None])  # nothing is stored when nothing is chosen
+        self.client.force_login(self.employee.user)
+        page = self.client.get('/')
+        self.assertContains(page, 'start-center-metrics per-row-8"', 1)
+        self.assertContains(page, 'start-center-cards per-row-2"', 1)
+        self.assertContains(page, 'start-center-metrics"', 1)  # as before
+        self.client.force_login(self.admin.user)
+        for bad in ({**metrics, 'per_row': 0}, {**metrics, 'per_row': 9}, {**metrics, 'items': metrics['items'] * 9}, {**metrics, 'per_row': '4'}, {**metrics, 'per_row': True},
+                    {**links, 'per_row': 2}, {'type': 'INBOX', 'per_row': 2}):
+            self.send('patch', f"/api/v1/start-centers/{c['id']}", {'portlets': [bad], 'expected_version': row.row_version}, 422)
+
     def test_hidden_portlet_stays_in_the_definition_and_is_shown_to_nobody(self):
         from . import start_centers
         from .models import StartCenter
