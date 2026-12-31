@@ -80,7 +80,8 @@ def defaults(source, key):
         if isinstance(source, Tenant): source = source.organization  # a new record; the workflows are common to every customer
         current = stage_profile(source, definition['process'])
         return {name: current.get(name, field['default']) for name, field in definition['fields'].items()}
-    return {name: field['default'] for name, field in definition['fields'].items()}
+    found = {name: field['default'] for name, field in definition['fields'].items()}
+    return {**found, **definition['earlier'](_source(source))} if 'earlier' in definition else found
 
 
 def values(source, key):
@@ -554,6 +555,7 @@ def imported(actor, key, given, reason, reviewer, request_id):
     require(actor, 'config.manage')
     if _definition(key).get('environment'): s.fail('ENVIRONMENT_POLICY', f"{POLICIES[key]['label']}은(는) 환경마다 따로 정하는 정책이라 패키지로 바꿀 수 없습니다.", 422)
     from .standard_exceptions import allows, expired_for, refuse_expired
+    if isinstance(given, dict) and 'earlier' in POLICIES[key]: given = {**common(actor.organization, key), **given}  # a package made before the policy had all its fields
     exception = allows(actor.organization, None, key, given) if isinstance(given, dict) else None
     try: new = checked(key, given, exception)
     except s.BusinessError as refused:
@@ -573,7 +575,7 @@ def imported(actor, key, given, reason, reviewer, request_id):
 def apply_due(now=None):
     """Scheduled job: applies the reserved values whose time has come. A failure keeps the value in force and is told."""
     now, done = now or timezone.now(), 0
-    for ident, organization_id in list(PolicyValue.objects.filter(status='APPROVED', starts_at__lte=now, organization__active=True).order_by('starts_at').values_list('id', 'organization_id')):
+    for ident, organization_id in list(PolicyValue.objects.filter(status='APPROVED', key__in=list(POLICIES), starts_at__lte=now, organization__active=True).order_by('starts_at').values_list('id', 'organization_id')):
         with transaction.atomic():
             Organization.objects.select_for_update().get(pk=organization_id)
             row = PolicyValue.objects.select_for_update().select_related(None).get(id=ident)

@@ -183,7 +183,10 @@ def _stood_in(p):
     """Changes with an open vote of somebody I stand in for."""
     from .delegations import own_allowed, standing_for
     from .models import ChangeApproval
-    out = Q(id__in=ChangeApproval.objects.filter(approver_id__in=standing_for(p, 'CHANGE'), decision='PENDING').values('change_id'))
+    from .change_steps import absent_members, stands_in_cab
+    rows = ChangeApproval.objects.filter(organization_id=p.organization_id, decision='PENDING')
+    cab = rows.filter(part__in=('CAB', 'BOTH'), approver_id__in=absent_members(p)).select_related('change__organization', 'approver__user')
+    out = Q(id__in=rows.exclude(part__in=('CAB', 'BOTH')).filter(approver_id__in=standing_for(p, 'CHANGE')).values('change_id')) | Q(id__in=[r.change_id for r in cab if stands_in_cab(p, r.change, r.approver)])
     return out if own_allowed(p) else out & ~Q(requested_by=p)
 
 

@@ -16,9 +16,13 @@ from .policy_rules import FIXED, POLICIES
 def in_force(organization, actor, key, at=None, stored=False, **values):
     """A version in force, for tests of the rules that read it. `stored`: saved before its range was narrowed (0 or 사용 안 함)."""
     at = at or timezone.now()
+    if key == 'delegation': values = {**policies.common(organization, key), **values}  # the tests name only what they change
     PolicyValue.objects.filter(organization=organization, key=key, status='APPLIED').update(status='PAST', ended_at=at)
     return PolicyValue.objects.create(organization=organization, key=key, version=PolicyValue.objects.filter(organization=organization, key=key).count() + 1,
                                       values=values if stored else policies.checked(key, values), status='APPLIED', applied_at=at, reason='시험', created_by=actor)
+
+
+REST = dict(own='OFF', list_button='HIDE')  # the other fields of C-08
 
 
 class PolicyTests(TestCase):
@@ -87,17 +91,17 @@ class PolicyTests(TestCase):
         self.assertEqual(policies.value(self.org, 'request.unanswered', 'survey_days'), 7)
 
     def test_a_value_outside_its_range_is_refused(self):
-        self.change(self.admin, 'delegation', expected='OUT_OF_RANGE', days=181)
-        self.change(self.admin, 'delegation', expected='OUT_OF_RANGE', days='30')
+        self.change(self.admin, 'delegation', expected='OUT_OF_RANGE', days=181, **REST)
+        self.change(self.admin, 'delegation', expected='OUT_OF_RANGE', days='30', **REST)
         self.change(self.admin, 'request.survey', expected='OUT_OF_RANGE', use='ON', scale='10')
         self.change(self.admin, 'request.unanswered', expected='OUT_OF_RANGE', survey_days=3, survey_notice_days=3)
         self.change(self.admin, 'request.unanswered', expected='INVALID_FIELD', survey_days=3)
-        self.change(self.admin, 'delegation', expected='NOTHING_CHANGED', days=90)
+        self.change(self.admin, 'delegation', expected='NOTHING_CHANGED', days=90, **REST)
         self.change(self.admin, 'nothing', expected=404, days=1)
         self.assertFalse(PolicyValue.objects.exists())
 
     def test_operator_applies_a_direct_policy_and_the_limit_is_used(self):
-        row = self.applied('delegation', days=10)
+        row = self.applied('delegation', days=10, **REST)
         self.assertEqual((row['status'], row['version']), ('APPLIED', 1))
         from .automation import delegation_mutate
         start = timezone.now()
@@ -106,7 +110,7 @@ class PolicyTests(TestCase):
         with self.assertRaisesMessage(BusinessError, '10일'): delegation_mutate(self.employee, 'dlg_create', data(11), uuid.uuid4(), None)
         delegation_mutate(self.employee, 'dlg_create', data(9), uuid.uuid4(), None)
         self.assertEqual(Delegation.objects.count(), 1)
-        self.assertEqual(AuditEvent.objects.filter(action='POLICY_APPLIED').get().before_data, {'days': 90})
+        self.assertEqual(AuditEvent.objects.filter(action='POLICY_APPLIED').get().before_data, {'days': 90, **REST})
 
     def test_approval_by_another_person(self):
         self.waiting_request(1)

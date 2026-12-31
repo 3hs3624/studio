@@ -2,6 +2,7 @@
 
 - CAB 순서: with `cab_order` = AFTER the CAB is asked after the change manager approved, and one refusal of the CAB is enough.
 - CAB 위원: the members registered for the service of the change (CabMember), a deputy in place of a member who is away. The
+  deputy goes before the delegate the member named (CHG-25): `stands_in_cab`. When the absence ends the seat is the member's again. The
   change manager confirms them with the approval. Without registered members the CAB work group votes.
 - 계획 변경: with `replan` = ON the assignee takes an approved plan back to 변경계획 while no work has started.
 - 긴급 기준: the policy `change.emergency` names what makes a change an emergency, asks for the evidence, and warns when too
@@ -62,17 +63,78 @@ def service_of(c):
 
 def members(c):
     """[(person who votes, member)] of the committee for the service of the change; None when nobody is registered."""
-    from .change_control import staff
-    from .handover import away
+    from .handover import gone
     rows = tenancy.own(CabMember.objects.filter(organization=c.organization, active=True), tenancy.of(c))
     if not rows.exists(): return None
-    out = {}
-    for row in rows.filter(service__in={'', service_of(c)}).select_related('person__user', 'deputy__user').order_by('service', 'created_at'):
-        own = (c.requested_by_id, c.assignee_id)
-        person = row.deputy if row.deputy_id and (row.person_id in own or away(row.person, 'CHANGE')) else row.person
-        if not person.active or not person.user.is_active or person.id in own or not staff(person): continue
-        out.setdefault(person.id, (person, row.person))
+    out, own = {}, (c.requested_by_id, c.assignee_id)
+    for row in _entries(c, rows).values():
+        person, seat = row.person, None
+        if row.deputy_id and (row.person_id in own or gone(row.person)): person = row.deputy
+        elif row.deputy_id and _deputy(c, row): person, seat = row.deputy, row.person
+        if not _sits(c, person) or person.id in out and person.id != row.person_id: continue
+        person.cab_seat = seat
+        out[person.id] = (person, row.person)
     return list(out.values())
+
+
+def _sits(c, person):
+    from .change_control import staff
+    return person.active and person.user.is_active and person.id not in (c.requested_by_id, c.assignee_id) and staff(person)
+
+
+def _entries(c, rows):
+    """{person id: entry}; the entry for the service of the change goes before the one for every service."""
+    return {row.person_id: row for row in rows.filter(service__in={'', service_of(c)}).select_related('person__user', 'deputy__user').order_by('service', 'created_at')}
+
+
+def _deputy(c, row):
+    """The deputy of a member who handed the changes to a delegate for now, or None: then the delegate decides."""
+    from .handover import away, gone
+    if gone(row.person) or not away(row.person, 'CHANGE') or not _sits(c, row.deputy) or away(row.deputy, 'CHANGE'): return None
+    return row.deputy
+
+
+def cab_deputy(c, person):
+    """Who votes for this member of the CAB now, before any delegate (CHG-25)."""
+    rows = tenancy.own(CabMember.objects.filter(organization=c.organization, active=True), tenancy.of(c))
+    row = _entries(c, rows.filter(person=person)).get(person.id)
+    return _deputy(c, row) if row and row.deputy_id else None
+
+
+def cab_deputies(person):
+    """Everybody registered as the deputy of this member, whatever the service."""
+    from .handover import gone
+    rows = CabMember.objects.filter(organization_id=person.organization_id, person=person, active=True, deputy__isnull=False).select_related('deputy__user')
+    return list({x.deputy_id: x.deputy for x in rows if not gone(x.deputy)}.values())
+
+
+def stands_in_cab(p, c, member):
+    """Whether `p` votes in the CAB for this member now: the deputy, or the delegate where no deputy can."""
+    from .delegations import standing_for
+    deputy = cab_deputy(c, member)
+    return deputy.id == p.id if deputy else member.id in standing_for(p, 'CHANGE')
+
+
+def absent_members(p):
+    """Ids of the people whose place in the CAB `p` may have to fill: those `p` is the deputy or the delegate of."""
+    from .delegations import standing_for
+    return set(standing_for(p, 'CHANGE')) | set(CabMember.objects.filter(organization_id=p.organization_id, deputy=p, active=True).values_list('person_id', flat=True))
+
+
+def heard(c, cab, others=()):
+    """Who hears that a vote waits: the approvers, the deputies of the CAB, and the delegates of the rest."""
+    from .delegations import with_deputies
+    found = {x.id: cab_deputy(c, x) for x in cab}
+    out = with_deputies([*others, *(x for x in cab if not found[x.id])], 'CHANGE')
+    out += [x for person in cab if found[person.id] for x in (person, found[person.id])]
+    return list({x.id: x for x in out}.values())
+
+
+def seat_of(person, taken=()):
+    """Whose vote this is: a member who is away keeps the seat and the deputy decides in it, so that both names stay and the
+    seat is the member's again when the absence ends. A member who votes for another reason already leaves it to the deputy."""
+    member = getattr(person, 'cab_seat', None)
+    return member if member and member.id not in taken else person
 
 
 def member_choices(c):
@@ -105,7 +167,6 @@ def ask_cab(p, c, rows, given):
     """After the approval of the change manager. `given`: the people the manager confirmed, by default everybody proposed.
     A manager who sits on the CAB has voted for both. Returns True while the CAB still has to vote."""
     from .change_rules import MIN_CAB
-    from .delegations import with_deputies
     from .process_marks import tell
     possible = cab_asked(c)
     if given in (None, []): chosen = dict(possible)
@@ -119,9 +180,9 @@ def ask_cab(p, c, rows, given):
     for i in set(chosen) & set(voted):
         voted[i].part = 'BOTH' if voted[i].part == 'MANAGER' else voted[i].part
         voted[i].save(update_fields=['part'])
-    waiting = [x for i, x in chosen.items() if i not in voted]
+    waiting = [seat_of(x, {*voted, *chosen}) for i, x in chosen.items() if i not in voted]
     for person in waiting: ChangeApproval.objects.create(organization=c.organization, change=c, approver=person, round=rows[0].round, part='CAB')
-    tell('CHANGE', c, with_deputies(waiting, 'CHANGE'), 'CAB 심의 요청', f'{p.display_name}님이 승인했습니다. 변경 계획을 심의하십시오.', skip=p.id)
+    tell('CHANGE', c, heard(c, waiting), 'CAB 심의 요청', f'{p.display_name}님이 승인했습니다. 변경 계획을 심의하십시오.', skip=p.id)
     return bool(waiting)
 
 

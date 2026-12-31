@@ -892,7 +892,7 @@ def _change():
             d = obj._screen_data
             if not d['approvals']: return None
             return dict(kind='timeline', empty='', note=f"{d['approval_round']}차 승인",
-                        items=[dict(title=(f"{PARTS[a['part']]} · " if PARTS[a['part']] else '') + f"{display(a['approver'])}{' (대결: ' + display(a['decided_by']) + ')' if a['decided_by'] else ''} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
+                        items=[dict(title=(f"{PARTS[a['part']]} · " if PARTS[a['part']] else '') + f"{display(a['approver'])}{' (대결: ' + display(a['decided_by']) + ')' if a['decided_by'] else ' (CAB 대리자: ' + a['cab_deputy'] + ')' if a.get('cab_deputy') else ''} · {change_label(a['decision'])}", at=a['decided_at'], text=a.get('reason')) for a in d['approvals']])
 
         def cis(p, obj, params):
             return dict(kind='timeline', empty='대상 구성항목이 없습니다.',
@@ -1015,7 +1015,7 @@ def _change():
 
                 def staff(chosen=()): return lookups.options(p, 'person', chosen, permissions=[*PROCESS_MANAGERS, 'service.work'])
                 sections.append(dict(title='CAB 위원과 대리자', add=['cab_new'], edit=[[f'cab_{str(m.id)[:8]}', f'agree_{str(m.id)[:8]}'] for m in seats], related=dict(kind='table', columns=['대상 서비스', '위원', '대리자', '사용', '승인'], empty='등록된 위원이 없습니다. CAB 작업그룹의 구성원이 심의합니다.',
-                                                                          note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다.',
+                                                                          note='대상 서비스를 비우면 모든 변경에 참여합니다. 위원이 부재 위임 중이거나 변경의 등록자·담당자이면 대리자가 심의합니다. 부재 위임의 대결자는 대리자가 없거나 대리자도 부재일 때만 대신합니다.',
                                                                           rows=[[m.service or '모든 서비스', m.person.display_name, m.deputy.display_name if m.deputy_id else '-', '사용' if m.active else '중지',
                                                                                  f'{m.proposed_by.display_name} 요청 · 승인 대기' if m.pending is not None else '-'] for m in seats])))
 

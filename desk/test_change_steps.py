@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.utils import timezone
 
-from . import change_steps as steps
+from . import change_steps as steps, my_work
 from .models import (CabMember, ChangeApproval, ChangeCIUpdate, ChangeFreeze, ChangeHistory, ChangeRequest, ChangeWorkOrder, ConfigurationItem, Delegation, Incident,
                      Membership, Notification, PreApprovedChange, Release)
 from .test_change_work import iso
@@ -88,11 +88,35 @@ class CabTests(StepBase):
         c = self.asked(impact=3, likelihood=3)
         self.vote(self.boss, c, expected=422, cab_ids=[str(self.other_agent.id), str(self.cab[1].id)])
         self.vote(self.boss, c)
-        self.assertEqual({k for k, v in self.parts(c).items() if v == 'CAB'}, {self.cab[1].id, self.cab[2].id})
+        # the seat stays with the member who is away; the deputy decides in it, not the delegate (CHG-25)
+        self.assertEqual({k for k, v in self.parts(c).items() if v == 'CAB'}, {self.cab[0].id, self.cab[1].id})
+        self.assertEqual([self.told(x, 'CAB 심의 요청') for x in self.cab], [1, 1, 1])
+        self.assertIn(f'CAB 대리자: {self.cab[2].display_name}', self.page(self.boss, f'/work/changes/{c.id}'))
+        self.assertEqual([my_work.count(x, 'approvals') for x in self.cab[1:]], [1, 1])
         self.vote(self.cab[1], c)
         self.assertEqual(c.status, 'APPROVAL')  # grade 1: everybody
+        self.vote(self.cab[1], c, expected=403)
         self.vote(self.cab[2], c)
-        self.assertEqual(c.status, 'SCHEDULED')
+        self.assertEqual((c.status, ChangeApproval.objects.get(change=c, approver=self.cab[0]).decided_by), ('SCHEDULED', self.cab[2]))
+
+    def test_the_deputy_goes_before_a_delegate_named_after_the_cab_was_asked(self):
+        """Also when the absence begins while the CAB votes, and the seat goes back when it ends (CHG-25, J-15)."""
+        self.seat(self.cab[0], deputy_id=str(self.cab[2].id)); self.seat(self.cab[1])
+        c = self.asked(impact=3, likelihood=3)
+        self.vote(self.boss, c)
+        self.vote(self.cab[2], c, expected=403)  # nobody is away
+        away = Delegation.objects.create(organization=self.org, person=self.cab[0], delegate=self.other_agent, starts_at=timezone.now() - timedelta(hours=1), ends_at=timezone.now() + timedelta(days=1), reason='휴가', created_by=self.manager)
+        self.vote(self.other_agent, c, expected=403)
+        self.assertEqual([my_work.count(x, 'approvals') for x in (self.other_agent, self.cab[2])], [0, 1])
+        Delegation.objects.filter(id=away.id).update(active=False)
+        self.vote(self.cab[2], c, expected=403)
+        Delegation.objects.filter(id=away.id).update(active=True)
+        # a deputy who is away too leaves it to the delegate
+        other = Delegation.objects.create(organization=self.org, person=self.cab[2], delegate=self.manager, starts_at=timezone.now() - timedelta(hours=1), ends_at=timezone.now() + timedelta(days=1), reason='휴가', created_by=self.manager)
+        self.assertEqual(my_work.count(self.other_agent, 'approvals'), 1)
+        Delegation.objects.filter(id=other.id).update(active=False)
+        self.vote(self.cab[2], c)
+        self.assertEqual(ChangeApproval.objects.get(change=c, approver=self.cab[0]).decided_by, self.cab[2])
 
     def test_the_policy_switches_the_cab_off_from_the_next_request_on(self):
         c = self.asked()

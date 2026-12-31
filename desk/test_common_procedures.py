@@ -265,7 +265,7 @@ class ApprovalTests(CommonCase):
         # the only delegate is the requester, and the company does not let them decide
         Delegation.objects.update(delegate=self.employee)
         self.assertEqual(self.request(self.asked).request_approval.approver, self.manager)
-        self.policy('delegation.own', own='DENY')
+        self.policy('delegation', own='ON')
         self.assertEqual(self.request(self.asked).request_approval.approver, self.head)
         Membership.objects.filter(person=self.head).delete()
         self.assertEqual(self.request(self.asked, 422)['error']['code'], 'INVALID_APPROVER')

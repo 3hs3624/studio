@@ -1,4 +1,5 @@
 """대결 for everything and per process, from the profile dialog (ADR-120)."""
+import uuid
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -6,7 +7,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from . import delegations, my_work, scheduler, services as s
-from .models import AuditEvent, ChangeApproval, Delegation, KnowledgeArticle, Notification, Person, ProcessAssignment, ProcessRun, ProcessTask, RoleGrant, StatusHistory, SystemProperty
+from .models import AuditEvent, ChangeApproval, Delegation, KnowledgeArticle, Notification, Person, PolicyValue, ProcessAssignment, ProcessRun, ProcessTask, RoleGrant, StatusHistory, SystemProperty
 from .test_change_steps import StepBase
 from .test_common_procedures import CommonCase
 from .test_objects import NoCodeHelpers
@@ -71,9 +72,51 @@ class RegisterTests(CommonCase):
     def test_the_button_on_the_lists_is_a_choice(self):
         lists = ['/tasks/todo', '/work/incidents', '/work/changes']
         for url in lists: self.assertNotIn('부재 · 대결 설정', self.get(self.manager, url).content.decode(), url)
-        SystemProperty.objects.create(organization=self.org, key='delegation.list_button', value='true', updated_by=self.admin)
+        old = SystemProperty.objects.create(organization=self.org, key='delegation.list_button', value='true', updated_by=self.admin)  # chosen before C-08 had it
         for url in lists: self.assertIn('부재 · 대결 설정', self.get(self.manager, url).content.decode(), url)
+        self.policy('delegation', list_button='HIDE')
+        self.assertNotIn('부재 · 대결 설정', self.get(self.manager, lists[0]).content.decode())
+        old.delete()
+        self.policy('delegation', list_button='SHOW')
+        self.assertIn('부재 · 대결 설정', self.get(self.manager, lists[0]).content.decode())
         self.assertIn('/account/delegation?process=CHANGE" data-dialog-page="delegation"', self.get(self.manager, '/work/changes').content.decode())
+
+    def test_the_first_value_is_no_limit_and_an_earlier_choice_stays(self):
+        from . import policies
+        self.assertEqual(policies.values(self.org, 'delegation'), dict(days=90, own='OFF', list_button='HIDE'))
+        PolicyValue.objects.create(organization=self.org, key='delegation.own', version=1, values={'own': 'DENY'}, status='APPLIED', applied_at=timezone.now(), reason='x', created_by=self.admin)
+        PolicyValue.objects.create(organization=self.org, key='delegation', version=1, values={'days': 30}, status='APPLIED', applied_at=timezone.now(), reason='x', created_by=self.admin)
+        self.assertEqual(policies.values(self.org, 'delegation'), dict(days=30, own='ON', list_button='HIDE'))
+        self.assertFalse(delegations.own_allowed(self.org))
+
+    def test_an_administrator_registers_for_somebody_else(self):
+        chief = self.admin
+        made = dict(person_id=str(self.employee.id), delegate_id=str(self.other.id), **period())
+        self.post(self.head, URL, 'FORBIDDEN', **made)
+        self.assertEqual(self.get(self.head, f'/console/users/{self.employee.id}?tab=delegation').status_code, 403)
+        page = self.get(chief, f'/console/users/{self.employee.id}?tab=delegation').content.decode()
+        for text in ('등록한 대결이 없습니다.', '대결 대신 등록', f'data-field="person_id" value="{self.employee.id}"'): self.assertIn(text, page)
+        self.post(chief, URL, 201, **made)
+        row = Delegation.objects.get()
+        self.assertEqual((row.person, row.delegate, row.created_by), (self.employee, self.other, chief))
+        self.assertEqual((self.told(self.employee, '대결 등록'), self.told(self.other, '대결 지정')), (1, 1))
+        for who, url in ((chief, f'/console/users/{self.employee.id}?tab=delegation'), (self.employee, '/account/delegation')):
+            self.assertIn(f'등록한 사람 {chief.display_name}', self.get(who, url).content.decode())
+        self.post(self.head, f'{URL}/{row.id}/end', 404, reason='x')
+        self.post(chief, f'{URL}/{row.id}/end', reason='복귀')
+        self.assertEqual(self.told(self.employee, '대결 종료'), 1)
+
+    def test_the_window_says_what_a_delegate_cannot_open(self):
+        found = self.get(self.manager, f'/account/delegation?person={self.employee.id}').json()
+        names = {x['name'] for x in found['closed']}
+        self.assertLessEqual({'장애', '변경', '구매'}, names)
+        self.assertNotIn('서비스 요청', names)
+        self.assertIn('CHANGE', found['mine'])
+        self.assertNotIn('CHANGE', self.get(self.employee, f'/account/delegation?person={self.agent.id}').json()['mine'])
+        self.assertNotIn('변경', {x['name'] for x in self.get(self.manager, f'/account/delegation?person={self.agent.id}').json()['closed']})
+        self.assertEqual(self.get(self.manager, f'/account/delegation?person={uuid.uuid4()}').status_code, 404)
+        self.give(self.manager, self.employee)  # it only informs
+        self.assertRegex(self.get(self.manager, '/account/delegation').content.decode(), r'볼 권한 없음: [^<]*변경')
 
     def test_a_request_is_decided_by_the_delegate_of_that_process(self):
         self.give(self.manager, self.lead, processes={'SERVICE_REQUEST': self.head})
@@ -93,15 +136,15 @@ class RegisterTests(CommonCase):
     def test_the_requester_as_delegate_is_a_choice(self):
         self.give(self.manager, self.employee)
         t = self.request(self.asked)
-        self.policy('delegation.own', own='DENY')
+        self.policy('delegation', own='ON')
         self.post(self.employee, f'/api/v1/requests/{t.id}/decision', 403, decision='APPROVE', reason='확인', expected_version=t.row_version)
-        self.policy('delegation.own', own='ALLOW')
+        self.policy('delegation', own='OFF')
         self.post(self.employee, f'/api/v1/requests/{t.id}/decision', decision='APPROVE', reason='확인', expected_version=t.row_version)
 
     def test_choosing_the_approver_never_takes_the_requester(self):
         """본인 승인 금지 stays where approvers are chosen, whatever the choice for delegates says."""
-        for own in ('ALLOW', 'DENY'):
-            self.policy('delegation.own', own=own)
+        for own in ('OFF', 'ON'):
+            self.policy('delegation', own=own)
             made = self.post(self.manager, '/api/v1/requests', 422, catalog_version_id=str(self.asked.id), values={})  # the approver asks
             self.assertEqual(made['error']['code'], 'INVALID_APPROVER')
 
@@ -116,9 +159,9 @@ class RecordTests(StepBase):
         self.give(self.boss, self.cab[0])
         self.give(self.boss, self.agent, 'CHANGE')  # the assignee of the change
         self.vote(self.cab[0], c, expected=403)
-        self.policy('delegation.own', own='DENY')
+        self.policy('delegation', own='ON')
         self.vote(self.agent, c, expected=403)
-        self.policy('delegation.own', own='ALLOW')
+        self.policy('delegation', own='OFF')
         self.assertEqual(my_work.count(self.agent, 'approvals'), 1)
         self.vote(self.agent, c)
         row = ChangeApproval.objects.get(change=c, approver=self.boss)

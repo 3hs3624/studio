@@ -5,7 +5,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from . import approval_lines as lines, my_work, process_engine as engine, record_deadlines, services as s
-from .models import ApprovalDecision, ApprovalRound, ApprovalSeat, ChangeApproval, Delegation, KnowledgeArticle, Membership, Notification, ProcessDefinition, RoleGrant, SlaContract
+from .models import ApprovalDecision, ApprovalRound, ApprovalSeat, CabMember, ChangeApproval, Delegation, KnowledgeArticle, Membership, Notification, ProcessDefinition, RoleGrant, SlaContract
 from .test_change_steps import StepBase
 from .test_common_procedures import CommonCase
 from .test_resource_knowledge_standard import Base as ResourceBase
@@ -99,9 +99,9 @@ class ChangeLineTests(StepBase):
         self.assertEqual([x for _, x, _ in states(c)], [self.boss.id])
         Delegation.objects.create(organization=self.org, created_by=self.admin, person=self.boss, delegate=self.other_agent, starts_at=timezone.now() - timedelta(days=1), ends_at=timezone.now() + timedelta(days=1))
         # the requester stands in for the approver: the company chooses whether that is allowed (ADR-120)
-        self.policy('delegation.own', own='DENY')
+        self.policy('delegation', own='ON')
         self.vote(self.other_agent, c, expected=403)
-        self.policy('delegation.own', own='ALLOW')
+        self.policy('delegation', own='OFF')
         self.vote(self.other_agent, c)
         self.assertEqual((c.status, ApprovalSeat.objects.get(round__object_id=c.id, round__state='APPROVED', person=self.boss).decided_by), ('SCHEDULED', self.other_agent))
 
@@ -117,6 +117,23 @@ class ChangeLineTests(StepBase):
         self.vote(self.cab[0], c)
         self.vote(self.cab[2], c)
         self.assertEqual((c.status, ApprovalSeat.objects.get(round__object_id=c.id, person=self.cab[1]).decided_by), ('SCHEDULED', self.cab[2]))
+
+    def test_the_deputy_of_the_cab_goes_before_the_delegate(self):  # CHG-25
+        CabMember.objects.create(organization=self.org, person=self.cab[0], deputy=self.cab[2], updated_by=self.manager)
+        CabMember.objects.create(organization=self.org, person=self.cab[1], updated_by=self.manager)
+        def leave(): return Delegation.objects.create(organization=self.org, created_by=self.admin, person=self.cab[0], delegate=self.other_agent, starts_at=timezone.now() - timedelta(days=1), ends_at=timezone.now() + timedelta(days=1))
+        self.line(step('변경 관리자', self.boss), step('CAB 심의', selector=dict(kind='CAB'), mode='ALL'), cab=['Y'])
+        away = leave()
+        c = self.submit('Y', impact=2, likelihood=2)
+        self.vote(self.boss, c)
+        self.assertEqual({x for _, x, state in states(c) if state == 'ASKED'}, {self.cab[0].id, self.cab[1].id})
+        self.assertIn(f'(CAB 대리자 {self.cab[2].display_name})', self.page(self.boss, f'/work/changes/{c.id}'))
+        self.vote(self.other_agent, c, expected=403)
+        away.delete(); leave()  # the same while the CAB votes
+        self.assertEqual([my_work.count(x, 'approvals') for x in (self.other_agent, self.cab[2])], [0, 1])
+        self.vote(self.cab[2], c)
+        self.vote(self.cab[1], c)
+        self.assertEqual((c.status, ApprovalSeat.objects.get(round__object_id=c.id, person=self.cab[0]).decided_by), ('SCHEDULED', self.cab[2]))
 
     def test_reminders_and_the_overdue_notice(self):
         self.policy('approval.deadline', days=2, cab_days=3, remind_days=1, return_late='OFF', stored=True)

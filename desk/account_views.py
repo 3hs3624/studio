@@ -11,7 +11,7 @@ from django.utils import timezone
 from .models import Person, Organization, LoginSession
 from .security import SESSION_KEY, binding, evidence
 from .security_policy import state, policy, change_password, password_due, management_actor
-from . import identity_check, mfa
+from . import identity_check, mfa, services as s
 
 
 def refresh(request,person):
@@ -210,5 +210,19 @@ def delegation(request):
     from .delegations import window
     from .views import context
     c=context(request)
+    if 'person' in request.GET:return _closed_to(c['actor'],request.GET)
     c.update(window(c['actor'],request.GET.get('process','')))
     return render(request,'desk/delegation.html',c)
+
+
+def _closed_to(actor,given):
+    """The processes a chosen delegate cannot open, for the notice of the window; `for`: whose work it is, by default my own."""
+    from .delegations import PROCESSES,closed_to
+    try:
+        people={str(x.id):x for x in Person.objects.filter(organization=actor.organization,active=True,id__in=[s.identifier(given[k]) for k in ('person','for') if given.get(k)]).select_related('user')}
+        person=people.get(str(s.identifier(given['person'])))
+        if not person:s.fail('NOT_FOUND','사용자를 찾을 수 없습니다.',404)
+        away=people.get(given.get('for','')) or actor
+    except s.BusinessError as exc:return JsonResponse(dict(error=dict(code=exc.code,message=exc.message)),status=exc.status)
+    closed=closed_to(person)
+    return JsonResponse(dict(name=person.display_name,closed=[dict(key=x,name=PROCESSES[x]) for x in closed],mine=[x for x in PROCESSES if x not in closed_to(away)]))

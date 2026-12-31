@@ -215,11 +215,23 @@ def recheck_clocks(organization, now):
     _clocks(organization).update(next_evaluation_at=now)
 
 
+
+def earlier_delegation(organization):
+    """What the company chose while the limit was a policy of its own and the button a system property (ADR-120), for the
+    values that no version of the policy names yet."""
+    from .models import PolicyValue, SystemProperty
+    own = PolicyValue.objects.filter(organization=organization, tenant=None, key='delegation.own', status='APPLIED').values_list('values', flat=True).first()
+    shown = SystemProperty.objects.filter(organization=organization, key='delegation.list_button').values_list('value', flat=True).first()
+    return {**({'own': 'ON'} if own and own.get('own') == 'DENY' else {}), **({'list_button': 'SHOW'} if shown == 'true' else {})}
+
+
 POLICIES = {
-    'delegation': dict(no='C-08', area='공통', label='부재 위임 기간', control='NOW', effect='새로 등록하는 위임부터', note='한 번에 위임할 수 있는 가장 긴 기간입니다.',
-                       fields={'days': _number('최대 기간', 1, 180, 90, '일')}, count=lambda o: 0, replay=replay_delegation),
-    'delegation.own': dict(no='C-08-1', area='공통', label='대결자의 결재 제한', control='REVIEW', effect='즉시', note='그 건의 등록자나 담당자가 원래 승인자의 대결자이기도 할 때, 대결로 결재할 수 있는지 정합니다. 기본은 누구나 대결할 수 있습니다. 본인이 승인자인 결재는 이 설정과 상관없이 할 수 없습니다.',
-                           fields={'own': dict(label='등록자나 담당자인 대결자', options={'ALLOW': '대결 가능', 'DENY': '그 건은 결재 불가'}, default='ALLOW')}, count=lambda o: 0),
+    'delegation': dict(no='C-08', area='공통', label='부재 위임', control='NOW', effect='기간은 새로 등록하는 위임부터, 나머지는 즉시',
+                       note='결재 제한을 사용하면 그 건의 등록자나 담당자는 원래 승인자의 대결자이더라도 그 건을 결재할 수 없습니다. 본인이 승인자인 결재는 이 설정과 상관없이 할 수 없습니다. 목록의 버튼을 숨겨도 화면 위의 이름을 누르면 나오는 대결 설정에서 등록합니다.',
+                       fields={'days': _number('최대 기간', 1, 180, 90, '일'),
+                               'own': dict(label='등록자·담당자인 대결자의 결재 제한', options={'OFF': '사용 안 함', 'ON': '사용'}, default='OFF'),
+                               'list_button': dict(label='목록의 부재 · 대결 설정 버튼', options={'HIDE': '숨김', 'SHOW': '표시'}, default='HIDE')},
+                       earlier=earlier_delegation, count=lambda o: 0, replay=replay_delegation),
     'sla.warning': dict(no='C-15', area='공통', label='목표 초과 경고', control='NOW', effect='즉시', note='목표 시간의 이 비율을 쓰면 담당자와 그룹에 알립니다. 값을 정하기 전에는 SLA 정책마다 정한 비율을 씁니다.',
                         fields={'percent': dict(_number('경고 비율', 50, 95, None, '%'), none='SLA 정책에서 정한 값')}, count=lambda o: _clocks(o).count(), applied=recheck_clocks),
     'sla.escalation': dict(no='C-16', area='공통', label='목표 초과 뒤 단계별 통보', control='NOW', effect='즉시', note='초과하면 그룹장에게 바로 알리고, 이 시간이 지나도 끝나지 않으면 서비스 관리자에게 알립니다. 0이면 초과할 때 함께 알립니다.',

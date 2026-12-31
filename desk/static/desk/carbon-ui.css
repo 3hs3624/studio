@@ -677,5 +677,6 @@ ol>li.muted:only-child{list-style:none;margin-inline-start:-20px}
 .profile-actions .button{margin:0;min-width:0}
 .delegation-list{margin:0 0 16px;padding:0;list-style:none}.delegation-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 0;border-bottom:1px solid #e0e0e0}.delegation-list form{margin:0 0 0 auto}.delegation-list button.compact{min-width:0;min-height:32px;margin:0;padding:4px 16px;font-size:13px}.delegation-list .form-error{margin-right:8px}
 .delegation-processes{margin:0 0 16px}.delegation-processes>summary{cursor:pointer;padding:8px 0;font-weight:600}
-@media(min-width:681px){.record-dialog .delegation-processes .form-row,.record-dialog .delegation-processes~.form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}.record-dialog .delegation-processes .form-row>label{grid-column:auto}}
+.delegation-notice{margin:0 0 16px}.delegation-notice[hidden],.delegation-closed[hidden]{display:none}.delegation-closed{color:#8e6a00;font-weight:600}
+@media(min-width:681px){.record-dialog .delegation-processes .form-row,.record-dialog .delegation-processes~.form-row{display:grid;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}.record-dialog .delegation-processes .form-row>label{grid-column:auto}}
 @media print{.away-badge{display:none}}

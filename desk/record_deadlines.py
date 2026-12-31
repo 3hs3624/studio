@@ -97,14 +97,16 @@ class _Asked:
     def __init__(self, record, at): self.organization, self.tenant_id, self.created_at = record.organization, tenancy.of(record), at
 
 
-def _remind(key, obj, asked, waiting, days, every, now, what):
-    """The reminders and the overdue notice of one approval round. `waiting`: the people who still have to decide."""
+def _remind(key, obj, asked, waiting, days, every, now, what, cab=()):
+    """The reminders and the overdue notice of one approval round. `waiting`: the people who still have to
+    decide; `cab`: those of them who sit in the CAB."""
     from .change_rules import business_day_end
     from .handover import heads
     from .permissions import people_with
     from .delegations import process_of, with_deputies
     org, sent = obj.organization, 0
-    asked_too = with_deputies(waiting, process_of(key))  # who stands in for them is reminded as well
+    from .change_steps import heard
+    asked_too = heard(obj, cab, [x for x in waiting if x not in cab]) if cab else with_deputies(waiting, process_of(key))  # who stands in for them is reminded as well
     due = business_day_end(obj, asked, days) if days else None
     if every:
         step = next((n for n in range(30, 0, -1) if business_day_end(obj, asked, n * every) <= now), 0)  # only the newest one after a pause
@@ -129,7 +131,7 @@ def approvals(now=None):
         asked, name = seats[0].asked_at, POINTS[row.object_key, row.status][0]
         given = values(_Asked(obj, asked), 'approval.deadline')
         if row.object_key == 'STD_EXCEPTION': given['days'] = values(obj, 'exception.approval')['days']
-        return _remind(row.object_key, obj, asked, [x.person for x in seats], given['cab_days'] if seats[0].source == 'CAB' else given['days'], given['remind_days'], now, f'{name}({seats[0].label})')
+        return _remind(row.object_key, obj, asked, [x.person for x in seats], given['cab_days'] if seats[0].source == 'CAB' else given['days'], given['remind_days'], now, f'{name}({seats[0].label})', [x.person for x in seats if x.source == 'CAB'])
 
     def request(a):
         t = a.ticket
@@ -146,7 +148,7 @@ def approvals(now=None):
         from .change_control import current_round
         rows = list(ChangeApproval.objects.filter(change=c, round=current_round(c), decision='PENDING').select_related('approver__user'))
         cab = any(r.part in ('CAB', 'BOTH') for r in rows)
-        return _remind('CHANGE', c, asked, [r.approver for r in rows], given['cab_days'] if cab else given['days'], given['remind_days'], now, '변경 승인') if rows else 0
+        return _remind('CHANGE', c, asked, [r.approver for r in rows], given['cab_days'] if cab else given['days'], given['remind_days'], now, '변경 승인', [r.approver for r in rows if r.part in ('CAB', 'BOTH')]) if rows else 0
     return (_each(ApprovalRound.objects.filter(state='OPEN').select_related('version__definition'), line)
             + _each(RequestApproval.objects.filter(status='PENDING', ticket__status='PENDING_APPROVAL').exclude(ticket_id__in=running('SERVICE_REQUEST')).select_related('ticket__organization', 'ticket__requested_by', 'approver__user'), request)
             + _each(ChangeRequest.objects.filter(status='APPROVAL').select_related('organization', 'requested_by', 'assignee'), change))

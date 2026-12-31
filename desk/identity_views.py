@@ -49,12 +49,12 @@ def users(request,id=None):
         c.update(selected_user=selected,new_user=id=='new',user_page=paged(request,query,'user_page'),chosen={k:request.GET.get(k,'') for k in ('department','group','role')},groups=Group.objects.filter(organization=actor.organization,deleted_at__isnull=True),role_options=roles,q=text,status=status)
         if selected:
             tab=request.GET.get('tab','profile')
-            if tab not in ('profile','roles','security','handover','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
+            if tab not in ('profile','roles','security','handover','delegation','sessions','history'):s.fail('NOT_FOUND','탭을 찾을 수 없습니다.',404)
             reveal=request.GET.get('reveal')=='1'
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=selected,
                 action='VIEW_REVEALED' if reveal else 'VIEW_MASKED',request_id=request.request_id)
             profile=selected.profile
-            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','보유 역할'),('security','인증·보안'),('handover','인계'),('sessions','세션'),('history','변경 이력')]),
+            c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','보유 역할'),('security','인증·보안'),('handover','인계'),('delegation','대결'),('sessions','세션'),('history','변경 이력')]),
                 reveal=reveal,profile=profile,masked_email=mask(profile.email),masked_phone=mask(profile.phone),masked_employee=mask(profile.employee_id),
                 credential=state(selected),user_sessions=LoginSession.objects.filter(person=selected).order_by('-started_at')[:30],
                 assigned_roles=RoleGrant.objects.filter(person=selected),custom_roles=CustomRoleGrant.objects.filter(person=selected,active=True).select_related('role'),
@@ -64,6 +64,9 @@ def users(request,id=None):
             if tab=='roles':
                 from .role_members import person_screen
                 c.update(person_screen(actor,selected),org_version=actor.organization.access_version,can_assign_roles=allowed(actor,'iam.manage'))
+            if tab=='delegation':
+                from .delegations import window
+                c.update(window(selected,by=actor))
             if tab=='handover':
                 from .handover import holds
                 c.update(holds=holds(selected),successors=lookups.options(actor,'person',exclude=str(selected.id)))

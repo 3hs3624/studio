@@ -1,6 +1,6 @@
 # ADR-120 내 정보에서 정하는 대결과 프로세스별 대결자
 
-- 상태: 채택 (2026-12-31, 사용자 요청)
+- 상태: 채택 (2026-12-31, 사용자 요청). 5, 9, 10은 [ADR-121](121-cab-deputy-first-and-delegation-for-others.md)에서 바꿨다: 설정은 정책 C-08 하나이고, 관리자가 화면에서 대신 등록한다
 - 관련: [ADR-018 ITSM 업무 처리](018-itsm-work-handling.md), [ADR-084 결재선](084-approval-lines-per-process.md), [ADR-075 변경·작업지시·릴리스 단계](075-change-steps.md)
 
 ## 배경

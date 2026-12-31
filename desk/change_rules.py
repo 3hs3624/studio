@@ -259,8 +259,10 @@ def open_vote(p, c, rows):
     own = refused_as_self(p, c)
     found = None if own else next((r for r in rows if r.approver_id == p.id and r.decision == 'PENDING'), None)
     if found or own and not own_allowed(c): return found
-    stood = standing_for(p, 'CHANGE')
-    return next((r for r in rows if r.approver_id in stood and r.decision == 'PENDING'), None)
+    from .change_steps import absent_members, stands_in_cab
+    stood, absent = standing_for(p, 'CHANGE'), absent_members(p)
+    return next((r for r in rows if r.decision == 'PENDING' and r.approver_id in absent
+                 and (stands_in_cab(p, c, r.approver) if r.part in ('CAB', 'BOTH') else r.approver_id in stood)), None)
 
 
 def _managers(c, *without):
@@ -280,7 +282,7 @@ def line(c):
     managers = {x.id: x for x in _managers(c)}
     if not managers: s.fail('NO_APPROVER', '등록자와 담당자가 아닌 변경 관리자가 없어 승인을 요청할 수 없습니다.', 409)
     if not cab_votes(c): return [(x, 'MANAGER') for x in managers.values()]
-    from .change_steps import cab_asked, in_turn
+    from .change_steps import cab_asked, in_turn, seat_of
     cab = cab_asked(c)
     if in_turn(c): return [(x, 'MANAGER') for x in managers.values()]
     from .admin_access import without
@@ -288,16 +290,18 @@ def line(c):
     extra = [(x, 'MANAGER') for i, x in managers.items() if i not in regular and i not in cab]  # admin may decide, and nobody waits for it (ADR-107)
     managers = {i: x for i, x in managers.items() if i in regular or i in cab}
     if not set(managers) - set(cab):  # everybody is in the CAB: each vote counts for both
-        return [(x, 'BOTH' if i in managers else 'CAB') for i, x in cab.items()] + extra
-    return [(x, 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab] + extra
+        taken = {*cab, *(x.id for x, _ in extra)}
+        return [(x, 'BOTH') if i in managers else (seat_of(x, taken), 'CAB') for i, x in cab.items()] + extra
+    taken = {*managers, *(x.id for x, _ in extra), *cab}
+    return [(seat_of(x, taken), 'CAB') for x in cab.values()] + [(x, 'MANAGER') for i, x in managers.items() if i not in cab] + extra
 
 
 def with_cab(c, people):
     """The approvers named by hand, with the CAB when its review was chosen. A named member votes once, as an approver."""
-    from .change_steps import cab_asked, in_turn
+    from .change_steps import cab_asked, in_turn, seat_of
     named = {x.id for x in people}
     cab = cab_asked(c) if c.cab_review else {}
-    return [(x, 'APPROVER') for x in people] + [(x, 'CAB') for i, x in cab.items() if i not in named and not in_turn(c)]
+    return [(x, 'APPROVER') for x in people] + [(seat_of(x, {*named, *cab}), 'CAB') for i, x in cab.items() if i not in named and not in_turn(c)]
 
 
 def cab_group(c):

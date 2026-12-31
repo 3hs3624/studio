@@ -640,12 +640,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.goto(self.url('/work/incidents'))
         expect(self.page.locator('main a', has_text='부재 · 대결 설정')).to_have_count(0)
         self.login('orgadmin')
-        self.page.goto(self.url('/console/properties'))
-        self.page.locator('[data-property-edit="delegation.list_button"]').click()
-        self.page.locator('#property-edit [name=boolean]').select_option('true')
-        self.page.locator('#property-edit [name=reason]').fill('목록에서도 등록')
-        with self.saving(): self.page.locator('#property-edit button[type=submit]').click()
-        self.assertTrue(SystemProperty.objects.filter(key='delegation.list_button').exists())
+        self.set_policy('delegation', own='ON', list_button='SHOW')  # C-08, applied at once
+        expect(self.page.locator('#policy-current')).to_contain_text('사용')
+        shot('policy')
         self.login('agent')
         self.page.goto(self.url('/work/incidents'))
         self.page.locator('main a', has_text='부재 · 대결 설정').click()
@@ -665,6 +662,76 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(window).to_have_count(0)
         expect(mark).to_be_visible()
         shot('phone-top')
+        self.assert_clean()
+
+    def set_policy(self, key, **given):
+        """[값 바꾸기] and [적용] of a policy that needs nobody else."""
+        self.page.goto(self.url(f'/console/policies/{key}'))
+        form = self.opened('#policy-draft')
+        for name, value in given.items(): form.locator(f'[data-value={name}]').select_option(value)
+        form.locator('[data-field=reason]').fill('E2E')
+        with self.saving(): form.locator('button.primary').click()
+        form = self.opened('#policy-submit')
+        with self.saving(): form.locator('button.primary').click()
+        expect(self.page.locator('#policy-history')).to_contain_text('E2E')
+
+    def test_an_administrator_registers_a_delegation_and_the_notice(self):  # ADR-121
+        """The tab 대결 of a person, the notice about processes a delegate cannot open, and what the person sees of it."""
+        from desk.models import Delegation, Person
+        from django.utils import timezone
+        def shot(name):
+            if os.environ.get('E2E_SHOTS'): self.page.screenshot(path=os.path.join(os.environ['E2E_SHOTS'], f'delegation-{name}.png'))
+        manager = Person.objects.get(user__username='manager')
+        url = self.url(f'/console/users/{manager.id}?tab=delegation')
+        self.login('agent')
+        self.assertEqual(self.page.goto(url).status, 403)
+        self.problems.clear()
+        self.login('orgadmin')
+        self.page.goto(self.url(f'/console/users/{manager.id}'))
+        self.page.locator('main nav a, main [role=tab]', has_text='대결').first.click()
+        expect(self.page.locator('main')).to_contain_text('등록한 대결이 없습니다.')
+        self.page.locator('[data-dialog-open="user-delegation"]').click()
+        window = self.page.locator('dialog#user-delegation'); notice = window.locator('[data-delegation-notice]')
+        press = window.locator('button.primary')
+        press.click()
+        expect(window.locator('[data-field=ends_at]')).to_be_focused()  # the end and the reason are required
+        self.assertEqual(Delegation.objects.count(), 0)
+        expect(notice).to_be_hidden()
+        self.pick(window, 'delegate_id', 'employee')
+        expect(notice).to_contain_text('변경'); expect(notice).to_contain_text('볼 권한이 없어')
+        shot('notice')
+        window.locator('summary', has_text='프로세스별로 다르게 지정').click()
+        def choose(process, who):
+            box = window.locator('.delegation-processes label', has_text=process).first
+            with self.page.expect_response(lambda x: '/api/v1/lookups' in x.url and f'q={who}' in x.url): box.locator('.lookup input').fill(who)
+            box.locator('[role=option]').first.click()
+        choose('변경', 'agent')
+        expect(notice).not_to_contain_text(re.compile('변경(,| 화면)'))
+        choose('장애', 'employee')  # named for that process, still without the right
+        expect(window.locator('.delegation-processes label', has_text='장애').locator('.delegation-closed')).to_contain_text('장애 화면을 볼 권한이 없어')
+        expect(window.locator('.delegation-processes .delegation-closed:visible')).to_have_count(1)
+        shot('notice-process')
+        window.locator('[data-field=ends_at]').fill((timezone.localtime() + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M'))
+        window.locator('[data-field=reason]').fill('갑작스러운 부재')
+        with self.saving(): press.click()  # it informs and does not refuse
+        self.assertEqual(Delegation.objects.filter(person=manager, created_by__user__username='orgadmin').count(), 3)
+        expect(self.page.locator('.delegation-list li')).to_have_count(3)
+        expect(self.page.locator('.delegation-list')).to_contain_text('등록한 사람')
+        expect(self.page.locator(".delegation-list li").first).not_to_contain_text("변경,")
+        expect(self.page.locator('.delegation-closed').first).to_contain_text('볼 권한 없음')
+        shot('admin')
+        self.page.locator('button[aria-label="장애 대결 종료"]').click()
+        with self.saving(): self.page.locator('.confirm-dialog button.primary').click()
+        expect(self.page.locator('.delegation-list li')).to_have_count(2)
+        self.login('manager')
+        self.page.goto(self.url('/notifications'))
+        expect(self.page.locator('main')).to_contain_text('대결을 대신 등록했습니다')
+        self.page.goto(self.url('/'))
+        self.page.locator('.away-badge').click()
+        expect(self.page.locator('#delegation')).to_contain_text('등록한 사람')
+        self.page.set_viewport_size({'width': 390, 'height': 800})
+        self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        shot('own')
         self.assert_clean()
 
     def test_01_login_rejects_wrong_password_and_accepts_demo_account(self):
@@ -1567,6 +1634,39 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         change = ChangeRequest.objects.get(id=made['id'])
         self.assertIs(change.cab_review, False)
         self.assertEqual(set(ChangeApproval.objects.filter(change=change).values_list('part', flat=True)), {'MANAGER'})
+        self.assert_clean()
+
+    def test_the_cab_deputy_decides_before_the_delegate(self):  # CHG-25, ADR-121
+        """A member of the CAB is away: the vote waits for the registered deputy, and the delegate is not offered it."""
+        from django.utils import timezone
+        from desk.change_control import create_change
+        from desk.models import CabMember, ChangeApproval, ChangeRequest, ConfigurationItem, Delegation, Person, RoleGrant
+        agent, member, deputy, delegate = (Person.objects.get(user__username=u) for u in ('agent', 'manager', 'orgadmin', 'employee'))
+        org = agent.organization
+        for x in (deputy, delegate): RoleGrant.objects.get_or_create(organization=org, person=x, role='AGENT')
+        made, _ = create_change(agent, dict(title='E2E CAB 대리자', description='확인', type='NORMAL', impact=2, likelihood=2, group_id=str(agent.membership_set.first().group_id),
+                                            ci_ids=[str(ConfigurationItem.objects.filter(organization=org).first().id)], implementation_plan='작업', backout_plan='복구', test_plan='시험'), uuid.uuid4(), None)
+        change = ChangeRequest.objects.get(id=made['id']); start = timezone.now() + timedelta(days=9)
+        ChangeRequest.objects.filter(id=change.id).update(status='APPROVAL', planned_start=start, planned_end=start + timedelta(hours=2))
+        ChangeApproval.objects.create(organization=org, change=change, approver=member, round=1, part='CAB')
+        CabMember.objects.create(organization=org, person=member, deputy=deputy, updated_by=deputy)
+        Delegation.objects.create(organization=org, person=member, delegate=delegate, starts_at=timezone.now() - timedelta(hours=1), ends_at=timezone.now() + timedelta(days=1), reason='휴가', created_by=member)
+        url = self.url(f'/work/changes/{change.id}')
+        self.login('employee')
+        self.page.goto(url)
+        expect(self.page.locator('main')).to_contain_text(f'CAB 대리자: {deputy.display_name}')
+        expect(self.page.locator('[data-dialog-open=stage-APPROVE]')).to_have_count(0)
+        self.page.goto(self.url('/tasks/approvals'))
+        expect(self.page.locator(f'main a[href*="{change.id}"]')).to_have_count(0)
+        self.login('orgadmin')
+        self.page.goto(self.url('/tasks/approvals'))
+        self.page.locator(f'main a[href*="{change.id}"]').first.click()
+        self.page.wait_for_load_state()
+        self.act('APPROVE', reason='대리 심의')
+        expect(self.page.locator('main')).to_contain_text(f'(대결: {deputy.display_name})')
+        self.shot('cab-deputy')
+        row = ChangeApproval.objects.get(change=change)
+        self.assertEqual((row.approver, row.decided_by, row.decision), (member, deputy, 'APPROVED'))
         self.assert_clean()
 
     def test_12_cmdb_impact_relation_and_baseline(self):
