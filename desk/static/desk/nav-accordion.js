@@ -1,7 +1,7 @@
 /* Left menu groups. Open menu: each group folds on its heading, remembered per browser; the group holding the current page
    always opens so the user can see where they are. Folded menu (sidebar.js, ADR-114): only the icons of the groups are seen,
    and one group at a time shows its name with its links beside its icon: while the mouse is on it, or until it is closed when
-   it was opened by click, touch or keyboard. */
+   it was opened by click, touch or keyboard. A group closed in the open menu opens beside its icon like any other. */
 (()=>{'use strict';
  const KEY='studio.navGroups.v1',menu=document.getElementById('primary-navigation'),groups=[...document.querySelectorAll('.sidebar [data-nav-group]')];
  if(!groups.length)return;
@@ -10,7 +10,7 @@
  const rail=()=>document.body.classList.contains('sidebar-collapsed');
  const headOf=group=>group.querySelector('.nav-group-toggle'),boxOf=group=>group.querySelector('.nav-group-links'),linksOf=group=>[...boxOf(group).querySelectorAll('a')];
  const set=(group,open,remember=true)=>{
-  boxOf(group).hidden=!open;group.classList.toggle('folded',!open);
+  boxOf(group).hidden=!open&&!rail();group.classList.toggle('folded',!open);
   if(!rail())headOf(group).setAttribute('aria-expanded',String(open));
   if(remember){if(open)delete folded[group.dataset.navGroup];else folded[group.dataset.navGroup]=1;}
  };
@@ -43,7 +43,7 @@
  document.addEventListener('pointerdown',event=>{if(shown&&!shown.contains(event.target))close();});
  menu.addEventListener('scroll',()=>{if(shown)place();});
  window.addEventListener('resize',close);
- function arrange(){close();for(const group of groups)headOf(group).setAttribute('aria-expanded',String(!rail()&&!group.classList.contains('folded')));}
+ function arrange(){close();for(const group of groups){const folded=group.classList.contains('folded');boxOf(group).hidden=folded&&!rail();headOf(group).setAttribute('aria-expanded',String(!rail()&&!folded));}}
  document.addEventListener('desk:sidebar',arrange);
 
  for(const group of groups){

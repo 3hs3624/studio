@@ -221,6 +221,7 @@ label{font-size:12px;font-weight:400;letter-spacing:0;color:#525252;margin:16px 
  .sidebar,.console-mode .console-sidebar{padding-top:0}
  .sidebar-toggle{display:grid;place-items:center;flex:none;width:28px;min-width:28px;height:28px;min-height:28px;padding:0;border:0;border-radius:0;background:none;color:#393939;cursor:pointer}
  .sidebar-toggle:hover{background:#e8e8e8;color:#161616}
+ .sidebar-toggle svg,.sidebar-collapsed .sidebar-toggle .to-open{display:block}.sidebar-toggle .to-open,.sidebar-collapsed .sidebar-toggle .to-fold{display:none}
  .sidebar,.console-mode .console-sidebar{width:var(--sidebar-preferred-width,256px)}
  .shell,.console-mode .shell{margin-left:var(--sidebar-preferred-width,256px)}
  .sidebar-resizer{display:block;position:fixed;left:calc(var(--sidebar-preferred-width,256px) - 4px);top:48px;bottom:0;width:8px;z-index:46;cursor:col-resize;touch-action:none;background:transparent}
