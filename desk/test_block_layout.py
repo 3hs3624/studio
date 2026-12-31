@@ -78,6 +78,7 @@ class DesignerTests(NoCodeHelpers, Fixtures, TestCase):
         moved = [dict(sections[-1], width=3), *sections[:-1]]
         def free(**data): return only_arranges(self.org, 'INCIDENT', dict(title=app.title, list_columns=columns, reason='배치', **data))
         self.assertTrue(free(layout=dict(columns=3), sections=moved))
+        self.assertTrue(free(layout=dict(board=dict(folded=False))))  # which counts the status screen shows (ADR-117)
         self.assertFalse(free(layout=dict(form_columns=3)))
         self.assertFalse(free(sections=sections[:-1]))
         self.assertFalse(free(roles=['AGENT']))

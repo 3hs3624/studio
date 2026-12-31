@@ -9,7 +9,7 @@
   const data = JSON.parse(source.textContent);
   const form = holder.closest('form');
   const area = name => form.querySelector(`[data-json="${name}"]`);
-  const TYPES = {INBOX: '내가 할 일', RESULT_SET: '목록 결과', KPI: 'KPI', METRICS: '지표 묶음', LINKS: '바로가기', MENU: '업무 메뉴', NOTICE: '공지', REPORT: '보고서', SLA_LIVE: '실시간 SLA'};
+  const TYPES = {INBOX: '내가 할 일', RESULT_SET: '목록 결과', KPI: 'KPI', METRICS: '지표 묶음', LINKS: '바로가기', MENU: '업무 메뉴', NOTICE: '공지', REPORT: '보고서', SLA_LIVE: '실시간 SLA', BOARD: '자산 건수 현황'};
   const WIDTHS = [['', '기본 폭'], ['THIRD', '1/3'], ['HALF', '1/2'], ['FULL', '전체']];
   const listKey = l => `${l.object}:${l.code}`;
   let state = null, drag = null;
@@ -77,7 +77,7 @@
 
   function settings(p) {
     const box = el('div', {class: 'start-center-editor-settings'});
-    if (!['INBOX', 'MENU', 'METRICS', 'SLA_LIVE'].includes(p.type)) box.append(text(p, 'title', '제목', {maxlength: 100, required: true}));
+    if (!['INBOX', 'MENU', 'METRICS', 'SLA_LIVE', 'BOARD'].includes(p.type)) box.append(text(p, 'title', '제목', {maxlength: 100, required: true}));
     else box.append(text(p, 'title', '제목(선택)', {maxlength: 100}));
     box.append(choice(p, 'width', '폭', WIDTHS), choice(p, 'audience', '표시 대상', [['', '모두'], ['WORKERS', '처리 담당자'], ['REQUESTERS', '요청자']]),
       text(p, 'requires', '필요 권한 코드(선택)', {maxlength: 40}), text(p, 'lacks', '제외 권한 코드(선택)', {maxlength: 40}));
@@ -86,6 +86,7 @@
     if (p.type === 'NOTICE') box.append(field('공지 내용', el('textarea', {rows: 3, maxlength: 2000, value: p.text || '', oninput: e => { p.text = e.target.value; write(); }})));
     if (p.type === 'REPORT') box.append(choice(p, 'report', '보고서', [['', '보고서 선택']].concat(data.reports.map(r => [r.code, `${r.code} ${r.name}`]))),
       text(p, 'limit', '표시 행 수(1~50)', {type: 'number', min: 1, max: 50}));
+    if (p.type === 'BOARD') box.append(el('p', {class: 'muted'}, '줄과 카드, 접기는 ', el('a', {href: '/console/apps/ASSET', text: '애플리케이션 디자이너'}), '의 "건수 현황"에서 정합니다.'));
     if (p.type === 'MENU') box.append(choice(p, 'area', '메뉴 영역', data.areas.map(a => [a.key, a.label])));
     if (p.type === 'LINKS') {
       p.links = p.links || [];
@@ -129,6 +130,7 @@
       if (type === 'LINKS') Object.assign(blank, {title: '바로가기', links: []});
       if (type === 'NOTICE') Object.assign(blank, {title: '공지', text: ''});
       if (type === 'METRICS') blank.items = [];
+      if (type === 'BOARD') blank.object = 'ASSET';
       if (type === 'MENU') blank.area = data.areas[0].key;
       if (type === 'RESULT_SET') blank.limit = 5;
       if (type === 'REPORT') Object.assign(blank, {title: '보고서', limit: 10});

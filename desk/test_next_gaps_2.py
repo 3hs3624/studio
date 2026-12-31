@@ -1,5 +1,5 @@
-"""Who may move a record before it is received, all unmet conditions at once, contacts in workflow steps, the newest records
-on a status page, and an asset given back by its user (ADR-083)."""
+"""Who may move a record before it is received, all unmet conditions at once, contacts in workflow steps,
+and an asset given back by its user (ADR-083)."""
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
@@ -80,19 +80,6 @@ class StageTests(ps.CatalogFixtures, TestCase):
         error = resolve(409, resolution='재기동', fields={'fix_code': 'A'})['error']  # what the dialog holds counts
         self.assertEqual((error['code'], error['message']), ('ACTION_REQUIRED', '다음 단계로 가기 전에 필요한 업무가 있습니다: 문제 이관'))
         self.assertEqual(Ticket.objects.get(id=t['id']).status, 'IN_PROGRESS')
-
-    # ---- U-03
-
-    def test_the_status_page_shows_the_five_newest(self):
-        made = [self.incident() for _ in range(6)]
-        page = self.client
-        page.force_login(self.manager.user)
-        found = next(x for x in page.get('/work/incidents/open').context['portlets'] if x['title'] == '최근 등록 5건')
-        self.assertEqual(len(found['rows']), 5)
-        self.assertEqual(found['rows'][0]['url'], f"/work/incidents/{made[-1]['id']}")
-        self.assertIn(made[-1]['number'], found['rows'][0]['values'])
-        self.assertNotIn('최근 등록 5건', page.get('/work/incidents').content.decode())
-
 
 @override_settings(SECURE_SSL_REDIRECT=False)
 class WorkflowContactTests(StagedHelpers, TestCase):

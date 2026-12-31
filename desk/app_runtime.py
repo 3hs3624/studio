@@ -1082,9 +1082,9 @@ def _change():
         filters=[dict(param='status', label='상태', values=['DRAFT', 'ASSESSMENT', 'APPROVAL', 'SCHEDULED', 'IMPLEMENTING', 'POST_APPROVAL', 'REVIEW', 'CLOSED', 'CANCELLED'],
                       field='status', error='상태를 확인하십시오.', labels=change_label),
                  dict(param='type', label='유형', values=list(CHANGE_TYPES), field='type', error='유형을 확인하십시오.', labels=change_label),
-                 dict(param='risk', label='위험도', values=['LOW', 'MEDIUM', 'HIGH'], field='risk', error='위험도를 확인하십시오.', labels=change_label)],
+                 dict(param='risk', label='위험도', values=['LOW', 'MEDIUM', 'HIGH', 'NONE'], apply=cc.by_risk, error='위험도를 확인하십시오.', labels=lambda v: f'{change_label(v)}({GRADES[v]}등급)' if v in GRADES else '미정')],
         list_columns=['title', 'type', 'risk', 'status', 'planned_start', 'group', 'assignee'], link_sub='number',
-        value_labels={'type': lambda v, d: change_label(v), 'risk': lambda v, d: change_label(v) if d.get('graded', True) else '-', 'status': lambda v, d: change_label(v),
+        value_labels={'type': lambda v, d: change_label(v), 'risk': lambda v, d: change_label(v) if d.get('rated', True) else '미정', 'status': lambda v, d: change_label(v),
                       'planned_start': lambda v, d: local_time(v)},
         heading=dict(eyebrow='heading_line', title='title', subtitle='subtitle', badge='status'),
         sections=[dict(title='위험 · 일정', related='risk'), dict(title='변경 내용 · 계획', related='plan'), dict(title='승인 현황', related='approvals'),
@@ -2695,24 +2695,26 @@ def list_page(person, key, params, mode=None, open_only=False):
         sc = dict(sc, title=view['title'](person), description=view['description'], query=view['query'], page_scope=view['page_scope'], create_base=sc['base'],
                   **{k: view[k] for k in ('base', 'list_title') if k in view})
     qs = sc['query'](person)
-    board = []
+    board = None
     from .my_work import OPEN_TITLES as PROCESSES
     managed = key in PROCESSES and (mode in (None, 'work') or bool(view.get('managed') and view['managed'](person)))  # OO 관리 목록
     if open_only:
-        from .my_work import FINAL, OPEN_TITLES, in_progress
-        from .process_status import filters as status_filters, period_filter, stage_filters, summary, trend
-        readable, qs = qs, in_progress(key, qs)
-        filters = [dict(f, values=[v for v in f['values'] if v not in FINAL[key]]) if f['param'] == 'status' else f for f in sc.get('filters') or [sc['filter']]]
-        from .process_lists import filters as list_filters
-        filters = filters[:1] + stage_filters(person, key, filters[0]) + filters[1:] + status_filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
+        from .count_board import build
+        from .my_work import OPEN_TITLES, in_progress
+        from .process_status import open_conditions, process_groups
+        qs = in_progress(key, qs)
+        filters = open_conditions(person, key, sc.get('filters') or [sc['filter']])
         sc = dict(sc, title=view['open_title'](person) if view and 'open_title' in view else OPEN_TITLES[key], description='종료·취소되지 않은 모든 건입니다. 종료된 건은 관리 목록에서 확인하십시오.',
                   list_title='진행 중', page_scope=sc['page_scope'] + ':open', filters=filters, list_extras=None)
-        board = summary(person, key, qs, filters) + trend(person, key, readable, base=sc['base'] if key != 'WORK_ORDER' else '')
+        board = build(key, *process_groups(person, key, qs, filters), (app.layout or {}).get('board'))
     elif managed:
         from .process_status import filters as status_filters, period_filter, stage_filters
         from .process_lists import filters as list_filters
         given = sc.get('filters') or [sc['filter']]
-        sc = dict(sc, filters=given[:1] + stage_filters(person, key, given[0]) + given[1:] + status_filters(person, key)[:1] + list_filters(person, key) + [period_filter()])
+        sc = dict(sc, filters=given[:1] + stage_filters(person, key, given[0]) + given[1:] + [f for f in status_filters(person, key) if f['param'] == 'priority'] + list_filters(person, key) + [period_filter()])
+    elif key == 'ASSET':
+        from .process_status import asset_filters
+        sc = dict(sc, filters=[sc['filter'], *asset_filters(person)])
     from .menu_layout import title_of
     sc = dict(sc, title=title_of(person.organization, sc['base'] + ('/open' if open_only else ''), sc['title']))
     controls = []
@@ -2749,13 +2751,12 @@ def list_page(person, key, params, mode=None, open_only=False):
     if 'tenant' in meta and 'tenant' not in cols and len(customers) > 1 and not tenancy.picked(): cols.insert(1, 'tenant')  # the rows are of several customers
     lead = 'number' if 'number' in meta else sc.get('link_sub') if sc.get('link_sub') in meta and sc['link_sub'] != 'requester' else None  # what people call a record by stands first (ADR-095)
     if lead and lead not in _withheld(person, key): cols = [lead, *(k for k in cols if k != lead)]
-    latest = [k for k in ('number', 'title', 'stage' if 'stage' in computed else 'status', 'assignee', 'created_at') if (k in meta or k in computed) and k not in _withheld(person, key)]
     kinds = {k: meta[k]['type'] for k in meta}
     badge = sc['heading'].get('badge')
-    headers = {k: computed[k][0] if k in computed else names.get(k, k) for k in (*cols, *latest)}
+    headers = {k: computed[k][0] if k in computed else names.get(k, k) for k in cols}
     from .objects import hidden_keys as object_hidden
 
-    def row(obj, cols=cols):
+    def row(obj):
         data, ext = values(person, key, obj, sc, listing=True)
         hidden = object_hidden(person, key, obj) if any(len(computed[k]) > 2 for k in cols if k in computed) else set()
 
@@ -2764,9 +2765,6 @@ def list_page(person, key, params, mode=None, open_only=False):
             return None if computed[k][2] in hidden else computed[k][1](data, obj)
         return dict(id=str(obj.id), url=f"{sc['base']}/{obj.id}", sub=display(data.get(sc.get('link_sub'))) if sc.get('link_sub') and sc['link_sub'] not in cols else None,
                     status=data.get(badge), tone=list_view.tone(key, data.get(badge)), cells=[_list_cell(k, headers[k], calculated(k) if k in computed else cell(data, ext, k, kinds, status, sc.get('empty_values'), sc.get('value_labels')), kinds, k == badge or k == 'stage', data.get(k)) for k in cols])
-    if open_only:  # U-03: the five newest records, finished ones too
-        newest = [row(obj, latest) for obj in readable.order_by('-created_at', '-id')[:5]]
-        if newest: board.append(dict(type='RESULT_SET', title='최근 등록 5건', width='FULL', columns=[dict(label=headers[k]) for k in latest], rows=[dict(url=r['url'], values=[c['value'] for c in r['cells']]) for r in newest]))
     from .process_status import _readable
     total = qs.count()
     sorted_by = [k for k in cols if _readable(person, key, k)]
@@ -2788,7 +2786,7 @@ def list_page(person, key, params, mode=None, open_only=False):
                   way='' if k != column else 'descending' if down else 'ascending') for k in cols]
     extras = sc['list_extras'](person) if sc.get('list_extras') else dict(sections=[], commands=[])
     can_create = bool(sc.get('create') and sc['create']['allowed'](person))
-    return dict(portlets=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, turns=list_view.turns(asked, pages), export_url=list_view.link(asked, export='xlsx'), conditions=list_view.conditions(asked, q, controls, start, end),
+    return dict(board=board, managed=managed and not open_only, sc=sc, app=app, columns=heads, items=items, pages=pages, turns=list_view.turns(asked, pages), export_url=list_view.link(asked, export='xlsx'), conditions=list_view.conditions(asked, q, controls, start, end),
                 more_conditions=dated or any(not c['common'] for c in controls), more_in_use=sum(1 for c in controls if not c['common'] and c['on'] and c['selected'] != c['default']) + bool(start or end),
                 dated=dated, start=start, end=end, spans=list_view.spans() if dated else [], total=total, q=q, selected=selected, filters=controls[0]['options'] if controls else [],
                 controls=controls, filter_query=list_view.link(asked)[1:], bulk=_bulk(person, key, mode, open_only, managed) if items else None,

@@ -91,8 +91,10 @@ class DashboardEquivalenceTests(TestCase):
                 classic = self.page(p, '/systems/asset?classic=1')
                 expected = {label: (int(value), url.split('?')[0]) for url, label, value in CLASSIC_METRIC.findall(classic)}
                 center, portlets = self.center(p, 'ASSET')
-                self.assertEqual(self.metrics(portlets), expected)
-                self.assertEqual(self.rows(portlets, '최근 등록 자산'), [(n, url) for n, url in RECENT.findall(classic)])
+                self.assertEqual([(x['type'], x['title']) for x in portlets], [('BOARD', '자산 현황'), ('MENU', '업무 바로가기')])
+                self.assertTrue(portlets[0]['board']['folded'])
+                self.assertEqual(self.metrics(portlets[0]['board']['rows'][:1]), expected)
+                self.assertNotIn('최근 등록 자산', classic + self.page(p, '/systems/asset'))  # what waits, not what came last (ADR-117)
                 primary = PRIMARY.search(classic).groups()
                 self.assertEqual([(a['path'], a['label']) for a in sc.actions(p, center)][0], primary)
 
@@ -161,7 +163,7 @@ class DashboardEquivalenceTests(TestCase):
         self.assertIn('already installed', run())  # without the option nothing changes
         self.assertEqual(hidden(), [])
         self.assertIn('"UPDATED": 1', run(upgrade_unchanged=True))
-        self.assertEqual((hidden(), InstalledPackage.objects.get(code='DASHBOARD_STD').version), (['업무 시스템'], '1.1.0'))
+        self.assertEqual((hidden(), InstalledPackage.objects.get(code='DASHBOARD_STD').version), (['업무 시스템'], '1.2.0'))
         self.assertIn('already installed', run(upgrade_unchanged=True))
         # a home the organization changed stays as it is, and the console still shows the difference
         self._as_installed_before()

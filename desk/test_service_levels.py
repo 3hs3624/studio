@@ -1,5 +1,5 @@
 """Service levels, menus and roles of the standard (ADR-077): duties of their own, the standard indicators, the monthly
-report, notices, the monthly trend and the menu policy."""
+report, notices and the menu policy."""
 import io
 import json
 import zipfile
@@ -233,9 +233,3 @@ class ScreenTests(Quick):
         self.assertEqual(self.client.get('/my-assets').status_code, 200)
         self.client.force_login(self.manager.user)
         self.assertEqual(self.client.get('/cis').status_code, 200)
-
-    def test_status_pages_show_the_monthly_trend(self):
-        self.dispatched()
-        self.client.force_login(self.manager.user)
-        self.assertContains(self.client.get('/work/incidents/open'), '월별 추이')
-        self.assertNotContains(self.client.get('/work/problems/open'), '월별 추이')  # nothing registered or ended

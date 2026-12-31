@@ -13,6 +13,7 @@
   const related = Object.fromEntries(data.related.map(r => [r.key, r.title]));
   const GROUPS = [['actions', '처리 동작'], ['commands', '명령'], ['create', '등록 양식'], ['edit', '수정 양식']];
   const FOLD_FROM = 7;  // an app with this many sections opens with its cards folded (ADR-068)
+  const board = data.board;  // the count board of the 현황 screen (ADR-117), null when the object has none
   let state = null, drag = null, sectionFilter = '';
   let opened = new WeakSet();  // section objects whose card is unfolded
 
@@ -67,6 +68,32 @@
     return out;
   }
 
+  // ---- count board: what the product offers + the saved arrangement <-> full model ----
+  const inOrder = (offered, saved) => {
+    const known = (saved || []).filter(x => offered.some(o => o.key === x.key));
+    return known.concat(offered.filter(o => !known.some(x => x.key === o.key)).map(o => ({key: o.key})));
+  };
+  function boardModel(saved) {
+    if (!board) return null;
+    return {folded: saved.folded !== false, line: (saved.line || board.line).slice(), rows: inOrder(board.rows, saved.rows).map(r => {
+      const offered = board.rows.find(x => x.key === r.key);
+      return {key: r.key, hidden: !!r.hidden, title: offered.title, whole: offered.whole,
+        cards: inOrder(offered.cards, r.cards).map(c => ({key: c.key, hidden: !!c.hidden, ...pickCard(offered, c.key)}))};
+    })};
+  }
+  const pickCard = (row, key) => { const {label, value, state: tone} = row.cards.find(c => c.key === key); return {label, value, tone}; };
+  const allCounts = () => [board.total, ...board.rows.filter(r => !r.whole).flatMap(r => r.cards)];
+  const untouched = (items, offered) => items.every((x, i) => !x.hidden && x.key === offered[i].key);
+  function boardSetting() {
+    const m = state.board, out = {};
+    if (!m.folded) out.folded = false;
+    const keep = x => x.hidden ? {key: x.key, hidden: true} : {key: x.key};
+    const rows = m.rows.map(r => untouched(r.cards, board.rows.find(x => x.key === r.key).cards) ? keep(r) : {...keep(r), cards: r.cards.map(keep)});
+    if (!untouched(m.rows, board.rows) || rows.some(r => r.cards)) out.rows = rows;
+    if (JSON.stringify(m.line) !== JSON.stringify(board.line)) out.line = m.line;
+    return out;
+  }
+
   function load() {
     const cols = parse('list_columns', []), sections = parse('sections', []), layout = parse('layout', {}), dialogs = data.generated ? parse('dialogs', {}) : {};
     if (!Array.isArray(cols) || !Array.isArray(sections) || dialogs === null || typeof dialogs !== 'object' || layout === null || typeof layout !== 'object' || Array.isArray(layout)) { holder.dataset.invalid = '1'; return false; }
@@ -78,7 +105,8 @@
       if (group === 'create' || group === 'edit') models.push(dialogModel(group, group, dialogs[group]));
       else for (const name of Object.keys(defaults)) models.push(dialogModel(group, name, (dialogs[group] || {})[name]));
     }
-    state = {cols: clone(cols), sections: clone(sections), dialogs: models, layout: {...data.layout_default, ...layout}};
+    state = {cols: clone(cols), sections: clone(sections), dialogs: models, layout: {...data.layout_default, ...layout}, board: boardModel(layout.board || {})};
+    delete state.layout.board;
     opened = new WeakSet(state.sections.length < FOLD_FROM ? state.sections : []);
     return true;
   }
@@ -86,7 +114,9 @@
   function sync() {
     area('list_columns').value = JSON.stringify(state.cols);
     area('sections').value = JSON.stringify(state.sections);
-    area('layout').value = JSON.stringify(Object.fromEntries(Object.entries(state.layout).filter(([k, v]) => v !== data.layout_default[k])));
+    const layout = Object.fromEntries(Object.entries(state.layout).filter(([k, v]) => k !== 'board' && v !== data.layout_default[k])), counts = board ? boardSetting() : {};
+    if (Object.keys(counts).length) layout.board = counts;
+    area('layout').value = JSON.stringify(layout);
     if (data.generated) {
       const out = {};
       for (const m of state.dialogs) {
@@ -199,6 +229,42 @@
     const sections = clone(state.sections).sort((a, b) => place(a) - place(b));
     for (const section of sections) { const was = order[place(section)]; if (!was) continue; if (was.width) section.width = was.width; else delete section.width; }
     return {layout: {...data.layout_default, ...found.layout}, sections};
+  }
+  // ---- the count board on top of the 현황 screen: rows, cards, the folded line (ADR-117) ----
+  function renderBoard() {
+    if (!board) return null;
+    const m = state.board;
+    const show = (item, label) => {
+      const box = el('input', {type: 'checkbox', checked: !item.hidden, 'aria-label': label + ' 보이기'});
+      box.addEventListener('change', () => { item.hidden = !box.checked; changed(); });
+      return box;
+    };
+    const body = el('tbody', {}, ...m.rows.map((r, i) => el('tr', {'data-board-row': r.key, class: r.hidden ? 'is-off' : ''},
+      el('td', {}, el('label', {class: 'check'}, show(r, r.title), r.title)),
+      el('td', {}, r.whole ? el('span', {class: 'muted', text: r.cards.map(c => c.label).join(' · ') + ' (줄 전체만 보이거나 숨깁니다)'}) :
+        el('ul', {}, ...r.cards.map((c, j) => el('li', {'data-board-card': c.key, class: c.hidden ? 'is-off' : ''}, el('label', {class: 'check'}, show(c, c.label), c.label),
+          btn('◀', c.label + ' 앞으로', () => { move(r.cards, j, j - 1); changed(); }), btn('▶', c.label + ' 뒤로', () => { move(r.cards, j, j + 1); changed(); }))))),
+      el('td', {}, btn('▲', r.title + ' 줄 위로', () => { move(m.rows, i, i - 1); changed(); }), btn('▼', r.title + ' 줄 아래로', () => { move(m.rows, i, i + 1); changed(); })))));
+    const folded = el('input', {type: 'checkbox', checked: m.folded, 'data-board': 'folded'});
+    folded.addEventListener('change', () => { m.folded = folded.checked; changed(); });
+    const names = Object.fromEntries(allCounts().map(c => [c.key, c.label]));
+    const line = el('ul', {class: 'app-editor-chips', 'data-board-line': true}, ...m.line.map((k, i) => chip(names[k] || k, k, m.line, i, 'board-line')));
+    dropZone(line, m.line, 'board-line');
+    return el('section', {class: 'app-editor-block', 'data-board-editor': true}, el('h3', {text: '건수 현황'}),
+      el('p', {class: 'muted', text: '현황 화면 위에 나오는 건수입니다. 체크를 풀면 줄이나 카드가 나오지 않습니다. 숫자를 세는 조건과 목록은 바뀌지 않습니다.'}),
+      el('label', {class: 'check'}, folded, '처음에 접어 두기 (사람이 마지막에 고른 상태가 있으면 그것을 따릅니다)'),
+      el('div', {class: 'table-wrap'}, el('table', {class: 'app-editor-board'}, el('thead', {}, el('tr', {}, ...['줄', '카드', '순서'].map(h => el('th', {text: h})))), body)),
+      el('p', {class: 'muted', text: `접었을 때의 한 줄 요약 (${m.line.length}/${board.max_line})`}), line,
+      m.line.length < board.max_line ? adder(allCounts().filter(c => !m.line.includes(c.key)), '한 줄 요약에 건수 추가', k => { m.line.push(k); changed(); }) : null,
+      btn('기본 건수 현황으로', '건수 현황을 기본값으로', () => { state.board = boardModel({}); changed(); }));
+  }
+  function boardPreview() {
+    if (!board) return [];
+    const m = state.board, all = Object.fromEntries(allCounts().map(c => [c.key, c]));
+    return [el('p', {class: 'muted', text: `건수 현황 · 처음에는 ${m.folded ? '접힘' : '펼침'} (내 권한으로 센 지금 숫자)`}),
+      el('div', {class: 'app-editor-preview-section', 'data-board-preview': 'line'}, el('strong', {text: '접었을 때'}), el('p', {text: m.line.map(k => all[k]).filter(Boolean).map(c => `${c.label} ${c.value}`).join(' · ') || '요약 없음'})),
+      ...m.rows.filter(r => !r.hidden && r.cards.some(c => !c.hidden)).map(r => el('div', {class: 'app-editor-preview-section', 'data-board-preview': r.key}, el('strong', {text: r.title}),
+        el('p', {text: r.cards.filter(c => !c.hidden).map(c => `${c.label} ${c.value}`).join(' · ')})))];
   }
   function widthOf(section) {
     if (!data.generated) return null;
@@ -373,7 +439,7 @@
 
   const previewBox = el('section', {class: 'app-editor-block app-editor-preview', 'data-preview': true, 'aria-live': 'polite'});
   function renderPreview() {
-    previewBox.replaceChildren(el('h3', {text: '미리보기'}),
+    previewBox.replaceChildren(el('h3', {text: '미리보기'}), ...boardPreview(),
       el('p', {class: 'muted', text: '목록'}), el('div', {class: 'table-wrap'}, el('table', {}, el('thead', {}, el('tr', {}, ...state.cols.map(k => el('th', {text: labels[k] || k})))))),
       el('p', {class: 'muted', text: '상세'}),
       el('div', {class: 'app-editor-preview-grid', 'data-columns': data.generated ? state.layout.columns : 1}, ...state.sections.map(s => el('div', {class: 'app-editor-preview-section', 'data-width': s.width}, el('strong', {text: s.title || '(제목 없음)'}),
@@ -401,7 +467,7 @@
   function render() {
     if (!state) { holder.replaceChildren(el('p', {class: 'error', text: '고급 JSON 형식이 올바르지 않아 편집기를 열 수 없습니다. JSON을 고친 뒤 다시 시도하십시오.'})); return; }
     renderPreview();
-    holder.replaceChildren(notice, el('div', {class: 'app-editor-grid'}, el('div', {}, renderColumns(), renderLayout(), renderSections(), renderDialogs()), el('div', {}, previewBox, renderHistory())));
+    holder.replaceChildren(notice, el('div', {class: 'app-editor-grid'}, el('div', {}, renderColumns(), renderLayout(), renderBoard(), renderSections(), renderDialogs()), el('div', {}, previewBox, renderHistory())));
   }
 
   for (const name of ['list_columns', 'sections', 'dialogs', 'layout']) {

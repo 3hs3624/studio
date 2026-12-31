@@ -372,6 +372,27 @@ def graded(c):
     return c.status not in ('RETURNED', 'DRAFT', 'ASSESSMENT') or not plan_only(c) or AuditEvent.objects.filter(organization_id=c.organization_id, entity_id=c.id, action='CHANGE_GRADED').exists()
 
 
+BEFORE_PLAN = ('RETURNED', 'DRAFT')
+
+
+def rated(c):
+    """Whether lists and counts show its grade. Before 변경계획 a change has none, also one that took a value at registration under older rules."""
+    return graded(c) and not (c.status in BEFORE_PLAN and plan_only(c.organization))
+
+
+def by_risk(p, qs, chosen):
+    """The grade after 5 or more affected CIs raised it (the stored risk), and 미정 for the changes `rated` says no about."""
+    from .models import AuditEvent
+    settled = AuditEvent.objects.filter(organization=p.organization, action='CHANGE_GRADED').values('entity_id')
+    rows = ChangeRequest.objects.filter(organization=p.organization, status__in=[*BEFORE_PLAN, 'ASSESSMENT']).select_related('organization')
+    if plan_only(p.organization):
+        waiting = list(rows.filter(status__in=BEFORE_PLAN).values_list('id', flat=True))
+        rows = rows.filter(status='ASSESSMENT')
+    else: waiting = []
+    waiting += [c.id for c in rows.exclude(id__in=settled) if plan_only(c)]
+    return qs.filter(id__in=waiting) if chosen == 'NONE' else qs.filter(risk=chosen).exclude(id__in=waiting)
+
+
 def can_edit(p, c):
     """The requester and change managers until the plan is complete; whoever works the change writes its plan."""
     if plan_only(c) and c.status != 'ASSESSMENT': return False
@@ -401,7 +422,7 @@ def _flags(c):
 
 @hides_contacts
 def change_data(p, c, detail=False):
-    data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk, 'graded': graded(c),
+    data = {'id': str(c.id), 'number': c.number, 'title': c.title, 'type': c.type, 'status': c.status, 'risk': c.risk, 'graded': graded(c), 'rated': rated(c),
             'impact': c.impact, 'likelihood': c.likelihood, 'group': {'id': str(c.group_id), 'name': c.group.name},
             'assignee': _person_data(c.assignee), 'requested_by': _person_data(c.requested_by),
             'planned_start': _iso(c.planned_start), 'planned_end': _iso(c.planned_end), 'outcome': c.outcome,

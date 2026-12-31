@@ -17,13 +17,15 @@ def of(app):
     return {**DEFAULT, **(app.layout or {})}
 
 
-def validate(raw):
-    """Only what differs from the default is stored."""
-    if not isinstance(raw, dict) or set(raw) - set(DEFAULT): s.fail('INVALID_APP', '화면 배치 형식을 확인하십시오.')
-    for key in ('columns', 'form_columns'):
-        if key in raw and (type(raw[key]) is not int or not 1 <= raw[key] <= MOST): s.fail('INVALID_APP', f'단 수는 1~{MOST} 사이로 고르십시오.')
+def validate(raw, key=None):
+    """Only what differs from the default is stored. `board` is the arrangement of the count board of the object (count_board)."""
+    if not isinstance(raw, dict) or set(raw) - {*DEFAULT, 'board'}: s.fail('INVALID_APP', '화면 배치 형식을 확인하십시오.')
+    for name in ('columns', 'form_columns'):
+        if name in raw and (type(raw[name]) is not int or not 1 <= raw[name] <= MOST): s.fail('INVALID_APP', f'단 수는 1~{MOST} 사이로 고르십시오.')
     if 'side' in raw and type(raw['side']) is not bool: s.fail('INVALID_APP', '묶음을 나란히 놓을지 확인하십시오.')
-    return {k: v for k, v in raw.items() if v != DEFAULT[k]}
+    from .count_board import validate as valid_board
+    board = valid_board(key, raw.get('board'))
+    return {**{k: v for k, v in raw.items() if k in DEFAULT and v != DEFAULT[k]}, **({'board': board} if board else {})}
 
 
 def section_width(section):
