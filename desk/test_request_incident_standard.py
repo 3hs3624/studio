@@ -2,6 +2,7 @@
 import json
 import uuid
 from datetime import timedelta
+from unittest import mock
 
 from django.test import Client, override_settings
 from django.utils import timezone
@@ -351,6 +352,32 @@ class SecurityTests(Case):
         self.move(self.peer, t, 'RESOLVE', resolution='비밀번호 초기화')
         self.assertEqual(self.told(self.employee, '처리 결과'), 0)
         self.assertEqual(Notification.objects.filter(recipient=self.employee, subject__startswith='[보안 사고]').exists(), True)
+
+    def test_nothing_is_offered_that_would_carry_its_content_out(self):
+        from .stage_actions import requirements, rule
+        def shown(t):
+            page = self.get(t.assignee, f'/work/incidents/{t.id}').content.decode()
+            return [w for w in ('itsm_transfer_problem', 'itsm_transfer_change', 'kb_register') if f'dialog-{w}' in page]
+        other = self.working()
+        self.assertEqual(shown(other), ['itsm_transfer_problem', 'itsm_transfer_change'])
+        self.move(self.agent, other, 'RESOLVE', resolution='초기화')
+        other.refresh_from_db()
+        self.assertIn('kb_register', shown(other))
+        t = self.working()
+        self.command(self.agent, t, 'security', reason='계정 도용')
+        self.command(self.peer, t, 'assign', group_id=str(self.vault.id), assignee_id=str(self.peer.id))
+        t.refresh_from_db()
+        self.assertEqual((t.status, t.assignee_id, shown(t)), ('IN_PROGRESS', self.peer.id, []))
+        for to in ('PROBLEM', 'CHANGE'):
+            self.assertIsNone(rule('INCIDENT', t, to))
+            self.command(self.peer, t, 'transfer', 'SECURITY_INCIDENT', to=to, reason='x')
+            self.post(self.peer, f'/api/v1/itsm/incidents/{t.id}/decisions', 'INVALID_STATE', action=to, value=True)
+        with mock.patch('desk.stage_actions.rules', return_value={'IN_PROGRESS': {'PROBLEM': dict(ask=True, default='', required=True, roles=['ASSIGNEE'], types={})}}):
+            self.assertEqual(requirements('INCIDENT', t, 'IN_PROGRESS'), '')  # a transfer that a stage requires does not hold it
+        self.move(self.peer, t, 'RESOLVE', resolution='비밀번호 초기화')
+        t.refresh_from_db()
+        self.assertEqual((t.status, shown(t)), ('CLOSED', []))
+        self.command(self.peer, t, 'knowledge', 'SECURITY_INCIDENT', title='x', resolution='y')
 
     def test_the_only_security_group_stays(self):
         from .secret_incidents import only_group
