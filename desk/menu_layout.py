@@ -2,7 +2,7 @@
 
 ITEMS is the catalogue of menu entries the product ships: label, address and who can use it. DEFAULTS arranges them
 into groups per area. An organization can store its own arrangement (MenuLayout: group titles, icons, order, labels,
-entries left out, links to its own apps and lists) in the console; without one it gets DEFAULTS, so upgrades keep reaching it.
+entries left out or hidden, links to its own apps and lists) in the console; without one it gets DEFAULTS, so upgrades keep reaching it.
 
 A layout only arranges. Whether a person sees an entry is always decided by the entry's own rule and the role menus
 (menu_access.path_allowed), and the pages check access again, so a layout can never open a screen.
@@ -136,8 +136,9 @@ def _matches(path, prefix):
     return path == prefix or path.startswith(prefix + '/')
 
 
-def build(area, path, c):
-    """Menu groups for the reader: [{title, icon, links: [{label, url, active, counter}]}]; exactly one active link at most."""
+def build(area, path, c, placed=None):
+    """Menu groups for the reader: [{title, icon, links: [{label, url, active, counter}]}]; exactly one active link at most.
+    `placed` collects every address of the layout, shown or hidden: the common menu does not bring a hidden entry back (ADR-119)."""
     from .menu_access import path_allowed
     groups, best = [], None
     for group in groups_of(c['org'], area):
@@ -150,6 +151,8 @@ def build(area, path, c):
                 if callable(url): url = url(c)
                 label = item.get('label') or label
             else: label, url, others, counter = item['label'], item['path'], (), None
+            if placed is not None: placed.add(url)
+            if group.get('hidden') or item.get('hidden'): continue
             if not path_allowed(c['actor'], url): continue
             link = dict(label=label, url=url, active=False, counter=counter)
             if SUBMENUS.get(item.get('key')):
@@ -174,6 +177,12 @@ def require(p):
     permission(p, 'config.manage')
 
 
+def _hidden(raw, title):
+    """Hidden entries and groups keep their place in the console and are not drawn; only True is stored (ADR-119)."""
+    if type(raw.get('hidden', False)) is not bool: s.fail('INVALID_MENU', f'{title}: 숨김(hidden)은 true 또는 false입니다.')
+    return {'hidden': True} if raw.get('hidden') else {}
+
+
 def _text(value, size, message):
     if not isinstance(value, str) or not 1 <= len(value.strip()) <= size: s.fail('INVALID_MENU', message)
     return value.strip()
@@ -183,7 +192,7 @@ def validate(raw):
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_GROUPS: s.fail('INVALID_MENU', f'메뉴 그룹은 1~{MAX_GROUPS}개입니다.')
     out, used, titles = [], set(), set()
     for group in raw:
-        if not isinstance(group, dict) or set(group) - {'icon'} != {'title', 'items'}: s.fail('INVALID_MENU', '메뉴 그룹은 이름(title), 메뉴(items), 아이콘(icon, 선택)으로 구성합니다.')
+        if not isinstance(group, dict) or set(group) - {'icon', 'hidden'} != {'title', 'items'}: s.fail('INVALID_MENU', '메뉴 그룹은 이름(title), 메뉴(items), 아이콘(icon, 선택), 숨김(hidden, 선택)으로 구성합니다.')
         title = _text(group['title'], 40, '그룹 이름은 1~40자입니다.')
         if title in titles: s.fail('INVALID_MENU', f'그룹 이름이 중복되었습니다: {title}')
         titles.add(title)
@@ -193,6 +202,7 @@ def validate(raw):
         items = []
         for item in group['items']:
             if not isinstance(item, dict): s.fail('INVALID_MENU', f'{title}: 메뉴 형식을 확인하십시오.')
+            flag = _hidden(item, title); item = {k: v for k, v in item.items() if k != 'hidden'}
             if 'key' in item and set(item) <= {'key', 'label'}:
                 ident = item['key']
                 if not isinstance(ident, str) or ident not in ITEMS: s.fail('INVALID_MENU', f'{title}: 알 수 없는 메뉴입니다.')
@@ -207,8 +217,8 @@ def validate(raw):
                 clean = dict(path=ident, label=_text(item['label'], 40, f'{title}: 링크 이름은 1~40자입니다.'))
             else: s.fail('INVALID_MENU', f'{title}: 메뉴는 key(·label) 또는 path·label입니다.')
             if ident in used: s.fail('INVALID_MENU', f'{title}: 같은 메뉴가 두 번 배치되었습니다.')
-            used.add(ident); items.append(clean)
-        out.append(dict(title=title, items=items, **({'icon': icon} if icon else {})))
+            used.add(ident); items.append(dict(clean, **flag))
+        out.append(dict(title=title, items=items, **({'icon': icon} if icon else {}), **_hidden(group, title)))
     return out
 
 
