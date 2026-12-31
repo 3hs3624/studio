@@ -131,7 +131,7 @@ def save(actor, code, data, request_id):
         from .app_runtime import generated
         from .block_layout import validate as valid_layout
         if app.kind == 'SYSTEM' and not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 제품이 정한 화면을 쓰므로 배치를 바꿀 수 없습니다.')
-        app.layout = valid_layout(data['layout'], app.object.key if app.kind == 'SYSTEM' else None)
+        app.layout = valid_layout(data['layout'], app.object.key if app.kind == 'SYSTEM' else None, actor.organization)
     if 'roles' in data: app.roles = _roles(actor, data['roles'])
     for flag in ('menu', 'active'):
         if flag in data:

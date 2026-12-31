@@ -106,6 +106,21 @@ def filters(person, key):
     return out
 
 
+def made_filters(person, key):
+    """The lists an operator made for this object, as one condition of its status list and as cards of the board (ADR-118)."""
+    from .models import ObjectList
+    from .object_lists import matching
+    found = {row.code: row for row in ObjectList.objects.filter(organization=person.organization, object_key=key, active=True).order_by('name', 'code')}
+    if not found: return []
+    return [dict(param='made', label='직접 만든 항목', values=list(found), apply=lambda p, qs, chosen: matching(p, found[chosen], qs), error='직접 만든 항목을 확인하십시오.', labels=lambda v: found[v].name)]
+
+
+def _made_group(person, qs, by, url='?'):
+    """Its cards show only where the operator put them."""
+    if 'made' not in by: return []
+    return [dict(key='made', cards=[dict(_card(f'made.{v}', by['made']['labels'](v), f'{url}made={v}', lambda v=v: by['made']['apply'](person, qs, v).count()), chosen_only=True) for v in by['made']['values']])]
+
+
 def _by_stage(key):
     from .service_desk import STAGES, STOPPED
     behind = {code: list(statuses) for code, _, statuses in STAGES[key]}
@@ -178,7 +193,7 @@ def asset_filters(person):
     if types: out.append(dict(param='type', label='유형', values=[*types, 'NONE'], apply=by_type, error='자산 유형을 확인하십시오.', labels={**types, 'NONE': '유형 미지정'}.get))
     if _asset_field(person, 'warranty_until'):
         out.append(dict(param='warranty', label='보증', values=list(WARRANTY_LABELS), apply=by_warranty, error='보증 조건을 확인하십시오.', labels=WARRANTY_LABELS.get))
-    return out
+    return out + made_filters(person, 'ASSET')
 
 
 def asset_groups(person):
@@ -201,6 +216,7 @@ def asset_groups(person):
             groups.append(dict(key='type', cards=[_card(f'type.{v}', by['type']['labels'](v), f'/assets?status={still}&type={v}', lambda v=v: by['type']['apply'](person, kept, v).count(), only_found=v == 'NONE') for v in by['type']['values']]))
         if 'warranty' in by:
             groups.append(dict(key='warranty', cards=[_card(f'warranty.{v}', WARRANTY_LABELS[v], f'/assets?warranty={v}', lambda v=v: by['warranty']['apply'](person, everything, v).count(), STATES[v]) for v in WARRANTY_LABELS]))
+        groups += _made_group(person, kept, by, f'/assets?status={still}&')
     return _titled('ASSET', groups), kept.count
 
 
@@ -255,7 +271,7 @@ def process_groups(person, key, qs, available):
     for param in ('target', 'sla'):
         if param in by: groups.append(dict(key=param, cards=cards(param, by[param]['values'])))
     groups.append(dict(key='todo', cards=[c for code in TODO[key] for param, v in [code.split('.')] if param in by for c in cards(param, [v])]))
-    return _titled(key, groups), qs.count
+    return _titled(key, groups + _made_group(person, qs, by)), qs.count
 
 
 def open_conditions(person, key, given):
@@ -263,7 +279,7 @@ def open_conditions(person, key, given):
     from .my_work import FINAL
     from .process_lists import filters as list_filters
     given = [dict(f, values=[v for v in f['values'] if v not in FINAL[key]]) if f['param'] == 'status' else f for f in given]
-    return given[:1] + stage_filters(person, key, given[0]) + given[1:] + filters(person, key) + list_filters(person, key) + [period_filter('ALL')]
+    return given[:1] + stage_filters(person, key, given[0]) + given[1:] + filters(person, key) + list_filters(person, key) + made_filters(person, key) + [period_filter('ALL')]
 
 
 def open_groups(person, key):

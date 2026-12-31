@@ -71,7 +71,7 @@
   // ---- count board: what the product offers + the saved arrangement <-> full model ----
   const inOrder = (offered, saved) => {
     const known = (saved || []).filter(x => offered.some(o => o.key === x.key));
-    return known.concat(offered.filter(o => !known.some(x => x.key === o.key)).map(o => ({key: o.key})));
+    return known.concat(offered.filter(o => !known.some(x => x.key === o.key)).map(o => o.hidden ? {key: o.key, hidden: true} : {key: o.key}));
   };
   function boardModel(saved) {
     if (!board) return null;
@@ -81,14 +81,15 @@
         cards: inOrder(offered.cards, r.cards).map(c => ({key: c.key, hidden: !!c.hidden, ...pickCard(offered, c.key)}))};
     })};
   }
+  const made = r => r.key === 'made';  // lists the organization made: only the chosen ones are kept (ADR-118)
   const pickCard = (row, key) => { const {label, value, state: tone} = row.cards.find(c => c.key === key); return {label, value, tone}; };
   const allCounts = () => [board.total, ...board.rows.filter(r => !r.whole).flatMap(r => r.cards)];
-  const untouched = (items, offered) => items.every((x, i) => !x.hidden && x.key === offered[i].key);
+  const untouched = (items, offered) => items.every((x, i) => !x.hidden === !offered[i].hidden && x.key === offered[i].key);
   function boardSetting() {
     const m = state.board, out = {};
     if (!m.folded) out.folded = false;
     const keep = x => x.hidden ? {key: x.key, hidden: true} : {key: x.key};
-    const rows = m.rows.map(r => untouched(r.cards, board.rows.find(x => x.key === r.key).cards) ? keep(r) : {...keep(r), cards: r.cards.map(keep)});
+    const rows = m.rows.map(r => untouched(r.cards, board.rows.find(x => x.key === r.key).cards) ? keep(r) : {...keep(r), cards: (made(r) ? r.cards.filter(c => !c.hidden) : r.cards).map(keep)});
     if (!untouched(m.rows, board.rows) || rows.some(r => r.cards)) out.rows = rows;
     if (JSON.stringify(m.line) !== JSON.stringify(board.line)) out.line = m.line;
     return out;
@@ -254,6 +255,7 @@
       el('p', {class: 'muted', text: '현황 화면 위에 나오는 건수입니다. 체크를 풀면 줄이나 카드가 나오지 않습니다. 숫자를 세는 조건과 목록은 바뀌지 않습니다.'}),
       el('label', {class: 'check'}, folded, '처음에 접어 두기 (사람이 마지막에 고른 상태가 있으면 그것을 따릅니다)'),
       el('div', {class: 'table-wrap'}, el('table', {class: 'app-editor-board'}, el('thead', {}, el('tr', {}, ...['줄', '카드', '순서'].map(h => el('th', {text: h})))), body)),
+      el('p', {class: 'muted'}, '필요한 항목이 없으면 ', el('a', {href: `/console/objects/${data.object_key}#lists`, target: '_blank', rel: 'noopener', text: '목록 디자이너'}), '에서 이름과 조건을 정해 목록을 등록하십시오. 등록한 목록은 이 표의 "직접 만든 항목" 줄에 나오며, 체크하면 현황에 보입니다.'),
       el('p', {class: 'muted', text: `접었을 때의 한 줄 요약 (${m.line.length}/${board.max_line})`}), line,
       m.line.length < board.max_line ? adder(allCounts().filter(c => !m.line.includes(c.key)), '한 줄 요약에 건수 추가', k => { m.line.push(k); changed(); }) : null,
       btn('기본 건수 현황으로', '건수 현황을 기본값으로', () => { state.board = boardModel({}); changed(); }));

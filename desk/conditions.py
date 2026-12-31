@@ -11,6 +11,10 @@ An expression is a JSON tree, never code:
             sharing a work group / the department with that person (the person included).
             bind(expr, person) turns context leaves into plain value leaves before evaluation or translation.
             With no person (escalations, publishing, decision tables, conditional UI) a context leaf never matches.
+  days      {"field": "created_at", "op": "days_ago", "value": 3}   (date and date-time fields; ADR-118)
+            days_ago: 3 days or more have passed; last_days: within the past 3 days; next_days: within the coming 3 days.
+            Read against the moment of reading, so a stored expression never grows old. A date counts calendar days
+            (today included), a date-time counts 24 hours.
 
 Limits: depth 6, 100 nodes, reference cycles rejected. The original single-field workflow condition
 ({field, op, value} with eq/ne/gt/gte/lt/lte/in/empty) is a valid leaf and keeps its exact semantics.
@@ -21,6 +25,9 @@ from . import services as s
 
 LEGACY_OPS = {'eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'empty'}
 OPS = LEGACY_OPS | {'not_in', 'not_empty', 'contains', 'starts_with', 'between'}
+DAY_OPS = {'days_ago': 'n일 이상 지남', 'last_days': '지난 n일 이내', 'next_days': '앞으로 n일 이내'}
+OPS |= set(DAY_OPS)
+MAX_DAYS = 3650
 COMPARE = {'eq', 'ne', 'gt', 'gte', 'lt', 'lte'}
 STRING_OPS = {'contains', 'starts_with'}
 NUMERIC = {'integer', 'number', 'decimal'}
@@ -101,7 +108,11 @@ def validate(expr, fields, actor, organization=None, _depth=0, _count=None, _ref
         return result
     if 'value' not in expr: s.fail('INVALID_CONDITION', '비교 값을 입력하십시오.')
     value = expr['value']
-    if op in ('in', 'not_in'):
+    if op in DAY_OPS:
+        if type(value) is not int or not 0 <= value <= MAX_DAYS: s.fail('INVALID_CONDITION', f'날수는 0~{MAX_DAYS} 사이의 정수로 입력하십시오.')
+        if field and field['type'] not in ('date', 'datetime'): s.fail('INVALID_CONDITION', '날수 조건은 날짜와 일시 항목에만 사용합니다.')
+        if field and field['type'] == 'datetime' and not value and op != 'days_ago': s.fail('INVALID_CONDITION', '일시 항목의 기간은 1일부터 입력하십시오.')
+    elif op in ('in', 'not_in'):
         if not isinstance(value, list) or not 1 <= len(value) <= 100: s.fail('INVALID_CONDITION', '목록 조건은 1~100개 값입니다.')
         for item in value: _check_value(field, item, actor)
     elif op == 'between':
@@ -208,6 +219,26 @@ def _compare(op, left, right):
     return {'eq': left == right, 'ne': left != right, 'gt': left > right, 'gte': left >= right, 'lt': left < right, 'lte': left <= right}[op]
 
 
+def day_bounds(op, days, date_only):
+    """(from, to) of a day condition right now, both included; None is an open end."""
+    from datetime import timedelta
+    from django.utils import timezone
+    now, span = timezone.localdate() if date_only else timezone.now(), timedelta(days=days)
+    return {'days_ago': (None, now - span), 'last_days': (now - span, now), 'next_days': (now, now + span)}[op]
+
+
+def _in_days(value, op, days):
+    from datetime import date
+    if not isinstance(value, str) or not value: return False
+    if 'T' in value: moment = _ordered(value)
+    else:
+        try: moment = date.fromisoformat(value)
+        except ValueError: return False
+    if moment is None: return False
+    low, high = day_bounds(op, days, 'T' not in value)
+    return (low is None or low <= moment) and moment <= high
+
+
 def evaluate(expr, data, fields=None):
     """Evaluate a validated expression against a value mapping. Unknown or missing values never match."""
     if 'all' in expr: return all(evaluate(item, data, fields) for item in expr['all'])
@@ -221,6 +252,7 @@ def evaluate(expr, data, fields=None):
         return _compare(op, _ordered(data.get(expr['field']), decimal), _ordered(data.get(expr['value_field']), decimal))
     if op in LEGACY_OPS: return legacy_match(data, expr, fields)
     value = data.get(expr['field'])
+    if op in DAY_OPS: return _in_days(value, op, expr['value'])
     if op == 'not_empty': return not (value is None or value == '')
     if op == 'not_in': return not legacy_match(data, dict(expr, op='in'), fields)
     if op in STRING_OPS:
