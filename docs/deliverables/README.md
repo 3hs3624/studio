@@ -6,7 +6,7 @@
 
 | 문서 | 파일 | 내용 | 저장소의 원본 |
 |---|---|---|---|
-| 기능명세서 2.33 | [docx](https://drive.google.com/file/d/1s2wK_oOVkLolPXasAqmCPvukxvOvDWYm/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
+| 기능명세서 2.34 | [docx](https://drive.google.com/file/d/1qMCuqDXXJuxKgqfMmxHkX8whCL_wGQyw/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
 | 화면설계서 2.23 | [pptx](https://drive.google.com/file/d/13_Ztw8j4NwwIy-quaF_vfh6dve581kHo/view) | 화면 162개의 배치, 구성, 처리 규칙과 항목. 408쪽 | [screen-list.md](screen-list.md) |
 | 테이블정의서 2.15 | [xlsx](https://drive.google.com/file/d/10QTxr6J_UAWOPyN7aGRmJxrWtJeyD0Bx/view) | 테이블 254개, 필드 2,794개, 제약·인덱스 471개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
 | 코드정의서 2.18 | [xlsx](https://drive.google.com/file/d/1M6dgjIhILTWgt83cyPPBQdqV1TIQwECN/view) | 코드 그룹 172개, 코드 1,008개 | `export_metadata.py`, `data_glossary.py` |
