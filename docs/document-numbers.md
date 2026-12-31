@@ -19,10 +19,10 @@
 | 3HS-STU_MC204 | [Studio 리스크 관리대장.docx](https://drive.google.com/file/d/1TuDxPusoKLIpVSCu9NCi2xS6Qf3VMLEA/view) | 이슈·위험관리대장 |  |
 | 3HS-STU_MC209 | [G1 운영 전환 체크리스트 v0.1.docx](https://drive.google.com/file/d/1OjmRhTI_-g1rfcZGYF8eywurwuhRcpcG/view) | 게이트 점검 결과서 |  |
 | 3HS-STU_EA403-A1 | [Studio 기능 범위 정의서 v0.3.docx](https://drive.google.com/file/d/1rEOUmT0p_cNvtzx-UrF7lXBap2DtpPPv/view) | 요구사항정의서 |  |
-| 3HS-STU_EA403-A2 | [통합 ITSM 기능명세서.docx](https://drive.google.com/file/d/1ehopB62IRPmB1GRIm-QSe9KZxGlep7dD/view) | 요구사항정의서 | 가까운 번호 |
-| 3HS-STU_EA403-A3 | [표준프로세스_gap분석서_v9.3.xlsx](https://drive.google.com/file/d/1tTgVhdWWxqvF2lGBMonYpflO7Ezk8Y8r/view) | 요구사항정의서 | 가까운 번호 |
+| 3HS-STU_EA403-A2 | [통합 ITSM 기능명세서.docx](https://drive.google.com/file/d/1Hhot6YpY5yAjLvFSGuZuCCj6UaVAQFBL/view) | 요구사항정의서 | 가까운 번호 |
+| 3HS-STU_EA403-A3 | [표준프로세스_gap분석서_v9.4.xlsx](https://drive.google.com/file/d/19nPihrxpbNlVmAdeckVdIxtRjx7f_VtJ/view) | 요구사항정의서 | 가까운 번호 |
 | 3HS-STU_EA407 | [통합 ITSM 코드정의서.xlsx](https://drive.google.com/file/d/1M6dgjIhILTWgt83cyPPBQdqV1TIQwECN/view) | 데이터표준정의서 |  |
-| 3HS-STU_ED501-A1 | [Studio ADR 모음 (ADR-001~118)_v2.3.docx](https://drive.google.com/file/d/1zYlN_lkRyW8xoQvzsmv2CflFFrr52Z_N/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
+| 3HS-STU_ED501-A1 | [Studio ADR 모음 (ADR-001~118)_v2.4.docx](https://drive.google.com/file/d/1VOeGoS2myMs0SR9A_w9tzpv-07aV7ggU/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.10.docx](https://drive.google.com/file/d/1lVaGtktGn_dJyzcXYFXWERqElHTfO6Y1/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.20.docx](https://drive.google.com/file/d/1u8LkkTuFQuLOPcnUzEC_Lfvo5FgllMUC/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A3 | [Studio Docker AP·DB 서버 구성 계획 v1.0.docx](https://drive.google.com/file/d/1ZBW0Ilp56jDdU2_2EOPWCwCuQ6w_gxKW/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
@@ -37,10 +37,10 @@
 | 3HS-STU_ED513-A4 | [ITSM-02 명세.docx](https://drive.google.com/file/d/1x8j9Fw8mKjbJxtjDa0cpMn6jt3IlTR_5/view) | 처리규칙 정의서 |  |
 | 3HS-STU_ED513-A5 | [ITSM-06 명세.docx](https://drive.google.com/file/d/1DU9pnj0d41UEEOC2WYY4JrBTb0kI2QwS/view) | 처리규칙 정의서 |  |
 | 3HS-STU_EI609 | [작업 기록 2026-11-17~18.docx](https://drive.google.com/file/d/1KzLyfvhH4Df7Xj3UZjpBeFJkNSrdr7x2/view) | 작업 인계 기록 |  |
-| 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1tHLjYLY54aGoJo9dUj7zOw0x5J-04Bbz/view) | 통합시험 시나리오 |  |
+| 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1BZQTqUfC6_0PsVeVoNGDsf_6bZW3krXi/view) | 통합시험 시나리오 |  |
 | 3HS-STU_ET702 | [ITSM-01 통합본 점검 결과.docx](https://drive.google.com/file/d/1U0YnsRlN9K5bTWHUnqE1xoia6mU7lqep/view) | 통합시험 결과서 |  |
-| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1psO655RQBJPPLhMGHWHg0u19NGlp-clX/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1o2FDZ7-t9444CCYsqCz5fKMbQKZTkfSs/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/1-Ambbfw-HnkOLkwV7JKld0fYDOedzgsV/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/15zH6bXGAGa8eDnhY4ErqxZN-EH6usts7/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1KES57Syq04ggGi31gDXwGY04joRJlTA6/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/105jycO5m1Cc27_7ssbO17xZBoWCz8xYc/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1nk-kkWLxx5FHYN2vy_JIofIuIKRzO9ms/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1Ijaag6DzQU0SJqVl7ixh-5CFFX260-D5/view) | 프로세스 매뉴얼 |  |
+| 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1nFIr4dkKr_WNDwS9j_RakkY2DFurOKi-/view) | 프로세스 매뉴얼 |  |

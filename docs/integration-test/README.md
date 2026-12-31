@@ -1,6 +1,6 @@
 # 통합시험 시나리오
 
-이 문서는 통합 IT 관리 솔루션(Studio)을 처음 보는 사람이나 AI가 그대로 따라 시험할 수 있도록 쓴 시나리오입니다. 문서번호는 3HS-STU_ET701, 버전은 1.9입니다. 엑셀본은 같은 내용으로 만들며 원본은 이 폴더의 문서입니다.
+이 문서는 통합 IT 관리 솔루션(Studio)을 처음 보는 사람이나 AI가 그대로 따라 시험할 수 있도록 쓴 시나리오입니다. 문서번호는 3HS-STU_ET701, 버전은 2.0입니다. 엑셀본은 같은 내용으로 만들며 원본은 이 폴더의 문서입니다.
 
 ## 1. 시험 방법
 
@@ -157,7 +157,7 @@ admin은 권한이 없는 경우를 확인하는 시험에 쓰지 않습니다. 
 | IT-SR | [서비스요청(단계형)](service-request.md) | 35건 |
 | IT-SF | [서비스요청(자체 흐름형)](service-request-flow.md) | 9건 |
 | IT-IN | [장애](incident.md) | 38건 |
-| IT-PB | [문제](problem.md) | 17건 |
+| IT-PB | [문제](problem.md) | 18건 |
 | IT-CH | [변경](change.md) | 39건 |
 | IT-WO | [작업지시](work-order.md) | 15건 |
 | IT-RL | [릴리스](release.md) | 10건 |
@@ -167,6 +167,6 @@ admin은 권한이 없는 경우를 확인하는 시험에 쓰지 않습니다. 
 | IT-PO | [구매와 재고](purchase-inventory.md) | 11건 |
 | IT-SL | [SLA](sla.md) | 14건 |
 | IT-EX | [표준 예외](standard-exception.md) | 15건 |
-| IT-CM | [공통 기능](common.md) | 38건 |
+| IT-CM | [공통 기능](common.md) | 39건 |
 | IT-XP | [프로세스 연계](cross-process.md) | 4건 |
-| 합계 |  | 306건 |
+| 합계 |  | 308건 |
