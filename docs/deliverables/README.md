@@ -9,6 +9,7 @@
 | 기능명세서 2.41 | [docx](https://drive.google.com/file/d/1I8qT7Xlq1NBezGRi6Xv3M_oeW7cH_X0r/view) | 기능 105개, 공통 규칙, 비기능 요건, 지원 범위 밖 항목, 1.0판 대비 변경 | [functional-spec.md](functional-spec.md) |
 | 화면설계서 2.28 | [pptx](https://drive.google.com/file/d/1_Fu5YFkk_PGJY7RbgkXyC7jw4nCnGfhw/view) | 화면 185개의 배치, 구성, 처리 규칙과 항목. 465쪽 | [screen-list.md](screen-list.md) |
 | 테이블정의서 2.17 | [xlsx](https://drive.google.com/file/d/1DsvecSI9TUshNVrMEOkml0GKlqT5_adT/view) | 테이블 254개, 필드 2,797개, 제약·인덱스 472개, JSON 구성 계약 | `export_metadata.py`, `data_glossary.py` |
+| ERD 1.0 | [docx](https://drive.google.com/file/d/15cMm1E4Ulwiptb0nakrwY4rVybTCb4Ky/view) | 전체 관계도 1장, 영역별 상세 ERD 47장, 논리 참조, 설치마다 달라지는 구조, 테이블정의서와의 대조 | [erd](erd/README.md) |
 | 코드정의서 2.21 | [xlsx](https://drive.google.com/file/d/1O4r8xXs9Cqij9yfIr5Sx19Vn6c5EHFPg/view) | 코드 그룹 173개, 코드 1,022개 | `export_metadata.py`, `data_glossary.py` |
 
 ## 확인 근거와 한계

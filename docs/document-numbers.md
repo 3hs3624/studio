@@ -10,7 +10,7 @@
 - 표준 목록에 맞는 번호가 없는 문서는 내용이 가장 가까운 번호에 `-A`를 붙이고 비고에 "가까운 번호"라고 적는다.
 - 승인자는 비워 둔다.
 
-## 번호 목록 (파일 31개)
+## 번호 목록 (파일 32개)
 
 | 문서번호 | 문서 | 표준 산출물 | 비고 |
 |---|---|---|---|
@@ -30,6 +30,7 @@
 | 3HS-STU_ED502 | [통합 ITSM 화면설계서_v2.28.pptx](https://drive.google.com/file/d/1_Fu5YFkk_PGJY7RbgkXyC7jw4nCnGfhw/view) | 화면설계서 |  |
 | 3HS-STU_ED503 | [PLT-02 명세.docx](https://drive.google.com/file/d/1x46ATIJCYqoN2rReQVd-YKGAh54JxUr1/view) | 권한정의서 |  |
 | 3HS-STU_ED504 | [통합 ITSM 테이블정의서.xlsx](https://drive.google.com/file/d/1DsvecSI9TUshNVrMEOkml0GKlqT5_adT/view) | 테이블 정의서 |  |
+| 3HS-STU_ED504-A1 | [통합 ITSM ERD_v1.0.docx](https://drive.google.com/file/d/15cMm1E4Ulwiptb0nakrwY4rVybTCb4Ky/view) | 테이블 정의서 | 가까운 번호. 만드는 방법 [erd](deliverables/erd/README.md) |
 | 3HS-STU_ED505 | [PLT-07 명세.docx](https://drive.google.com/file/d/18wGC1YhUO8TGVNBOUIhQsUub3tidDXbY/view) | 인터페이스 정의서 |  |
 | 3HS-STU_ED509 | [PLT-01 명세.docx](https://drive.google.com/file/d/12Nf3CsQ3KoRbJuMcprE_YJZN7sYrRNRZ/view) | 보안 설계서 |  |
 | 3HS-STU_ED513-A1 | [PLT-03 명세.docx](https://drive.google.com/file/d/1MEiQDa-dwjyvRfEJYUDW0iE8Jlt5k1-n/view) | 처리규칙 정의서 |  |
