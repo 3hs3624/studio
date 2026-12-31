@@ -538,11 +538,13 @@ def object_configuration(request,key=None):
             from .models import ObjectSignature,DataRestriction,ObjectList,ObjectRelationship,ObjectImport
             from .object_security import options as signature_options,KINDS
             from .object_lists import BUILTIN
+            from . import condition_form
             c.update(signature_options=signature_options(org,key).items(),signatures=ObjectSignature.objects.filter(organization=org,object_key=key).order_by('option'),
                 restriction_kinds=KINDS.items(),restrictions=DataRestriction.objects.filter(organization=org,object_key=key).order_by('code'),
                 object_lists=ObjectList.objects.filter(organization=org,object_key=key).order_by('code'),
                 relationships=ObjectRelationship.objects.filter(organization=org,object_key=key).order_by('key'),
                 builtin_relationships=[dict(name=n,label=v[0],target=v[1],many=v[2]) for n,v in BUILTIN.get(key,{}).items()],
+                condition_fields=condition_form.fields(actor,key),starting_columns=condition_form.starting_columns(org,key,spec.get('natural')),
                 object_catalogue=objects.catalogue(),natural_key=spec.get('natural') or 'id',
                 default_sort=next((k for k in ('created_at','received_at',spec.get('natural')) if k in {f['key'] for f in objects.fields(org,key)}),''),
                 imports=ObjectImport.objects.filter(organization=org,object_key=key).select_related('actor').order_by('-created_at')[:10])

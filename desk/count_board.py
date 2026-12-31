@@ -2,6 +2,7 @@
 
 The product offers the rows and cards of each process; an operator arranges them in the Application Designer. MetaApp.layout keeps
 the arrangement under `board`: {"folded": false, "rows": [{"key", "hidden", "cards": [{"key", "hidden"}]}], "line": [card, ...]}.
+The row `made` holds lists of the list designer (`made.<CODE>`): only the ones named there show (ADR-118).
 Only what differs from the product is stored. A row or a card that an update adds stands behind the arranged ones. Every number counts
 the list's own query for the reader, and a card opens exactly the records it counts.
 """
@@ -9,14 +10,15 @@ from . import services as s
 
 TOTAL = 'total'
 MAX_LINE = 6
+MADE = '직접 만든 항목'  # lists of the list designer the operator put on the board (ADR-118)
 # object -> row -> title
 ROWS = {
-    'SERVICE_REQUEST': dict(stage='단계별', mark='표시', priority='우선순위별', sla='SLA', todo='조치 대상'),
-    'INCIDENT': dict(stage='단계별', mark='표시', priority='우선순위별', sla='SLA', todo='조치 대상'),
-    'PROBLEM': dict(stage='단계별', mark='표시', priority='우선순위별', target='목표일', todo='조치 대상'),
-    'CHANGE': dict(stage='단계별', mark='표시', type='유형별', risk='위험도별(등급)', todo='조치 대상'),
-    'WORK_ORDER': dict(stage='단계별', todo='조치 대상'),
-    'ASSET': dict(overview='자산 수', stage='단계별', type='유형별', warranty='보증'),
+    'SERVICE_REQUEST': dict(stage='단계별', mark='표시', priority='우선순위별', sla='SLA', todo='조치 대상', made=MADE),
+    'INCIDENT': dict(stage='단계별', mark='표시', priority='우선순위별', sla='SLA', todo='조치 대상', made=MADE),
+    'PROBLEM': dict(stage='단계별', mark='표시', priority='우선순위별', target='목표일', todo='조치 대상', made=MADE),
+    'CHANGE': dict(stage='단계별', mark='표시', type='유형별', risk='위험도별(등급)', todo='조치 대상', made=MADE),
+    'WORK_ORDER': dict(stage='단계별', todo='조치 대상', made=MADE),
+    'ASSET': dict(overview='자산 수', stage='단계별', type='유형별', warranty='보증', made=MADE),
 }
 TOTALS = {'ASSET': '보유 자산'}
 LINE = {
@@ -27,12 +29,17 @@ LINE = {
 OPEN_ROWS = {('ASSET', 'type')}  # its cards are the codes of the organization, so the row is arranged as a whole
 
 
+def made_keys(organization, key):
+    from .models import ObjectList
+    return [f'made.{code}' for code in ObjectList.objects.filter(organization=organization, object_key=key).order_by('name', 'code').values_list('code', flat=True)]
+
+
 def card_keys(key):
-    """row -> keys of the cards the product can show there."""
+    """row -> keys of the cards the product can show there; `made` holds what the organization made."""
     from . import process_status as ps
     from .service_desk import STAGES
-    if key == 'ASSET': return dict(overview=['mine.ALL', 'mine.IN_USE', 'mine.ME'], stage=[f'status.{st}' for st in ps.KEPT], type=[], warranty=['warranty.SOON', 'warranty.OVER'])
-    out = dict(stage=[f'status.{v}' for v in ('OPEN', 'IN_PROGRESS')] if key == 'WORK_ORDER' else [f'stage.{code}' for code, _, _ in STAGES[key]], todo=ps.TODO[key])
+    if key == 'ASSET': return dict(overview=['mine.ALL', 'mine.IN_USE', 'mine.ME'], stage=[f'status.{st}' for st in ps.KEPT], type=[], warranty=['warranty.SOON', 'warranty.OVER'], made=[])
+    out = dict(stage=[f'status.{v}' for v in ('OPEN', 'IN_PROGRESS')] if key == 'WORK_ORDER' else [f'stage.{code}' for code, _, _ in STAGES[key]], todo=ps.TODO[key], made=[])
     if key != 'WORK_ORDER': out['mark'] = [f'mark.{v}' for v in ps.marks(key)]
     if key in ps.PRIORITY: out['priority'] = [f'priority.{v}' for v in ps.priorities(key)]
     if key in ps.SLA: out['sla'] = [f'sla.{v}' for v in ps.SLA_LABELS]
@@ -58,12 +65,13 @@ def _plain(items, product):
     return [i['key'] for i in items] == list(product)[:len(items)] and not any(len(i) > 1 for i in items)
 
 
-def validate(key, raw):
+def validate(key, raw, organization=None):
     """The stored form: {} when it says what the product shows anyway."""
     if raw in (None, {}): return {}
     if key not in ROWS: s.fail('INVALID_APP', '건수 현황이 있는 앱에만 지정합니다.')
     if not isinstance(raw, dict) or set(raw) - {'folded', 'rows', 'line'}: s.fail('INVALID_APP', '건수 현황 형식을 확인하십시오.')
     offered, out = card_keys(key), {}
+    made = made_keys(organization, key) if organization else []
     if type(raw.get('folded', True)) is not bool: s.fail('INVALID_APP', '건수 현황을 접을지 확인하십시오.')
     if raw.get('folded', True) is False: out['folded'] = False
     if 'rows' in raw:
@@ -71,11 +79,15 @@ def validate(key, raw):
         for row, given in zip(rows, raw['rows']):
             if 'cards' not in given: continue
             if (key, row['key']) in OPEN_ROWS: s.fail('INVALID_APP', f'{ROWS[key][row["key"]]} 줄은 줄 전체만 보이거나 숨깁니다.')
+            if row['key'] == 'made':  # only what was put there
+                cards = [c for c in _items(given['cards'], made) if not c.get('hidden')]
+                if cards: row['cards'] = cards
+                continue
             cards = _items(given['cards'], offered[row['key']])
             if not _plain(cards, offered[row['key']]): row['cards'] = cards
-        if not _plain(rows, offered): out['rows'] = rows
+        if any('cards' in r for r in rows) or not _plain(rows, offered): out['rows'] = rows
     if 'line' in raw:
-        line, known = raw['line'], {TOTAL, *(c for cards in offered.values() for c in cards)}
+        line, known = raw['line'], {TOTAL, *made, *(c for cards in offered.values() for c in cards)}
         if not isinstance(line, list) or len(line) > MAX_LINE or any(not isinstance(c, str) or c not in known for c in line) or len(set(line)) != len(line):
             s.fail('INVALID_APP', f'접었을 때의 한 줄 요약은 건수를 {MAX_LINE}개까지 한 번씩만 고르십시오.')
         if line != LINE[key]: out['line'] = line
@@ -87,7 +99,7 @@ def _arranged(product, saved):
     by, given = {i['key']: i for i in product}, [x for x in saved or [] if isinstance(x, dict)]
     known = [x for x in given if x.get('key') in by]
     named = {x['key'] for x in known}
-    return [(by[x['key']], bool(x.get('hidden')), x) for x in known] + [(i, False, {}) for i in product if i['key'] not in named]
+    return [(by[x['key']], bool(x.get('hidden')), x) for x in known] + [(i, bool(i.get('chosen_only')), {}) for i in product if i['key'] not in named]
 
 
 def _shown(card, total=False):
@@ -119,7 +131,7 @@ def editor(person, key):
     if key not in ROWS: return None
     from . import process_status as ps
     groups, total = ps.asset_groups(person) if key == 'ASSET' else ps.open_groups(person, key)
-    rows = [dict(key=g['key'], title=g['title'], whole=(key, g['key']) in OPEN_ROWS, cards=[dict(key=c['key'], **_shown(c)) for c in g['cards']]) for g in groups]
+    rows = [dict(key=g['key'], title=g['title'], whole=(key, g['key']) in OPEN_ROWS, cards=[dict(key=c['key'], **({'hidden': True} if c.get('chosen_only') else {}), **_shown(c)) for c in g['cards']]) for g in groups]
     return dict(rows=rows, line=LINE[key], max_line=MAX_LINE, total=dict(key=TOTAL, label=TOTALS.get(key, '진행 중'), value=total()))
 
 
