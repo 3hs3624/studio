@@ -55,11 +55,11 @@ def users(request,id=None):
                 action='VIEW_REVEALED' if reveal else 'VIEW_MASKED',request_id=request.request_id)
             profile=selected.profile
             c.update(**tabs('/console/users/'+str(selected.id),tab,[('profile','기본정보'),('roles','보유 역할'),('security','인증·보안'),('handover','인계'),('delegation','대결'),('sessions','세션'),('history','변경 이력')]),
-                reveal=reveal,profile=profile,masked_email=mask(profile.email),masked_phone=mask(profile.phone),masked_employee=mask(profile.employee_id),
+                reveal=reveal,profile=profile,masked_email=mask(profile.email),masked_mobile=mask(profile.mobile_phone),masked_office=mask(profile.office_phone),masked_employee=mask(profile.employee_id),
                 credential=state(selected),user_sessions=LoginSession.objects.filter(person=selected).order_by('-started_at')[:30],
                 assigned_roles=RoleGrant.objects.filter(person=selected),custom_roles=CustomRoleGrant.objects.filter(person=selected,active=True).select_related('role'),
                 user_groups=Membership.objects.filter(person=selected).select_related('group'),
-                user_changes=AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:50],
+                user_changes=profile_changes(AuditEvent.objects.filter(organization=actor.organization,entity_id=selected.id).select_related('actor').order_by('-created_at')[:50]),
                 privacy_events=PrivacyAccessEvent.objects.filter(subject=selected,organization=actor.organization).select_related('actor').order_by('-created_at')[:30])
             if tab=='roles':
                 from .role_members import person_screen
@@ -74,6 +74,15 @@ def users(request,id=None):
             PrivacyAccessEvent.objects.create(organization=actor.organization,actor=actor,subject=actor,action='LIST_MASKED',request_id=request.request_id)
         return render(request,'desk/users.html',c)
     except s.BusinessError as exc:return HttpResponse(exc.message,status=exc.status)
+
+
+def profile_changes(events):
+    """Which fields of the person were changed, in the words of the screen; the values are never kept."""
+    from .phone_numbers import LABELS
+    events=list(events)
+    for event in events:
+        if event.action in ('USER_PROFILE_CHANGED','OWN_CONTACTS_CHANGED'):event.profile_labels=', '.join(LABELS.get(x,x) for x in event.after_data.get('profile_fields') or [])
+    return events
 
 
 @login_required

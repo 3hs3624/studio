@@ -26,7 +26,7 @@ python manage.py initial_load --file initial-load.xlsx --actor <관리자 로그
 | 시트 | 내용 | 키(있으면 건너뜀) | 수행자에게 필요한 권한 |
 |---|---|---|---|
 | DEPARTMENTS | 부서(상위 부서 코드) | code | 조직·권한 관리 |
-| PEOPLE | 사용자(이름·연락처·사번·부서), 비밀번호 없이 생성 | username | 사용자 관리 |
+| PEOPLE | 사용자(이름·휴대전화·사무실 전화·사번·부서), 비밀번호 없이 생성. 예전 양식의 `phone` 열도 읽어 번호 형식에 따라 나눔 | username | 사용자 관리 |
 | GROUPS | 작업그룹 | code | 조직·권한 관리 |
 | GROUP_MEMBERS | 그룹 구성원 추가 | 그룹+사용자 | 조직·권한 관리 |
 | ROLE_ASSIGNMENTS | 기본 역할(AGENT 등)·사용자 정의 역할 배정 추가 | 역할+사용자 | 조직·권한 관리 |

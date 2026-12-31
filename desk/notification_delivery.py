@@ -154,9 +154,9 @@ def sms_text(content):
 
 def send_sms(channel, config, recipient, content):
     """Generic HTTPS SMS gateway (ADR-025): JSON {to, from, type, text} with a Bearer API key. Provider-specific
-    formats (NHN Cloud, Aligo, ...) go through a relay or an additional adapter."""
+    formats (NHN Cloud, Aligo, ...) go through a relay or an additional adapter. Only the mobile number gets text messages (ADR-122)."""
     from .cti import normalize
-    phone = normalize(getattr(getattr(recipient, 'profile', None), 'phone', '') if recipient else '')
+    phone = normalize(getattr(getattr(recipient, 'profile', None), 'mobile_phone', '') if recipient else '')
     if not 9 <= len(phone) <= 15:
         raise DeliveryError('NO_PHONE')
     kind, text = sms_text(content)

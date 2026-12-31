@@ -16,8 +16,8 @@ class OutboundAdapterTests(CatalogFixtures, TestCase):
     @classmethod
     def setUpTestData(cls):
         cls.build_catalog()
-        UserProfile.objects.update_or_create(person=cls.employee, defaults=dict(organization=cls.org, full_name='employee', phone='010-1234-5678'))
-        UserProfile.objects.update_or_create(person=cls.agent, defaults=dict(organization=cls.org, full_name='agent', phone='+82 10 9999 0000'))
+        UserProfile.objects.update_or_create(person=cls.employee, defaults=dict(organization=cls.org, full_name='employee', mobile_phone='010-1234-5678'))
+        UserProfile.objects.update_or_create(person=cls.agent, defaults=dict(organization=cls.org, full_name='agent', mobile_phone='+82 10 9999 0000'))
 
     def test_sms_sends_subject_and_link_only_and_requires_phone(self):
         ch = NotificationChannel.objects.create(organization=self.org, kind='SMS', name='문자', updated_by=self.admin,

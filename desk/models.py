@@ -840,7 +840,8 @@ class UserProfile(Base):
     given_name = models.CharField(max_length=150,blank=True)
     family_name = models.CharField(max_length=150,blank=True)
     email = models.EmailField(max_length=254,blank=True)
-    phone = models.CharField(max_length=40,blank=True)
+    mobile_phone = models.CharField(max_length=40,blank=True,db_column='phone')  # text messages go here (ADR-122); the column keeps its older name
+    office_phone = models.CharField(max_length=40,blank=True,default='',db_default='')
     employee_id = models.CharField(max_length=80,blank=True)
     mail_off = models.BooleanField(null=True)  # the person turned notice e-mails off; app notices and approval mails still come
 

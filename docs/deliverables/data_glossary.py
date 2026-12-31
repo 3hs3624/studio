@@ -129,7 +129,7 @@ numerator=분자;denominator=분모;recorded_by=입력자;response_minutes=응�
 publisher=제작사;pattern=이름 패턴;version_prefix=버전 앞자리;portlets=포틀릿 구성;opened_by=시작한 사람;posted_by=반영한 사람;posted_at=반영 일시;book_quantity=장부 수량;balance_version=잔량 버전;counted_quantity=실사 수량;
 counted_by=실사자;tracking=관리 방식;destination=출고·지급 위치;contact=연락처;ticket_type=접수 유형;basis=기한 기준;target_minutes=목표 시간(분);generated_by=작성자;cohort=집계 기준;as_of=기준 일시;totals=집계 결과;
 agreed_start_at=합의 시작 일시;requested_due_at=요청 완료 기한;agreed_due_at=합의 완료 기한;completion_source=완료 일시 출처;status_observed=확인한 상태;from_statuses=이전 상태 목록;full_name=성명;given_name=이름;
-family_name=성;phone=전화번호;employee_id=사번;format=수신 형식;due_days=심각도별 조치 기한(일);feed=수신 경로;vuln_id=취약점 식별자;cve=CVE 번호;record_id=조치 앱 데이터;first_seen=처음 발견 일시;last_seen=마지막 발견 일시;
+family_name=성;phone=전화번호;mobile_phone=휴대전화;office_phone=사무실 전화;employee_id=사번;format=수신 형식;due_days=심각도별 조치 기한(일);feed=수신 경로;vuln_id=취약점 식별자;cve=CVE 번호;record_id=조치 앱 데이터;first_seen=처음 발견 일시;last_seen=마지막 발견 일시;
 occurrences=발견 횟수;reopened=재발견 횟수;from_group=이전 그룹;to_group=이후 그룹;from_person=이전 담당자;to_person=이후 담당자;pid=프로세스 번호;app_label=앱 이름;session_data=세션 내용;expire_date=만료 일시;
 ExternalSystemEndpoint.system=외부 시스템;InboundCall.system=외부 시스템;ProcessVariant.system=기본 제공 여부;IntegrationClient.version=연계 API 게시 버전;IntegrationJob.version=연계 API 게시 버전;
 ObjectProcessBinding.version=워크플로우 게시 버전;ObjectScreen.version=화면 게시 버전;ProcessBinding.version=워크플로우 게시 버전;ProcessRun.version=워크플로우 게시 버전;ProcessRetirement.version=사용 중지한 게시 버전;

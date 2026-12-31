@@ -36,7 +36,7 @@ class IdentitySecurityTests(Fixtures,TestCase):
         with self.assertRaises(IntegrityError),transaction.atomic():
             UserProfile.objects.filter(person=self.admin).update(organization=self.other_org)
     def test_masked_contact_read_reveal_and_access_audit(self):
-        UserProfile.objects.filter(person=self.employee).update(email='alice@example.com',phone='01012345678')
+        UserProfile.objects.filter(person=self.employee).update(email='alice@example.com',mobile_phone='01012345678')
         response=self.client.get('/console/users/'+str(self.employee.id))
         self.assertNotContains(response,'alice@example.com');self.assertContains(response,'a***@example.com')
         self.assertContains(self.client.get('/console/users/'+str(self.employee.id)+'?reveal=1'),'alice@example.com')

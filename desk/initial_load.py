@@ -27,7 +27,8 @@ SHEETS = {
     'DEPARTMENTS': ('부서', [('code', True, '부서 코드(영문 대문자·숫자·밑줄)'), ('name', True, '부서명'),
                              ('parent_code', False, '상위 부서 코드'), ('description', False, '설명')]),
     'PEOPLE': ('사용자', [('username', True, '로그인 ID'), ('full_name', True, '이름'), ('email', False, '이메일'),
-                         ('phone', False, '전화번호'), ('employee_id', False, '사번'), ('department_code', False, '소속 부서 코드')]),
+                         ('mobile_phone', False, '휴대전화(문자 알림을 받는 번호)'), ('office_phone', False, '사무실 전화'),
+                         ('employee_id', False, '사번'), ('department_code', False, '소속 부서 코드')]),
     'GROUPS': ('작업그룹', [('code', True, '그룹 코드(영문 대문자·숫자·밑줄)'), ('name', True, '그룹명'), ('description', False, '설명')]),
     'GROUP_MEMBERS': ('그룹 구성원', [('group_code', True, '그룹 코드'), ('username', True, '로그인 ID')]),
     'ROLE_ASSIGNMENTS': ('역할 배정', [('role', True, '기본 역할 키(AGENT 등) 또는 사용자 정의 역할 코드'), ('username', True, '로그인 ID')]),
@@ -45,6 +46,7 @@ SHEETS = {
                                 ('type', True, '관계 유형(DEPENDS_ON 등)')]),
 }
 ORDER = list(SHEETS)
+OLDER = {'PEOPLE': {'phone'}}  # columns of files made before, still read (phone_numbers.sort)
 
 
 class Report:
@@ -84,7 +86,7 @@ def parse(sheets):
         if code not in SHEETS:
             errors.append({'sheet': name, 'row': 0, 'code': 'UNKNOWN_SHEET', 'message': '알 수 없는 시트입니다.'}); continue
         header = [h.strip().lower() for h in rows[0]]
-        known = {c for c, _, _ in SHEETS[code][1]}
+        known = {c for c, _, _ in SHEETS[code][1]} | OLDER.get(code, set())
         unknown = [h for h in header if h and h not in known]
         missing = [c for c, required, _ in SHEETS[code][1] if required and c not in header]
         if unknown or missing:
@@ -184,7 +186,7 @@ class Loader:
                 s.fail('USER_EXISTS', '다른 조직에서 쓰는 로그인 ID입니다.', 409)
             return False
         data = {'username': v['username'], 'full_name': v['full_name'], 'invite': True, 'reason': self.reason}
-        for key in ('email', 'phone', 'employee_id'):
+        for key in ('email', 'mobile_phone', 'office_phone', 'phone', 'employee_id'):
             if v.get(key): data[key] = v[key]
         if v.get('department_code'):
             dep = Department.objects.filter(organization=self.actor.organization, code=v['department_code'].upper()).first()

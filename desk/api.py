@@ -717,6 +717,11 @@ def delegation_command(request,id=None):
     return command(request,'dlg_end' if id else 'dlg_save',str(id) if id else None)
 
 
+@endpoint(['POST'])
+def own_contacts(request):
+    return command(request,'own_contacts')
+
+
 # ---- metadata catalog (Database Configuration, Domains, System Properties; ADR-011) ----
 
 def _config_reader(request):
