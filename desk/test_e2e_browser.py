@@ -270,7 +270,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         button, line = toggle.bounding_box(), menu.bounding_box()
         self.assertLessEqual(button['width'], 28)
         self.assertLess(line['x'] + line['width'] - button['x'] - button['width'], 16)  # at the right end
+        expect(toggle.locator('.to-fold')).to_be_visible(); expect(toggle.locator('.to-open')).to_be_hidden()  # « folds, ☰ opens
         toggle.click()
+        expect(toggle.locator('.to-open')).to_be_visible(); expect(toggle.locator('.to-fold')).to_be_hidden()
         self.assertEqual(round(menu.bounding_box()['width']), 52)
         heads = menu.locator('.nav-group-toggle')
         for i in range(heads.count()):
@@ -333,6 +335,44 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         console = menu.locator('.nav-group', has_text='업무 구성')
         console.locator('.nav-group-toggle').hover()
         with self.page.expect_navigation(url='**/console/menus'): console.locator('a', has_text='메뉴 구성').click()
+        self.assert_clean()
+
+    def test_every_icon_of_the_folded_menu_opens_its_group(self):
+        """Groups closed in the open menu ([모두 접기] or their heading) did not open beside their icon. Every icon of every menu,
+        with mouse, click and keyboard, in the window sizes of a laptop."""
+        menu, toggle = self.page.locator('#primary-navigation'), self.page.locator('.sidebar-toggle')
+        heads = menu.locator('.nav-group-toggle')
+        def opened(i, name):
+            box = heads.nth(i).locator('xpath=..').locator('.nav-group-links')
+            expect(box.locator('.nav-rail-title'), name).to_be_visible(); expect(box.locator('a').first, name).to_be_visible()
+            place, window = box.bounding_box(), self.page.viewport_size
+            self.assertGreaterEqual(place['y'], 48, name); self.assertLessEqual(place['y'] + place['height'], window['height'], name)
+            expect(menu.locator('.nav-group-links:visible'), name).to_have_count(1)
+            return box
+        def every_icon(path):
+            self.assertGreater(heads.count(), 1, path)
+            for i in range(heads.count()):
+                name = f"{path} {self.page.viewport_size['width']} {heads.nth(i).locator('.nav-group-title').text_content()}"
+                heads.nth(i).hover(); box = opened(i, name)
+                self.page.mouse.move(900, 500); expect(box, name).to_be_hidden()
+                heads.nth(i).click(); opened(i, name); self.page.mouse.click(900, 500); expect(box, name).to_be_hidden()
+                heads.nth(i).focus(); self.page.keyboard.press('Enter'); opened(i, name)
+                expect(box.locator('a').first, name).to_be_focused()
+                self.page.keyboard.press('Escape'); expect(box, name).to_be_hidden()
+        for user, path in (('manager', '/systems/service'), ('manager', '/systems/asset'), ('manager', '/systems/resource'), ('orgadmin', '/console')):
+            self.login(user)
+            self.page.goto(self.url(path))
+            self.page.locator('[data-nav-all=collapse]').click()
+            toggle.click()
+            every_icon(path)
+            for width, height in ((1536, 730), (1366, 620), (1100, 560)):  # and on pages that start with the icons
+                self.page.set_viewport_size({'width': width, 'height': height}); self.page.reload()
+                every_icon(path)
+            toggle.click()  # in the open menu the groups are still closed, except the one of this page, and open on their heading
+            shown = menu.locator('.nav-group:has(a[aria-current=page])').count()
+            expect(menu.locator('.nav-group-links:visible')).to_have_count(shown)
+            heads.last.click()
+            expect(menu.locator('.nav-group-links:visible')).to_have_count(shown + 1)
         self.assert_clean()
 
     def test_folded_side_menu_by_touch(self):
