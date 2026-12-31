@@ -51,6 +51,15 @@ document.addEventListener('click',event=>{
   }catch(e){}
 },true);
 
+// ---- 건수 현황 접기 (ADR-117): the setting says how it comes; what this browser chose last wins ----
+desk.ready(root=>{
+  for(const box of desk.all(root,'details[data-fold]')){
+    const KEY=`studio.fold.${box.dataset.fold}`;
+    try{const last=localStorage.getItem(KEY);if(last)box.open=last==='open';}catch(e){}
+    box.querySelector('summary').addEventListener('click',()=>setTimeout(()=>{try{localStorage.setItem(KEY,box.open?'open':'closed');}catch(e){}}));
+  }
+});
+
 // ---- 목표 시간: [data-live] 는 1분 안에 새 값을 보인다 ----
 if(document.querySelector('[data-live]'))setInterval(async()=>{
   if(document.hidden||document.querySelector('dialog[open]'))return;

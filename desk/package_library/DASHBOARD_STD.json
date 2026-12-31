@@ -2,7 +2,7 @@
  "format": "studio-package",
  "version": 1,
  "package_code": "DASHBOARD_STD",
- "package_version": "1.1.0",
+ "package_version": "1.2.0",
  "name": "표준 대시보드",
  "description": "통합 홈과 IT서비스·IT자산·IT자원 현황을 시작 센터로 제공 (ADR-060 D3)",
  "components": [
@@ -453,37 +453,9 @@
     "priority": 900,
     "portlets": [
      {
-      "type": "METRICS",
+      "type": "BOARD",
       "title": "자산 현황",
-      "items": [
-       {
-        "label": "조회 가능한 자산",
-        "object": "ASSET",
-        "list": "DSH_ASSET_ALL",
-        "warn": null,
-        "alarm": null,
-        "higher_is_worse": true,
-        "path": "/assets"
-       },
-       {
-        "label": "사용 중 자산",
-        "object": "ASSET",
-        "list": "DSH_ASSET_IN_USE",
-        "warn": null,
-        "alarm": null,
-        "higher_is_worse": true,
-        "path": "/assets?status=IN_USE"
-       },
-       {
-        "label": "내 지급 자산",
-        "object": "ASSET",
-        "list": "DSH_ASSET_MINE",
-        "warn": null,
-        "alarm": null,
-        "higher_is_worse": true,
-        "path": "/my-assets"
-       }
-      ]
+      "object": "ASSET"
      },
      {
       "type": "RESULT_SET",
@@ -491,13 +463,14 @@
       "object": "ASSET",
       "list": "DSH_ASSET_ALL",
       "limit": 6,
-      "width": "HALF"
+      "width": "HALF",
+      "hidden": true
      },
      {
       "type": "MENU",
       "title": "업무 바로가기",
       "area": "ASSET",
-      "width": "HALF"
+      "width": "FULL"
      }
     ],
     "actions": [

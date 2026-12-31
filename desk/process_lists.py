@@ -13,7 +13,7 @@ from .people_names import full
 
 KEYS = ('INCIDENT', 'SERVICE_REQUEST', 'PROBLEM', 'CHANGE', 'RELEASE', 'WORK_ORDER')
 WORK_STAGES = {'OPEN': '배정', 'IN_PROGRESS': '수행', 'DONE': '종료', 'CANCELLED': '종료'}
-MARKS = {'PENDING': '보류', 'RETURNED': '반려됨'}
+MARKS = {'PENDING': '보류', 'RETURNED': '반려됨', 'OBSERVING': '재발 관찰'}
 
 
 # ---------------------------------------------------------------- 단계 · 진행
@@ -115,13 +115,12 @@ def columns(key):
 # ---------------------------------------------------------------- filters
 
 def filters(person, key):
-    """보류·반려됨 and 담당 그룹, on the management and status lists."""
+    """보류·반려됨·재발 관찰 and 담당 그룹, on the management and status lists."""
     from .models import Group
-    from .process_status import _readable
+    from .process_status import _readable, marks
     out = []
     if key != 'WORK_ORDER' and _readable(person, key, 'status'):
-        values = [v for v in MARKS if v == 'RETURNED' or key in ('INCIDENT', 'SERVICE_REQUEST')]
-        out.append(dict(param='mark', label='표시', values=values, apply=_marked(key), error='표시를 확인하십시오.', labels=MARKS.get))
+        out.append(dict(param='mark', label='표시', values=marks(key), apply=_marked(key), error='표시를 확인하십시오.', labels=MARKS.get))
     if key != 'RELEASE' and _readable(person, key, 'group'):
         names = {str(g.id): g.name for g in Group.objects.filter(organization=person.organization, active=True).order_by('name')}
         out.append(dict(param='group', label='담당 그룹', values=list(names), field='group_id', error='담당 그룹을 확인하십시오.', labels=names.get))
@@ -130,7 +129,7 @@ def filters(person, key):
 
 def _marked(key):
     def apply(p, qs, chosen):
-        if chosen == 'PENDING': return qs.filter(status='PENDING')
+        if chosen in ('PENDING', 'OBSERVING'): return qs.filter(status='PENDING' if chosen == 'PENDING' else 'RESOLVED')
         from .models import RecordReturn
         sent_back = RecordReturn.objects.filter(organization=p.organization, object_key=key, ended_at__isnull=True).values('object_id')
         return qs.filter(Q(status='RETURNED') | Q(id__in=sent_back))

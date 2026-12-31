@@ -29,6 +29,8 @@ Portlet types
 - MENU:       {"type": "MENU", "title"?, "area": "HOME"|"SERVICE"|"ASSET"|"RESOURCE"}  the area's side menu, as the reader sees it
 - REPORT:     {"type": "REPORT", "title", "report": "<ReportDefinition code>", "limit": 1..50}  run live as the reader (D5)
 - SLA_LIVE:   {"type": "SLA_LIVE", "title"?}  realtime SLA summary per active contract (D5, service managers)
+- BOARD:      {"type": "BOARD", "title"?, "object": "ASSET"}  the count board of 자산현황: its rows, cards and folding are arranged
+              in the Application Designer (count_board, ADR-117)
 """
 import re
 
@@ -37,14 +39,14 @@ from .models import ObjectList, StartCenter
 
 CODE = re.compile(r'[A-Z][A-Z0-9_]{0,39}')
 PATH = re.compile(r'/[A-Za-z0-9_\-/?=&.%]{0,199}')
-TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
+TYPES = ('INBOX', 'RESULT_SET', 'KPI', 'LINKS', 'NOTICE', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE', 'BOARD')
 MAX_PORTLETS = 12
 AREAS = {'HOME': '/', 'SERVICE': '/systems/service', 'ASSET': '/systems/asset', 'RESOURCE': '/systems/resource'}
 AREA_LABELS = {'HOME': '통합 홈', 'SERVICE': 'IT서비스 현황', 'ASSET': 'IT자산 현황', 'RESOURCE': 'IT자원 현황'}
 WIDTHS = ('THIRD', 'HALF', 'FULL')
 MAX_PER_ROW = 8
 MAX_METRICS = 8  # as many as fit in the longest row
-WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE')
+WIDE = ('INBOX', 'RESULT_SET', 'METRICS', 'MENU', 'REPORT', 'SLA_LIVE', 'BOARD')
 MAX_ACTIONS = 3
 AUDIENCES = ('WORKERS', 'REQUESTERS')
 
@@ -141,7 +143,7 @@ def _portlets(p, raw):
                    'KPI': {'type', 'title', 'object', 'list', 'warn', 'alarm', 'higher_is_worse'},
                    'LINKS': {'type', 'title', 'links', 'style', 'per_row'}, 'NOTICE': {'type', 'title', 'text'},
                    'METRICS': {'type', 'title', 'items', 'per_row'}, 'MENU': {'type', 'title', 'area'},
-                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}}[t] | {'width', 'requires', 'lacks', 'audience', 'hidden'}
+                   'REPORT': {'type', 'title', 'report', 'limit'}, 'SLA_LIVE': {'type', 'title'}, 'BOARD': {'type', 'title', 'object'}}[t] | {'width', 'requires', 'lacks', 'audience', 'hidden'}
         extra = set(item) - allowed
         if extra: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿에 쓸 수 없는 항목: ' + ', '.join(sorted(extra)))
         width = item.get('width')
@@ -211,6 +213,9 @@ def _portlets(p, raw):
             out.append({'type': t, 'title': _title(item), 'report': code, 'limit': limit})
         elif t == 'SLA_LIVE':
             out.append({'type': t, 'title': _title(item, False) or '실시간 SLA 현황'})
+        elif t == 'BOARD':
+            if item.get('object') != 'ASSET': s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 건수 현황은 자산(ASSET)만 놓을 수 있습니다.')
+            out.append({'type': t, 'title': _title(item, False) or '자산 현황', 'object': 'ASSET'})
         elif t == 'MENU':
             area = item.get('area')
             if area not in AREAS: s.fail('INVALID_PORTLET', f'{n}번째 포틀릿: 메뉴 영역은 {", ".join(AREAS)} 중 하나입니다.')
@@ -384,6 +389,9 @@ def render(p, center, request=None):
                 view['links'] = [link for link in portlet['links'] if _allowed(p, link['path'])]
             elif t == 'METRICS':
                 view['metrics'] = [m for m in (_metric(p, item) for item in portlet['items']) if m is not None]
+            elif t == 'BOARD':
+                from .count_board import asset_board
+                view['board'] = asset_board(p)
             elif t == 'MENU':
                 view['groups'] = _menu(p, portlet['area'])
             elif t == 'REPORT':

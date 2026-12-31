@@ -131,7 +131,7 @@ def save(actor, code, data, request_id):
         from .app_runtime import generated
         from .block_layout import validate as valid_layout
         if app.kind == 'SYSTEM' and not generated(app.object.key): s.fail('INVALID_APP', '이 시스템 앱은 제품이 정한 화면을 쓰므로 배치를 바꿀 수 없습니다.')
-        app.layout = valid_layout(data['layout'])
+        app.layout = valid_layout(data['layout'], app.object.key if app.kind == 'SYSTEM' else None)
     if 'roles' in data: app.roles = _roles(actor, data['roles'])
     for flag in ('menu', 'active'):
         if flag in data:
@@ -144,8 +144,8 @@ def save(actor, code, data, request_id):
 
 
 def only_arranges(organization, code, data):
-    """The save changes nothing but where the blocks of a record stand: columns, order, width. What a form asks for, the columns
-    of an entry form and what is shown stay as they are."""
+    """The save changes nothing but where the blocks of a record stand (columns, order, width) and which counts its status screen
+    shows. What a form asks for, the columns of an entry form and what a record shows stay as they are."""
     from .block_layout import of
     app = MetaApp.objects.filter(organization=organization, code=code).select_related('object').first()
     if not app or not isinstance(data, dict): return False

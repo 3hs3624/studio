@@ -228,7 +228,8 @@ def app_designer(request, code=None):
                 history.append(dict(version=after.get('version'), at=timezone.localtime(e.created_at).strftime('%Y-%m-%d %H:%M'), actor=e.actor.display_name,
                                     reason=after.get('reason') or '', list_columns=after.get('list_columns') or [], sections=after.get('sections') or [],
                                     dialogs=after.get('dialogs') or {}, layout=after.get('layout') or {}))
-            editor = dict(layout_default=block_layout.DEFAULT, max_width=block_layout.MOST, kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
+            from . import count_board
+            editor = dict(board=count_board.editor(p, app.object.key) if generated else None, layout_default=block_layout.DEFAULT, max_width=block_layout.MOST, kind=app.kind, generated=generated, max_columns=MAX_COLUMNS, max_sections=MAX_SECTIONS,
                           attributes=[dict(key=a.key, label=names.get(a.key) or a.label_override or a.label) for a in applications.attributes(app)],
                           list_fields=[dict(key=k, label=v) for k, v in list_only.items()], detail_fields=[dict(key=k, label=v) for k, v in detail_only.items()],
                           related=[dict(key=k, title=v[0]) for k, v in tabs.items()],

@@ -295,7 +295,6 @@ def system_home(request,system):
         c.update(metrics=[{'label':'조회 가능한 자산','value':qs.count(),'url':'/assets'},
             {'label':'사용 중 자산','value':qs.filter(status='IN_USE').count(),'url':'/assets?status=IN_USE'},
             {'label':'내 지급 자산','value':qs.filter(custodian=p).count(),'url':'/my-assets'}],
-            recent_items=[{'title':a.name,'number':a.asset_no,'status':a.status,'url':'/assets/'+str(a.id)} for a in qs.order_by('-created_at')[:6]],recent_title='최근 등록 자산',
             primary_url='/assets/new' if c['is_asset_manager'] else '/my-assets',primary_label='자산 등록' if c['is_asset_manager'] else '내 지급 자산')
     else:
         from .delivery import overview
@@ -303,7 +302,7 @@ def system_home(request,system):
         return render(request,'desk/delivery-home.html',c)
     from .menu_access import path_allowed
     c['metrics']=[metric for metric in c['metrics'] if path_allowed(p,metric['url'])]
-    c['recent_items']=[item for item in c['recent_items'] if path_allowed(p,item['url'])]
+    c['recent_items']=[item for item in c.get('recent_items',[]) if path_allowed(p,item['url'])]
     if not path_allowed(p,c['primary_url']):c.update(primary_url='/',primary_label='통합 홈')
     labels={'NEW':'접수','ASSIGNED':'접수 · 배정됨','IN_PROGRESS':'처리','PENDING':'보류','RETURNED':'반려됨','CANCELLED':'취소','RESOLVED':'해결','CLOSED':'종료','UNVERIFIED':'미검증','STOCK':'보관','IN_USE':'사용 중','RETIRED':'폐기','ACTIVE':'운영 중','INACTIVE':'비활성'}
     for item in c['recent_items']: item['status_label']=labels.get(item['status'],item['status'])

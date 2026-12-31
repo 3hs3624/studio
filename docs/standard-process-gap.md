@@ -164,4 +164,4 @@
 |---|---|---|
 | G-73 | 상세 화면 안의 목록은 본문의 전체 너비(오른쪽 처리 단계·댓글 영역을 뺀 너비)를 씀 | 기준표 문구를 정하면 끝남 |
 
-화면에 보이는 이름과 단계도 기준과 하나씩 대조했습니다. 등록 화면의 이름은 [ADR-097](adr/097-registration-names.md), 업무별 첫 단계와 단계별 현황 카드(U-03)는 [ADR-098](adr/098-stages-of-the-standard.md), 다른 업무로 잇는 단추와 접수 단계의 담당자 이관 이름(U-13)은 [ADR-099](adr/099-names-of-the-follow-up-buttons.md)로 맞췄습니다.
+화면에 보이는 이름과 단계도 기준과 하나씩 대조했습니다. 등록 화면의 이름은 [ADR-097](adr/097-registration-names.md), 업무별 첫 단계와 단계별 현황 카드(U-03)는 [ADR-098](adr/098-stages-of-the-standard.md)과 [ADR-117](adr/117-count-boards.md), 다른 업무로 잇는 단추와 접수 단계의 담당자 이관 이름(U-13)은 [ADR-099](adr/099-names-of-the-follow-up-buttons.md)로 맞췄습니다.

@@ -101,7 +101,7 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
         self.get(self.employee, '/work/incidents/open', 403)
 
     def board(self, person, path):
-        return {x['title']: {m['label']: m for m in x['metrics']} for x in self.get(person, path).context['portlets'] if 'metrics' in x}
+        return {x['title']: {m['label']: m for m in x['metrics']} for x in self.get(person, path).context['board']['rows']}
 
     def test_status_board_counts_match_the_filtered_list(self):
         now = timezone.now()
@@ -118,10 +118,14 @@ class MenuLayoutTests(CatalogFixtures, TestCase):
                 with self.subTest(m['url']): self.assertEqual(self.get(self.agent, '/work/incidents/open' + m['url']).context['total'], m['value'])
         self.problem('문제', 'ANALYSIS')
         self.assertEqual(self.board(self.agent, '/work/problems/open')['우선순위별']['P3']['value'], 1)
-        self.assertEqual(list(self.board(self.agent, '/work/changes/open')), ['단계별', '표시', '위험도별'])
+        self.assertEqual(list(self.board(self.agent, '/work/changes/open')), ['단계별', '표시', '유형별', '위험도별(등급)', '조치 대상'])
         s.execute(self.employee, 'req_create', {'catalog_version_id': self.version_id, 'values': VALUES}, uuid.uuid4().hex, uuid.uuid4())
         requests = self.board(self.manager, '/work/requests/open')
-        self.assertEqual(list(requests), ['단계별', '표시', '우선순위별', 'SLA'])
+        self.assertEqual(list(requests), ['단계별', '표시', '우선순위별', 'SLA', '조치 대상'])
+        for kind in ('requests', 'incidents', 'problems', 'changes', 'change-tasks'):  # counts of what is open, folded, and nothing else (ADR-117)
+            page = self.get(self.manager, f'/work/{kind}/open')
+            self.assertEqual({x['type'] for x in page.context['board']['rows']}, {'METRICS'})
+            self.assertRegex(page.content.decode(), r'<details class="count-fold" data-fold="[A-Z_]+">')
         for cards in requests.values():
             for m in cards.values(): self.assertEqual(self.get(self.manager, '/work/requests/open' + m['url']).context['total'], m['value'])
 
