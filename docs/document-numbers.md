@@ -39,8 +39,8 @@
 | 3HS-STU_EI609 | [작업 기록 2026-11-17~18.docx](https://drive.google.com/file/d/1KzLyfvhH4Df7Xj3UZjpBeFJkNSrdr7x2/view) | 작업 인계 기록 |  |
 | 3HS-STU_ET701 | [통합시험 시나리오.xlsx](https://drive.google.com/file/d/1Uh0Cjt_ItXgA1CmbpwVIpKcIy65-dVoJ/view) | 통합시험 시나리오 |  |
 | 3HS-STU_ET702 | [ITSM-01 통합본 점검 결과.docx](https://drive.google.com/file/d/1U0YnsRlN9K5bTWHUnqE1xoia6mU7lqep/view) | 통합시험 결과서 |  |
-| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1_YoH2uNNpuMFQ11F60AU85J5l_4DP9C0/view) | 사용자·운영자 매뉴얼 |  |
-| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/1ixlGSPfwKB_fyxX49_TvHKtzYml4YL0H/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A1 | [Studio 사용자 매뉴얼.docx](https://drive.google.com/file/d/1N9AI82BSSnLNeME2d987sFjf02AHWKFA/view) | 사용자·운영자 매뉴얼 |  |
+| 3HS-STU_ES801-A2 | [Studio 운영자 매뉴얼.docx](https://drive.google.com/file/d/19598Ti0Ar9feBDp3RA5jh-JBJ5fAcbzn/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A3 | [Studio 프레임워크 개발 매뉴얼.docx](https://drive.google.com/file/d/1NvTHGwBx0kbEiai9rscA-VUaEVGl5lfZ/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES801-A4 | [Studio 설치 매뉴얼.docx](https://drive.google.com/file/d/1nk-kkWLxx5FHYN2vy_JIofIuIKRzO9ms/view) | 사용자·운영자 매뉴얼 |  |
 | 3HS-STU_ES802 | [Studio ITSM 프로세스 사용자·운영 매뉴얼.docx](https://drive.google.com/file/d/1ZhyROVYq2vbFN0OrVaHiVarFfn8MX1dD/view) | 프로세스 매뉴얼 |  |
