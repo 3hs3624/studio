@@ -332,6 +332,9 @@ def rule(key, obj, action, status=None):
     """The rule of an action for this record in its current (or the given) stage, or None when it is not offered."""
     found = rules(obj, key).get(status or obj.status, {}).get(action)
     if key in ('CHANGE', 'RELEASE') and action == 'INCIDENT' and obj.outcome != 'FAILED': return None
+    if found and key == 'INCIDENT' and action in (*TRANSFERS, 'KB_REGISTER'):  # its content stays with the security group (ADR-110)
+        from .secret_incidents import secret
+        if secret(obj): return None
     if found is None or action != 'WORK_ORDER' or key != 'CHANGE': return found
     mode = found['types'].get(obj.type)
     if mode is None:  # not set for this type in the workflow: the control of the change type decides (ADR-019)

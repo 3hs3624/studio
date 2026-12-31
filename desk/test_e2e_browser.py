@@ -2789,6 +2789,7 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.transition('agent', ident, 'START')
         t.refresh_from_db(); self.assertEqual(t.status, 'IN_PROGRESS')
         self.login('agent'); page.goto(address)
+        expect(page.locator('#main')).to_contain_text('문제 이관')
         page.locator('main [data-dialog-open=dialog-itsm_security]').first.click()
         form = page.locator('dialog[open] form')
         expect(page.locator('dialog[open]')).to_contain_text('처리 단계이면 단계는 그대로이고 보안 그룹이 [내가 담당하기]로 이어서 처리합니다')
@@ -2803,6 +2804,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         take.click()
         with self.saving(): page.locator('dialog[open] button.primary').click()
         t.refresh_from_db(); self.assertEqual((t.assignee_id, t.status), (manager.id, 'IN_PROGRESS'))
+        page.goto(address)  # the content stays with the group: no question whose answer the server would refuse
+        expect(page.get_by_role('button', name='처리완료').first).to_be_visible()
+        for name in ('문제 이관', '변경 이관'): expect(page.locator('#main')).not_to_contain_text(name)
         page.goto(self.url('/work/incidents')); expect(page.locator('#main')).to_contain_text(t.number)
 
     def test_30_the_progress_diagram_of_a_change_sent_back_and_its_switch(self):
