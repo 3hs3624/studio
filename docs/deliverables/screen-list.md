@@ -1,6 +1,6 @@
-# 화면 목록 (화면설계서 2.25)
+# 화면 목록 (화면설계서 2.26)
 
-기준: 표준 프로세스 반영본(마이그레이션 0106), 2026-12-31. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
+기준: 표준 프로세스 반영본(마이그레이션 0107), 2026-12-31. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
 | 화면 ID | 영역 | 화면 이름 | 주소 | 권한 | 관련 기능 |
 |---|---|---|---|---|---|
@@ -13,7 +13,7 @@
 | COM-06 | 공통·포털 | 내가 할 일 | `/tasks/todo` | 로그인 사용자 | COMMON-02 |
 | COM-07 | 공통·포털 | 알림함 | `/notifications` | 로그인 사용자 | COMMON-05 |
 | COM-08 | 공통·포털 | 피드백 목록 | `/feedback` | 로그인 사용자 | COMMON-07 |
-| COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-04, IAM-06 |
+| COM-09 | 공통·포털 | 내 정보 | `상단 이름 단추` | 로그인 사용자 | IAM-01, IAM-04, IAM-06 |
 | COM-10 | 공통·포털 | 계정 보안 | `/account/security` | 로그인 사용자 | SEC-02 |
 | COM-11 | 공통·포털 | 대결 설정 | `/account/delegation` | 로그인 사용자 | IAM-06 |
 | COM-11-1 | 공통·포털 | 대결 설정(프로세스별 지정) | `/account/delegation` | 로그인 사용자 | IAM-06 |
@@ -117,7 +117,9 @@
 | CON-01 | 운영 콘솔: 조직·보안 | 콘솔 홈 | `/console` | 콘솔 접근 | COMMON-01 |
 | CON-01-1 | 운영 콘솔: 조직·보안 | 운영 시작 전 확인 창 | `/?launch=open`, `/console?launch=open` | config.manage | OPS-09 |
 | CON-02 | 운영 콘솔: 조직·보안 | 사용자 관리 | `/console/users` | 콘솔 접근, users.manage | IAM-01, IAM-02 |
+| CON-02-1 | 운영 콘솔: 조직·보안 | 사용자 등록 창 | `/console/users의 사용자 등록` | 콘솔 접근, users.manage | IAM-01 |
 | CON-03 | 운영 콘솔: 조직·보안 | 사용자 상세 | `/console/users/{id}` | 콘솔 접근, users.manage | IAM-01, SEC-05 |
+| CON-03-1 | 운영 콘솔: 조직·보안 | 사용자 정보 수정 창 | `/console/users/{id}의 정보 수정` | 콘솔 접근, users.manage | IAM-01, SEC-05 |
 | CON-04 | 운영 콘솔: 조직·보안 | 조직·권한: 부서 | `/console/access?tab=departments` | 콘솔 접근, iam.manage | IAM-03 |
 | CON-05 | 운영 콘솔: 조직·보안 | 조직·권한: 메뉴와 데이터 범위 | `/console/access?tab=menus` | 콘솔 접근, iam.manage | IAM-05 |
 | CON-05-1 | 운영 콘솔: 조직·보안 | 조직·권한: 역할 | `/console/access?tab=roles` | 콘솔 접근, iam.manage | IAM-04 |
@@ -163,6 +165,7 @@
 | CFG-18 | 운영 콘솔: 구성 | 시작 센터 | `/console/start-centers/{id}` | 콘솔 접근, config.manage | COMMON-03 |
 | CFG-19 | 운영 콘솔: 구성 | 메뉴 구성 | `/console/menus` | 콘솔 접근, config.manage | COMMON-04 |
 | CFG-20 | 운영 콘솔: 구성 | 시스템 속성 | `/console/properties` | 콘솔 접근, config.manage | OPS-02 |
+| CFG-20-1 | 운영 콘솔: 구성 | 시스템 속성 수정 창 | `/console/properties의 수정` | 콘솔 접근, config.manage | OPS-02, IAM-01 |
 | CFG-21 | 운영 콘솔: 구성 | 카탈로그 설정 | `/console/catalog` | 콘솔 접근, service.manage | ITSM-01 |
 | CFG-22 | 운영 콘솔: 구성 | SLA 설정 | `/console/sla` | 콘솔 접근, service.manage | SLM-01 |
 | CFG-23 | 운영 콘솔: 구성 | 적기처리율 관리 | `/console/slm` | 콘솔 접근, service.manage | SLM-02 |

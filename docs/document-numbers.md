@@ -26,7 +26,7 @@
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.10.docx](https://drive.google.com/file/d/1lVaGtktGn_dJyzcXYFXWERqElHTfO6Y1/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A2 | [Studio 개발 문서 v0.20.docx](https://drive.google.com/file/d/1u8LkkTuFQuLOPcnUzEC_Lfvo5FgllMUC/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
 | 3HS-STU_ED501-A3 | [Studio Docker AP·DB 서버 구성 계획 v1.0.docx](https://drive.google.com/file/d/1ZBW0Ilp56jDdU2_2EOPWCwCuQ6w_gxKW/view) | 시스템 아키텍처 정의서 | 가까운 번호 |
-| 3HS-STU_ED502 | [통합 ITSM 화면설계서_v2.25.pptx](https://drive.google.com/file/d/1lxTm__Ex0QVop1aUzy0YfuxTO2zqQSxB/view) | 화면설계서 |  |
+| 3HS-STU_ED502 | [통합 ITSM 화면설계서_v2.26.pptx](https://drive.google.com/file/d/1Z1mSRje_H_Xek8uCKABJjsdDGOGJ_LVj/view) | 화면설계서 |  |
 | 3HS-STU_ED503 | [PLT-02 명세.docx](https://drive.google.com/file/d/1x46ATIJCYqoN2rReQVd-YKGAh54JxUr1/view) | 권한정의서 |  |
 | 3HS-STU_ED504 | [통합 ITSM 테이블정의서.xlsx](https://drive.google.com/file/d/1j9ouhmROJ59HTWD0QTiXFDFkz73saYgX/view) | 테이블 정의서 |  |
 | 3HS-STU_ED505 | [PLT-07 명세.docx](https://drive.google.com/file/d/18wGC1YhUO8TGVNBOUIhQsUub3tidDXbY/view) | 인터페이스 정의서 |  |
