@@ -475,10 +475,24 @@ const activationToken=document.getElementById('activation-token');if(activationT
 
 
 // Native dialogs provide focus containment, Escape dismissal and focus return.
+// What belongs together stands together, in two columns (one on a narrow window). Roles and groups stand beside each other
+// while both are short; a long list takes the whole width and runs in two columns itself.
+function showProfile(content,value){
+  const make=(tag,text,name)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(name)e.className=name;return e;};
+  const block=(title,full,...parts)=>{const e=make('section','','profile-block'+(full?' full':''));e.append(make('h3',title),...parts);content.append(e);};
+  const pairs=(...rows)=>{const list=make('dl');for(const [label,text] of rows){const row=make('div');row.append(make('dt',label),make('dd',text));list.append(row);}return list;};
+  const names=rows=>{if(!rows.length)return make('p','없음');const list=make('ul');for(const x of rows){const item=make('li');item.append(make('span',x.name),make('small',x.paths.join(' / ')));list.append(item);}return list;};
+  const long=Math.max(value.roles.length,value.groups.length)>5;
+  block('기본 정보',false,pairs(['이름',value.name],['로그인 ID',value.username],['부서',value.department]));
+  block('연락처',false,pairs(['이메일',value.email||'-'],['휴대전화',value.mobile_phone||'-'],['사무실 전화',value.office_phone||'-']));
+  block('대결',true,pairs(['내 대결자',value.away||'없음'],['내가 대신하는 사람',value.stands_in.join(', ')||'없음']));
+  block('적용 역할',long,names(value.roles));
+  block('소속 그룹',long,names(value.groups));
+}
 const profileDialog=document.getElementById('self-profile-dialog');
 document.querySelectorAll('[data-profile-open]').forEach(button=>button.addEventListener('click',async()=>{
   const content=profileDialog.querySelector('[data-profile-content]');content.textContent='불러오는 중…';profileDialog.showModal();
-  try{const response=await fetch('/account/profile',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)throw Error('사용자 정보를 불러오지 못했습니다. 다시 로그인하십시오.');const value=await response.json();content.textContent='';const list=document.createElement('dl');for(const [label,text] of [['이름',value.name],['로그인 ID',value.username],['부서',value.department],['이메일',value.email||'-'],['휴대전화',value.mobile_phone||'-'],['사무실 전화',value.office_phone||'-'],['적용 역할',value.roles.map(r=>r.name+' ('+r.paths.join(' / ')+')').join(', ')],['소속 그룹',value.groups.map(g=>g.name+' ('+g.paths.join(' / ')+')').join(', ')||'없음'],...(value.away?[['내 대결자',value.away]]:[]),...(value.stands_in.length?[['내가 대신하는 사람',value.stands_in.join(', ')]]:[])]){const term=document.createElement('dt'),description=document.createElement('dd');term.textContent=label;description.textContent=text;list.append(term,description);}content.append(list);const own=profileDialog.querySelector('[data-own-contacts]');if(own)own.hidden=!value.own_contacts;}catch(error){content.textContent=error.message;}
+  try{const response=await fetch('/account/profile',{credentials:'same-origin',headers:{Accept:'application/json'}});if(!response.ok)throw Error('사용자 정보를 불러오지 못했습니다. 다시 로그인하십시오.');const value=await response.json();content.textContent='';showProfile(content,value);const own=profileDialog.querySelector('[data-own-contacts]');if(own)own.hidden=!value.own_contacts;}catch(error){content.textContent=error.message;}
 }));
 profileDialog?.querySelectorAll('[data-dialog-page]').forEach(link=>link.addEventListener('click',()=>profileDialog.close())); // its window takes the place of this one
 profileDialog?.querySelector('[data-profile-close]').addEventListener('click',()=>profileDialog.close());

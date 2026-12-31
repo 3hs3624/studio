@@ -591,7 +591,11 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         expect(self.page.locator('.topbar a', has_text='내 계정 보안')).to_have_count(0)
         expect(mark).to_be_hidden()
         name.click()
-        expect(profile.locator('dl')).to_be_visible()
+        block = lambda title: profile.locator('.profile-block', has=self.page.locator('h3', has_text=title))
+        place = lambda title: block(title).bounding_box()
+        expect(block('대결')).to_contain_text('내 대결자없음')
+        self.assertEqual(place('기본 정보')['y'], place('연락처')['y'])  # two columns
+        self.assertGreater(place('연락처')['x'], place('기본 정보')['x'])
         shot('profile')
         profile.locator('a', has_text='대결 설정').click()
         expect(window).to_be_visible(); expect(profile).to_be_hidden()
@@ -654,6 +658,9 @@ class BrowserFlowTests(StaticLiveServerTestCase):
         self.page.set_viewport_size({'width': 390, 'height': 800})
         self.login('manager')
         self.page.locator('.account .avatar').click()
+        expect(block('연락처')).to_be_visible()
+        self.assertEqual(place('기본 정보')['x'], place('연락처')['x'])  # one column
+        self.assertTrue(profile.evaluate('e=>e.scrollWidth<=e.clientWidth'))
         profile.locator('a', has_text='대결 설정').click()
         expect(window).to_be_visible()
         self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
