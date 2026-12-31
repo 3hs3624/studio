@@ -1,4 +1,4 @@
-# 화면 목록 (화면설계서 2.23)
+# 화면 목록 (화면설계서 2.24)
 
 기준: 표준 프로세스 반영본(마이그레이션 0105), 2026-12-31. 화면마다의 배치, 구성, 항목은 [화면설계서.pptx](README.md)에 있다. 관련 기능 ID는 [기능명세서](functional-spec.md)를 본다. "표준 프로세스"가 붙은 화면과 월 평가 화면은 표준 패키지를 설치하거나 월 평가를 켜야 나온다.
 
@@ -8,6 +8,7 @@
 | COM-02 | 공통·포털 | 통합 포털 | `/` | 로그인 사용자 | COMMON-01, COMMON-02, COMMON-03 |
 | COM-03 | 공통·포털 | IT서비스 현황 | `/systems/service` | 로그인 사용자 | COMMON-01, COMMON-03 |
 | COM-04 | 공통·포털 | IT자산 현황 | `/systems/asset` | 로그인 사용자 | COMMON-01, COMMON-03 |
+| COM-04-1 | 공통·포털 | IT자산 현황(건수 현황을 편 상태) | `/systems/asset` | 로그인 사용자 | COMMON-01, COMMON-03 |
 | COM-05 | 공통·포털 | IT자원 현황 | `/systems/resource` | 로그인 사용자 | COMMON-01, ITRM-01 |
 | COM-06 | 공통·포털 | 내가 할 일 | `/tasks/todo` | 로그인 사용자 | COMMON-02 |
 | COM-07 | 공통·포털 | 알림함 | `/notifications` | 로그인 사용자 | COMMON-05 |
@@ -22,6 +23,7 @@
 | COM-16 | 공통·포털 | 통합 검색 | `/search` | 로그인 사용자 | COMMON-09 |
 | COM-17 | 공통·포털 | 로그인 종료 알림 | 로그인이 끝나기 전 | 로그인 사용자 | SEC-01 |
 | COM-18 | 공통·포털 | 열 수 없는 화면 | 없거나 볼 수 없는 주소 | 로그인 사용자 | 공통 규칙 |
+| COM-19 | 공통·포털 | 접은 왼쪽 메뉴 | 모든 업무 화면 | 로그인 사용자 | COMMON-04 |
 | SVC-01 | IT서비스 관리 | 서비스 카탈로그 | `/catalog` | 로그인 사용자 | ITSM-01 |
 | SVC-02 | IT서비스 관리 | 요청 등록 | `/catalog/items/{id}` | 공개 대상 | ITSM-01, ITSM-02 |
 | SVC-03 | IT서비스 관리 | 내 서비스 요청 | `/portal/requests` | 로그인 사용자 | ITSM-02 |
@@ -67,6 +69,16 @@
 | SVC-30 | IT서비스 관리 | 서비스 목록 | `/slm/services` | service.manage | SLM-03 |
 | SVC-31 | IT서비스 관리 | KPI Pool | `/slm/kpis` | service.manage | SLM-03 |
 | SVC-32 | IT서비스 관리 | 월간 서비스 보고서 | `/slm/evaluations/{id}/report` | service.manage | SLM-06 |
+| SVC-33 | IT서비스 관리 | 서비스요청 현황 | `/work/requests/open` | service.work | COMMON-01, ITSM-02 |
+| SVC-33-1 | IT서비스 관리 | 서비스요청 현황(건수 현황을 편 상태) | `/work/requests/open` | service.work | COMMON-01, ITSM-02 |
+| SVC-34 | IT서비스 관리 | 장애 현황 | `/work/incidents/open` | service.work | COMMON-01, ITSM-03 |
+| SVC-34-1 | IT서비스 관리 | 장애 현황(건수 현황을 편 상태) | `/work/incidents/open` | service.work | COMMON-01, ITSM-03 |
+| SVC-35 | IT서비스 관리 | 문제 현황 | `/work/problems/open` | service.work | COMMON-01, ITSM-04 |
+| SVC-35-1 | IT서비스 관리 | 문제 현황(건수 현황을 편 상태) | `/work/problems/open` | service.work | COMMON-01, ITSM-04 |
+| SVC-36 | IT서비스 관리 | 변경 현황 | `/work/changes/open` | service.work | COMMON-01, ITSM-05 |
+| SVC-36-1 | IT서비스 관리 | 변경 현황(건수 현황을 편 상태) | `/work/changes/open` | service.work | COMMON-01, ITSM-05 |
+| SVC-37 | IT서비스 관리 | 작업 현황 | `/work/change-tasks/open` | service.work, change.manage | COMMON-01, ITSM-06 |
+| SVC-37-1 | IT서비스 관리 | 작업 현황(건수 현황을 편 상태) | `/work/change-tasks/open` | service.work, change.manage | COMMON-01, ITSM-06 |
 | AST-01 | IT자산·구매 | 자산 대장 | `/assets` | asset.manage, resource.read | ITAM-01 |
 | AST-02 | IT자산·구매 | 자산 등록 | `/assets/new` | asset.manage | ITAM-01 |
 | AST-03 | IT자산·구매 | 자산 상세 | `/assets/{id}` | asset.manage, resource.read | ITAM-01, ITAM-03 |
@@ -123,11 +135,13 @@
 | CON-12 | 운영 콘솔: 조직·보안 | 데이터 보관·파기 | `/console/retention` | retention.manage | SEC-07 |
 | CFG-01 | 운영 콘솔: 구성 | 데이터베이스 구성 목록 | `/console/objects` | 콘솔 접근, config.manage | DATA-01 |
 | CFG-02 | 운영 콘솔: 구성 | 데이터베이스 구성 상세 | `/console/objects/{key}` | 콘솔 접근, config.manage | DATA-01, DATA-04, DATA-05, SEC-04 |
+| CFG-02-1 | 운영 콘솔: 구성 | 목록 조건 만들기 | `/console/objects/{code}의 목록 등록` | 콘솔 접근, config.manage | DATA-05, AUTO-01 |
 | CFG-03 | 운영 콘솔: 구성 | 도메인 | `/console/domains` | 콘솔 접근, config.manage | DATA-03 |
 | CFG-04 | 운영 콘솔: 구성 | 공통코드 | `/console/codes/{id}` | 콘솔 접근, code.read | CODE-01 |
 | CFG-05 | 운영 콘솔: 구성 | 엔티티 | `/console/entities/{id}` | 콘솔 접근, entity.read | DATA-02 |
 | CFG-06 | 운영 콘솔: 구성 | 애플리케이션 목록 | `/console/apps` | 콘솔 접근, config.manage | FORM-03 |
 | CFG-07 | 운영 콘솔: 구성 | 애플리케이션 디자이너 | `/console/apps/{code}` | 콘솔 접근, config.manage | FORM-03 |
+| CFG-07-1 | 운영 콘솔: 구성 | 건수 현황 설정 | `/console/apps/{code}의 건수 현황` | 콘솔 접근, config.manage | FORM-03 |
 | CFG-08 | 운영 콘솔: 구성 | 화면 관리 | `/console/screens` | 콘솔 접근, workflow.manage | FORM-01 |
 | CFG-09 | 운영 콘솔: 구성 | 화면 상세와 디자이너 | `/console/screens/{id}` | 콘솔 접근, workflow.manage | FORM-01 |
 | CFG-09-1 | 운영 콘솔: 구성 | 화면 디자이너 | `/console/screens/{id}의 화면 디자이너 열기` | 콘솔 접근, workflow.manage | FORM-01 |
